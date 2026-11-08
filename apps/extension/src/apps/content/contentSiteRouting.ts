@@ -15,9 +15,10 @@ export interface ContentRuntimeSettings {
   routes?: Readonly<Record<string, SiteRoutes | undefined>>;
   emby?: EmbyMatchUrlConfig & { enabled?: unknown; recognitionEnabled?: unknown };
 }
+export interface SiteContentTarget { kind: 'site'; page: SitePage }
 export type ContentRuntimeTarget =
   | { kind: 'javdb' | 'emby' }
-  | { kind: 'site'; page: SitePage }
+  | SiteContentTarget
   | { kind: 'unsupported'; reason: string };
 
 // 与既有静态注入边界相容；任意子域不因 manifest 通配符就自动取得站点身份。
@@ -26,11 +27,8 @@ const builtins = [
   { adapter: javbusAdapter, hosts: ['javbus.com', 'www.javbus.com'] },
 ];
 
-export function selectContentRuntime(
-  settings: ContentRuntimeSettings,
-  input: { url: string; document: Document; pageInstanceId: string },
-): ContentRuntimeTarget {
-  const registry = createSiteRegistry(builtins.map(({ adapter, hosts }) => {
+export function createContentSiteRegistry(settings: ContentRuntimeSettings) {
+  return createSiteRegistry(builtins.map(({ adapter, hosts }) => {
     const configured = settings.routes?.[adapter.siteId];
     return {
       adapter,
@@ -41,6 +39,13 @@ export function selectContentRuntime(
       ],
     };
   }));
+}
+
+export function selectContentRuntime(
+  settings: ContentRuntimeSettings,
+  input: { url: string; document: Document; pageInstanceId: string },
+): ContentRuntimeTarget {
+  const registry = createContentSiteRegistry(settings);
   const match = registry.resolve(input.url);
   if ('snapshot' in match && match.snapshot.kind === 'unsupported'
     && match.snapshot.reason !== 'unregistered-origin') {

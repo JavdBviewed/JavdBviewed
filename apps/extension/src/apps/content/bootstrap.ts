@@ -19,6 +19,10 @@ export function onExecute() {
             const { startEmbyContent } = await import('./embyContent');
             await startEmbyContent(settings);
         },
+        startSite: async (settings, target) => {
+            const { startSiteContent } = await import('./siteContent');
+            startSiteContent(settings, target);
+        },
         reportFailure: () => console.error('[JavDB Ext] Content initialization failed. Reload the page to retry.'),
     })();
 }

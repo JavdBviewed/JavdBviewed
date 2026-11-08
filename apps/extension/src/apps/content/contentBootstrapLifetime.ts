@@ -4,7 +4,7 @@
  * @module apps/content
  */
 import { getPageInstanceId } from '../../platform/browser/pageContext';
-import { selectContentRuntime, type ContentRuntimeSettings, type ContentRuntimeTarget } from './contentSiteRouting';
+import { selectContentRuntime, type ContentRuntimeSettings, type ContentRuntimeTarget, type SiteContentTarget } from './contentSiteRouting';
 
 export type ContentBootstrapResult = ContentRuntimeTarget | { kind: 'already-running' | 'failed' };
 export interface ContentBootstrapHost {
@@ -19,6 +19,7 @@ export function createContentBootstrap<T extends ContentRuntimeSettings>(options
   loadSettings(): Promise<T>;
   startJavdb(settings: T): Promise<void>;
   startEmby(settings: T): Promise<void>;
+  startSite(settings: T, target: SiteContentTarget): Promise<void>;
   reportFailure(): void;
 }): () => Promise<ContentBootstrapResult> {
   const { host, document } = options;
@@ -38,6 +39,9 @@ export function createContentBootstrap<T extends ContentRuntimeSettings>(options
       if (target.kind === 'javdb' || target.kind === 'emby') {
         runtimeStarted = true;
         await (target.kind === 'javdb' ? options.startJavdb(settings) : options.startEmby(settings));
+      } else if (target.kind === 'site') {
+        runtimeStarted = true;
+        await options.startSite(settings, target);
       }
       // 新站只返回已验证快照；身份/共享消费尚未装配时不挂空 UI 或假记已同步。
       return target;

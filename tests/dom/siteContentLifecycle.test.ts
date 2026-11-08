@@ -62,6 +62,24 @@ describe('content adapter page lifetime', () => {
     session.dispose();
   });
 
+  it('releases a mount that disposes its own page before returning cleanup', () => {
+    const cleanup = vi.fn(); const onPage = vi.fn();
+    const session = createSitePageSession({ registry, onPage, mount: () => { session.dispose(); return cleanup; } });
+    session.update({ document, url: 'https://javdb.com/', pageInstanceId: 'one' });
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
+  it('releases an observer whose immediate callback disposes the page', () => {
+    const cleanup = vi.fn(); let calls = 0;
+    const observable = createSiteRegistry([{ adapter: { ...javdbAdapter, siteId: 'synthetic',
+      observe: (_context, _document, initial, onPage) => { onPage(initial); return cleanup; },
+    }, origins: ['https://catalog.example'] }]);
+    const session = createSitePageSession({ registry: observable, onPage: () => { if (++calls === 2) session.dispose(); } });
+    session.update({ document, url: 'https://catalog.example/', pageInstanceId: 'one' });
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
+
   it('releases cancellation state after mount failure so a later explicit attempt can succeed', () => {
     let signal: AbortSignal | undefined;
     const mount = vi.fn((_page, current: AbortSignal) => { signal = current; throw new Error('mount failed'); });

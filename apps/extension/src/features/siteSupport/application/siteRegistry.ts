@@ -3,6 +3,7 @@
  * @description 按精确 origin 选择站点适配器
  * @module features/siteSupport
  */
+import { pageLocale } from '../adapters/pageValues';
 import { unsupportedPage, type SiteAdapter, type SiteContext, type SitePage, type SiteRegistration } from '../domain/types';
 
 function parseHttpUrl(raw: string): URL | null {
@@ -37,18 +38,23 @@ export function createSiteRegistry(registrations: readonly SiteRegistration[]) {
 
   return {
     resolve,
+    observe(input: { url: string; document: Document }, page: SitePage, onPage: (next: SitePage) => void): (() => void) | undefined {
+      const match = resolve(input.url);
+      if ('snapshot' in match || page.snapshot.kind === 'unsupported') return undefined;
+      if (match.adapter.siteId !== page.snapshot.context.siteId) return undefined;
+      return match.adapter.observe?.(page.snapshot.context, input.document, page, onPage);
+    },
     parse(input: { url: string; document: Document; pageInstanceId: string }): SitePage {
       const match = resolve(input.url);
       if ('snapshot' in match) return match;
       const { adapter, url } = match;
       const route = adapter.classifyRoute(url);
       if (!route) return unsupportedPage('unsupported-route');
-      const lang = input.document.documentElement.lang.trim();
       const context: SiteContext = {
         siteId: adapter.siteId,
         origin: url.origin,
         url: url.origin + url.pathname,
-        locale: /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(lang) ? lang : 'und',
+        locale: pageLocale(input.document),
         pageInstanceId: input.pageInstanceId,
         route,
       };

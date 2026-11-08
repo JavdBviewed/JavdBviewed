@@ -65,6 +65,8 @@ export interface SiteAdapter {
   readonly siteId: SiteId;
   classifyRoute(url: URL): SiteRoute | null;
   parse(context: SiteContext, document: Document): SitePage;
+  /** 可选的只读变化观察；初始非内容页不启动。 */
+  observe?(context: SiteContext, document: Document, initial: SitePage, onPage: (page: SitePage) => void): () => void;
 }
 export interface SiteRegistration {
   adapter: SiteAdapter;

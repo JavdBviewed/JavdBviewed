@@ -14,6 +14,7 @@ function setup(loadSettings = async () => settings) {
     host, document, loadSettings,
     startJavdb: async () => { starts.push('javdb'); document.body.dataset.started = 'javdb'; },
     startEmby: async () => { starts.push('emby'); document.body.dataset.started = 'emby'; },
+    startSite: async () => { starts.push('site'); },
     reportFailure: vi.fn(),
   });
   return { host, starts, create };
@@ -62,7 +63,7 @@ describe('content bootstrap ownership', () => {
     const host: ContentBootstrapHost = { location: { href: 'https://db.example/' } };
     let count = 0;
     const run = createContentBootstrap({ host, document, loadSettings: async () => settings,
-      startJavdb: async () => { count++; throw new Error('partial setup'); }, startEmby: async () => {}, reportFailure: vi.fn() });
+      startJavdb: async () => { count++; throw new Error('partial setup'); }, startEmby: async () => {}, startSite: async () => {}, reportFailure: vi.fn() });
     expect((await run()).kind).toBe('failed');
     expect((await run()).kind).toBe('failed');
     expect(count).toBe(1);

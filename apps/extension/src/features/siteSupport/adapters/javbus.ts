@@ -3,9 +3,11 @@
  * @description JavBus 只读列表、详情和收藏页适配
  * @module features/siteSupport
  */
-import { explicitCode, safeHttpUrl } from './pageValues';
+import { explicitCode, safeHttpUrl, sourceText, pageLocale } from './pageValues';
+import { observeMovieCards, observeSinglePage, type ParsedMovieCard } from '../application/pageObservation';
 import { unsupportedPage, type MovieBinding, type MovieSnapshot, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
 
+const OBSERVED_ATTRIBUTES = ['href', 'src', 'title', 'class', 'id', 'lang'];
 const LANGUAGE_PREFIXES = new Set(['en', 'ja', 'ko']);
 const RESERVED_ROUTES = new Set(['forum', 'verify', 'login', 'logout', 'member', 'ajax', 'search', 'star', 'series', 'label', 'genre', 'actresses', 'uncensored', 'page']);
 
@@ -48,7 +50,7 @@ function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot;
   if (!link || !url || url.origin !== context.origin) return null;
   const route = classifyJavbusRoute(url);
   if (route?.kind !== 'detail') return null;
-  const code = matchingCode(root.querySelector('.photo-info date')?.textContent?.trim(), route.mainId);
+  const code = matchingCode(sourceText(root.querySelector('.photo-info date')), route.mainId);
   const image = root.querySelector('.photo-frame img');
   const title = image?.getAttribute('title')?.trim();
   const cover = safeHttpUrl(image?.getAttribute('src'), context.origin);
@@ -73,8 +75,8 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
     /^(?:識別碼|识别码|ID)\s*[:：]?$/i.test(item.querySelector('.header')?.textContent?.trim() || ''));
   const valueNode = codeField?.cloneNode(true) as Element | undefined;
   valueNode?.querySelector('.header')?.remove();
-  const code = matchingCode(valueNode?.textContent?.trim(), context.route.mainId);
-  const headingText = heading.textContent?.replace(/\s+/g, ' ').trim() || '';
+  const code = matchingCode(sourceText(valueNode), context.route.mainId);
+  const headingText = sourceText(heading).replace(/\s+/g, ' ');
   const title = code && headingText.startsWith(code.raw + ' ')
     ? headingText.slice(code.raw.length).trim() : headingText;
   const cover = safeHttpUrl(root.querySelector('a.bigImage img')?.getAttribute('src'), context.origin);
@@ -88,6 +90,25 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
   return { snapshot: { kind: 'detail', context, subject: ref, movies: [movie], coverage: 'partial' }, bindings: { movies: [{ ref, root, badgeHost: heading }] } };
 }
 
+function listPage(context: SiteContext, document: Document, parsed: ParsedMovieCard[]): SitePage {
+  if (!parsed.length) return unsupportedPage('missing-content');
+  if (context.route.kind === 'actor' && !document.querySelector('.avatar-box, .star-box, .container h3')) return unsupportedPage('missing-content');
+  if (context.route.kind === 'detail') return unsupportedPage('unsupported-route');
+  const next = document.querySelector<HTMLAnchorElement>('a#next');
+  const nextUrl = safeHttpUrl(next?.getAttribute('href'), context.origin);
+  return {
+    snapshot: {
+      kind: context.route.kind, context, coverage: 'partial',
+      ...(context.route.kind === 'actor' ? { subject: { siteId: context.siteId, kind: 'actor' as const, externalId: context.route.mainId } } : {}),
+      movies: parsed.map(item => item.movie),
+    },
+    bindings: {
+      movies: parsed.map(item => item.binding),
+      ...(next && nextUrl?.origin === context.origin ? { nextPage: next } : {}),
+    },
+  };
+}
+
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
   classifyRoute: classifyJavbusRoute,
@@ -95,20 +116,17 @@ export const javbusAdapter: SiteAdapter = {
     if (context.route.kind === 'detail') return parseDetail(context, document);
     const parsed = [...document.querySelectorAll('#waterfall .item')]
       .map(root => parseCard(root, context)).filter((item): item is NonNullable<typeof item> => item !== null);
-    if (!parsed.length) return unsupportedPage('missing-content');
-    if (context.route.kind === 'actor' && !document.querySelector('.avatar-box, .star-box, .container h3')) return unsupportedPage('missing-content');
-    const next = document.querySelector<HTMLAnchorElement>('a#next');
-    const nextUrl = safeHttpUrl(next?.getAttribute('href'), context.origin);
-    return {
-      snapshot: {
-        kind: context.route.kind, context, coverage: 'partial',
-        ...(context.route.kind === 'actor' ? { subject: { siteId: context.siteId, kind: 'actor' as const, externalId: context.route.mainId } } : {}),
-        movies: parsed.map(item => item.movie),
-      },
-      bindings: {
-        movies: parsed.map(item => item.binding),
-        ...(next && nextUrl?.origin === context.origin ? { nextPage: next } : {}),
-      },
-    };
+    return listPage(context, document, parsed);
+  },
+  observe(context, document, initial, onPage) {
+    const currentContext = () => ({ ...context, locale: pageLocale(document) });
+    if (context.route.kind === 'detail') {
+      return observeSinglePage(document, initial, () => parseDetail(currentContext(), document), onPage, OBSERVED_ATTRIBUTES);
+    }
+    return observeMovieCards({
+      document, initial, selector: '#waterfall .item', attributes: OBSERVED_ATTRIBUTES,
+      readCard: root => parseCard(root, currentContext()),
+      readPage: cards => listPage(currentContext(), document, cards), onPage,
+    });
   },
 };

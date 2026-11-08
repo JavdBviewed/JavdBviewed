@@ -1,6 +1,6 @@
 /**
  * @file pageSession.ts
- * @description 单页面挂载、取消与资源释放
+ * @description 单页面挂载、只读观察、取消与资源释放
  * @module features/siteSupport
  */
 import type { SitePage } from '../domain/types';
@@ -8,20 +8,29 @@ import type { createSiteRegistry } from './siteRegistry';
 
 type Registry = ReturnType<typeof createSiteRegistry>;
 type PageInput = Parameters<Registry['parse']>[0];
+interface ActivePage {
+  input: PageInput;
+  page: SitePage;
+  controller: AbortController;
+  cleanup?: () => void;
+  stopObserving?: () => void;
+}
 
-/** 管理一个内容页挂载；消费者须用 signal 阻止过期异步结果落地。 */
+/** 页面代次控制；只读消费者可仅订阅快照，UI挂载须自行响应同页更新。 */
 export function createSitePageSession(options: {
   registry: Registry;
-  mount(page: SitePage, signal: AbortSignal): () => void;
+  mount?(page: SitePage, signal: AbortSignal): () => void;
+  onPage?(page: SitePage, signal: AbortSignal): void;
 }) {
-  let current: { input: PageInput; page: SitePage; controller: AbortController; cleanup: () => void } | undefined;
+  let current: ActivePage | undefined;
 
   function dispose(): void {
     const previous = current;
     current = undefined;
     if (!previous) return;
     previous.controller.abort();
-    previous.cleanup();
+    previous.stopObserving?.();
+    previous.cleanup?.();
   }
 
   return {
@@ -31,12 +40,26 @@ export function createSitePageSession(options: {
       dispose();
       const page = options.registry.parse(input);
       if (page.snapshot.kind === 'unsupported') return page;
-      const controller = new AbortController();
+      const active: ActivePage = { input: { ...input }, page, controller: new AbortController() };
+      current = active;
       try {
-        const cleanup = options.mount(page, controller.signal);
-        current = { input: { ...input }, page, controller, cleanup };
+        active.cleanup = options.mount?.(page, active.controller.signal);
+        if (current !== active || active.controller.signal.aborted) {
+          active.cleanup?.();
+          return page;
+        }
+        options.onPage?.(page, active.controller.signal);
+        if (current === active && !active.controller.signal.aborted) {
+          const stopObserving = options.registry.observe(input, page, next => {
+            if (current !== active || active.controller.signal.aborted) return;
+            active.page = next;
+            options.onPage?.(next, active.controller.signal);
+          });
+          if (current === active && !active.controller.signal.aborted) active.stopObserving = stopObserving;
+          else stopObserving?.();
+        }
       } catch (error) {
-        controller.abort();
+        if (current === active) dispose();
         throw error;
       }
       return page;
