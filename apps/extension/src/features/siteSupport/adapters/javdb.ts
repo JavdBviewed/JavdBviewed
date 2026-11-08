@@ -3,7 +3,7 @@
  * @description JavDB 参考页面解析及旧记录键兼容
  * @module features/siteSupport
  */
-import { extractVideoCodesFromText, normalizeVideoCodeCandidate } from '../../../shared/utils/videoCodeExtractor';
+import { explicitCode, safeHttpUrl as safeUrl } from './pageValues';
 import { unsupportedPage, type MovieBinding, type MovieSnapshot, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
 
 const CARD_SELECTOR = '.movie-list .item';
@@ -31,23 +31,6 @@ export function classifyJavdbRoute(url: URL): SiteRoute | null {
   }
   // 其他收藏路由须另行验证身份及完整空语义。
   return null;
-}
-
-function explicitCode(raw: string | undefined): MovieSnapshot['code'] {
-  const text = raw?.trim();
-  if (!text) return undefined;
-  const candidates = extractVideoCodesFromText(text, { allowStandaloneFc2Number: false });
-  if (candidates.length !== 1 || candidates[0].raw.replace(/\s/g, '') !== text.replace(/\s/g, '')) return undefined;
-  const normalized = normalizeVideoCodeCandidate(text, { allowStandaloneFc2Number: false });
-  return normalized ? { raw: text, normalized } : undefined;
-}
-
-function safeUrl(raw: string | null | undefined, origin: string): URL | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw, origin);
-    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : null;
-  } catch { return null; }
 }
 
 function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot; binding: MovieBinding } | null {

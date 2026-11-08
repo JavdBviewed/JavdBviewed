@@ -1,0 +1,114 @@
+/**
+ * @file javbus.ts
+ * @description JavBus 只读列表、详情和收藏页适配
+ * @module features/siteSupport
+ */
+import { explicitCode, safeHttpUrl } from './pageValues';
+import { unsupportedPage, type MovieBinding, type MovieSnapshot, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
+
+const LANGUAGE_PREFIXES = new Set(['en', 'ja', 'ko']);
+const RESERVED_ROUTES = new Set(['forum', 'verify', 'login', 'logout', 'member', 'ajax', 'search', 'star', 'series', 'label', 'genre', 'actresses', 'uncensored', 'page']);
+
+/** 路由只提供候选页型；认证与非内容页面按普通未匹配处理。 */
+export function classifyJavbusRoute(url: URL): SiteRoute | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (LANGUAGE_PREFIXES.has(segments[0])) segments.shift();
+  const [first, second, third] = segments;
+  if (!first || (first === 'uncensored' && segments.length === 1)
+    || (first === 'page' && segments.length === 2 && /^\d+$/.test(second))) {
+    return { kind: 'list', mainId: url.pathname };
+  }
+  if (first === 'member' && segments.length <= 2) {
+    // 已实勘入口把参数放在路径中；兼容查询串入口但不猜其他个人页。
+    const params = second?.startsWith('&') ? new URLSearchParams(second.slice(1)) : url.searchParams;
+    return params.get('mdl') === 'favor' && params.get('mod') === 'ce'
+      ? { kind: 'collection', mainId: 'member-favorites' } : null;
+  }
+  if (['star', 'series', 'label', 'genre', 'search'].includes(first)
+    && second && segments.length <= 3 && (!third || /^\d+$/.test(third))) {
+    return { kind: first === 'star' ? 'actor' : 'list', mainId: second };
+  }
+  if (segments.length === 1 && /^[a-z0-9][a-z0-9._-]*$/i.test(first)
+    && !RESERVED_ROUTES.has(first.toLowerCase()) && !/\.(?:php|html|txt|js)$/i.test(first)) {
+    return { kind: 'detail', mainId: first };
+  }
+  return null;
+}
+
+function matchingCode(raw: string | undefined, externalId: string): MovieSnapshot['code'] {
+  const field = explicitCode(raw);
+  // URL 只作冲突校验，不能在显式字段缺失时成为影片号来源。
+  const pathCode = explicitCode(externalId);
+  return field && (!pathCode || field.normalized === pathCode.normalized) ? field : undefined;
+}
+
+function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot; binding: MovieBinding } | null {
+  const link = root.querySelector<HTMLAnchorElement>('a.movie-box[href]');
+  const url = safeHttpUrl(link?.getAttribute('href'), context.origin);
+  if (!link || !url || url.origin !== context.origin) return null;
+  const route = classifyJavbusRoute(url);
+  if (route?.kind !== 'detail') return null;
+  const code = matchingCode(root.querySelector('.photo-info date')?.textContent?.trim(), route.mainId);
+  const image = root.querySelector('.photo-frame img');
+  const title = image?.getAttribute('title')?.trim();
+  const cover = safeHttpUrl(image?.getAttribute('src'), context.origin);
+  const ref = { siteId: context.siteId, kind: 'movie' as const, externalId: route.mainId };
+  return {
+    movie: {
+      ref, url: url.origin + url.pathname,
+      ...(code ? { code } : {}),
+      ...(title ? { title: { value: title, coverage: 'partial' } as const } : {}),
+      ...(cover ? { coverUrl: { value: cover.href, coverage: 'partial' } as const } : {}),
+    },
+    binding: { ref, root, link, badgeHost: root.querySelector('.photo-info') ?? root },
+  };
+}
+
+function parseDetail(context: SiteContext, document: Document): SitePage {
+  const root = document.querySelector('.movie');
+  const info = root?.querySelector('.info');
+  const heading = document.querySelector('.container > h3');
+  if (!root || !info || !heading) return unsupportedPage('missing-content');
+  const codeField = [...info.querySelectorAll('p')].find(item =>
+    /^(?:識別碼|识别码|ID)\s*[:：]?$/i.test(item.querySelector('.header')?.textContent?.trim() || ''));
+  const valueNode = codeField?.cloneNode(true) as Element | undefined;
+  valueNode?.querySelector('.header')?.remove();
+  const code = matchingCode(valueNode?.textContent?.trim(), context.route.mainId);
+  const headingText = heading.textContent?.replace(/\s+/g, ' ').trim() || '';
+  const title = code && headingText.startsWith(code.raw + ' ')
+    ? headingText.slice(code.raw.length).trim() : headingText;
+  const cover = safeHttpUrl(root.querySelector('a.bigImage img')?.getAttribute('src'), context.origin);
+  const ref = { siteId: context.siteId, kind: 'movie' as const, externalId: context.route.mainId };
+  const movie: MovieSnapshot = {
+    ref, url: context.url,
+    ...(code ? { code } : {}),
+    ...(title ? { title: { value: title, coverage: 'complete' } as const } : {}),
+    ...(cover ? { coverUrl: { value: cover.href, coverage: 'complete' } as const } : {}),
+  };
+  return { snapshot: { kind: 'detail', context, subject: ref, movies: [movie], coverage: 'partial' }, bindings: { movies: [{ ref, root, badgeHost: heading }] } };
+}
+
+export const javbusAdapter: SiteAdapter = {
+  siteId: 'javbus',
+  classifyRoute: classifyJavbusRoute,
+  parse(context, document) {
+    if (context.route.kind === 'detail') return parseDetail(context, document);
+    const parsed = [...document.querySelectorAll('#waterfall .item')]
+      .map(root => parseCard(root, context)).filter((item): item is NonNullable<typeof item> => item !== null);
+    if (!parsed.length) return unsupportedPage('missing-content');
+    if (context.route.kind === 'actor' && !document.querySelector('.avatar-box, .star-box, .container h3')) return unsupportedPage('missing-content');
+    const next = document.querySelector<HTMLAnchorElement>('a#next');
+    const nextUrl = safeHttpUrl(next?.getAttribute('href'), context.origin);
+    return {
+      snapshot: {
+        kind: context.route.kind, context, coverage: 'partial',
+        ...(context.route.kind === 'actor' ? { subject: { siteId: context.siteId, kind: 'actor' as const, externalId: context.route.mainId } } : {}),
+        movies: parsed.map(item => item.movie),
+      },
+      bindings: {
+        movies: parsed.map(item => item.binding),
+        ...(next && nextUrl?.origin === context.origin ? { nextPage: next } : {}),
+      },
+    };
+  },
+};
