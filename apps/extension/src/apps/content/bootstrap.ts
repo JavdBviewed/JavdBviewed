@@ -68,6 +68,7 @@ import { getEffectiveEmbyMatchUrls, matchesEmbyUrlPattern } from '../../features
 import { shouldInstallStandaloneListObserver } from './listObserverPolicy';
 import { loadCurrentPageRecordState } from '../../features/contentState/recordCache';
 import { extractVideoIdFromPage } from '../../platform/browser';
+import { classifyJavdbRoute } from '../../features/siteSupport';
 import { isJavdbAppearanceSupportedHost, siteAppearanceManager } from '../../features/siteAppearance';
 import { applySiteAdRemoval } from '../../features/siteAdRemoval';
 import {
@@ -218,9 +219,9 @@ async function initialize(): Promise<void> {
         });
     }
 
-    const path = window.location.pathname;
-    const isVideoPage = path.startsWith('/v/');
-    const isActorPage = path.startsWith('/actors/');
+    const pageRoute = classifyJavdbRoute(new URL(window.location.href));
+    const isVideoPage = pageRoute?.kind === 'detail';
+    const isActorPage = pageRoute?.kind === 'actor';
     const preregisterBlueprints: Array<{ phase: InitPhase; label: string; priority?: number; timeout?: number; visibilityPolicy?: GlobalTaskVisibilityPolicy; dependsOn?: string[] }> = [];
 
     if (isVideoPage) {
@@ -334,7 +335,7 @@ async function initialize(): Promise<void> {
         log('No favicon link found (early)');
     }
 
-    const isCurrentVideoPage = window.location.pathname.startsWith('/v/');
+    const isCurrentVideoPage = isVideoPage;
     if (isCurrentVideoPage && isVideoEnhancementSubOn(settings, 'showLoadingIndicator')) {
         showEnhancementLoading('video');
         initOrchestrator.add('critical', () => {

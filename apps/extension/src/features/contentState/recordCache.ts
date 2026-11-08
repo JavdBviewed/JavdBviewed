@@ -4,21 +4,12 @@
  */
 import type { VideoRecord } from '../../types';
 import { dbViewedGet, dbViewedStatusGetMany, dbViewedStatusGetManyFolded } from '../../platform/storage/dbRuntimeClient';
-import { STATE, SELECTORS, log, setContentRecord, setContentRecordSummary } from './index';
+import { STATE, log, setContentRecord, setContentRecordSummary } from './index';
+import { collectJavdbListRecordIds } from '../siteSupport';
 import { countContentPerformanceEvent } from '../../platform/tasks';
 
-function extractVideoId(item: Element): string | null {
-    const title = item.querySelector<HTMLElement>(SELECTORS.VIDEO_ID)?.textContent?.trim();
-    if (title) return title;
-    const href = item.querySelector<HTMLAnchorElement>('a[href*="/v/"]')?.href || '';
-    const match = href.match(/\/v\/([^/?#]+)/);
-    return match?.[1] || null;
-}
-
 export function collectCurrentListVideoIds(): string[] {
-    return [...document.querySelectorAll(SELECTORS.MOVIE_LIST_ITEM)]
-        .map(extractVideoId)
-        .filter((id): id is string => Boolean(id));
+    return collectJavdbListRecordIds(document);
 }
 
 /**

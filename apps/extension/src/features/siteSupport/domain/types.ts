@@ -1,0 +1,76 @@
+/**
+ * @file types.ts
+ * @description 站点页快照与当前页面 DOM 绑定的边界类型
+ * @module features/siteSupport
+ */
+/** 站点标识由注册表扩展，不限定为当前三个品牌。 */
+export type SiteId = string;
+export interface SiteEntityRef {
+  siteId: SiteId;
+  kind: 'movie' | 'actor' | 'series' | 'maker' | 'publisher' | 'director' | 'genre';
+  externalId: string;
+}
+export interface SiteRoute {
+  kind: 'list' | 'detail' | 'actor' | 'collection';
+  mainId: string;
+}
+export interface SiteContext {
+  siteId: SiteId;
+  origin: string;
+  /** 页面 URL 不含查询串和片段；此结构不是云同步请求。 */
+  url: string;
+  locale: string;
+  pageInstanceId: string;
+  route: SiteRoute;
+}
+export interface PageField<T> {
+  value: T;
+  coverage: 'complete' | 'partial';
+}
+export interface MovieSnapshot {
+  ref: SiteEntityRef;
+  url: string;
+  code?: { raw: string; normalized: string };
+  title?: PageField<string>;
+  coverUrl?: PageField<string>;
+}
+interface ContentSnapshot {
+  context: SiteContext;
+  subject?: SiteEntityRef;
+  movies: MovieSnapshot[];
+  /** 单页卡片不代表完整收藏，也不表达来源删除。 */
+  coverage: 'partial';
+}
+export type PageSnapshot =
+  | (ContentSnapshot & { kind: 'list' | 'actor' | 'collection' })
+  | (ContentSnapshot & { kind: 'detail'; movies: [MovieSnapshot] })
+  | { kind: 'unsupported'; reason: 'invalid-url' | 'unregistered-origin' | 'ambiguous-origin' | 'unsupported-route' | 'missing-content' };
+export interface MovieBinding {
+  ref: SiteEntityRef;
+  root: Element;
+  link?: HTMLAnchorElement;
+  badgeHost?: Element;
+  /** 仅供旧记录读取兼容，不替代来源身份，不进入同步。 */
+  legacyRecordId?: string;
+}
+export interface PageBindings {
+  movies: MovieBinding[];
+  nextPage?: HTMLAnchorElement;
+}
+export interface SitePage {
+  snapshot: PageSnapshot;
+  bindings: PageBindings;
+}
+export interface SiteAdapter {
+  readonly siteId: SiteId;
+  classifyRoute(url: URL): SiteRoute | null;
+  parse(context: SiteContext, document: Document): SitePage;
+}
+export interface SiteRegistration {
+  adapter: SiteAdapter;
+  /** 精确 origin，包含显式配置的镜像；禁止子串匹配。 */
+  origins: readonly string[];
+}
+export function unsupportedPage(reason: Extract<PageSnapshot, { kind: 'unsupported' }>['reason']): SitePage {
+  return { snapshot: { kind: 'unsupported', reason }, bindings: { movies: [] } };
+}
