@@ -37,11 +37,13 @@ export function classifyJavbusRoute(url: URL): SiteRoute | null {
   return null;
 }
 
-function matchingCode(raw: string | undefined, externalId: string): MovieSnapshot['code'] {
+function matchingCode(raw: string | undefined, externalId: string): MovieSnapshot['code'] | null {
   const field = explicitCode(raw);
   // URL 只作冲突校验，不能在显式字段缺失时成为影片号来源。
   const pathCode = explicitCode(externalId);
-  return field && (!pathCode || field.normalized === pathCode.normalized) ? field : undefined;
+  // null是明确矛盾，不能只丢番号后仍把旧DOM资料挂到另一影片。undefined仍表示缺少明确字段。
+  if (field && pathCode && field.normalized !== pathCode.normalized) return null;
+  return field;
 }
 
 function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot; binding: MovieBinding } | null {
@@ -51,6 +53,7 @@ function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot;
   const route = classifyJavbusRoute(url);
   if (route?.kind !== 'detail') return null;
   const code = matchingCode(sourceText(root.querySelector('.photo-info date')), route.mainId);
+  if (code === null) return null;
   const image = root.querySelector('.photo-frame img');
   const title = image?.getAttribute('title')?.trim();
   const cover = safeHttpUrl(image?.getAttribute('src'), context.origin);
@@ -76,6 +79,7 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
   const valueNode = codeField?.cloneNode(true) as Element | undefined;
   valueNode?.querySelector('.header')?.remove();
   const code = matchingCode(sourceText(valueNode), context.route.mainId);
+  if (code === null) return unsupportedPage('missing-content');
   const headingText = sourceText(heading).replace(/\s+/g, ' ');
   const title = code && headingText.startsWith(code.raw + ' ')
     ? headingText.slice(code.raw.length).trim() : headingText;

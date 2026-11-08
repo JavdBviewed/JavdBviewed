@@ -76,9 +76,9 @@ describe('JavBus read-only adapter', () => {
     expect(content(parse('/ABC-001')).movies[0].code).toBeUndefined();
   });
 
-  it('keeps conflicting URL/field identity from becoming a shared-code bridge', () => {
+  it('rejects detail metadata while the route and explicit source identity contradict', () => {
     document.body.innerHTML = detail();
-    expect(content(parse('/XYZ-002')).movies[0].code).toBeUndefined();
+    expect(parse('/XYZ-002')).toEqual({ snapshot: { kind: 'unsupported', reason: 'missing-content' }, bindings: { movies: [] } });
   });
 
   it.each(['/forum/', '/verify.php', '/login', '/ajax/search-modal.php', '/member/&mdl=profile'])
@@ -104,7 +104,9 @@ describe('JavBus read-only adapter', () => {
     document.body.innerHTML = list();
     const field = document.querySelector('.photo-info date');
     if (field) field.textContent = 'XYZ-002';
-    expect(content(parse()).movies[0].code).toBeUndefined();
+    expect(parse().snapshot).toEqual({ kind: 'unsupported', reason: 'missing-content' });
+    document.querySelector('#waterfall')?.insertAdjacentHTML('beforeend', card('VALID-003'));
+    expect(content(parse()).movies.map(movie => movie.ref.externalId)).toEqual(['VALID-003']);
   });
 
   it.each(['javascript:alert(1)', 'https://user:password@www.javbus.com/page/2', 'https://other.example/page/2'])

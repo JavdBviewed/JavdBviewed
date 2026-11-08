@@ -65,6 +65,18 @@ describe('new-site content runtime', () => {
     expect(target.page.snapshot.movies[0].title?.value).toBe('New page title');
   });
 
+  it('withholds old detail metadata until the DOM agrees with a changed detail URL', async () => {
+    const detail = (code: string) => `<div class="container"><h3>${code} Title</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>${code}</span></p></div></div></div>`;
+    history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail('ABC-001');
+    const target = start();
+    history.pushState(null, '', '/XYZ-002'); await vi.advanceTimersByTimeAsync(600);
+    expect(target.page.snapshot).toEqual({ kind: 'unsupported', reason: 'missing-content' });
+    expect(target.page.bindings.movies).toHaveLength(0);
+    document.body.innerHTML = detail('XYZ-002'); await vi.advanceTimersByTimeAsync(0);
+    if (target.page.snapshot.kind !== 'detail') throw new Error('Expected new detail');
+    expect(target.page.snapshot.movies[0]).toMatchObject({ ref: { externalId: 'XYZ-002' }, code: { normalized: 'XYZ-002' }, title: { value: 'Title' } });
+  });
+
   it('recognizes content rendered after a supported route change', async () => {
     const target = start();
     document.body.innerHTML = '<div>Loading</div>';

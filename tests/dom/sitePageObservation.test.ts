@@ -35,6 +35,15 @@ describe('observed site page sessions', () => {
     expect(content(pages[1]).coverage).toBe('partial');
   });
 
+  it('withholds a card during a contradictory href change and restores it once source fields agree', async () => {
+    start();
+    document.querySelector('a.movie-box')?.setAttribute('href', '/XYZ-002'); await tick();
+    expect(pages[1]?.snapshot).toEqual({ kind: 'unsupported', reason: 'missing-content' });
+    const field = document.querySelector('.photo-info date'); if (field) field.textContent = 'XYZ-002';
+    document.querySelector('img')?.setAttribute('title', 'New title'); await tick();
+    expect(content(pages[2]).movies[0]).toMatchObject({ ref: { externalId: 'XYZ-002' }, code: { normalized: 'XYZ-002' }, title: { value: 'New title' } });
+  });
+
   it('updates an explicit field without treating unchanged markup as a new snapshot', async () => {
     start();
     document.querySelector('img')?.setAttribute('title', 'Changed title');
