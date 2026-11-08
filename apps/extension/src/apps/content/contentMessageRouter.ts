@@ -17,7 +17,6 @@ import { contentFilterManager } from '../../features/contentFilter';
 import { listEnhancementManager } from '../../features/listEnhancement';
 import { resolveCategoryFilterEnabled } from '../../features/list-hiding';
 import { actorEnhancementManager } from '../../features/actorEnhancement';
-import { embyEnhancementManager } from '../../features/embyEnhancement/content';
 import { magnetCommentQuickSearchManager } from '../../features/magnets';
 import { renderDetailLibraryStatus } from '../../features/embyLibrary/content/statusBadges';
 import type { EmbyLibraryState } from '../../features/embyLibrary/types';
@@ -125,12 +124,6 @@ export function installContentMessageRouter(): void {
                         contentFilterManager.updateKeywordRules(keywordRules);
                         log('Content filter reapplied after settings update');
                     }, 100);
-                }
-
-                try {
-                    embyEnhancementManager.refresh?.();
-                } catch (e) {
-                    log('Failed to refresh Emby enhancement after settings update:', e as any);
                 }
 
                 // 磁力区评论区选文快速搜索：live reapply（不刷新页面也要即时生效）。

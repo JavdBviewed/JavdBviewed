@@ -36,6 +36,7 @@ export function createSiteRegistry(registrations: readonly SiteRegistration[]) {
   }
 
   return {
+    resolve,
     parse(input: { url: string; document: Document; pageInstanceId: string }): SitePage {
       const match = resolve(input.url);
       if ('snapshot' in match) return match;

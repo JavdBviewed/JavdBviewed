@@ -762,12 +762,3 @@ class EmbyEnhancementManager {
 
 // 创建全局实例
 export const embyEnhancementManager = new EmbyEnhancementManager();
-
-// 监听设置变化
-chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
-    if (message.type === 'settings-updated' && message.settings?.emby) {
-        embyEnhancementManager.refresh().catch(error => {
-            console.error('Failed to refresh Emby enhancement:', error);
-        });
-    }
-});

@@ -302,7 +302,7 @@ describe('source architecture cleanup', () => {
     expect(legacyContentLines.length, `${legacyContentPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacyContentSource, `${legacyContentPath} should re-export from features/insights`).toMatch(/features\/insights/);
 
-    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(bootstrapSource, 'content bootstrap should use the insights feature directly').not.toMatch(/content\/insightsCollector/);
     expect(bootstrapSource, 'content bootstrap should import initInsightsCollector from features/insights').toMatch(/features\/insights/);
 
@@ -478,7 +478,7 @@ describe('source architecture cleanup', () => {
     expect(legacyContentLines.length, `${legacyContentPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacyContentSource).toMatch(/features\/drive115\/content/);
 
-    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     const magnetManager = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/magnets/ui/magnetSearchManager.ts'), 'utf8');
     expect(bootstrap).toMatch(/features\/drive115\/content/);
     expect(magnetManager).toMatch(/drive115\/content/);
@@ -564,8 +564,8 @@ describe('source architecture cleanup', () => {
     expect(source, `${entryPath} should re-export onExecute for the CRX loader`).toMatch(/export\s+\{\s*onExecute\s*\}/);
   });
 
-  it('keeps content bootstrap focused on initialization and delegates runtime listeners', () => {
-    const bootstrapPath = 'apps/extension/src/apps/content/bootstrap.ts';
+  it('keeps the JavDB runtime focused on initialization and delegates runtime listeners', () => {
+    const bootstrapPath = 'apps/extension/src/apps/content/javdbContent.ts';
     const source = fs.readFileSync(path.resolve(root, bootstrapPath), 'utf8');
     const nonEmptyLines = source
       .split(/\r?\n/)
@@ -1375,7 +1375,7 @@ describe('source architecture cleanup', () => {
       expect(source, `${relative} should re-export from features/previews`).toMatch(/features\/previews/);
     }
 
-    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     const detailEnhancer = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/videoDetail/enhancer.ts'), 'utf8');
     const listEnhancement = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/listEnhancement/listEnhancementManager.ts'), 'utf8');
     expect(contentBootstrap).toMatch(/features\/previews/);
@@ -1406,7 +1406,7 @@ describe('source architecture cleanup', () => {
     const featureSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/rankings/superRankingNav.ts'), 'utf8');
     expect(featureSource).not.toMatch(/from ['"].*content\//);
 
-    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     const listEnhancement = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/listEnhancement/listEnhancementManager.ts'), 'utf8');
     expect(contentBootstrap).toMatch(/features\/rankings/);
     expect(listEnhancement).toMatch(/['"]\.\.\/rankings['"]/);
@@ -1432,7 +1432,7 @@ describe('source architecture cleanup', () => {
     expect(nonEmptyLines.length, `${legacyPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacySource).toMatch(/features\/contentFilter/);
 
-    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     const keyboardShortcuts = fs.readFileSync(path.resolve(root, 'apps/extension/src/features/keyboardShortcuts/index.ts'), 'utf8');
     expect(contentBootstrap).toMatch(/features\/contentFilter/);
     expect(keyboardShortcuts).toMatch(/\.\.\/contentFilter/);
@@ -1452,7 +1452,7 @@ describe('source architecture cleanup', () => {
     expect(nonEmptyLines.length, `${legacyPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacySource).toMatch(/features\/keyboardShortcuts/);
 
-    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     const lifecycle = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/contentLifecycle.ts'), 'utf8');
     expect(bootstrap).toMatch(/features\/keyboardShortcuts/);
     expect(lifecycle).toMatch(/features\/keyboardShortcuts/);
@@ -1531,11 +1531,11 @@ describe('source architecture cleanup', () => {
     expect(featureSource).toMatch(/['"]\.\.\/previews['"]/);
     expect(featureSource).toMatch(/['"]\.\.\/rankings['"]/);
 
-    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(contentBootstrap).toMatch(/features\/listEnhancement/);
 
     const directConsumers = [
-      'apps/extension/src/apps/content/bootstrap.ts',
+      'apps/extension/src/apps/content/javdbContent.ts',
       'apps/extension/src/apps/content/contentMessageRouter.ts',
       'apps/extension/src/features/listEnhancement/listEnhancementManager.ts',
     ];
@@ -1600,7 +1600,7 @@ describe('source architecture cleanup', () => {
     }
 
     const directConsumers = [
-      'apps/extension/src/apps/content/bootstrap.ts',
+      'apps/extension/src/apps/content/javdbContent.ts',
       'apps/extension/src/apps/content/contentLifecycle.ts',
       'apps/extension/src/apps/content/consoleSettingsBridge.ts',
       'apps/extension/src/features/actorEnhancement/actorEnhancementManager.ts',
@@ -1642,7 +1642,7 @@ describe('source architecture cleanup', () => {
     expect(nonEmptyLines.length, `${legacyPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacySource).toMatch(/apps\/content\/orchestrator/);
 
-    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(bootstrapSource).toMatch(/\.\/orchestrator/);
     expect(bootstrapSource).not.toMatch(/content\/initOrchestrator/);
 
@@ -1701,7 +1701,7 @@ describe('source architecture cleanup', () => {
       expect(source, `${relative} should re-export from features/actorEnhancement`).toMatch(/features\/actorEnhancement/);
     }
 
-    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const contentBootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(contentBootstrap).toMatch(/features\/actorEnhancement/);
   });
 
@@ -2094,7 +2094,7 @@ describe('source architecture cleanup', () => {
     }
 
     const directConsumers = [
-      'apps/extension/src/apps/content/bootstrap.ts',
+      'apps/extension/src/apps/content/javdbContent.ts',
       'apps/extension/src/apps/content/contentLifecycle.ts',
       'apps/extension/src/apps/content/contentMessageRouter.ts',
       'apps/extension/src/features/listEnhancement/content/itemProcessor.ts',
@@ -2158,7 +2158,7 @@ describe('source architecture cleanup', () => {
     expect(source, 'page export feature should use privacy service directly').toMatch(/features\/privacy/);
     expect(source, 'page export feature should not depend on content privacy compatibility exports').not.toMatch(/content\/privacy|\.\/privacy/);
 
-    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(bootstrapSource, 'content bootstrap should use page export feature directly').not.toMatch(/content\/export/);
     expect(bootstrapSource, 'content bootstrap should reference page export feature').toMatch(/features\/pageExport/);
   });
@@ -2202,7 +2202,7 @@ describe('source architecture cleanup', () => {
     expect(nonEmptyLines.length, `${legacyPath} should stay a thin compatibility wrapper`).toBeLessThanOrEqual(8);
     expect(legacySource, `${legacyPath} should re-export from features/passwordHelper/content`).toMatch(/features\/passwordHelper\/content/);
 
-    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrapSource = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(bootstrapSource, 'content bootstrap should use passwordHelper feature directly').not.toMatch(/content\/passwordHelper/);
     expect(bootstrapSource, 'content bootstrap should reference features/passwordHelper/content').toMatch(/features\/passwordHelper\/content/);
   });
@@ -2222,7 +2222,7 @@ describe('source architecture cleanup', () => {
     expect(legacySource, `${legacyPath} should re-export from features/anchorOptimization/content`).toMatch(/features\/anchorOptimization\/content/);
 
     const directConsumers = [
-      'apps/extension/src/apps/content/bootstrap.ts',
+      'apps/extension/src/apps/content/javdbContent.ts',
     ];
 
     for (const relative of directConsumers) {
@@ -2247,9 +2247,7 @@ describe('source architecture cleanup', () => {
     expect(legacySource, `${legacyPath} should re-export from features/embyEnhancement/content`).toMatch(/features\/embyEnhancement\/content/);
 
     const directConsumers = [
-      'apps/extension/src/apps/content/bootstrap.ts',
-      'apps/extension/src/apps/content/contentLifecycle.ts',
-      'apps/extension/src/apps/content/contentMessageRouter.ts',
+      'apps/extension/src/apps/content/embyContent.ts',
     ];
 
     for (const relative of directConsumers) {
@@ -2260,7 +2258,7 @@ describe('source architecture cleanup', () => {
   });
 
   it('gates actor remarks via the unified resolver (F2: master default-on + own toggle)', () => {
-    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     // 回归保护：演员备注曾因裸「videoEnhancement.enabled && enableActorRemarks」双重门控而静默无效果；
     // F2 统一后必须走 gate resolver（主开关默认开 + 自身开关），且不得保留子字段裸直读。
     expect(bootstrap, 'actor remarks must be gated via the unified resolver')
@@ -2281,7 +2279,7 @@ describe('source architecture cleanup', () => {
       .toMatch(/magnetCommentQuickSearchManager\.reapplyFromSettings\(/);
 
     // 生效口径单一真源：首屏初始化与 live reapply 共用 isCommentQuickSearchActive，避免两处漂移
-    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/bootstrap.ts'), 'utf8');
+    const bootstrap = fs.readFileSync(path.resolve(root, 'apps/extension/src/apps/content/javdbContent.ts'), 'utf8');
     expect(bootstrap, 'bootstrap should gate magnet comment quick search via the shared activation resolver')
       .toMatch(/isCommentQuickSearchActive\(\{\s*enabled: settings\.userExperience\.enableMagnetCommentQuickSearch,\s*isVideoPage\s*\}\)/);
 

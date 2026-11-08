@@ -6,7 +6,6 @@
 import { STATE, log } from '../../features/contentState';
 import { cleanupVideoDetailObservers } from '../../features/videoDetail';
 import { keyboardShortcutsManager } from '../../features/keyboardShortcuts';
-import { embyEnhancementManager } from '../../features/embyEnhancement/content';
 import { performanceOptimizer } from '../../platform/tasks';
 import { contentFilterManager } from '../../features/contentFilter';
 import { magnetSearchManager, normalizeMagnetSortMode } from '../../features/magnets';
@@ -38,7 +37,6 @@ export function installContentLifecycleHandlers(cleanups: ContentLifecycleCleanu
             performanceOptimizer?.cleanup();
             contentFilterManager?.destroy();
             keyboardShortcutsManager?.destroy?.();
-            embyEnhancementManager?.destroy();
             magnetSearchManager?.destroy?.();
             actorEnhancementManager?.destroy?.();
             actorQuickActionsManager?.destroy?.();
