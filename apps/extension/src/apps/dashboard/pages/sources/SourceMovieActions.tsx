@@ -82,6 +82,9 @@ export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactEl
         variant={view.status === status ? 'primary' : 'secondary'} disabled={disabled || view.authority.kind === 'unavailable'} aria-pressed={view.status === status}
         onClick={() => void run({ type: 'SITE_MOVIE:SET_STATUS', ref: head.ref, status, expectedBindingRevision: view.bindingRevision,
           ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{STATUS_LABELS[status]}</Button>)}</div>
+      <Button size="sm" variant="secondary" className="mt-2" disabled={disabled || view.authority.kind === 'unavailable'} aria-label="拓展收藏" aria-pressed={view.isFavorite === true}
+        onClick={() => void run({ type: 'SITE_MOVIE:SET_FAVORITE', ref: head.ref, isFavorite: view.isFavorite !== true, expectedBindingRevision: view.bindingRevision,
+          ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{view.isFavorite ? '取消拓展收藏' : '收藏到拓展'}</Button>
       <SharedInfo view={view} />
       {view.authority.kind !== 'local' ? <Button size="sm" variant="secondary" disabled={disabled}
         onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>

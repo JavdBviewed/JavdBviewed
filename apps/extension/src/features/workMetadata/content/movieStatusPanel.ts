@@ -32,6 +32,7 @@ export function createMovieStatusController() {
     const description = document.createElement('p'); description.textContent = '正在读取…'; section.append(description);
     const sharedInfo = createSharedMovieInfo(document); section.append(sharedInfo.root);
     const actions = document.createElement('div'); actions.className = 'actions'; section.append(actions);
+    const favorite = document.createElement('button'); favorite.type = 'button'; favorite.textContent = '收藏到拓展'; favorite.dataset.favorite = ''; favorite.setAttribute('aria-label', '拓展收藏'); actions.append(favorite);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
     const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = '关联已有记录'; details.append(summary);
@@ -51,6 +52,7 @@ export function createMovieStatusController() {
       if (!value && refreshPending && valid()) { refreshPending = false; void load(); }
     }
     function render(view: SiteMovieView): void {
+      favorite.textContent = view.isFavorite ? '取消拓展收藏' : '收藏到拓展'; favorite.setAttribute('aria-pressed', String(view.isFavorite === true));
       current = view; retry.hidden = view.authority.kind !== 'legacy' && view.media?.state !== 'unavailable'; sharedInfo.render(view);
       for (const [value, label] of Object.entries(labels)) {
         const button = actions.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
@@ -95,6 +97,11 @@ export function createMovieStatusController() {
           ...(title && title.length <= 4096 ? { title } : {}) });
       }); actions.append(button);
     }
+    favorite.addEventListener('click', () => {
+      if (!current) return;
+      const title = mounted?.movie.title?.value;
+      void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}) });
+    });
     retry.addEventListener('click', () => { void load(); });
     unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, expectedBindingRevision: current.bindingRevision }); });
     search.addEventListener('submit', event => {

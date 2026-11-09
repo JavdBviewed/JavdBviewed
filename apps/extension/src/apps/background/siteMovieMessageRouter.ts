@@ -3,11 +3,12 @@
  * @description 根据真实发送页校验多站点本地状态操作
  * @module apps/background
  */
+import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
 import { createSiteMovieMediaReader } from '../../features/workMetadata/siteMovieMedia';
 import { STORAGE_KEYS } from '../../utils/config';
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
-import { viewedGet, viewedGetMany, viewedPatchStatus, viewedQuery } from '../../platform/storage/indexedDb';
+import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery } from '../../platform/storage/indexedDb';
 import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
@@ -20,7 +21,7 @@ const service = createLocalMovieService({
     return { embyIndex: stored[STORAGE_KEYS.EMBY_LIBRARY_STATE], drive115State: stored[STORAGE_KEYS.DRIVE115_LIBRARY_STATE],
       localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers };
   }),
-  readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
+  readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus, setLegacyFavorite: viewedPatchFavorite,
   searchLegacy: async query => (await viewedQuery({ search: query, includeVideoCode: true, offset: 0, limit: 20 })).items,
 });
 export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, ref: SiteMovieRef, settings: ContentRuntimeSettings, currentTabUrl?: string): boolean {
@@ -51,7 +52,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const includeShared = senderUrl.protocol === ownUrl.protocol && senderUrl.host === ownUrl.host
       || !('snapshot' in target) && target.adapter.classifyRoute(senderUrl)?.kind === 'detail';
     const result = await service.execute(request, { includeShared });
-    if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
+    if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。
       void chrome.tabs.query({}).then(tabs => {
         for (const tab of tabs) if (typeof tab.id === 'number' && tab.id !== sender.tab?.id) void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
@@ -60,13 +61,14 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     return { success: true, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const publicErrors = ['影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
+    const publicErrors = ['影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
     return { success: false, error: publicErrors.includes(message) ? message : '影片状态读取或保存失败，请重试' };
   }
 }
 export function registerSiteMovieMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
+    if (message.type === 'SITE_MOVIE:QUERY_FAVORITES') { void handleSiteMovieFavorites(message, sender).then(sendResponse); return true; }
     void handle(message, sender).then(sendResponse); return true;
   });
 }

@@ -28,10 +28,12 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
     for (const name of ['movieStates', 'sourceHeads', 'sourceObservations']) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
     for (const raw of backup.movieStates as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId']);
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt']);
       const request = parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref: row.ref, status: row.status, expectedBindingRevision: row.bindingRevision, ...(Object.hasOwn(row, 'title') ? { title: row.title } : {}) });
       if (request.type !== 'SITE_MOVIE:SET_STATUS' || row.key !== siteMovieKey(request.ref) || row.schemaVersion !== 1) invalid();
       integer(row.updatedAt); integer(row.bindingRevision);
+      if (Object.hasOwn(row, 'isFavorite') && typeof row.isFavorite !== 'boolean') invalid();
+      if (Object.hasOwn(row, 'favoritedAt')) integer(row.favoritedAt);
       if (Object.hasOwn(row, 'legacyRecordId')) {
         integer(row.bindingRevision, 1);
         parseSiteMovieRequest({ type: 'SITE_MOVIE:BIND', ref: row.ref, legacyRecordId: row.legacyRecordId, expectedBindingRevision: row.bindingRevision });

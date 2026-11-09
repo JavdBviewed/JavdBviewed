@@ -14,6 +14,7 @@ interface Dependencies {
   update(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord): Promise<SiteMovieRecord>;
   getLegacy(id: string): Promise<VideoRecord | undefined>;
   searchLegacy(query: string): Promise<VideoRecord[]>;
+  setLegacyFavorite(id: string, isFavorite: boolean): Promise<VideoRecord>;
   setLegacyStatus(id: string, status: VideoStatus): Promise<VideoRecord>;
 }
 export function createLocalMovieService(deps: Dependencies) {
@@ -42,12 +43,12 @@ export function createLocalMovieService(deps: Dependencies) {
     }
     return records.map(record => {
       const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt };
-      if (!record.legacyRecordId) return { ...base, status: record.status, authority: { kind: 'local' } };
+      if (!record.legacyRecordId) return { ...base, status: record.status, isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
       const old = known.get(record.legacyRecordId);
-      if (!old || old.deletedAt) return { ...base, status: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId } };
+      if (!old || old.deletedAt) return { ...base, status: null, isFavorite: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId } };
       const pinned = normalizeMediaStateOverrides(old.mediaStateOverrides);
       const fallback: SiteMovieMedia = { state: 'unavailable', ...(pinned ? { pinned } : {}) };
-      return { ...base, status: old.status, updatedAt: old.updatedAt,
+      return { ...base, status: old.status, isFavorite: old.isFavorite === true, updatedAt: old.updatedAt,
         authority: { kind: 'legacy', legacyRecordId: old.id, title: old.title },
         media: media.get(old.id) ?? fallback,
         ...(includeDetails ? { shared: sharedInfo(old) } : {}),
@@ -65,10 +66,12 @@ export function createLocalMovieService(deps: Dependencies) {
     const current = (await deps.read(request.ref)) ?? initial(request.ref);
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };
     assertBinding(current, request.expectedBindingRevision);
-    if (request.type === 'SITE_MOVIE:SET_STATUS' && current.legacyRecordId) {
+    if ((request.type === 'SITE_MOVIE:SET_STATUS' || request.type === 'SITE_MOVIE:SET_FAVORITE') && current.legacyRecordId) {
       const old = await deps.getLegacy(current.legacyRecordId);
       if (!old || old.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
-      const saved = await deps.setLegacyStatus(current.legacyRecordId, request.status);
+      const saved = request.type === 'SITE_MOVIE:SET_STATUS'
+        ? await deps.setLegacyStatus(current.legacyRecordId, request.status)
+        : await deps.setLegacyFavorite(current.legacyRecordId, request.isFavorite);
       return { movie: await view(current, saved, includeDetails) };
     }
     if (request.type === 'SITE_MOVIE:BIND') {
@@ -80,6 +83,12 @@ export function createLocalMovieService(deps: Dependencies) {
       assertBinding(next, request.expectedBindingRevision);
       if (request.type === 'SITE_MOVIE:SET_STATUS') {
         next.status = request.status;
+        if (request.title) next.title = request.title;
+      } else if (request.type === 'SITE_MOVIE:SET_FAVORITE') {
+        if (next.isFavorite !== request.isFavorite) {
+          next.isFavorite = request.isFavorite;
+          if (request.isFavorite) next.favoritedAt = Date.now();
+        }
         if (request.title) next.title = request.title;
       } else {
         if (next.bindingRevision >= Number.MAX_SAFE_INTEGER) throw new Error('关联版本超出范围');

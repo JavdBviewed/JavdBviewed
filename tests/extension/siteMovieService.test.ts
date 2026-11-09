@@ -24,6 +24,7 @@ beforeEach(() => {
     update: async (r, mutate) => { const next = mutate(structuredClone(rows.get(siteMovieKey(r)))); rows.set(siteMovieKey(r), structuredClone(next)); return next; },
     getLegacy: async id => structuredClone(legacy.get(id)),
     searchLegacy: async () => [...legacy.values()],
+    setLegacyFavorite: async (id, isFavorite) => { const r = legacy.get(id); if (!r || r.deletedAt) throw new Error('记录不可用'); const next = { ...r, isFavorite, updatedAt: 3 }; legacy.set(id, next); return next; },
     setLegacyStatus: async (id, status) => { const r = legacy.get(id); if (!r || r.deletedAt) throw new Error('记录不可用'); const next = { ...r, status, updatedAt: 3 }; legacy.set(id, next); return next; },
   });
 });
@@ -131,4 +132,37 @@ it('omits personal detail fields on a list-originated single status command', as
   await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
   const result = await service.execute(parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 1 }), { includeShared: false });
   expect(result.movie?.status).toBe('want'); expect(result.movie?.media?.state).toBe('ready'); expect(result.movie?.shared).toBeUndefined();
+});
+
+describe('local site movie favorites', () => {
+  it('saves an explicit favorite independently of watched status and without a source head', async () => {
+    await call('SET_FAVORITE', { isFavorite: true, expectedBindingRevision: 0, title: 'Saved title' });
+    expect((await call('GET')).movie).toMatchObject({ status: 'untracked', isFavorite: true, authority: { kind: 'local' } });
+    expect(rows.get(siteMovieKey(ref))).toMatchObject({ title: 'Saved title', isFavorite: true });
+    await call('SET_STATUS', { status: 'viewed', expectedBindingRevision: 0 });
+    await call('SET_FAVORITE', { isFavorite: false, expectedBindingRevision: 0 });
+    expect((await call('GET')).movie).toMatchObject({ status: 'viewed', isFavorite: false });
+    expect(legacy.get('old-key')?.isFavorite).toBeUndefined();
+  });
+  it('shares only an exact bound target and restores its own favorite after unlink', async () => {
+    await call('SET_FAVORITE', { isFavorite: true, expectedBindingRevision: 0 });
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    expect((await call('GET')).movie).toMatchObject({ isFavorite: false, authority: { kind: 'legacy' } });
+    await call('SET_FAVORITE', { isFavorite: true, expectedBindingRevision: 1 });
+    expect(legacy.get('old-key')).toMatchObject({ isFavorite: true, status: 'viewed', notes: 'keep' });
+    await call('SET_FAVORITE', { isFavorite: false, expectedBindingRevision: 1 });
+    await call('UNBIND', { expectedBindingRevision: 1 });
+    expect((await call('GET')).movie).toMatchObject({ isFavorite: true, authority: { kind: 'local' } });
+  });
+  it('rejects a stale favorite action and does not revive a deleted target', async () => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    await expect(call('SET_FAVORITE', { isFavorite: true, expectedBindingRevision: 0 })).rejects.toThrow('关联已变化');
+    legacy.get('old-key')!.deletedAt = 3;
+    await expect(call('SET_FAVORITE', { isFavorite: true, expectedBindingRevision: 1 })).rejects.toThrow();
+    expect((await call('GET')).movie).toMatchObject({ isFavorite: null });
+    expect(legacy.get('old-key')?.isFavorite).toBeUndefined();
+  });
+  it.each(['true', 1, null, undefined])('refuses a nonboolean favorite flag %s', isFavorite => {
+    expect(() => parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_FAVORITE', ref, expectedBindingRevision: 0, isFavorite })).toThrow();
+  });
 });

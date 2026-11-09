@@ -817,13 +817,24 @@ export async function viewedPut(record: VideoRecord): Promise<ViewedPutResult> {
 /** 只修改准确已有记录的人工状态；事务内读取最新正文，避免覆盖并发的笔记/标签。 */
 export async function viewedPatchStatus(id: string, status: VideoRecord['status']): Promise<VideoRecord> {
   if (!id || !['untracked', 'browsed', 'want', 'viewed'].includes(status)) throw new Error('影片状态无效');
+  return patchExistingViewedRecord(id, previous => ({ ...previous, status, updatedAt: Date.now() }));
+}
+
+/** 收藏与观看状态独立；在准确旧记录事务中更新，避免覆盖并发备注/媒体字段。 */
+export async function viewedPatchFavorite(id: string, isFavorite: boolean): Promise<VideoRecord> {
+  if (!id || typeof isFavorite !== 'boolean') throw new Error('收藏状态无效');
+  return patchExistingViewedRecord(id, previous => ({ ...previous, isFavorite,
+    ...(isFavorite && !previous.isFavorite ? { favoritedAt: Date.now() } : {}), updatedAt: Date.now() }));
+}
+
+async function patchExistingViewedRecord(id: string, change: (previous: VideoRecord) => VideoRecord): Promise<VideoRecord> {
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
   try {
     const store = tx.objectStore('viewedRecords');
     const previous = await store.get(id) as VideoRecord | undefined;
     if (!previous || previous.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
-    const next = normalizeViewedRecord({ ...previous, status, updatedAt: Date.now() });
+    const next = normalizeViewedRecord(change(previous));
     await store.put(next);
     await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), previous, next);
     await tx.done;

@@ -12,6 +12,8 @@ export interface SiteMovieRecord {
   status: VideoStatus;
   updatedAt: number;
   bindingRevision: number;
+  isFavorite?: boolean;
+  favoritedAt?: number;
   legacyRecordId?: string;
   title?: string;
 }
@@ -30,6 +32,7 @@ export interface SiteMovieSharedInfo {
 export interface SiteMovieView {
   ref: SiteMovieRef;
   status: VideoStatus | null;
+  isFavorite?: boolean | null;
   updatedAt: number;
   bindingRevision: number;
   media?: SiteMovieMedia;
@@ -41,6 +44,7 @@ type Base = { ref: SiteMovieRef };
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
+  | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
   | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
@@ -74,6 +78,7 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   validateRef(input.ref);
   const fields: Record<string, string[]> = {
     'SITE_MOVIE:GET': [], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
+    'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title'],
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
   };
@@ -82,6 +87,7 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
   if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');
   if (input.type === 'SITE_MOVIE:SET_STATUS' && !SITE_MOVIE_STATUSES.includes(input.status as VideoStatus)) throw new Error('影片状态无效');
+  if (input.type === 'SITE_MOVIE:SET_FAVORITE' && typeof input.isFavorite !== 'boolean') throw new Error('收藏状态无效');
   if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');
   if (input.type === 'SITE_MOVIE:SEARCH' && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
   if (input.type === 'SITE_MOVIE:BIND' && !text(input.legacyRecordId, 512)) throw new Error('关联记录无效');

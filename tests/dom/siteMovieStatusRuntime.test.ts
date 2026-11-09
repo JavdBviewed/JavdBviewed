@@ -11,6 +11,7 @@ vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() 
 const detail = (code = 'ABC-001') => `<div class="container"><h3>${code} Test movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>${code}</span></p></div></div></div>`;
 let dispose: (() => void) | undefined;
 let status = 'untracked';
+let favorite = false;
 let failSave = false;
 const panel = () => document.querySelector('[data-site-movie-status]')?.shadowRoot;
 const button = (value: string) => panel()?.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
@@ -25,12 +26,13 @@ function start() {
   dispose = startSiteContent(settings, target);
 }
 beforeEach(() => {
-  vi.useFakeTimers(); status = 'untracked'; failSave = false;
+  vi.useFakeTimers(); status = 'untracked'; favorite = false; failSave = false;
   history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
   vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
-    if (message.type === 'SITE_MOVIE:SET_STATUS' && failSave) { callback?.({ success: false, error: '保存失败，请重试' }); return; }
+    if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE'].includes(message.type) && failSave) { callback?.({ success: false, error: '保存失败，请重试' }); return; }
     if (message.type === 'SITE_MOVIE:SET_STATUS') status = message.status;
-    callback?.({ success: true, movie: { ref: message.ref, status, authority: { kind: 'local' }, bindingRevision: 0, updatedAt: 1 } });
+    if (message.type === 'SITE_MOVIE:SET_FAVORITE') favorite = message.isFavorite;
+    callback?.({ success: true, movie: { ref: message.ref, status, isFavorite: favorite, authority: { kind: 'local' }, bindingRevision: 0, updatedAt: 1 } });
   });
 });
 afterEach(() => { dispose?.(); dispose = undefined; vi.useRealTimers(); history.replaceState(null, '', '/'); });
@@ -127,4 +129,16 @@ it('re-reads media after an index change arriving during an older read', async (
   reply?.({ success: true, movie: movie(true) }); await tick();
   expect(reads).toBe(2); expect(panel()?.textContent).toContain('当前未命中媒体库'); expect(panel()?.textContent).not.toContain('已入库');
   dispose?.(); expect(chrome.storage.onChanged.removeListener).toHaveBeenCalledWith(changed);
+});
+
+it('favorites are independent, survive remount and retain their state on a failed save', async () => {
+  status = 'viewed'; start(); await tick();
+  panel()?.querySelector<HTMLButtonElement>('[data-favorite]')?.click(); await tick();
+  expect(panel()?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(button('viewed')?.getAttribute('aria-pressed')).toBe('true');
+  dispose?.(); document.body.innerHTML = detail(); start(); await tick();
+  expect(panel()?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
+  failSave = true; panel()?.querySelector<HTMLButtonElement>('[data-favorite]')?.click(); await tick();
+  expect(panel()?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(panel()?.textContent).toContain('保存失败');
 });

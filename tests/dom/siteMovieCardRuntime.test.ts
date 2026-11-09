@@ -7,10 +7,11 @@ import { getSettings } from '../../apps/extension/src/utils/storage';
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 const card = (code: string) => `<div class="item"><a class="movie-box" href="/${code}"><div class="photo-frame"><img src="https://example.invalid/cover.jpg"></div><div class="photo-info"><span>${code} Fixture</span><date>${code}</date><date>2026-01-01</date></div></a></div>`;
 const ref = (code: string) => ({ siteId: 'javbus', kind: 'movie', externalId: code });
-const view = (code: string, status = 'untracked') => ({ ref: ref(code), status, bindingRevision: 0, updatedAt: 1, authority: { kind: 'local' } });
+const view = (code: string, status = 'untracked') => ({ ref: ref(code), status, isFavorite: favorites.get(code) === true, bindingRevision: 0, updatedAt: 1, authority: { kind: 'local' } });
 let dispose: (() => void) | undefined;
 let settings: typeof DEFAULT_SETTINGS;
 let rows: Map<string, string>;
+let favorites: Map<string, boolean>;
 let listener: ((message: { type: string; settings?: typeof settings }) => void) | undefined;
 const hosts = () => [...document.querySelectorAll<HTMLElement>('[data-site-movie-card]')];
 const action = (index: number, status: string) => hosts()[index]?.shadowRoot?.querySelector<HTMLButtonElement>(`[data-status="${status}"]`);
@@ -22,7 +23,7 @@ function start() {
   dispose = startSiteContent(settings, target);
 }
 beforeEach(() => {
-  vi.useFakeTimers(); rows = new Map(); listener = undefined;
+  vi.useFakeTimers(); rows = new Map(); favorites = new Map(); listener = undefined;
   settings = structuredClone(DEFAULT_SETTINGS);
   settings.routes.javbus = { primary: location.origin, alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
@@ -32,6 +33,7 @@ beforeEach(() => {
   vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(fn => { listener = fn; });
   vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
     if (message.type === 'SITE_MOVIE:GET_MANY') callback?.({ success: true, movies: message.refs.map((r: { externalId: string }) => view(r.externalId, rows.get(r.externalId))) });
+    else if (message.type === 'SITE_MOVIE:SET_FAVORITE') { favorites.set(message.ref.externalId, message.isFavorite); callback?.({ success: true, movie: view(message.ref.externalId, rows.get(message.ref.externalId)) }); }
     else if (message.type === 'SITE_MOVIE:SET_STATUS') { rows.set(message.ref.externalId, message.status); callback?.({ success: true, movie: view(message.ref.externalId, message.status) }); }
   });
 });
@@ -126,4 +128,15 @@ it('shows positive shared media badges and never substitutes the hand-marked vie
   start(); await tick();
   expect(hosts()[0].shadowRoot?.textContent).toContain('已入库'); expect(hosts()[0].shadowRoot?.textContent).toContain('真实已看（手动）');
   expect(action(0, 'want')?.getAttribute('aria-pressed')).toBe('true'); expect(action(0, 'viewed')?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('favorites update duplicate cards without changing status or navigating the native link', async () => {
+  rows.set('ABC-001', 'viewed'); start(); await tick();
+  const favorite = () => hosts()[0]?.shadowRoot?.querySelector<HTMLButtonElement>('[data-favorite]');
+  favorite()?.click(); await tick();
+  expect(favorites.get('ABC-001')).toBe(true); expect(rows.get('ABC-001')).toBe('viewed');
+  expect(hosts()[2]?.shadowRoot?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(location.pathname).toBe('/');
+  const stale = favorite(); document.querySelector('a.movie-box')?.setAttribute('href', '/REUSE-004');
+  stale?.click(); await tick(); expect(favorites.get('ABC-001')).toBe(true); expect(favorites.has('REUSE-004')).toBe(false);
 });

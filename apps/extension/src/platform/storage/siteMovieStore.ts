@@ -27,3 +27,14 @@ export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: Site
     await tx.done.catch(() => {}); throw error;
   }
 }
+
+/** 收藏查询的有界原始行片；不依赖来源资料head是否采集成功。 */
+export async function scanSiteMovieRecords(after?: string): Promise<{ records: SiteMovieRecord[]; hasMore: boolean }> {
+  const tx = (await open()).transaction('movieStates', 'readonly');
+  try {
+    const records: SiteMovieRecord[] = [];
+    let cursor = await tx.store.openCursor(after ? IDBKeyRange.lowerBound(after, true) : undefined);
+    while (cursor && records.length < 500) { records.push(cursor.value); cursor = await cursor.continue(); }
+    await tx.done; return { records, hasMore: !!cursor };
+  } catch (error) { await tx.done.catch(() => {}); throw error; }
+}

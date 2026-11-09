@@ -32,7 +32,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     for (const mount of mounts.values()) {
       if (mount.state !== state) continue;
       const view = state.view;
-      mount.badge.textContent = view ? (view.status ? labels[view.status] : '关联不可用') : '正在读取…';
+      mount.badge.textContent = view ? (view.status ? labels[view.status] : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
       mount.media.hidden = !settings.showStatusBadge || !mount.media.textContent;
@@ -41,8 +41,9 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       mount.retry.hidden = !state.error;
       mount.retry.disabled = state.busy || state.reading;
       for (const button of mount.buttons) {
+        if (button.dataset.favorite !== undefined) button.textContent = view?.isFavorite ? '已收藏' : '收藏';
         button.disabled = state.busy || state.reading || !view || view.authority.kind === 'unavailable';
-        button.setAttribute('aria-pressed', String(button.dataset.status === view?.status));
+        button.setAttribute('aria-pressed', String(button.dataset.favorite !== undefined ? view?.isFavorite === true : button.dataset.status === view?.status));
       }
     }
   }
@@ -72,11 +73,11 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       }
     } finally { if (token === generation) running = false; }
   }
-  async function save(state: State, status: VideoStatus): Promise<void> {
+  async function save(state: State, change: { status: VideoStatus } | { isFavorite: boolean }): Promise<void> {
     if (state.busy || state.reading || !state.view || state.view.authority.kind === 'unavailable' || !current(generation)) return;
     const token = generation; state.busy = true; state.error = ''; render(state);
     try {
-      const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref: state.ref, status,
+      const result = await requestLocalMovie({ ...('status' in change ? { type: 'SITE_MOVIE:SET_STATUS' as const, status: change.status } : { type: 'SITE_MOVIE:SET_FAVORITE' as const, isFavorite: change.isFavorite }), ref: state.ref,
         expectedBindingRevision: state.view.bindingRevision, ...(state.movie.title?.value ? { title: state.movie.title.value } : {}) });
       if (!current(token)) return;
       if (!result.movie || siteMovieKey(result.movie.ref) !== siteMovieKey(state.ref)) throw new Error('影片状态保存结果无效，请重新读取');
@@ -107,7 +108,14 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       button.textContent = label; button.title = `标记为${label}`;
       button.addEventListener('click', () => {
         if (!host.isConnected || !root.contains(host) || (binding.link && (!root.contains(binding.link) || binding.link.href !== href))) return;
-        void save(state, value as VideoStatus);
+        void save(state, { status: value as VideoStatus });
+      }); actions.append(button); buttons.push(button);
+    }
+    if (settings.enableStatusQuickAction) {
+      const button = document.createElement('button'); button.type = 'button'; button.dataset.favorite = ''; button.setAttribute('aria-label', '拓展收藏');
+      button.addEventListener('click', () => {
+        if (!host.isConnected || !root.contains(host) || (binding.link && (!root.contains(binding.link) || binding.link.href !== href))) return;
+        void save(state, { isFavorite: state.view?.isFavorite !== true });
       }); actions.append(button); buttons.push(button);
     }
     const feedback = document.createElement('span'); feedback.className = 'feedback'; feedback.setAttribute('role', 'status');

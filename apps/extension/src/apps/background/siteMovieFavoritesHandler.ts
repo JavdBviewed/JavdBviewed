@@ -1,0 +1,13 @@
+/** @file siteMovieFavoritesHandler.ts @description 收藏汇总只允许Dashboard顶层查询 @module apps/background */
+import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
+import { parseSiteFavoriteQuery, type SiteFavoriteResponse } from '../../shared/protocols/siteMovieFavorites';
+import { querySiteMovieFavorites } from '../../features/workMetadata/siteMovieFavorites';
+import { scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
+import { viewedGetMany } from '../../platform/storage/indexedDb';
+export async function handleSiteMovieFavorites(message: unknown, sender: chrome.runtime.MessageSender): Promise<SiteFavoriteResponse> {
+  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的来源资料页查看收藏' };
+  try {
+    const page = await querySiteMovieFavorites(parseSiteFavoriteQuery(message), { scan: scanSiteMovieRecords, getLegacyMany: viewedGetMany });
+    return { success: true, page };
+  } catch { return { success: false, error: '收藏读取失败，请重试' }; }
+}

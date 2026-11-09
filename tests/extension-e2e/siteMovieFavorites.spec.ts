@@ -1,0 +1,98 @@
+/** @file siteMovieFavorites.spec.ts @description 新站收藏详情/卡片/无head查询/关联/备份的真实MV3验证 @module tests/extension-e2e */
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import path from 'node:path';
+import { rm, writeFile } from 'node:fs/promises';
+import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+const ref = { siteId: 'javbus', kind: 'movie', externalId: 'ABC-001' };
+const detail = '<html><body><div class="container"><h3>ABC-001 Synthetic title</h3><div class="movie"><div class="info"><p><span class="header">ID:</span><span>ABC-001</span></p></div></div></div></body></html>';
+const list = '<html><body><div id="waterfall"><div class="item"><a class="movie-box" href="/ABC-001"><div class="photo-frame"></div><div class="photo-info"><span>ABC-001 Synthetic title</span><date>ABC-001</date><date>2026-01-01</date></div></a></div></div></body></html>';
+const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
+async function routes(context: BrowserContext) {
+  await context.route(/^https?:\/\//, route => route.request().url().startsWith('https://www.javbus.com/')
+    ? route.fulfill({ contentType: 'text/html', body: new URL(route.request().url()).pathname === '/' ? list : detail }) : route.abort());
+}
+async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
+async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`); await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page; }
+const star = (page: Page) => page.locator('[data-site-movie-status] [data-favorite]');
+test('detail and card favorites survive restart and backup; state-only favorites are queryable and cancellable', async ({}, info) => {
+  const profile = info.outputPath('profile'); const restored = info.outputPath('restored-profile');
+  let context = await launchExtensionContext(options(profile), { headless: true });
+  try {
+    await routes(context); await suppressReleaseAnnouncementForTest(context);
+    let panel = await dashboard(context); const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
+    await expect(star(page)).toBeEnabled(); await page.locator('[data-site-movie-status] [data-status="viewed"]').click();
+    await star(page).click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-site-movie-status] [data-status="viewed"]')).toHaveAttribute('aria-pressed', 'true');
+    const cards = await context.newPage(); await cards.goto('https://www.javbus.com/');
+    await expect(cards.locator('[data-site-movie-card]')).toContainText('收藏');
+    await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveCount(0);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(async () => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, listEnhancement: { ...settings.listEnhancement, enabled: true, showStatusBadge: true, enableStatusQuickAction: true } } }); });
+    await cards.reload();
+    await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveAttribute('aria-pressed', 'true');
+    await cards.locator('[data-site-movie-card] [data-favorite]').click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'false');
+    await star(page).click(); await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveAttribute('aria-pressed', 'true');
+    const future = { siteId: 'future-site', kind: 'movie', externalId: 'STATE-ONLY' };
+    expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref: future, isFavorite: true, expectedBindingRevision: 0, title: 'No captured metadata' })).success).toBe(true);
+    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click();
+    await expect(panel.locator('[data-source-favorites]')).toContainText('No captured metadata'); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
+    await panel.screenshot({ path: info.outputPath('favorites-desktop.png'), fullPage: true });
+    const backup = await send(panel, { type: 'SOURCE_BACKUP:EXPORT' }); expect(backup.success).toBe(true);
+    expect(JSON.parse(backup.text).movieStates.every((row: any) => row.isFavorite === true)).toBe(true);
+    await writeFile(info.outputPath('favorites-backup.json'), backup.text);
+    await context.close(); context = await launchExtensionContext(options(profile), { headless: true }); await routes(context);
+    panel = await dashboard(context); await panel.getByRole('button', { name: '扩展收藏', exact: true }).click();
+    await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
+    await panel.getByRole('button', { name: '取消收藏 STATE-ONLY' }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(1);
+    expect(await send(panel, { type: 'SITE_MOVIE:GET', ref: future })).toMatchObject({ success: true, movie: { isFavorite: false, status: 'untracked' } });
+    await context.close(); context = await launchExtensionContext(options(restored), { headless: true }); await routes(context); await suppressReleaseAnnouncementForTest(context);
+    panel = await dashboard(context); expect((await send(panel, { type: 'SOURCE_BACKUP:IMPORT', text: backup.text })).success).toBe(true);
+    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
+    await panel.setViewportSize({ width: 390, height: 844 }); await panel.screenshot({ path: info.outputPath('favorites-mobile.png'), fullPage: true });
+    expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally { await context.close(); await Promise.all([rm(profile, { recursive: true, force: true }), rm(restored, { recursive: true, force: true })]); }
+});
+test('a bound favorite changes only the old record and failed writes or deleted targets cannot report success', async ({}, info) => {
+  const profile = info.outputPath('bound-profile'); const context = await launchExtensionContext(options(profile), { headless: true });
+  try {
+    await routes(context); await suppressReleaseAnnouncementForTest(context); const panel = await dashboard(context);
+    const record = { id: 'exact-old-id', videoCode: 'ABC-001', title: 'Legacy title', status: 'viewed', isFavorite: false, notes: 'Keep notes', tags: ['synthetic'], listIds: ['synthetic-list'], positionMs: 90, durationMs: 100, completed: true, mediaStateOverrides: { realWatched: false }, createdAt: 1, updatedAt: 2 };
+    expect((await send(panel, { type: 'DB:VIEWED_PUT', payload: { record } })).success).toBe(true);
+    await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: true, expectedBindingRevision: 0 });
+    await send(panel, { type: 'SITE_MOVIE:BIND', ref, legacyRecordId: record.id, expectedBindingRevision: 0 });
+    const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001'); await expect(star(page)).toHaveAttribute('aria-pressed', 'false');
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      Object.assign(globalThis, { restoreFavoriteWrite: () => { IDBObjectStore.prototype.put = put; } });
+      IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) { if (this.name === 'viewedRecords') throw new DOMException('Synthetic failure', 'QuotaExceededError'); return put.apply(this, args); };
+    });
+    await star(page).click(); await expect(page.locator('[data-site-movie-status]')).toContainText('读取或保存失败'); await expect(star(page)).toHaveAttribute('aria-pressed', 'false');
+    await worker.evaluate(() => { (globalThis as unknown as { restoreFavoriteWrite(): void }).restoreFavoriteWrite(); });
+    await star(page).click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
+    const saved = (await send(panel, { type: 'DB:VIEWED_GET', payload: { id: record.id } })).record;
+    expect(saved).toMatchObject({ ...record, isFavorite: true, updatedAt: expect.any(Number), favoriteIndexed: 1 });
+    expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: false, expectedBindingRevision: 0 })).success).toBe(false);
+    await star(page).click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: '解除关联', exact: true }).click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
+    await send(panel, { type: 'SITE_MOVIE:BIND', ref, legacyRecordId: record.id, expectedBindingRevision: 2 });
+    await send(panel, { type: 'DB:VIEWED_DELETE', payload: { id: record.id } }); await page.reload(); await expect(star(page)).toBeDisabled();
+    expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: true, expectedBindingRevision: 3 })).success).toBe(false);
+  } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
+});
+test('real stored nonfavorites do not hide a later favorite behind an empty scan window', async ({}, info) => {
+  const profile = info.outputPath('scan-profile'); const context = await launchExtensionContext(options(profile), { headless: true });
+  try {
+    await routes(context); await suppressReleaseAnnouncementForTest(context); const panel = await dashboard(context);
+    await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: false, expectedBindingRevision: 0 });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('javdb_multisite_v1', 2); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      const tx = db.transaction('movieStates', 'readwrite'); tx.objectStore('movieStates').clear();
+      for (let i = 0; i < 501; i++) { const ref = { siteId: 'future-site', kind: 'movie', externalId: String(i).padStart(4, '0') }; tx.objectStore('movieStates').put({ key: JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]), schemaVersion: 1, ref, status: 'untracked', updatedAt: 1, bindingRevision: 0, isFavorite: i === 500 }); }
+      await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); db.close();
+    });
+    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(panel.locator('[data-source-favorites]')).toContainText('这一页没有收藏');
+    await panel.locator('[data-source-favorites]').getByRole('button', { name: '下一页' }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(1); await expect(panel.locator('[data-source-favorites] article')).toContainText('0500');
+  } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
+});
