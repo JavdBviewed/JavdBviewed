@@ -19,12 +19,10 @@
  */
 import { STORAGE_KEYS } from '../../utils/config';
 import { STATE } from '../contentState';
-import { findConfiguredLibraryMatches } from '../embyLibrary/domain/configuredMatches';
-import { computeWatchState } from '../embyLibrary/domain/watchState';
-import type { EmbyLibraryIndex } from '../embyLibrary/types';
+import { computeEmbyHidingHit, hasDrive115Hit } from '../media/mediaStateModel';
+export { computeEmbyHidingHit, hasDrive115Hit } from '../media/mediaStateModel';
 import {
   loadDrive115LibraryState,
-  lookupByCode,
   type Drive115LibraryIndexState,
 } from '../drive115/mediaLibrary';
 import {
@@ -33,26 +31,6 @@ import {
   recomputeListHiding,
   setHidingSource,
 } from './listHiding';
-
-/** Emby/JF 同步命中判定（纯函数）：索引条目 ∩ 已配置启用服务器（口径与徽章共用）。 */
-export function computeEmbyHidingHit(
-  index: EmbyLibraryIndex | null | undefined,
-  videoCode: string,
-  servers: unknown,
-): { inLibrary: boolean; realWatched: boolean } {
-  const matches = findConfiguredLibraryMatches(index, videoCode, servers);
-  if (matches.length === 0) return { inLibrary: false, realWatched: false };
-  const realWatched = matches.some((entry) => computeWatchState(entry.userData) === 'watched');
-  return { inLibrary: true, realWatched };
-}
-
-/** 115 网盘索引命中（纯函数）：code 为空（未识别番号）的条目不参与命中（lookupByCode 内置）。 */
-export function hasDrive115Hit(
-  state: Drive115LibraryIndexState | null | undefined,
-  videoCode: string,
-): boolean {
-  return lookupByCode(state, videoCode).length > 0;
-}
 
 /** 当前页是否豁免资料库来源标记（搜索页 / 状态聚合页；jsdom 无 location 时按豁免处理）。 */
 function isMediaLibraryHidingExempt(): boolean {

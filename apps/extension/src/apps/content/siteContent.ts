@@ -7,6 +7,7 @@ import type { ExtensionSettings } from '../../types';
 import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
+import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
 
@@ -29,6 +30,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     window.addEventListener('focus', refreshStatuses);
     window.addEventListener('beforeunload', dispose, { once: true });
     chrome.runtime.onMessage.addListener(onMessage);
+    chrome.storage.onChanged.addListener(onStorageChanged);
     try { refresh(); } catch (error) { dispose(); throw error; }
     return dispose;
 
@@ -65,7 +67,14 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         }
     }
 
-    function refreshStatuses(): void { movieStatus.refresh(); movieCards.refresh(); }
+    function refreshStatuses(): void {
+        if (options.stateControls !== false) { movieStatus.refresh(); movieCards.refresh(); }
+    }
+    function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string): void {
+        if (disposed || areaName !== 'local') return;
+        if ([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, 'settings']
+            .some(key => Object.hasOwn(changes, key))) refreshStatuses();
+    }
 
     function onMessage(message: { type?: string; settings?: Partial<ExtensionSettings> }): void {
         if (disposed) return;
@@ -103,6 +112,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         sourceMovies.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
+        chrome.storage.onChanged.removeListener(onStorageChanged);
         navigationObserver.disconnect();
         session.dispose();
     }

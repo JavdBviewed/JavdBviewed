@@ -117,3 +117,13 @@ describe('site movie cards', () => {
     dispose?.(); await tick(); expect(hosts()).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('shows positive shared media badges and never substitutes the hand-marked viewed state', async () => {
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (message.type !== 'SITE_MOVIE:GET_MANY') return;
+    callback?.({ success: true, movies: message.refs.map((r: { externalId: string }) => ({ ...view(r.externalId, 'want'), authority: { kind: 'legacy', legacyRecordId: 'old' }, media: { state: 'ready', inLibrary: true, realWatched: true, pinned: { realWatched: true } } })) });
+  });
+  start(); await tick();
+  expect(hosts()[0].shadowRoot?.textContent).toContain('已入库'); expect(hosts()[0].shadowRoot?.textContent).toContain('真实已看（手动）');
+  expect(action(0, 'want')?.getAttribute('aria-pressed')).toBe('true'); expect(action(0, 'viewed')?.getAttribute('aria-pressed')).toBe('false');
+});

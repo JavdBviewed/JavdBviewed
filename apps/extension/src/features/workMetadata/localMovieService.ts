@@ -3,9 +3,11 @@
  * @description 来源本地状态与用户明确关联的旧记录服务
  * @module features/workMetadata
  */
-import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView } from '../../shared/protocols/siteMovie';
+import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia, type SiteMovieSharedInfo } from '../../shared/protocols/siteMovie';
+import { normalizeMediaStateOverrides } from '../media';
 import type { VideoRecord, VideoStatus } from '../../types';
 interface Dependencies {
+  readMedia(records: VideoRecord[]): Promise<Map<string, SiteMovieMedia>>;
   readMany(refs: SiteMovieRef[]): Promise<(SiteMovieRecord | undefined)[]>;
   getLegacyMany(ids: string[]): Promise<(VideoRecord | undefined)[]>;
   read(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined>;
@@ -21,26 +23,53 @@ export function createLocalMovieService(deps: Dependencies) {
   function assertBinding(record: SiteMovieRecord, revision: number): void {
     if (record.bindingRevision !== revision) throw new Error('关联已变化，请重新读取后操作');
   }
-  async function view(record: SiteMovieRecord, known?: Map<string, VideoRecord | undefined>): Promise<SiteMovieView> {
-    if (!record.legacyRecordId) return { ref: record.ref, status: record.status, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt, authority: { kind: 'local' } };
-    const old = known ? known.get(record.legacyRecordId) : await deps.getLegacy(record.legacyRecordId);
-    return { ref: record.ref, status: old && !old.deletedAt ? old.status : null, updatedAt: old?.updatedAt ?? record.updatedAt, bindingRevision: record.bindingRevision,
-      authority: { kind: old && !old.deletedAt ? 'legacy' : 'unavailable', legacyRecordId: record.legacyRecordId, title: old?.title } };
+  function sharedInfo(record: VideoRecord): SiteMovieSharedInfo {
+    const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [];
+    return { isFavorite: record.isFavorite === true, tags: strings(record.tags), userTags: strings(record.userTags),
+      ...(typeof record.notes === 'string' && record.notes ? { notes: record.notes } : {}),
+      ...(typeof record.userNotes === 'string' && record.userNotes ? { userNotes: record.userNotes } : {}),
+      ...(typeof record.userRating === 'number' && Number.isFinite(record.userRating) ? { userRating: record.userRating } : {}),
+    };
   }
-  async function executeOne(request: SiteMovieSingleRequest): Promise<SiteMovieResult> {
+  async function views(records: SiteMovieRecord[], includeDetails: boolean, saved?: VideoRecord): Promise<SiteMovieView[]> {
+    const ids = [...new Set(records.flatMap(record => record.legacyRecordId ? [record.legacyRecordId] : []))];
+    const existing = saved ? [saved] : ids.length ? await deps.getLegacyMany(ids) : [];
+    const known = new Map(existing.filter((record): record is VideoRecord => !!record).map(record => [record.id, record]));
+    const active = [...known.values()].filter(record => !record.deletedAt);
+    let media = new Map<string, SiteMovieMedia>();
+    if (active.length) {
+      try { media = await deps.readMedia(active); } catch { /* 附加读取失败不能否定已经成功的状态保存。 */ }
+    }
+    return records.map(record => {
+      const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt };
+      if (!record.legacyRecordId) return { ...base, status: record.status, authority: { kind: 'local' } };
+      const old = known.get(record.legacyRecordId);
+      if (!old || old.deletedAt) return { ...base, status: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId } };
+      const pinned = normalizeMediaStateOverrides(old.mediaStateOverrides);
+      const fallback: SiteMovieMedia = { state: 'unavailable', ...(pinned ? { pinned } : {}) };
+      return { ...base, status: old.status, updatedAt: old.updatedAt,
+        authority: { kind: 'legacy', legacyRecordId: old.id, title: old.title },
+        media: media.get(old.id) ?? fallback,
+        ...(includeDetails ? { shared: sharedInfo(old) } : {}),
+      };
+    });
+  }
+  async function view(record: SiteMovieRecord, saved?: VideoRecord, includeDetails = true): Promise<SiteMovieView> {
+    return (await views([record], includeDetails, saved))[0];
+  }
+  async function executeOne(request: SiteMovieSingleRequest, includeDetails: boolean): Promise<SiteMovieResult> {
     if (request.type === 'SITE_MOVIE:SEARCH') {
       const matches = await deps.searchLegacy(request.query);
       return { candidates: matches.filter(x => !x.deletedAt).slice(0, 20).map(x => ({ id: x.id, title: x.title, status: x.status, ...(x.videoCode ? { videoCode: x.videoCode } : {}) })) };
     }
     const current = (await deps.read(request.ref)) ?? initial(request.ref);
-    if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current) };
+    if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };
     assertBinding(current, request.expectedBindingRevision);
     if (request.type === 'SITE_MOVIE:SET_STATUS' && current.legacyRecordId) {
       const old = await deps.getLegacy(current.legacyRecordId);
       if (!old || old.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
       const saved = await deps.setLegacyStatus(current.legacyRecordId, request.status);
-      return { movie: { ref: request.ref, status: saved.status, updatedAt: saved.updatedAt, bindingRevision: current.bindingRevision,
-        authority: { kind: 'legacy', legacyRecordId: saved.id, title: saved.title } } };
+      return { movie: await view(current, saved, includeDetails) };
     }
     if (request.type === 'SITE_MOVIE:BIND') {
       const old = await deps.getLegacy(request.legacyRecordId);
@@ -60,23 +89,20 @@ export function createLocalMovieService(deps: Dependencies) {
       }
       next.updatedAt = Date.now(); return next;
     });
-    return { movie: await view(saved) };
+    return { movie: await view(saved, undefined, includeDetails) };
   }
   async function readMany(refs: SiteMovieRef[]): Promise<SiteMovieResult> {
     const records = (await deps.readMany(refs)).map((record, i) => record ?? initial(refs[i]));
-    const ids = [...new Set(records.flatMap(record => record.legacyRecordId ? [record.legacyRecordId] : []))];
-    const legacy = ids.length ? await deps.getLegacyMany(ids) : [];
-    const known = new Map(ids.map((id, i) => [id, legacy[i]]));
-    return { movies: await Promise.all(records.map(record => view(record, known))) };
+    return { movies: await views(records, false) };
   }
   return {
-    execute(request: SiteMovieRequest): Promise<SiteMovieResult> {
+    execute(request: SiteMovieRequest, options: { includeShared?: boolean } = {}): Promise<SiteMovieResult> {
       const refs = request.type === 'SITE_MOVIE:GET_MANY'
         ? [...new Map(request.refs.map(ref => [siteMovieKey(ref), ref])).values()] : [request.ref];
       const keys = refs.map(siteMovieKey);
       // 批读与同一来源的已有/后续写入顺序一致；两个数据库不宣称跨库原子快照。
       const work = Promise.all(keys.map(key => pending.get(key)?.catch(() => {})))
-        .then(() => request.type === 'SITE_MOVIE:GET_MANY' ? readMany(refs) : executeOne(request));
+        .then(() => request.type === 'SITE_MOVIE:GET_MANY' ? readMany(refs) : executeOne(request, options.includeShared !== false));
       for (const key of keys) pending.set(key, work);
       void work.finally(() => { for (const key of keys) if (pending.get(key) === work) pending.delete(key); }).catch(() => {});
       return work;

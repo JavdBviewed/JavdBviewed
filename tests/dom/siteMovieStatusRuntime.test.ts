@@ -85,3 +85,46 @@ describe('JavBus local status flow', () => {
     expect(panel()).toBeUndefined(); expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('renders shared info as text and clears it when the source becomes independent', async () => {
+  let bound = true;
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (!message.type.startsWith('SITE_MOVIE:')) { callback?.({ success: true, heads: [] }); return; }
+    if (message.type === 'SITE_MOVIE:UNBIND') bound = false;
+    callback?.({ success: true, movie: { ref: message.ref, status: 'want', bindingRevision: bound ? 1 : 2, updatedAt: 1,
+      authority: bound ? { kind: 'legacy', legacyRecordId: 'old', title: 'Existing' } : { kind: 'local' },
+      ...(bound ? { shared: { isFavorite: true, tags: ['tag'], userTags: ['mine'], notes: '<img src=x onerror=alert(1)>', userRating: 4 }, media: { state: 'ready', inLibrary: true, realWatched: false, pinned: { realWatched: false } } } : {}) } });
+  });
+  start(); await tick();
+  expect(panel()?.textContent).toContain('已收藏'); expect(panel()?.textContent).toContain('mine');
+  expect(panel()?.textContent).toContain('<img src=x onerror=alert(1)>'); expect(panel()?.querySelector('img')).toBeNull();
+  expect(panel()?.textContent).toContain('已入库'); expect(panel()?.textContent).toContain('真实已看标记已手动关闭');
+  [...panel()!.querySelectorAll('button')].find(el => el.textContent === '解除关联')?.click(); await tick();
+  expect(panel()?.textContent).not.toContain('mine'); expect(panel()?.textContent).not.toContain('已入库');
+});
+it('shows unavailable media separately and still allows successful status operations', async () => {
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (!message.type.startsWith('SITE_MOVIE:')) { callback?.({ success: true, heads: [] }); return; }
+    callback?.({ success: true, movie: { ref: message.ref, status: message.status ?? 'want', bindingRevision: 1, updatedAt: 1,
+      authority: { kind: 'legacy', legacyRecordId: 'old' }, shared: { isFavorite: false, tags: [], userTags: [] }, media: { state: 'unavailable' } } });
+  });
+  start(); await tick(); expect(panel()?.textContent).toContain('媒体状态暂时无法读取');
+  button('viewed')?.click(); await tick(); expect(panel()?.textContent).toContain('已保存');
+  expect(button('viewed')?.getAttribute('aria-pressed')).toBe('true');
+  expect(panel()?.textContent).not.toContain('当前未命中媒体库');
+});
+it('re-reads media after an index change arriving during an older read', async () => {
+  let changed: ((changes: Record<string, chrome.storage.StorageChange>, area: string) => void) | undefined;
+  vi.mocked(chrome.storage.onChanged.addListener).mockImplementation(fn => { changed = fn; });
+  let reply: ((value: unknown) => void) | undefined;
+  let reads = 0;
+  const movie = (inLibrary: boolean) => ({ status: 'want', authority: { kind: 'legacy', legacyRecordId: 'old' }, bindingRevision: 1, updatedAt: 1, media: { state: 'ready', inLibrary, realWatched: false } });
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (message.type !== 'SITE_MOVIE:GET') { callback?.({ success: true, heads: [] }); return; }
+    if (reads++ === 0) reply = callback; else callback?.({ success: true, movie: movie(false) });
+  });
+  start(); changed?.({ local_media_library_state: { newValue: { version: 1, updatedAt: 2, entries: [] } } }, 'local');
+  reply?.({ success: true, movie: movie(true) }); await tick();
+  expect(reads).toBe(2); expect(panel()?.textContent).toContain('当前未命中媒体库'); expect(panel()?.textContent).not.toContain('已入库');
+  dispose?.(); expect(chrome.storage.onChanged.removeListener).toHaveBeenCalledWith(changed);
+});

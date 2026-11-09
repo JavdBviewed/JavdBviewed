@@ -59,7 +59,7 @@ test('explicit association shares the existing record without overwriting notes 
     const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
     await expect(status(page, 'untracked')).toHaveAttribute('aria-pressed', 'true');
     await status(page, 'want').click(); await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('[data-site-movie-status] summary').click();
+    await page.getByText('关联已有记录', { exact: true }).click();
     await page.getByRole('button', { name: '查找', exact: true }).click();
     await expect(page.getByRole('button', { name: '关联这条记录' })).toBeVisible();
     await page.getByRole('button', { name: '关联这条记录' }).click();
@@ -141,5 +141,50 @@ test('list and favorites cards share detail status across tabs, appended cards a
     await list.reload(); await expect(action(list, 0, 'browsed')).toHaveAttribute('aria-pressed', 'true');
     await list.screenshot({ path: info.outputPath('list-status.png'), fullPage: true });
     await favorites.screenshot({ path: info.outputPath('collection-status.png'), fullPage: true });
+  } finally { await context.close(); }
+});
+
+test('shared details and media stay tied to an explicit record across changes, errors and unlink', async ({}, info) => {
+  const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
+  try {
+    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    const id = await readExtensionId(context); const popup = await context.newPage(); await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
+    const old = { id: 'fixture-old', title: 'Existing ABC-001', videoCode: 'ABC-001', status: 'want', notes: 'Fixture note', userTags: ['Keep tag'], isFavorite: true, createdAt: 1, updatedAt: 2 };
+    expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({ local_media_library_state: { version: 1, updatedAt: 1, entries: [{ serverType: 'local', serverName: 'Fixture', relativePath: 'ABC-001.mp4', fileName: 'ABC-001.mp4', code: 'ABC-001', size: 1, mtime: 1, updatedAt: 1, producerId: 'fixture-device', sourceId: 'fixture-source', key: JSON.stringify(['fixture-device', 'fixture-source', 'ABC-001.mp4']) }] } });
+    });
+    const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
+    const panel = page.locator('[data-site-movie-status]');
+    await expect(panel).not.toContainText('Fixture note');
+    expect((await message(popup, { type: 'SITE_MOVIE:BIND', ref, legacyRecordId: 'fixture-old', expectedBindingRevision: 0 })).success).toBe(true);
+    await expect(panel).toContainText('已入库'); await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
+    await panel.getByText('已有记录资料', { exact: true }).click();
+    await expect(panel).toContainText('Fixture note'); await expect(panel).toContainText('Keep tag'); await expect(panel).toContainText('已收藏');
+    await worker.evaluate(async () => { await chrome.storage.local.set({ local_media_library_state: { version: 1, updatedAt: 2, entries: [] } }); });
+    await expect(panel).toContainText('当前未命中媒体库'); await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
+    const pinned = { ...old, notes: 'Updated fixture note', mediaStateOverrides: { inLibrary: false, realWatched: true } };
+    expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record: pinned } })).success).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(panel).toContainText('Updated fixture note'); await expect(panel).toContainText('真实已看（手动）'); await expect(panel).toContainText('入库标记已手动关闭');
+    await worker.evaluate(() => {
+      const original = chrome.storage.local.get;
+      Object.assign(globalThis, { restoreMediaRead: () => { chrome.storage.local.get = original; } });
+      chrome.storage.local.get = function (...args: Parameters<typeof chrome.storage.local.get>) {
+        if (Array.isArray(args[0]) && args[0].includes('local_media_library_state')) return Promise.reject(new Error('synthetic media read failure'));
+        return original.apply(chrome.storage.local, args);
+      } as typeof chrome.storage.local.get;
+    });
+    await panel.getByRole('button', { name: '重新读取', exact: true }).click(); await expect(panel).toContainText('媒体状态暂时无法读取');
+    await status(page, 'viewed').click(); await expect(panel).toContainText('已保存'); await expect(status(page, 'viewed')).toHaveAttribute('aria-pressed', 'true');
+    expect((await message(popup, { type: 'DB:VIEWED_GET', payload: { id: 'fixture-old' } })).record).toMatchObject({ status: 'viewed', notes: 'Updated fixture note', userTags: ['Keep tag'] });
+    await worker.evaluate(() => { (globalThis as typeof globalThis & { restoreMediaRead: () => void }).restoreMediaRead(); });
+    await panel.getByRole('button', { name: '重新读取', exact: true }).click(); await expect(panel).not.toContainText('媒体状态暂时无法读取');
+    await page.screenshot({ path: info.outputPath('shared-record-media.png'), fullPage: true });
+    await panel.getByRole('button', { name: '解除关联', exact: true }).click();
+    await expect(panel).not.toContainText('Updated fixture note'); await expect(panel).not.toContainText('真实已看');
+    await expect(status(page, 'untracked')).toHaveAttribute('aria-pressed', 'true');
+    expect((await message(popup, { type: 'DB:VIEWED_GET', payload: { id: 'fixture-old' } })).record).toMatchObject({ status: 'viewed', notes: 'Updated fixture note' });
   } finally { await context.close(); }
 });

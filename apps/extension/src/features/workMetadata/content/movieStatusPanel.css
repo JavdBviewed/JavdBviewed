@@ -15,3 +15,10 @@ form { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 input { flex: 1; min-width: 130px; }
 .candidate { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #8999ae55; }
 .candidate span { overflow-wrap: anywhere; }
+
+.shared-info { margin: 8px 0; padding: 8px 0; border-top: 1px solid #8999ae55; border-bottom: 1px solid #8999ae55; }
+.shared-info dl { margin: 8px 0; }
+.shared-info dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; margin: 4px 0; }
+.shared-info dt { opacity: .8; }
+.shared-info dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+[hidden] { display: none !important; }

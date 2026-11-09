@@ -3,6 +3,7 @@
  * @description 列表卡片共用本地影片状态，按页面身份释放和批量读取
  * @module features/workMetadata/content
  */
+import { mediaBadges } from './sharedMovieInfo';
 import type { ExtensionSettings, VideoStatus } from '../../../types';
 import type { MovieBinding, MovieSnapshot, SitePage } from '../../siteSupport';
 import { SITE_MOVIE_BATCH_SIZE, siteMovieKey, type SiteMovieRef, type SiteMovieView } from '../../../shared/protocols/siteMovie';
@@ -10,7 +11,7 @@ import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieStatusCards.css?inline';
 const labels: Record<VideoStatus, string> = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' };
 interface State { ref: SiteMovieRef; movie: MovieSnapshot; view?: SiteMovieView; busy: boolean; reading: boolean; error: string }
-interface Mount { host: HTMLElement; state: State; badge: HTMLElement; feedback: HTMLElement; buttons: HTMLButtonElement[]; retry: HTMLButtonElement; restorePosition: () => void }
+interface Mount { host: HTMLElement; state: State; badge: HTMLElement; media: HTMLElement; feedback: HTMLElement; buttons: HTMLButtonElement[]; retry: HTMLButtonElement; restorePosition: () => void }
 type Settings = ExtensionSettings['listEnhancement'];
 export function createMovieCardStatusController(initialSettings: Settings) {
   let settings = initialSettings;
@@ -33,6 +34,8 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       const view = state.view;
       mount.badge.textContent = view ? (view.status ? labels[view.status] : '关联不可用') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
+      mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
+      mount.media.hidden = !settings.showStatusBadge || !mount.media.textContent;
       mount.badge.title = view?.authority.kind === 'legacy' ? '共用已关联记录的状态' : '拓展本机状态';
       mount.feedback.textContent = state.error || (view?.authority.kind === 'unavailable' ? '请在详情页处理失效关联' : '');
       mount.retry.hidden = !state.error;
@@ -96,6 +99,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     const style = document.createElement('style'); style.textContent = styles;
     const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态');
     const badge = document.createElement('span'); badge.className = 'badge'; badge.hidden = !settings.showStatusBadge;
+    const media = document.createElement('span'); media.className = 'badge media-badge'; media.hidden = true;
     const actions = document.createElement('div'); actions.className = 'actions';
     const buttons: HTMLButtonElement[] = [];
     if (settings.enableStatusQuickAction) for (const [value, label] of Object.entries(labels)) {
@@ -109,7 +113,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     const feedback = document.createElement('span'); feedback.className = 'feedback'; feedback.setAttribute('role', 'status');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
     retry.addEventListener('click', () => { dirty.add(siteMovieKey(state.ref)); schedule(); });
-    section.append(badge, actions, feedback, retry); shadow.append(style, section);
+    section.append(badge, media, actions, feedback, retry); shadow.append(style, section);
     // 独立于原站链接，浮在卡片内，不改变瀑布流计算出的卡片高度。
     let restorePosition = () => {};
     if (root instanceof HTMLElement && (!getComputedStyle(root).position || getComputedStyle(root).position === 'static')) {
@@ -117,7 +121,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       restorePosition = () => { if (root.style.position === 'relative') root.style.position = original; };
     }
     host.addEventListener('click', event => { event.stopPropagation(); });
-    root.append(host); mounts.set(root, { host, state, badge, buttons, feedback, retry, restorePosition }); render(state);
+    root.append(host); mounts.set(root, { host, state, badge, media, buttons, feedback, retry, restorePosition }); render(state);
   }
   function update(page: SitePage): void {
     if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }

@@ -15,11 +15,25 @@ export interface SiteMovieRecord {
   legacyRecordId?: string;
   title?: string;
 }
+export type SiteMovieMedia = ({ state: 'ready'; inLibrary: boolean; realWatched: boolean } | { state: 'unavailable' }) & {
+  pinned?: { inLibrary?: boolean; realWatched?: boolean };
+};
+/** 仅明确关联详情读取的用户资料；批量列表不传备注。 */
+export interface SiteMovieSharedInfo {
+  isFavorite: boolean;
+  tags: string[];
+  userTags: string[];
+  notes?: string;
+  userNotes?: string;
+  userRating?: number;
+}
 export interface SiteMovieView {
   ref: SiteMovieRef;
   status: VideoStatus | null;
   updatedAt: number;
   bindingRevision: number;
+  media?: SiteMovieMedia;
+  shared?: SiteMovieSharedInfo;
   authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string };
 }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }

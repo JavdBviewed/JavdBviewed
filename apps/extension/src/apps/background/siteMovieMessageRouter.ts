@@ -3,6 +3,8 @@
  * @description 根据真实发送页校验多站点本地状态操作
  * @module apps/background
  */
+import { createSiteMovieMediaReader } from '../../features/workMetadata/siteMovieMedia';
+import { STORAGE_KEYS } from '../../utils/config';
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedQuery } from '../../platform/storage/indexedDb';
@@ -10,6 +12,14 @@ import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
+  readMedia: createSiteMovieMediaReader(async () => {
+    const [stored, settings] = await Promise.all([
+      chrome.storage.local.get([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE]),
+      getSettings(),
+    ]);
+    return { embyIndex: stored[STORAGE_KEYS.EMBY_LIBRARY_STATE], drive115State: stored[STORAGE_KEYS.DRIVE115_LIBRARY_STATE],
+      localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers };
+  }),
   readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
   searchLegacy: async query => (await viewedQuery({ search: query, offset: 0, limit: 20 })).items,
 });
@@ -35,7 +45,12 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
     const refs = request.type === 'SITE_MOVIE:GET_MANY' ? request.refs : [request.ref];
     if (!refs.every(ref => isSiteMovieSenderAllowed(sender, ref, settings, tab?.url))) return { success: false, error: '当前页面与影片不匹配，请刷新后重试' };
-    const result = await service.execute(request);
+    const senderUrl = new URL(sender.url!);
+    const ownUrl = new URL(chrome.runtime.getURL('/'));
+    const target = createContentSiteRegistry(settings).resolve(senderUrl.href);
+    const includeShared = senderUrl.protocol === ownUrl.protocol && senderUrl.host === ownUrl.host
+      || !('snapshot' in target) && target.adapter.classifyRoute(senderUrl)?.kind === 'detail';
+    const result = await service.execute(request, { includeShared });
     if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。
       void chrome.tabs.query({}).then(tabs => {

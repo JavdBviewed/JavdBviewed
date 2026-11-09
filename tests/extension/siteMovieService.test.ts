@@ -3,18 +3,21 @@
  * @description 本地站点状态与明确旧记录关联的服务契约
  * @module tests/extension
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLocalMovieService } from '../../apps/extension/src/features/workMetadata/localMovieService';
 import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRecord } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { VideoRecord } from '../../apps/extension/src/types';
 const ref = { siteId: 'javbus', kind: 'movie' as const, externalId: 'ABC-001' };
 let rows: Map<string, SiteMovieRecord>;
 let legacy: Map<string, VideoRecord>;
+let readMedia = vi.fn(async (records: VideoRecord[]) => new Map(records.map(record => [record.id, { state: 'ready' as const, inLibrary: true, realWatched: false }])));
 let service: ReturnType<typeof createLocalMovieService>;
 const call = (type: string, extra: Record<string, unknown> = {}) => service.execute(parseSiteMovieRequest({ type: `SITE_MOVIE:${type}`, ref, ...extra }));
 beforeEach(() => {
   rows = new Map(); legacy = new Map([['old-key', { id: 'old-key', title: 'Existing record', status: 'viewed', createdAt: 1, updatedAt: 2, notes: 'keep', videoCode: 'ABC-001' }]]);
+  readMedia = vi.fn(async records => new Map(records.map(record => [record.id, { state: 'ready' as const, inLibrary: true, realWatched: false }])));
   service = createLocalMovieService({
+    readMedia,
     readMany: async refs => refs.map(r => structuredClone(rows.get(siteMovieKey(r)))),
     getLegacyMany: async ids => ids.map(id => structuredClone(legacy.get(id))),
     read: async r => structuredClone(rows.get(siteMovieKey(r))),
@@ -86,4 +89,46 @@ describe('batch movie reads', () => {
     expect(() => parseSiteMovieRequest({ type: 'SITE_MOVIE:GET_MANY', refs })).toThrow();
     expect(rows.size).toBe(0);
   });
+});
+
+
+describe('shared information follows only an explicit existing record', () => {
+  it('returns favorite, user notes/tags and media without copying or changing the record', async () => {
+    Object.assign(legacy.get('old-key')!, { isFavorite: true, userTags: ['my tag'], userNotes: 'my review' });
+    const before = structuredClone(legacy.get('old-key'));
+    const result = await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    expect(result.movie).toMatchObject({ shared: { isFavorite: true, tags: [], userTags: ['my tag'], notes: 'keep', userNotes: 'my review' }, media: { state: 'ready', inLibrary: true, realWatched: false } });
+    expect(legacy.get('old-key')).toEqual(before);
+  });
+  it('does not read media or personal info from a same-code unbound record', async () => {
+    const result = await call('GET');
+    expect(result.movie?.shared).toBeUndefined(); expect(result.movie?.media).toBeUndefined(); expect(readMedia).not.toHaveBeenCalled();
+  });
+  it('loads one media snapshot for a batch with duplicate explicit targets and omits private detail fields', async () => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    const second = { ...ref, externalId: 'XYZ-002' };
+    await service.execute(parseSiteMovieRequest({ type: 'SITE_MOVIE:BIND', ref: second, legacyRecordId: 'old-key', expectedBindingRevision: 0 }));
+    readMedia.mockClear();
+    const result = await service.execute(parseSiteMovieRequest({ type: 'SITE_MOVIE:GET_MANY', refs: [ref, second] }));
+    expect(readMedia).toHaveBeenCalledTimes(1); expect(readMedia.mock.calls[0][0]).toHaveLength(1);
+    for (const movie of result.movies ?? []) { expect(movie.media).toMatchObject({ state: 'ready', inLibrary: true }); expect(movie.shared).toBeUndefined(); }
+  });
+  it('keeps an actual status save successful when optional media loading fails', async () => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    readMedia.mockRejectedValueOnce(new Error('synthetic read failure'));
+    const result = await call('SET_STATUS', { status: 'want', expectedBindingRevision: 1 });
+    expect(result.movie).toMatchObject({ status: 'want', media: { state: 'unavailable' }, shared: { notes: 'keep' } });
+    expect(legacy.get('old-key')?.status).toBe('want');
+  });
+  it('clears shared info after unlink or a target tombstone without reviving it', async () => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    legacy.get('old-key')!.deletedAt = 5;
+    const gone = (await call('GET')).movie; expect(gone?.authority.kind).toBe('unavailable'); expect(gone?.media).toBeUndefined(); expect(gone?.shared).toBeUndefined();
+    const unbound = (await call('UNBIND', { expectedBindingRevision: 1 })).movie; expect(unbound?.media).toBeUndefined(); expect(unbound?.shared).toBeUndefined();
+  });
+});
+it('omits personal detail fields on a list-originated single status command', async () => {
+  await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+  const result = await service.execute(parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 1 }), { includeShared: false });
+  expect(result.movie?.status).toBe('want'); expect(result.movie?.media?.state).toBe('ready'); expect(result.movie?.shared).toBeUndefined();
 });

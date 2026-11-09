@@ -3,6 +3,7 @@
  * @description 正常详情页的拓展状态与明确记录关联，原站收藏不受影响
  * @module features/workMetadata/content
  */
+import { createSharedMovieInfo } from './sharedMovieInfo';
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
 import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../../shared/protocols/siteMovie';
@@ -29,6 +30,7 @@ export function createMovieStatusController() {
     const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态'); shadow.append(section);
     const header = document.createElement('header'); header.textContent = '拓展影片状态'; section.append(header);
     const description = document.createElement('p'); description.textContent = '正在读取…'; section.append(description);
+    const sharedInfo = createSharedMovieInfo(document); section.append(sharedInfo.root);
     const actions = document.createElement('div'); actions.className = 'actions'; section.append(actions);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
@@ -49,7 +51,7 @@ export function createMovieStatusController() {
       if (!value && refreshPending && valid()) { refreshPending = false; void load(); }
     }
     function render(view: SiteMovieView): void {
-      current = view; retry.hidden = true;
+      current = view; retry.hidden = view.authority.kind !== 'legacy' && view.media?.state !== 'unavailable'; sharedInfo.render(view);
       for (const [value, label] of Object.entries(labels)) {
         const button = actions.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
         button?.setAttribute('aria-pressed', String(view.status === value));

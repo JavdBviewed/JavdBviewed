@@ -17,6 +17,7 @@ Object.defineProperty(globalThis, 'chrome', {
       onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
     },
     storage: {
+      onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       local: {
         get: vi.fn((_keys, callback) => callback?.({})),
         set: vi.fn((_payload, callback) => callback?.()),
