@@ -6,6 +6,7 @@
 export const DASHBOARD_TAB_CONTENT_IDS = [
   'tab-home',
   'tab-records',
+  'tab-sources',
   'tab-lists',
   'tab-actors',
   'tab-new-works',

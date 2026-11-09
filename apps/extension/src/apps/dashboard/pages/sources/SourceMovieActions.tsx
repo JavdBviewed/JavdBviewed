@@ -1,0 +1,105 @@
+/** @file SourceMovieActions.tsx @description 来源详情复用状态命令和准确旧记录关联 @module apps/dashboard/pages/sources */
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { Button } from '../../../../ui/primitives/Button/Button';
+import { Input } from '../../../../ui/primitives/Input/Input';
+import { requestLocalMovie } from '../../../../features/workMetadata/localMovieClient';
+import { createSharedMovieInfo } from '../../../../features/workMetadata/content/sharedMovieInfo';
+import { SITE_MOVIE_STATUSES, type SiteMovieCandidate, type SiteMovieView } from '../../../../shared/protocols/siteMovie';
+import type { SourceMovieHead } from '../../../../shared/protocols/sourceMovie';
+import type { VideoStatus } from '../../../../types';
+const STATUS_LABELS: Record<VideoStatus, string> = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' };
+
+function SharedInfo({ view }: { view: SiteMovieView }): ReactElement {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = host.current;
+    if (!container) return;
+    const info = createSharedMovieInfo(document);
+    info.render(view); container.append(info.root);
+    return () => info.root.remove();
+  }, [view]);
+  return <div ref={host} className="text-xs [&_dd]:m-0 [&_dl]:grid [&_dl]:gap-2 [&_p]:my-2" />;
+}
+
+export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactElement {
+  const [view, setView] = useState<SiteMovieView>();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [needsRead, setNeedsRead] = useState(false);
+  const [query, setQuery] = useState(typeof head.fields.code?.value === 'string' ? head.fields.code.value : '');
+  const [candidates, setCandidates] = useState<SiteMovieCandidate[]>([]);
+  const [chosen, setChosen] = useState<SiteMovieCandidate>();
+  const [searched, setSearched] = useState(false);
+  const generation = useRef(0);
+  const pending = useRef(false);
+
+  async function run(request: Parameters<typeof requestLocalMovie>[0]): Promise<void> {
+    if (pending.current) return;
+    const token = generation.current;
+    pending.current = true; setBusy(true); setError(null);
+    try {
+      const result = await requestLocalMovie(request);
+      if (token !== generation.current) return;
+      if (request.type === 'SITE_MOVIE:SEARCH') {
+        if (!result.candidates) throw new Error('结果无效');
+        setCandidates(result.candidates); setSearched(true); setChosen(undefined);
+      } else {
+        if (!result.movie) throw new Error('结果无效');
+        setView(result.movie); setNeedsRead(false); setChosen(undefined); setCandidates([]); setSearched(false);
+      }
+    } catch (cause) {
+      if (token !== generation.current) return;
+      setError(cause instanceof Error ? cause.message : '操作失败，请重新读取状态');
+      if (request.type !== 'SITE_MOVIE:SEARCH') setNeedsRead(true);
+    } finally {
+      if (token === generation.current) { pending.current = false; setBusy(false); }
+    }
+  }
+  useEffect(() => {
+    generation.current += 1; pending.current = false;
+    setView(undefined); setChosen(undefined); setCandidates([]); setSearched(false);
+    void run({ type: 'SITE_MOVIE:GET', ref: head.ref });
+    return () => { generation.current += 1; pending.current = false; };
+  }, [head]);
+
+  function search(event: FormEvent): void {
+    event.preventDefault();
+    if (view && query.trim()) void run({ type: 'SITE_MOVIE:SEARCH', ref: head.ref, query: query.trim() });
+  }
+  const disabled = busy || needsRead || !view;
+  const title = head.fields.title?.value;
+  return <section className="border-t border-[var(--color-border)] pt-3" aria-label="拓展影片状态">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">拓展状态与关联</h3>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ type: 'SITE_MOVIE:GET', ref: head.ref })}>重新读取状态</Button>
+    </div>
+    {error && <p role="alert" className="break-words text-xs text-[var(--color-danger)]">{error}</p>}
+    {!view ? <p role="status" className="text-xs">{busy ? '正在读取拓展状态…' : '读取状态后可操作'}</p> : <>
+      <p className="break-words text-xs">{view.authority.kind === 'legacy'
+        ? `已关联：${view.authority.title || view.authority.legacyRecordId}`
+        : view.authority.kind === 'unavailable' ? '原关联记录已删除或不存在，请先解除关联' : '这条来源使用独立的拓展状态'}</p>
+      <div className="flex flex-wrap gap-2">{SITE_MOVIE_STATUSES.map(status => <Button key={status} size="sm"
+        variant={view.status === status ? 'primary' : 'secondary'} disabled={disabled || view.authority.kind === 'unavailable'} aria-pressed={view.status === status}
+        onClick={() => void run({ type: 'SITE_MOVIE:SET_STATUS', ref: head.ref, status, expectedBindingRevision: view.bindingRevision,
+          ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{STATUS_LABELS[status]}</Button>)}</div>
+      <SharedInfo view={view} />
+      {view.authority.kind !== 'local' ? <Button size="sm" variant="secondary" disabled={disabled}
+        onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>
+        <p className="text-xs">选择同一影片的已有记录后，共用它的状态；关联不会覆盖原有状态。</p>
+        <form className="my-3 flex flex-wrap gap-2" onSubmit={search}>
+          <Input aria-label="查找已有记录" disabled={disabled} value={query} onChange={e => { setQuery(e.currentTarget.value); setChosen(undefined); setCandidates([]); setSearched(false); }} maxLength={256} />
+          <Button size="sm" type="submit" disabled={disabled || !query.trim()}>查找已有记录</Button>
+        </form>
+        {searched && !candidates.length && <p role="status" className="text-xs">没有匹配的已有记录</p>}
+        <div className="flex flex-col items-start gap-2">{candidates.map(candidate => <Button key={candidate.id} size="sm" variant="secondary" disabled={disabled}
+          onClick={() => setChosen(candidate)}>{candidate.videoCode || candidate.id} · {candidate.title}</Button>)}</div>
+        {chosen && <div className="mt-3 rounded border border-[var(--color-border)] p-3" role="group" aria-label="确认记录关联">
+          <p className="break-words">{chosen.title} · {chosen.id}</p>
+          <p className="text-xs">确认是同一影片后，将共用这条已有记录的状态和资料。</p>
+          <div className="flex gap-2"><Button size="sm" disabled={disabled} onClick={() => void run({ type: 'SITE_MOVIE:BIND', ref: head.ref, legacyRecordId: chosen.id, expectedBindingRevision: view.bindingRevision })}>确认关联</Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setChosen(undefined)}>取消</Button></div>
+        </div>}
+      </>}
+    </>}
+  </section>;
+}

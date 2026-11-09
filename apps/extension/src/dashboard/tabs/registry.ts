@@ -11,6 +11,11 @@ export async function initializeTabById(tabId: string | null | undefined): Promi
         await initRecordsTab();
         break;
       }
+      case 'tab-sources': {
+        const { initSourcesTab } = await import('./sources');
+        await initSourcesTab();
+        break;
+      }
       case 'tab-lists': {
         const { listsTab } = await import('./lists');
         if (!listsTab.isInitialized) await listsTab.initialize();
@@ -83,6 +88,9 @@ export async function prefetchModuleById(tabId: string | null | undefined): Prom
     switch (tabId) {
       case 'tab-records':
         await import('./records');
+        break;
+      case 'tab-sources':
+        await import('./sources');
         break;
       case 'tab-lists':
         await import('./lists');

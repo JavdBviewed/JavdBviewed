@@ -21,7 +21,7 @@ const service = createLocalMovieService({
       localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers };
   }),
   readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
-  searchLegacy: async query => (await viewedQuery({ search: query, offset: 0, limit: 20 })).items,
+  searchLegacy: async query => (await viewedQuery({ search: query, includeVideoCode: true, offset: 0, limit: 20 })).items,
 });
 export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, ref: SiteMovieRef, settings: ContentRuntimeSettings, currentTabUrl?: string): boolean {
   if (sender.id !== chrome.runtime.id || !sender.url) return false;

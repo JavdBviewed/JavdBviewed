@@ -309,6 +309,8 @@ export async function trendsNewWorksRange(startDate: string, endDate: string, mo
 
 export interface ViewedQueryParams {
   search?: string;
+  /** 来源关联查找包含番号字段，返回的id仍为准确旧记录主键。 */
+  includeVideoCode?: boolean;
   status?: VideoRecord['status'] | 'all';
   tags?: string[];
   listIds?: string[];
@@ -378,7 +380,8 @@ export async function viewedQuery(params: ViewedQueryParams): Promise<{ items: V
             ...(Array.isArray(r.userTags) ? r.userTags : []),
           ];
           const inTags = tagsArr.some(t => String(t || '').toLowerCase().includes(lower));
-          if (!idS.includes(lower) && !titleS.includes(lower) && !inTags) continue;
+          if (!idS.includes(lower) && !titleS.includes(lower) && !inTags
+          && !(params.includeVideoCode && String(r.videoCode || '').toLowerCase().includes(lower))) continue;
         }
         if (needTags) {
           const arr = [
@@ -467,7 +470,8 @@ export async function viewedQuery(params: ViewedQueryParams): Promise<{ items: V
         ...(Array.isArray(r.userTags) ? r.userTags : []),
       ];
       const inTags = tagsArr.some(t => String(t || '').toLowerCase().includes(lower));
-      if (!idS.includes(lower) && !titleS.includes(lower) && !inTags) continue;
+      if (!idS.includes(lower) && !titleS.includes(lower) && !inTags
+          && !(params.includeVideoCode && String(r.videoCode || '').toLowerCase().includes(lower))) continue;
     }
     if (needTags) {
       const arr = [

@@ -38,6 +38,7 @@ describe('Dashboard 9C navigation model', () => {
     const library = DASHBOARD_NAV_GROUPS.find(group => group.id === 'library');
     expect(library?.items.map(item => item.label)).toEqual([
       '番号库',
+      '来源资料',
       '演员库',
       '新作品',
       '收藏中心',

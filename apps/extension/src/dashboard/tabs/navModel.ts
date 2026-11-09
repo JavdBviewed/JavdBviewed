@@ -46,6 +46,7 @@ export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
     defaultItemId: 'records',
     items: [
       { id: 'records', label: '番号库', tabId: 'tab-records' },
+      { id: 'sources', label: '来源资料', tabId: 'tab-sources' },
       { id: 'actors', label: '演员库', tabId: 'tab-actors' },
       { id: 'new-works', label: '新作品', tabId: 'tab-new-works' },
       { id: 'lists', label: '收藏中心', tabId: 'tab-lists' },
