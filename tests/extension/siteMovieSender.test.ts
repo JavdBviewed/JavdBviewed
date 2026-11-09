@@ -22,3 +22,12 @@ describe('site movie sender', () => {
     expect(isSiteMovieSenderAllowed(sender(), { ...ref, siteId: 'missav' }, DEFAULT_SETTINGS, url)).toBe(false);
   });
 });
+it.each(['/', '/page/2', '/star/example', '/member/&mdl=favor&mod=ce&sort=0'])('accepts a registered top-frame card page %s', pathname => {
+  const cardUrl = new URL(pathname, url).href;
+  expect(isSiteMovieSenderAllowed({ ...sender(), url: cardUrl }, ref, DEFAULT_SETTINGS, cardUrl)).toBe(true);
+  expect(isSiteMovieSenderAllowed({ ...sender(), url: cardUrl }, { ...ref, siteId: 'missav' }, DEFAULT_SETTINGS, cardUrl)).toBe(false);
+});
+it('refuses an obsolete query route even when its pathname is unchanged', () => {
+  const cardUrl = 'https://www.javbus.com/member/?mdl=favor&mod=ce&sort=0';
+  expect(isSiteMovieSenderAllowed({ ...sender(), url: cardUrl }, ref, DEFAULT_SETTINGS, cardUrl.replace('sort=0', 'sort=1'))).toBe(false);
+});

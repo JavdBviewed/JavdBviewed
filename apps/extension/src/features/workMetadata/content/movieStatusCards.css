@@ -1,0 +1,13 @@
+:host { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 2; font: 12px/1.5 system-ui, sans-serif; color: #183331; pointer-events: none; }
+section { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.badge { border-radius: 12px; padding: 2px 9px; background: #fffffff2; box-shadow: 0 1px 4px #0002; }
+.badge[data-movie-status="viewed"] { background: #d7f2df; color: #225d35; }
+.badge[data-movie-status="want"] { background: #fff0ce; color: #684c12; }
+.badge[data-movie-status="browsed"] { background: #dceafa; color: #244a72; }
+.actions { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; width: 100%; }
+button { pointer-events: auto; font: inherit; border: 1px solid #b6c8c3; border-radius: 5px; padding: 3px 6px; background: #fffffff5; color: inherit; cursor: pointer; }
+button[aria-pressed="true"] { background: #225f52; color: white; border-color: #225f52; }
+button:focus-visible { outline: 2px solid #193fe4; outline-offset: 2px; }
+button:disabled { cursor: default; opacity: .7; }
+.feedback:not(:empty) { pointer-events: auto; background: #fff5ed; color: #8b321c; padding: 3px 6px; border-radius: 4px; }
+[hidden], .actions:empty { display: none; }

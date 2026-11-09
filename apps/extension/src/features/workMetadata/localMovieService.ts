@@ -3,9 +3,11 @@
  * @description 来源本地状态与用户明确关联的旧记录服务
  * @module features/workMetadata
  */
-import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieResult, type SiteMovieView } from '../../shared/protocols/siteMovie';
+import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView } from '../../shared/protocols/siteMovie';
 import type { VideoRecord, VideoStatus } from '../../types';
 interface Dependencies {
+  readMany(refs: SiteMovieRef[]): Promise<(SiteMovieRecord | undefined)[]>;
+  getLegacyMany(ids: string[]): Promise<(VideoRecord | undefined)[]>;
   read(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined>;
   update(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord): Promise<SiteMovieRecord>;
   getLegacy(id: string): Promise<VideoRecord | undefined>;
@@ -19,13 +21,13 @@ export function createLocalMovieService(deps: Dependencies) {
   function assertBinding(record: SiteMovieRecord, revision: number): void {
     if (record.bindingRevision !== revision) throw new Error('关联已变化，请重新读取后操作');
   }
-  async function view(record: SiteMovieRecord): Promise<SiteMovieView> {
+  async function view(record: SiteMovieRecord, known?: Map<string, VideoRecord | undefined>): Promise<SiteMovieView> {
     if (!record.legacyRecordId) return { ref: record.ref, status: record.status, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt, authority: { kind: 'local' } };
-    const old = await deps.getLegacy(record.legacyRecordId);
+    const old = known ? known.get(record.legacyRecordId) : await deps.getLegacy(record.legacyRecordId);
     return { ref: record.ref, status: old && !old.deletedAt ? old.status : null, updatedAt: old?.updatedAt ?? record.updatedAt, bindingRevision: record.bindingRevision,
       authority: { kind: old && !old.deletedAt ? 'legacy' : 'unavailable', legacyRecordId: record.legacyRecordId, title: old?.title } };
   }
-  async function executeOne(request: SiteMovieRequest): Promise<SiteMovieResult> {
+  async function executeOne(request: SiteMovieSingleRequest): Promise<SiteMovieResult> {
     if (request.type === 'SITE_MOVIE:SEARCH') {
       const matches = await deps.searchLegacy(request.query);
       return { candidates: matches.filter(x => !x.deletedAt).slice(0, 20).map(x => ({ id: x.id, title: x.title, status: x.status, ...(x.videoCode ? { videoCode: x.videoCode } : {}) })) };
@@ -60,12 +62,23 @@ export function createLocalMovieService(deps: Dependencies) {
     });
     return { movie: await view(saved) };
   }
+  async function readMany(refs: SiteMovieRef[]): Promise<SiteMovieResult> {
+    const records = (await deps.readMany(refs)).map((record, i) => record ?? initial(refs[i]));
+    const ids = [...new Set(records.flatMap(record => record.legacyRecordId ? [record.legacyRecordId] : []))];
+    const legacy = ids.length ? await deps.getLegacyMany(ids) : [];
+    const known = new Map(ids.map((id, i) => [id, legacy[i]]));
+    return { movies: await Promise.all(records.map(record => view(record, known))) };
+  }
   return {
     execute(request: SiteMovieRequest): Promise<SiteMovieResult> {
-      const key = siteMovieKey(request.ref);
-      const work = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() => executeOne(request));
-      pending.set(key, work);
-      void work.finally(() => { if (pending.get(key) === work) pending.delete(key); }).catch(() => {});
+      const refs = request.type === 'SITE_MOVIE:GET_MANY'
+        ? [...new Map(request.refs.map(ref => [siteMovieKey(ref), ref])).values()] : [request.ref];
+      const keys = refs.map(siteMovieKey);
+      // 批读与同一来源的已有/后续写入顺序一致；两个数据库不宣称跨库原子快照。
+      const work = Promise.all(keys.map(key => pending.get(key)?.catch(() => {})))
+        .then(() => request.type === 'SITE_MOVIE:GET_MANY' ? readMany(refs) : executeOne(request));
+      for (const key of keys) pending.set(key, work);
+      void work.finally(() => { for (const key of keys) if (pending.get(key) === work) pending.delete(key); }).catch(() => {});
       return work;
     },
   };

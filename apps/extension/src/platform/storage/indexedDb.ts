@@ -981,6 +981,13 @@ export async function viewedGet(videoId: string): Promise<VideoRecord | undefine
   const db = await initDB();
   return db.get('viewedRecords', videoId);
 }
+/** Exact-ID batch used by source references; never infers identity from a code. */
+export async function viewedGetMany(ids: string[]): Promise<(VideoRecord | undefined)[]> {
+  const tx = (await initDB()).transaction('viewedRecords', 'readonly');
+  const records = await Promise.all(ids.map(id => tx.store.get(id)));
+  await tx.done;
+  return records;
+}
 export async function viewedDelete(videoId: string): Promise<void> {
   const db = await initDB();
   const record = await db.get('viewedRecords', videoId) as VideoRecord | undefined;

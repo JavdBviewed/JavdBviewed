@@ -4,7 +4,7 @@
  * @module features/workMetadata/content
  */
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
-import type { SiteMovieRef, SiteMovieRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
+import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../../shared/protocols/siteMovie';
 import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieStatusPanel.css?inline';
@@ -71,7 +71,7 @@ export function createMovieStatusController() {
         if (valid() && serial === readSerial) { feedback.textContent = error instanceof Error ? error.message : '读取失败，请重试'; retry.hidden = false; }
       } finally { if (valid() && serial === readSerial) setBusy(false); }
     }
-    async function change(request: SiteMovieRequest): Promise<void> {
+    async function change(request: SiteMovieSingleRequest): Promise<void> {
       if (!valid() || busy) return;
       setBusy(true); feedback.textContent = '正在保存…';
       try {

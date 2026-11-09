@@ -24,14 +24,16 @@ export interface SiteMovieView {
 }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
 type Base = { ref: SiteMovieRef };
-export type SiteMovieRequest = Base & (
+export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
   | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
 );
-export type SiteMovieResult = { movie?: SiteMovieView; candidates?: SiteMovieCandidate[] };
+export const SITE_MOVIE_BATCH_SIZE = 100;
+export type SiteMovieRequest = SiteMovieSingleRequest | { type: 'SITE_MOVIE:GET_MANY'; refs: SiteMovieRef[] };
+export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[] };
 export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
@@ -43,10 +45,19 @@ function text(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 }
 /** 消息入口只接受本片字段；站点和页面授权由background依据sender再检查。 */
-export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
-  const input = object(value); const ref = object(input.ref);
+function validateRef(value: unknown): void {
+  const ref = object(value);
   if (Object.keys(ref).some(k => !['siteId', 'kind', 'externalId'].includes(k)) ||
       !text(ref.siteId, 64) || !/^[a-z][a-z0-9-]*$/.test(ref.siteId) || ref.kind !== 'movie' || !text(ref.externalId, 512)) throw new Error('影片身份无效');
+}
+export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
+  const input = object(value);
+  if (input.type === 'SITE_MOVIE:GET_MANY') {
+    if (Object.keys(input).some(k => !['type', 'refs'].includes(k)) || !Array.isArray(input.refs) || !input.refs.length || input.refs.length > SITE_MOVIE_BATCH_SIZE) throw new Error('影片参数无效');
+    for (const ref of input.refs) validateRef(ref);
+    return structuredClone(input) as SiteMovieRequest;
+  }
+  validateRef(input.ref);
   const fields: Record<string, string[]> = {
     'SITE_MOVIE:GET': [], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],

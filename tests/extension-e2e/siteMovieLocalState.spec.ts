@@ -106,3 +106,40 @@ test('a real IndexedDB transaction failure retains the prior state and permits r
     await status(page, 'viewed').click(); await expect(status(page, 'viewed')).toHaveAttribute('aria-pressed', 'true');
   } finally { await context.close(); }
 });
+
+test('list and favorites cards share detail status across tabs, appended cards and reload', async ({}, info) => {
+  const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
+  const card = (code: string) => `<div class="item" style="width:250px;height:220px;position:relative;border:1px solid #ddd"><a class="movie-box" href="/${code}"><div class="photo-frame" style="height:160px;background:#eee"></div><div class="photo-info"><span>${code} Fixture</span><date>${code}</date><date>2026-01-01</date></div></a></div>`;
+  const cards = (page: Page) => page.locator('[data-site-movie-card]');
+  const action = (page: Page, index: number, value: string) => cards(page).nth(index).locator(`button[data-status="${value}"]`);
+  try {
+    await suppressReleaseAnnouncementForTest(context);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(async () => {
+      const { settings = {} } = await chrome.storage.local.get('settings');
+      await chrome.storage.local.set({ settings: { ...settings, listEnhancement: { ...settings.listEnhancement, enabled: true, showStatusBadge: true, enableStatusQuickAction: true } } });
+    });
+    await context.route('https://www.javbus.com/**', route => {
+      const pathname = new URL(route.request().url()).pathname;
+      return route.fulfill({ contentType: 'text/html', body: pathname === '/' || pathname.startsWith('/member/')
+        ? `<!doctype html><html><body><div id="waterfall" style="display:flex;gap:12px">${card('ABC-001')}${card('XYZ-002')}${card('ABC-001')}</div></body></html>`
+        : detail(pathname.slice(1)) });
+    });
+    const list = await context.newPage(); await list.goto('https://www.javbus.com/');
+    await expect(cards(list)).toHaveCount(3); await expect(action(list, 0, 'want')).toBeEnabled();
+    await action(list, 0, 'want').click(); await expect(action(list, 2, 'want')).toHaveAttribute('aria-pressed', 'true');
+    expect(list.url()).toBe('https://www.javbus.com/');
+    const movie = await context.newPage(); await movie.goto('https://www.javbus.com/ABC-001');
+    await expect(status(movie, 'want')).toHaveAttribute('aria-pressed', 'true');
+    await status(movie, 'viewed').click(); await expect(action(list, 0, 'viewed')).toHaveAttribute('aria-pressed', 'true');
+    const favorites = await context.newPage(); await favorites.goto('https://www.javbus.com/member/&mdl=favor&mod=ce&sort=0');
+    await expect(action(favorites, 0, 'viewed')).toHaveAttribute('aria-pressed', 'true');
+    await action(favorites, 0, 'browsed').click(); await expect(status(movie, 'browsed')).toHaveAttribute('aria-pressed', 'true');
+    await list.evaluate(html => document.querySelector('#waterfall')?.insertAdjacentHTML('beforeend', html), card('NEW-003'));
+    await expect(cards(list)).toHaveCount(4); await action(list, 3, 'want').click();
+    await expect(action(list, 3, 'want')).toHaveAttribute('aria-pressed', 'true');
+    await list.reload(); await expect(action(list, 0, 'browsed')).toHaveAttribute('aria-pressed', 'true');
+    await list.screenshot({ path: info.outputPath('list-status.png'), fullPage: true });
+    await favorites.screenshot({ path: info.outputPath('collection-status.png'), fullPage: true });
+  } finally { await context.close(); }
+});

@@ -26,6 +26,12 @@ export async function closeSiteMovieStore(): Promise<void> {
 export async function readSiteMovie(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined> {
   return (await open()).get('movieStates', siteMovieKey(ref));
 }
+export async function readSiteMovies(refs: SiteMovieRef[]): Promise<(SiteMovieRecord | undefined)[]> {
+  const tx = (await open()).transaction('movieStates', 'readonly');
+  const records = await Promise.all(refs.map(ref => tx.store.get(siteMovieKey(ref))));
+  await tx.done;
+  return records;
+}
 /** mutate必须同步：读取、版本检查和写入在同一IDB事务里完成。 */
 export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord): Promise<SiteMovieRecord> {
   const tx = (await open()).transaction('movieStates', 'readwrite');

@@ -1,10 +1,10 @@
 /**
  * @file siteContent.ts
- * @description 新站点只读页面会话的装配、变化与释放
+ * @description 新站点页面会话的装配、变化与释放
  * @module apps/content
  */
 import type { ExtensionSettings } from '../../types';
-import { createMovieStatusController } from '../../features/workMetadata';
+import { createMovieStatusController, createMovieCardStatusController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { getSettings } from '../../utils/storage';
@@ -18,13 +18,14 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let lastUrl = '';
     let pending = Promise.resolve();
     const movieStatus = createMovieStatusController();
+    const movieCards = createMovieCardStatusController({ ...settings.listEnhancement });
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
     const timer = window.setInterval(refresh, 500);
     window.addEventListener('popstate', refresh);
     window.addEventListener('hashchange', refresh);
-    window.addEventListener('focus', movieStatus.refresh);
+    window.addEventListener('focus', refreshStatuses);
     window.addEventListener('beforeunload', dispose, { once: true });
     chrome.runtime.onMessage.addListener(onMessage);
     try { refresh(); } catch (error) { dispose(); throw error; }
@@ -40,6 +41,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
                 movieStatus.update(page);
+                movieCards.update(page);
             },
         });
     }
@@ -55,15 +57,18 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
         movieStatus.update(target.page);
+        movieCards.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
         }
     }
 
+    function refreshStatuses(): void { movieStatus.refresh(); movieCards.refresh(); }
+
     function onMessage(message: { type?: string; settings?: Partial<ExtensionSettings> }): void {
         if (disposed) return;
-        if (message?.type === 'SITE_MOVIE:CHANGED') { movieStatus.refresh(); return; }
+        if (message?.type === 'SITE_MOVIE:CHANGED') { refreshStatuses(); return; }
         if (message?.type !== 'settings-updated') return;
         pending = pending.then(async () => {
             if (disposed) return;
@@ -78,6 +83,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 return;
             }
             session.dispose();
+            movieCards.configure(next.listEnhancement);
             session = createSession(next);
             lastUrl = '';
             refresh();
@@ -90,8 +96,9 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         window.clearInterval(timer);
         window.removeEventListener('popstate', refresh);
         window.removeEventListener('hashchange', refresh);
-        window.removeEventListener('focus', movieStatus.refresh);
+        window.removeEventListener('focus', refreshStatuses);
         movieStatus.dispose();
+        movieCards.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         navigationObserver.disconnect();

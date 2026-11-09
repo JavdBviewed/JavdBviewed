@@ -4,13 +4,13 @@
  * @module apps/background
  */
 import { createLocalMovieService } from '../../features/workMetadata';
-import { readSiteMovie, updateSiteMovie } from '../../platform/storage/siteMovieStore';
-import { viewedGet, viewedPatchStatus, viewedQuery } from '../../platform/storage/indexedDb';
+import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
+import { viewedGet, viewedGetMany, viewedPatchStatus, viewedQuery } from '../../platform/storage/indexedDb';
 import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
-  read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
+  readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
   searchLegacy: async query => (await viewedQuery({ search: query, offset: 0, limit: 20 })).items,
 });
 export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, ref: SiteMovieRef, settings: ContentRuntimeSettings, currentTabUrl?: string): boolean {
@@ -21,11 +21,11 @@ export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, r
     if (url.protocol === extension.protocol && url.host === extension.host) return true;
     if (sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !currentTabUrl || (sender.origin !== undefined && sender.origin !== url.origin)) return false;
     const current = new URL(currentTabUrl);
-    if (current.origin !== url.origin || current.pathname !== url.pathname) return false;
+    if (current.origin !== url.origin || current.pathname !== url.pathname || current.search !== url.search) return false;
     const match = createContentSiteRegistry(settings).resolve(sender.url);
     if ('snapshot' in match || match.adapter.siteId !== ref.siteId) return false;
     const route = match.adapter.classifyRoute(match.url);
-    return route?.kind === 'detail' && route.mainId === ref.externalId;
+    return route?.kind === 'detail' ? route.mainId === ref.externalId : !!route && ['list', 'actor', 'collection'].includes(route.kind);
   } catch { return false; }
 }
 async function handle(message: unknown, sender: chrome.runtime.MessageSender): Promise<SiteMovieResponse> {
@@ -33,7 +33,8 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const request = parseSiteMovieRequest(message);
     const settings = await getSettings();
     const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
-    if (!isSiteMovieSenderAllowed(sender, request.ref, settings, tab?.url)) return { success: false, error: '当前页面与影片不匹配，请刷新后重试' };
+    const refs = request.type === 'SITE_MOVIE:GET_MANY' ? request.refs : [request.ref];
+    if (!refs.every(ref => isSiteMovieSenderAllowed(sender, ref, settings, tab?.url))) return { success: false, error: '当前页面与影片不匹配，请刷新后重试' };
     const result = await service.execute(request);
     if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。

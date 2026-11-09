@@ -15,6 +15,8 @@ const call = (type: string, extra: Record<string, unknown> = {}) => service.exec
 beforeEach(() => {
   rows = new Map(); legacy = new Map([['old-key', { id: 'old-key', title: 'Existing record', status: 'viewed', createdAt: 1, updatedAt: 2, notes: 'keep', videoCode: 'ABC-001' }]]);
   service = createLocalMovieService({
+    readMany: async refs => refs.map(r => structuredClone(rows.get(siteMovieKey(r)))),
+    getLegacyMany: async ids => ids.map(id => structuredClone(legacy.get(id))),
     read: async r => structuredClone(rows.get(siteMovieKey(r))),
     update: async (r, mutate) => { const next = mutate(structuredClone(rows.get(siteMovieKey(r)))); rows.set(siteMovieKey(r), structuredClone(next)); return next; },
     getLegacy: async id => structuredClone(legacy.get(id)),
@@ -66,5 +68,22 @@ describe('local site movie state', () => {
     { type: 'SITE_MOVIE:GET', legacyRecordId: 'injected' },
   ])('rejects invalid or overbroad messages before touching storage: %j', payload => {
     expect(() => parseSiteMovieRequest({ ref, ...payload })).toThrow(); expect(rows.size).toBe(0);
+  });
+});
+
+describe('batch movie reads', () => {
+  it('deduplicates exact refs, returns defaults and follows an explicit legacy association', async () => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    const other = { ...ref, externalId: 'XYZ-002' };
+    const result = await service.execute(parseSiteMovieRequest({ type: 'SITE_MOVIE:GET_MANY', refs: [ref, other, ref] }));
+    expect(result.movies).toEqual([
+      expect.objectContaining({ ref, status: 'viewed', authority: expect.objectContaining({ kind: 'legacy' }) }),
+      expect.objectContaining({ ref: other, status: 'untracked', authority: { kind: 'local' } }),
+    ]);
+    expect(rows.size).toBe(1);
+  });
+  it.each([[], Array.from({ length: 101 }, () => ref), [ref, { ...ref, kind: 'actor' }]])('rejects a malformed or oversized whole batch', refs => {
+    expect(() => parseSiteMovieRequest({ type: 'SITE_MOVIE:GET_MANY', refs })).toThrow();
+    expect(rows.size).toBe(0);
   });
 });
