@@ -3,43 +3,17 @@
  * @description 应用层装配站点注册与独立媒体服务器入口
  * @module apps/content
  */
-import { createSiteRegistry, javdbAdapter, javbusAdapter, type SitePage } from '../../features/siteSupport';
-import { getEffectiveEmbyMatchUrls, matchesEmbyUrlPattern, type EmbyMatchUrlConfig } from '../../features/embyEnhancement';
+import type { SitePage } from '../../features/siteSupport';
+import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
+export { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
+import { getEffectiveEmbyMatchUrls, matchesEmbyUrlPattern } from '../../features/embyEnhancement';
 import { isEmbyRecognitionEnabled } from '../../utils/config';
 
-interface SiteRoutes {
-  primary?: string;
-  alternatives?: readonly { url?: string; enabled?: boolean }[];
-}
-export interface ContentRuntimeSettings {
-  routes?: Readonly<Record<string, SiteRoutes | undefined>>;
-  emby?: EmbyMatchUrlConfig & { enabled?: unknown; recognitionEnabled?: unknown };
-}
 export interface SiteContentTarget { kind: 'site'; page: SitePage }
 export type ContentRuntimeTarget =
   | { kind: 'javdb' | 'emby' }
   | SiteContentTarget
   | { kind: 'unsupported'; reason: string };
-
-// 与既有静态注入边界相容；任意子域不因 manifest 通配符就自动取得站点身份。
-const builtins = [
-  { adapter: javdbAdapter, hosts: ['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com'] },
-  { adapter: javbusAdapter, hosts: ['javbus.com', 'www.javbus.com'] },
-];
-
-export function createContentSiteRegistry(settings: ContentRuntimeSettings) {
-  return createSiteRegistry(builtins.map(({ adapter, hosts }) => {
-    const configured = settings.routes?.[adapter.siteId];
-    return {
-      adapter,
-      origins: [
-        ...hosts.flatMap(host => [`http://${host}`, `https://${host}`]),
-        ...(configured?.primary ? [configured.primary] : []),
-        ...(configured?.alternatives?.filter(route => route.enabled && route.url).map(route => route.url ?? '') ?? []),
-      ],
-    };
-  }));
-}
 
 export function selectContentRuntime(
   settings: ContentRuntimeSettings,

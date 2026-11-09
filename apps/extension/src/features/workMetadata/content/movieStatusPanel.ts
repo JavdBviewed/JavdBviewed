@@ -1,0 +1,119 @@
+/**
+ * @file movieStatusPanel.ts
+ * @description 正常详情页的拓展状态与明确记录关联，原站收藏不受影响
+ * @module features/workMetadata/content
+ */
+import type { SitePage, MovieSnapshot } from '../../siteSupport';
+import type { SiteMovieRef, SiteMovieRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
+import { siteMovieKey } from '../../../shared/protocols/siteMovie';
+import { requestLocalMovie } from '../localMovieClient';
+import styles from './movieStatusPanel.css?inline';
+const labels = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' } as const;
+export function createMovieStatusController() {
+  let generation = 0;
+  let mounted: { key: string; anchor: Element; host: HTMLElement; refresh: () => void; movie: MovieSnapshot } | undefined;
+  function clear(): void { generation += 1; mounted?.host.remove(); mounted = undefined; }
+  function update(page: SitePage): void {
+    if (page.snapshot.kind !== 'detail') { clear(); return; }
+    const movie = page.snapshot.movies[0];
+    if (movie.ref.kind !== 'movie') { clear(); return; }
+    const binding = page.bindings.movies[0]; const anchor = binding?.badgeHost ?? binding?.root;
+    if (!anchor?.isConnected) { clear(); return; }
+    const ref: SiteMovieRef = { siteId: movie.ref.siteId, kind: 'movie', externalId: movie.ref.externalId };
+    const key = siteMovieKey(ref);
+    if (mounted?.key === key && mounted.anchor === anchor && mounted.host.isConnected) { mounted.movie = movie; return; }
+    clear(); const token = generation; const pageUrl = page.snapshot.context.url;
+    const host = document.createElement('div'); host.dataset.siteMovieStatus = ''; host.dataset.javdbExtensionOwned = '';
+    const shadow = host.attachShadow({ mode: 'open' });
+    const style = document.createElement('style'); style.textContent = styles; shadow.append(style);
+    const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态'); shadow.append(section);
+    const header = document.createElement('header'); header.textContent = '拓展影片状态'; section.append(header);
+    const description = document.createElement('p'); description.textContent = '正在读取…'; section.append(description);
+    const actions = document.createElement('div'); actions.className = 'actions'; section.append(actions);
+    const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
+    const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
+    const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = '关联已有记录'; details.append(summary);
+    const explanation = document.createElement('p'); explanation.textContent = '选择同一影片的已有记录后，共用它的状态；关联不会覆盖原有状态。'; details.append(explanation);
+    const search = document.createElement('form'); const input = document.createElement('input'); input.type = 'search'; input.maxLength = 256;
+    input.placeholder = '输入影片番号或标题'; input.setAttribute('aria-label', '查找已有影片记录'); input.value = movie.code?.normalized ?? '';
+    const find = document.createElement('button'); find.type = 'submit'; find.textContent = '查找'; search.append(input, find); details.append(search);
+    const results = document.createElement('div'); details.append(results);
+    const unlink = document.createElement('button'); unlink.type = 'button'; unlink.textContent = '解除关联'; unlink.hidden = true;
+    section.append(feedback, retry, unlink, details); anchor.after(host);
+    let current: SiteMovieView | undefined; let busy = false; let readSerial = 0; let refreshPending = false;
+    const valid = () => token === generation && host.isConnected && location.origin + location.pathname === pageUrl;
+    function setBusy(value: boolean): void {
+      busy = value;
+      shadow.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = value; });
+      if (!value && (!current || current.authority.kind === 'unavailable')) actions.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = true; });
+      if (!value && refreshPending && valid()) { refreshPending = false; void load(); }
+    }
+    function render(view: SiteMovieView): void {
+      current = view; retry.hidden = true;
+      for (const [value, label] of Object.entries(labels)) {
+        const button = actions.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
+        button?.setAttribute('aria-pressed', String(view.status === value));
+        if (button) button.title = `标记为${label}`;
+      }
+      description.textContent = view.authority.kind === 'local' ? '本机记录' : view.authority.kind === 'legacy'
+        ? `共用已有记录：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
+      unlink.hidden = view.authority.kind === 'local';
+    }
+    async function load(): Promise<void> {
+      if (!valid() || busy) return;
+      const serial = ++readSerial; setBusy(true); feedback.textContent = '';
+      try {
+        const response = await requestLocalMovie({ type: 'SITE_MOVIE:GET', ref });
+        if (!valid() || serial !== readSerial) return;
+        if (!response.movie) throw new Error('未能读取影片状态，请重试');
+        render(response.movie);
+      } catch (error) {
+        if (valid() && serial === readSerial) { feedback.textContent = error instanceof Error ? error.message : '读取失败，请重试'; retry.hidden = false; }
+      } finally { if (valid() && serial === readSerial) setBusy(false); }
+    }
+    async function change(request: SiteMovieRequest): Promise<void> {
+      if (!valid() || busy) return;
+      setBusy(true); feedback.textContent = '正在保存…';
+      try {
+        const response = await requestLocalMovie(request);
+        if (!valid()) return;
+        if (!response.movie) throw new Error('未能确认保存结果，请重新读取');
+        render(response.movie); results.replaceChildren(); feedback.textContent = '已保存';
+      } catch (error) {
+        if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
+      } finally { if (valid()) setBusy(false); }
+    }
+    for (const [value, label] of Object.entries(labels)) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      button.dataset.status = value; button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => {
+        if (!current) return;
+        const title = mounted?.movie.title?.value;
+        void change({ type: 'SITE_MOVIE:SET_STATUS', ref, status: value as keyof typeof labels, expectedBindingRevision: current.bindingRevision,
+          ...(title && title.length <= 4096 ? { title } : {}) });
+      }); actions.append(button);
+    }
+    retry.addEventListener('click', () => { void load(); });
+    unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, expectedBindingRevision: current.bindingRevision }); });
+    search.addEventListener('submit', event => {
+      event.preventDefault(); if (!valid() || busy || !current) return;
+      const query = input.value.trim(); if (!query) { feedback.textContent = '请输入影片番号或标题'; return; }
+      const revision = current.bindingRevision; setBusy(true); results.replaceChildren(); feedback.textContent = '正在查找…';
+      void requestLocalMovie({ type: 'SITE_MOVIE:SEARCH', ref, query }).then(response => {
+        if (!valid()) return;
+        const candidates = response.candidates ?? []; feedback.textContent = candidates.length ? '请确认影片后再关联' : '没有找到已有记录';
+        for (const candidate of candidates) {
+          const row = document.createElement('div'); row.className = 'candidate';
+          const text = document.createElement('span'); text.textContent = `${candidate.videoCode ? candidate.videoCode + ' · ' : ''}${candidate.title} · ${labels[candidate.status]}`;
+          const bind = document.createElement('button'); bind.type = 'button'; bind.textContent = '关联这条记录';
+          bind.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND', ref, legacyRecordId: candidate.id, expectedBindingRevision: revision }); });
+          row.append(text, bind); results.append(row);
+        }
+      }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })
+        .finally(() => { if (valid()) setBusy(false); });
+    });
+    mounted = { key, anchor, host, refresh: () => { if (busy) refreshPending = true; else void load(); }, movie };
+    void load();
+  }
+  return { update, refresh: () => mounted?.refresh(), dispose: clear };
+}

@@ -1,0 +1,56 @@
+/**
+ * @file siteMovieMessageRouter.ts
+ * @description 根据真实发送页校验多站点本地状态操作
+ * @module apps/background
+ */
+import { createLocalMovieService } from '../../features/workMetadata';
+import { readSiteMovie, updateSiteMovie } from '../../platform/storage/siteMovieStore';
+import { viewedGet, viewedPatchStatus, viewedQuery } from '../../platform/storage/indexedDb';
+import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
+import { getSettings } from '../../utils/storage';
+import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
+const service = createLocalMovieService({
+  read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus,
+  searchLegacy: async query => (await viewedQuery({ search: query, offset: 0, limit: 20 })).items,
+});
+export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, ref: SiteMovieRef, settings: ContentRuntimeSettings, currentTabUrl?: string): boolean {
+  if (sender.id !== chrome.runtime.id || !sender.url) return false;
+  try {
+    const url = new URL(sender.url);
+    const extension = new URL(chrome.runtime.getURL('/'));
+    if (url.protocol === extension.protocol && url.host === extension.host) return true;
+    if (sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !currentTabUrl || (sender.origin !== undefined && sender.origin !== url.origin)) return false;
+    const current = new URL(currentTabUrl);
+    if (current.origin !== url.origin || current.pathname !== url.pathname) return false;
+    const match = createContentSiteRegistry(settings).resolve(sender.url);
+    if ('snapshot' in match || match.adapter.siteId !== ref.siteId) return false;
+    const route = match.adapter.classifyRoute(match.url);
+    return route?.kind === 'detail' && route.mainId === ref.externalId;
+  } catch { return false; }
+}
+async function handle(message: unknown, sender: chrome.runtime.MessageSender): Promise<SiteMovieResponse> {
+  try {
+    const request = parseSiteMovieRequest(message);
+    const settings = await getSettings();
+    const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
+    if (!isSiteMovieSenderAllowed(sender, request.ref, settings, tab?.url)) return { success: false, error: '当前页面与影片不匹配，请刷新后重试' };
+    const result = await service.execute(request);
+    if (['SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
+      // 通知只携带失效信号，不在其他网页分发影片/账号内容。
+      void chrome.tabs.query({}).then(tabs => {
+        for (const tab of tabs) if (typeof tab.id === 'number' && tab.id !== sender.tab?.id) void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
+      }).catch(() => {});
+    }
+    return { success: true, ...result };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const publicErrors = ['影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
+    return { success: false, error: publicErrors.includes(message) ? message : '影片状态读取或保存失败，请重试' };
+  }
+}
+export function registerSiteMovieMessageRouter(): void {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
+    void handle(message, sender).then(sendResponse); return true;
+  });
+}

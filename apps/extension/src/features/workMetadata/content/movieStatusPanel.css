@@ -1,0 +1,17 @@
+:host { display: block; margin: 12px 0; color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+section { padding: 14px 16px; border: 1px solid #b8c3d2; border-radius: 8px; background: light-dark(#f6f8fb, #202733); color: light-dark(#243044, #edf2fa); }
+header { font-weight: 650; margin-bottom: 8px; }
+p { margin: 6px 0; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button, input { font: inherit; border: 1px solid #8999ae; border-radius: 5px; padding: 6px 10px; background: light-dark(#fff, #293344); color: inherit; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { background: #285dcc; color: #fff; border-color: #285dcc; }
+button:disabled { cursor: wait; opacity: .55; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #3d7fff; outline-offset: 2px; }
+[role="status"] { min-height: 21px; }
+details { margin-top: 8px; }
+summary { cursor: pointer; }
+form { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+input { flex: 1; min-width: 130px; }
+.candidate { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #8999ae55; }
+.candidate span { overflow-wrap: anywhere; }

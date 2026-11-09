@@ -810,6 +810,28 @@ export async function viewedPut(record: VideoRecord): Promise<ViewedPutResult> {
   return { success: true };
 }
 
+/** 只修改准确已有记录的人工状态；事务内读取最新正文，避免覆盖并发的笔记/标签。 */
+export async function viewedPatchStatus(id: string, status: VideoRecord['status']): Promise<VideoRecord> {
+  if (!id || !['untracked', 'browsed', 'want', 'viewed'].includes(status)) throw new Error('影片状态无效');
+  const db = await initDB();
+  const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
+  try {
+    const store = tx.objectStore('viewedRecords');
+    const previous = await store.get(id) as VideoRecord | undefined;
+    if (!previous || previous.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
+    const next = normalizeViewedRecord({ ...previous, status, updatedAt: Date.now() });
+    await store.put(next);
+    await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), previous, next);
+    await tx.done;
+    scheduleEnqueue(() => enqueueVideoChange(next));
+    return next;
+  } catch (error) {
+    try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 export interface BulkPutCloudOptions {
   /** 远端同步回写（applyRemote）路径专用：跳过 cloud pending 入队，避免拉取回声重推 */
   skipCloudEnqueue?: boolean;

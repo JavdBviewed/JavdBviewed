@@ -1,0 +1,64 @@
+/**
+ * @file siteMovie.ts
+ * @description 多站点影片的本地状态消息；与Cloud传输协议分离
+ * @module shared/protocols
+ */
+import type { VideoStatus } from '../../types';
+export interface SiteMovieRef { siteId: string; kind: 'movie'; externalId: string }
+export interface SiteMovieRecord {
+  key: string;
+  schemaVersion: 1;
+  ref: SiteMovieRef;
+  status: VideoStatus;
+  updatedAt: number;
+  bindingRevision: number;
+  legacyRecordId?: string;
+  title?: string;
+}
+export interface SiteMovieView {
+  ref: SiteMovieRef;
+  status: VideoStatus | null;
+  updatedAt: number;
+  bindingRevision: number;
+  authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string };
+}
+export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
+type Base = { ref: SiteMovieRef };
+export type SiteMovieRequest = Base & (
+  | { type: 'SITE_MOVIE:GET' }
+  | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
+  | { type: 'SITE_MOVIE:SEARCH'; query: string }
+  | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
+  | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
+);
+export type SiteMovieResult = { movie?: SiteMovieView; candidates?: SiteMovieCandidate[] };
+export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
+export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
+export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('影片参数无效');
+  return value as Record<string, unknown>;
+}
+function text(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+}
+/** 消息入口只接受本片字段；站点和页面授权由background依据sender再检查。 */
+export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
+  const input = object(value); const ref = object(input.ref);
+  if (Object.keys(ref).some(k => !['siteId', 'kind', 'externalId'].includes(k)) ||
+      !text(ref.siteId, 64) || !/^[a-z][a-z0-9-]*$/.test(ref.siteId) || ref.kind !== 'movie' || !text(ref.externalId, 512)) throw new Error('影片身份无效');
+  const fields: Record<string, string[]> = {
+    'SITE_MOVIE:GET': [], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
+    'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
+    'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
+  };
+  if (typeof input.type !== 'string' || !Object.hasOwn(fields, input.type)) throw new Error('影片操作无效');
+  const allowed = fields[input.type];
+  if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
+  if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');
+  if (input.type === 'SITE_MOVIE:SET_STATUS' && !SITE_MOVIE_STATUSES.includes(input.status as VideoStatus)) throw new Error('影片状态无效');
+  if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');
+  if (input.type === 'SITE_MOVIE:SEARCH' && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
+  if (input.type === 'SITE_MOVIE:BIND' && !text(input.legacyRecordId, 512)) throw new Error('关联记录无效');
+  return structuredClone(input) as SiteMovieRequest;
+}

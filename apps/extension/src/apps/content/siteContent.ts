@@ -4,6 +4,7 @@
  * @module apps/content
  */
 import type { ExtensionSettings } from '../../types';
+import { createMovieStatusController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { getSettings } from '../../utils/storage';
@@ -16,12 +17,14 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let disposed = false;
     let lastUrl = '';
     let pending = Promise.resolve();
+    const movieStatus = createMovieStatusController();
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
     const timer = window.setInterval(refresh, 500);
     window.addEventListener('popstate', refresh);
     window.addEventListener('hashchange', refresh);
+    window.addEventListener('focus', movieStatus.refresh);
     window.addEventListener('beforeunload', dispose, { once: true });
     chrome.runtime.onMessage.addListener(onMessage);
     try { refresh(); } catch (error) { dispose(); throw error; }
@@ -30,12 +33,13 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     function createSession(current: ExtensionSettings) {
         return createSitePageSession({
             registry: createContentSiteRegistry(current),
-            // 这里只保留本页内存快照；身份写桥和共享界面由后续消费者接入。
+            // 正常详情页同步更新本地状态控件；站点资料仍由只读解析器提供。
             onPage: page => {
                 if (disposed) return;
                 // pushState不会发popstate；旧观察先到时立即切代，不能挂旧URL的新资料。
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
+                movieStatus.update(page);
             },
         });
     }
@@ -50,6 +54,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         const url = window.location.href;
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
+        movieStatus.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
@@ -57,7 +62,9 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     }
 
     function onMessage(message: { type?: string; settings?: Partial<ExtensionSettings> }): void {
-        if (message?.type !== 'settings-updated' || disposed) return;
+        if (disposed) return;
+        if (message?.type === 'SITE_MOVIE:CHANGED') { movieStatus.refresh(); return; }
+        if (message?.type !== 'settings-updated') return;
         pending = pending.then(async () => {
             if (disposed) return;
             const loaded = await getSettings();
@@ -83,6 +90,8 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         window.clearInterval(timer);
         window.removeEventListener('popstate', refresh);
         window.removeEventListener('hashchange', refresh);
+        window.removeEventListener('focus', movieStatus.refresh);
+        movieStatus.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         navigationObserver.disconnect();
