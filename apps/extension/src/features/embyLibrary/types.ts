@@ -247,13 +247,19 @@ export interface EmbyLibraryServerResult {
   serverType: EmbyServerType;
   serverName: string;
   success: boolean;
-  itemCount: number;                                  // 服务器总媒体数
-  indexedCount: number;                               // 已索引的匹配数
+  itemCount: number;                                  // 本次实际读取且按Id去重的媒体数
+  indexedCount: number;                               // 本次已索引的媒体条目数（非不同番号数）
+  uniqueCodeCount?: number;
+  unrecognizedCount?: number;
+  ambiguousCount?: number;
+  complete?: boolean;
   error?: string;
   checkedAt: number;
 }
 
 /** 媒体库状态（索引 + 服务器检查结果） */
 export interface EmbyLibraryState extends EmbyLibraryIndex {
+  /** 本地快照的库范围指纹；null 表示不同范围的 partial 混合，完整扫描后才重建基线。 */
+  libraryScopes?: Record<string, string | null>;
   serverResults?: EmbyLibraryServerResult[];
 }
