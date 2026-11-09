@@ -1,0 +1,20 @@
+/** @file sourceMovieModel.ts @description 同来源资料变化记录与完整字段保留 @module features/workMetadata */
+import { SOURCE_FIELD_NAMES, sourceMovieKey, type SourceMovieHead, type SourceMovieInput } from '../../shared/protocols/sourceMovie';
+/** 明确只代表本机采集次序，不把此revision或时钟当源站/跨设备全局版本。 */
+export function advanceSourceMovie(previous: SourceMovieHead | undefined, input: SourceMovieInput, now: number): SourceMovieHead | undefined {
+  if (!Number.isFinite(now) || now < 0) throw new Error('采集时间无效');
+  const key = sourceMovieKey(input);
+  if (previous && previous.key !== key) throw new Error('来源资料身份无效');
+  const present = SOURCE_FIELD_NAMES.filter(name => input.fields[name]);
+  if (!present.length) return previous;
+  const signature = JSON.stringify(present.map(name => [name, input.fields[name]?.value, input.fields[name]?.coverage]));
+  if (previous?.signature === signature) return previous;
+  if (previous && previous.revision >= Number.MAX_SAFE_INTEGER) throw new Error('来源资料版本超出范围');
+  const fields = structuredClone(previous?.fields ?? {});
+  for (const name of present) {
+    const field = input.fields[name];
+    if (field && !(fields[name]?.coverage === 'complete' && field.coverage === 'partial')) fields[name] = { ...field };
+  }
+  return { key, schemaVersion: 1, ref: { ...input.ref }, sourceUrl: input.sourceUrl, localeHint: input.localeHint, fields,
+    revision: (previous?.revision ?? 0) + 1, observedAt: now, signature };
+}

@@ -1,0 +1,51 @@
+/** @file sourceMovieRuntime.test.ts @description 来源资料在实际页面入口中的保存与反馈 @module tests/dom */
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { startSiteContent } from '../../apps/extension/src/apps/content/siteContent';
+import { selectContentRuntime } from '../../apps/extension/src/apps/content/contentSiteRouting';
+import { DEFAULT_SETTINGS } from '../../apps/extension/src/utils/config';
+vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
+const detail = (title = 'Complete title') => `<div class="container"><h3>ABC-001 ${title}</h3><div class="movie"><a class="bigImage"><img src="/cover.jpg"></a><div class="info"><p><span class="header">ID:</span> ABC-001</p></div></div></div>`;
+let dispose: (() => void) | undefined;
+let fail: boolean;
+const panel = () => document.querySelector('[data-site-movie-source]')?.shadowRoot;
+async function tick() { await vi.advanceTimersByTimeAsync(0); }
+function start() {
+  const settings = structuredClone(DEFAULT_SETTINGS); settings.routes.javbus = { primary: location.origin, alternatives: [] }; settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] }; settings.emby.recognitionEnabled = false;
+  const target = selectContentRuntime(settings, { url: location.href, document, pageInstanceId: 'source' });
+  if (target.kind !== 'site') throw new Error('Expected content'); dispose = startSiteContent(settings, target);
+}
+beforeEach(() => {
+  vi.useFakeTimers(); fail = false; history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, cb) => {
+    if (message.type === 'SOURCE_MOVIE:CAPTURE') {
+      cb?.(fail ? { success: false, error: '来源资料保存失败，请重试' } : { success: true, heads: message.movies.map((input: Record<string, unknown>) => ({ ...input, revision: 1, observedAt: 1 })) });
+    } else cb?.({ success: true, movie: { ref: message.ref, status: 'untracked', bindingRevision: 0, authority: { kind: 'local' }, updatedAt: 0 } });
+  });
+});
+afterEach(() => { dispose?.(); dispose = undefined; vi.useRealTimers(); history.replaceState(null, '', '/'); });
+it('captures parsed source data once and shows it without changing a watching state', async () => {
+  start(); await tick();
+  const calls = vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SOURCE_MOVIE:CAPTURE');
+  expect(calls).toHaveLength(1); expect(calls[0][0].movies[0]).toMatchObject({ ref: { siteId: 'javbus', externalId: 'ABC-001' }, localeHint: 'und', fields: { title: { value: 'Complete title', coverage: 'complete' }, code: { value: 'ABC-001' } } });
+  expect(panel()?.textContent).toContain('Complete title'); expect(panel()?.textContent).toContain('已保存');
+  expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.some(([m]) => m.type === 'SITE_MOVIE:SET_STATUS')).toBe(false);
+  document.querySelector('.info')?.append(' extra'); await tick();
+  expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SOURCE_MOVIE:CAPTURE')).toHaveLength(1);
+});
+it('reports a failed capture and retries explicitly while keeping status controls available', async () => {
+  fail = true; start(); await tick(); expect(panel()?.textContent).toContain('保存失败');
+  expect(document.querySelector('[data-site-movie-status]')?.shadowRoot?.querySelector<HTMLButtonElement>('[data-status="want"]')?.disabled).toBe(false);
+  fail = false; panel()?.querySelector<HTMLButtonElement>('button')?.click(); await tick(); expect(panel()?.textContent).toContain('已保存');
+});
+it('ignores a late result on navigation and releases owned source controls', async () => {
+  let reply: ((r: unknown) => void) | undefined;
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, cb) => { if (message.type === 'SOURCE_MOVIE:CAPTURE') reply = cb; else cb?.({success:true}); });
+  start(); await tick(); expect(panel()).toBeTruthy();
+  history.pushState(null, '', '/forum/'); window.dispatchEvent(new PopStateEvent('popstate')); await tick();
+  reply?.({ success: true, heads: [] }); await tick(); expect(panel()).toBeUndefined();
+});
+it('restores saved feedback when the native detail nodes are replaced with identical content', async () => {
+  start(); await tick(); document.body.innerHTML = detail(); await tick();
+  expect(panel()?.textContent).toContain('已保存'); expect(panel()?.textContent).toContain('Complete title');
+  expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m])=>m.type==='SOURCE_MOVIE:CAPTURE')).toHaveLength(1);
+});

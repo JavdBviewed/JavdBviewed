@@ -4,7 +4,7 @@
  * @module apps/content
  */
 import type { ExtensionSettings } from '../../types';
-import { createMovieStatusController, createMovieCardStatusController } from '../../features/workMetadata';
+import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { getSettings } from '../../utils/storage';
@@ -19,6 +19,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let pending = Promise.resolve();
     const movieStatus = createMovieStatusController();
     const movieCards = createMovieCardStatusController({ ...settings.listEnhancement });
+    const sourceMovies = createSourceMovieCaptureController();
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
@@ -42,6 +43,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 target.page = page;
                 movieStatus.update(page);
                 movieCards.update(page);
+                sourceMovies.update(page);
             },
         });
     }
@@ -58,6 +60,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         target.page = session.update({ url, document, pageInstanceId });
         movieStatus.update(target.page);
         movieCards.update(target.page);
+        sourceMovies.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
@@ -99,6 +102,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         window.removeEventListener('focus', refreshStatuses);
         movieStatus.dispose();
         movieCards.dispose();
+        sourceMovies.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         navigationObserver.disconnect();

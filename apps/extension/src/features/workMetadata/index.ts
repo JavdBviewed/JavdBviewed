@@ -3,3 +3,4 @@ export { createLocalMovieService } from './localMovieService';
 export { createMovieStatusController } from './content/movieStatusPanel';
 
 export { createMovieCardStatusController } from './content/movieStatusCards';
+export { createSourceMovieCaptureController } from './content/sourceMovieCapture';

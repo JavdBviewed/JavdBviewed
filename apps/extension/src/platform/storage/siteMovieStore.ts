@@ -3,26 +3,9 @@
  * @description 独立的多站点本地记录，不升级旧javdb_v1、不按站点增表
  * @module platform/storage
  */
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openMultisiteDatabase as open } from './multisiteDatabase';
+export { closeMultisiteDatabase as closeSiteMovieStore } from './multisiteDatabase';
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../shared/protocols/siteMovie';
-interface SiteMovieDatabase extends DBSchema {
-  movieStates: { key: string; value: SiteMovieRecord };
-}
-let database: Promise<IDBPDatabase<SiteMovieDatabase>> | undefined;
-function open(): Promise<IDBPDatabase<SiteMovieDatabase>> {
-  if (!database) {
-    database = openDB<SiteMovieDatabase>('javdb_multisite_v1', 1, {
-      upgrade(db) { db.createObjectStore('movieStates', { keyPath: 'key' }); },
-      blocking() { void closeSiteMovieStore(); },
-      terminated() { database = undefined; },
-    }).catch(error => { database = undefined; throw error; });
-  }
-  return database;
-}
-export async function closeSiteMovieStore(): Promise<void> {
-  const existing = database; database = undefined;
-  (await existing)?.close();
-}
 export async function readSiteMovie(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined> {
   return (await open()).get('movieStates', siteMovieKey(ref));
 }

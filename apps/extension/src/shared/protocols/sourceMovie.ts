@@ -1,0 +1,68 @@
+/** @file sourceMovie.ts @description 本机来源资料消息与独立记录，非Cloud传输协议 @module shared/protocols */
+import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRef } from './siteMovie';
+import { normalizeVideoCodeCandidate } from '../utils/videoCodeExtractor';
+export type SourceFieldName = 'code' | 'title' | 'coverUrl';
+export interface SourceField { value: string; coverage: 'complete' | 'partial' }
+export interface SourceMovieInput {
+  ref: SiteMovieRef;
+  sourceUrl: string;
+  /** 页面语言提示，不当作已证明的字段语言或作品身份。 */
+  localeHint: string;
+  fields: Partial<Record<SourceFieldName, SourceField>>;
+}
+export interface SourceMovieHead extends SourceMovieInput {
+  key: string;
+  schemaVersion: 1;
+  revision: number;
+  observedAt: number;
+  signature: string;
+}
+export interface SourceMovieObservation {
+  key: [string, number];
+  headKey: string;
+  revision: number;
+  observedAt: number;
+  input: SourceMovieInput;
+}
+export interface SourceMovieCapture { type: 'SOURCE_MOVIE:CAPTURE'; movies: SourceMovieInput[] }
+export type SourceMovieResponse = { success: true; heads: (SourceMovieHead | null)[] } | { success: false; error: string };
+export const SOURCE_MOVIE_BATCH_SIZE = 50;
+export const SOURCE_FIELD_NAMES: readonly SourceFieldName[] = ['code', 'title', 'coverUrl'];
+export function sourceMovieKey(input: Pick<SourceMovieInput, 'ref' | 'localeHint'>): string { return JSON.stringify([siteMovieKey(input.ref), input.localeHint]); }
+function obj(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('来源资料参数无效');
+  return value as Record<string, unknown>;
+}
+function exact(value: Record<string, unknown>, keys: readonly string[]): void {
+  if (Object.keys(value).some(key => !keys.includes(key))) throw new Error('来源资料字段无效');
+}
+function text(value: unknown, limit: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value) && Array.from(value).every(char => { const code = char.codePointAt(0); return code !== undefined && (code < 0xd800 || code > 0xdfff); });
+}
+/** 本片只保存无查询凭据的普通公开资源URL；新增资源形态须以真页证据扩充。 */
+export function sourcePublicUrl(value: unknown): value is string {
+  if (!text(value, 2048)) return false;
+  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash; }
+  catch { return false; }
+}
+export function parseSourceMovieCapture(value: unknown): SourceMovieCapture {
+  const request = obj(value); exact(request, ['type', 'movies']);
+  if (request.type !== 'SOURCE_MOVIE:CAPTURE' || !Array.isArray(request.movies) || !request.movies.length || request.movies.length > SOURCE_MOVIE_BATCH_SIZE) throw new Error('来源资料参数无效');
+  const keys = new Set<string>();
+  for (const raw of request.movies) {
+    const input = obj(raw); exact(input, ['ref', 'sourceUrl', 'localeHint', 'fields']);
+    parseSiteMovieRequest({ type: 'SITE_MOVIE:GET', ref: input.ref });
+    if (!sourcePublicUrl(input.sourceUrl) || !text(input.localeHint, 48) || !/^(?:und|[a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/i.test(input.localeHint)) throw new Error('来源资料身份无效');
+    const key = sourceMovieKey(input as unknown as SourceMovieInput);
+    if (keys.has(key)) throw new Error('来源资料身份重复');
+    keys.add(key);
+    const fields = obj(input.fields); exact(fields, SOURCE_FIELD_NAMES);
+    for (const [key, rawField] of Object.entries(fields)) {
+      const field = obj(rawField); exact(field, ['value', 'coverage']);
+      if (!text(field.value, key === 'title' ? 4096 : key === 'code' ? 128 : 2048) || !['partial', 'complete'].includes(String(field.coverage))) throw new Error('来源资料字段无效');
+      if (key === 'coverUrl' && !sourcePublicUrl(field.value)) throw new Error('来源资料资源无效');
+      if (key === 'code' && normalizeVideoCodeCandidate(field.value, { allowStandaloneFc2Number: false }) !== field.value) throw new Error('来源资料番号无效');
+    }
+  }
+  return structuredClone(request) as unknown as SourceMovieCapture;
+}

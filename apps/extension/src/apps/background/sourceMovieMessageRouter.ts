@@ -1,0 +1,41 @@
+/** @file sourceMovieMessageRouter.ts @description 从实际注册内容页接收来源资料 @module apps/background */
+import { parseSourceMovieCapture, type SourceMovieInput, type SourceMovieResponse } from '../../shared/protocols/sourceMovie';
+import { advanceSourceMovie } from '../../features/workMetadata/sourceMovieModel';
+import { captureSourceMovies } from '../../platform/storage/sourceMovieStore';
+import { getSettings } from '../../utils/storage';
+import { isSiteMovieSenderAllowed } from './siteMovieMessageRouter';
+import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
+export function isSourceMovieSenderAllowed(sender: chrome.runtime.MessageSender, inputs: SourceMovieInput[], settings: ContentRuntimeSettings, currentUrl?: string): boolean {
+  if (sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !sender.url) return false;
+  const registry = createContentSiteRegistry(settings);
+  try {
+    const senderUrl = new URL(sender.url);
+    const origin = senderUrl.origin;
+    const current = registry.resolve(sender.url);
+    if ('snapshot' in current) return false;
+    const pageKind = current.adapter.classifyRoute(senderUrl)?.kind;
+    return inputs.every(input => {
+      if (pageKind !== 'detail' && Object.values(input.fields).some(field => field.coverage === 'complete')) return false;
+      if (!isSiteMovieSenderAllowed(sender, input.ref, settings, currentUrl)) return false;
+      const url = new URL(input.sourceUrl); const target = registry.resolve(url.href);
+      if (url.origin !== origin || 'snapshot' in target || target.adapter.siteId !== input.ref.siteId) return false;
+      const route = target.adapter.classifyRoute(url);
+      return route?.kind === 'detail' && route.mainId === input.ref.externalId;
+    });
+  } catch { return false; }
+}
+async function handle(message: unknown, sender: chrome.runtime.MessageSender): Promise<SourceMovieResponse> {
+  try {
+    const request = parseSourceMovieCapture(message); const settings = await getSettings();
+    const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
+    if (!isSourceMovieSenderAllowed(sender, request.movies, settings, tab?.url)) return { success: false, error: '来源页面已变化，请刷新后重试' };
+    const heads = await captureSourceMovies(request.movies, (previous, input) => advanceSourceMovie(previous, input, Date.now()));
+    return { success: true, heads };
+  } catch { return { success: false, error: '来源资料保存失败，请重试' }; }
+}
+export function registerSourceMovieMessageRouter(): void {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'SOURCE_MOVIE:CAPTURE') return false;
+    void handle(message, sender).then(sendResponse); return true;
+  });
+}
