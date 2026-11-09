@@ -10,7 +10,7 @@ import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
 
-export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget): () => void {
+export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget, options: { stateControls?: boolean } = {}): () => void {
     if (target.page.snapshot.kind === 'unsupported') throw new Error('A content page is required to start the site runtime');
     const siteId = target.page.snapshot.context.siteId;
     const pageInstanceId = getPageInstanceId();
@@ -41,8 +41,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 // pushState不会发popstate；旧观察先到时立即切代，不能挂旧URL的新资料。
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
-                movieStatus.update(page);
-                movieCards.update(page);
+                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); }
                 sourceMovies.update(page);
             },
         });
@@ -58,8 +57,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         const url = window.location.href;
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
-        movieStatus.update(target.page);
-        movieCards.update(target.page);
+        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); }
         sourceMovies.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {

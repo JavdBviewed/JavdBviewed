@@ -29,3 +29,20 @@ it('does not accept complete detail coverage from a list page', () => {
   expect(isSourceMovieSenderAllowed(sender,[complete],DEFAULT_SETTINGS,sender.url)).toBe(false);
   expect(isSourceMovieSenderAllowed({...sender,url:input.sourceUrl},[complete],DEFAULT_SETTINGS,input.sourceUrl)).toBe(true);
 });
+it('validates entity URL identity against registered per-site routes',()=>{
+ const item={...input,fields:{makers:{value:[{ref:{siteId:'javbus',kind:'maker' as const,externalId:'studio1'},name:'Studio',url:'https://www.javbus.com/studio/studio1'}],coverage:'partial' as const}}};
+ expect(isSourceMovieSenderAllowed(sender,[item],DEFAULT_SETTINGS,sender.url)).toBe(true);
+ item.fields.makers.value[0].url='https://www.javbus.com/star/studio1';
+ expect(isSourceMovieSenderAllowed(sender,[item],DEFAULT_SETTINGS,sender.url)).toBe(false);
+});
+
+it('accepts only the registered JavDB query identity without discarding unknown parameters',()=>{
+ const item: SourceMovieInput={ref:{siteId:'javdb',kind:'movie',externalId:'opaque'},sourceUrl:'https://javdb.com/v/opaque',localeHint:'und',fields:{genres:{value:[{ref:{siteId:'javdb',kind:'genre',externalId:'["c2","14"]'},name:'Category',url:'https://javdb.com/tags?c2=14'}],coverage:'partial'}}};
+ const tab={...sender,url:item.sourceUrl,origin:'https://javdb.com'};
+ expect(isSourceMovieSenderAllowed(tab,[item],DEFAULT_SETTINGS,item.sourceUrl)).toBe(true);
+ const values=item.fields.genres!.value as import('../../apps/extension/src/shared/protocols/sourceMovie').SourceEntity[];
+ values[0].url+='&token=secret';
+ expect(isSourceMovieSenderAllowed(tab,[item],DEFAULT_SETTINGS,item.sourceUrl)).toBe(false);
+ values[0].url='https://javdb.com/tags?c4=14';
+ expect(isSourceMovieSenderAllowed(tab,[item],DEFAULT_SETTINGS,item.sourceUrl)).toBe(false);
+});

@@ -1,5 +1,5 @@
 /** @file sourceMovieMessageRouter.ts @description 从实际注册内容页接收来源资料 @module apps/background */
-import { parseSourceMovieCapture, type SourceMovieInput, type SourceMovieResponse } from '../../shared/protocols/sourceMovie';
+import { parseSourceMovieCapture, SOURCE_ENTITY_FIELDS, type SourceMovieInput, type SourceMovieResponse } from '../../shared/protocols/sourceMovie';
 import { advanceSourceMovie } from '../../features/workMetadata/sourceMovieModel';
 import { captureSourceMovies } from '../../platform/storage/sourceMovieStore';
 import { getSettings } from '../../utils/storage';
@@ -19,6 +19,13 @@ export function isSourceMovieSenderAllowed(sender: chrome.runtime.MessageSender,
       if (!isSiteMovieSenderAllowed(sender, input.ref, settings, currentUrl)) return false;
       const url = new URL(input.sourceUrl); const target = registry.resolve(url.href);
       if (url.origin !== origin || 'snapshot' in target || target.adapter.siteId !== input.ref.siteId) return false;
+      for (const field of Object.keys(SOURCE_ENTITY_FIELDS) as (keyof typeof SOURCE_ENTITY_FIELDS)[]) {
+        const values = input.fields[field]?.value;
+        if (Array.isArray(values) && values.some(entity => {
+          const actual = target.adapter.resolveEntityRef?.(new URL(entity.url));
+          return !actual || actual.siteId !== entity.ref.siteId || actual.kind !== entity.ref.kind || actual.externalId !== entity.ref.externalId;
+        })) return false;
+      }
       const route = target.adapter.classifyRoute(url);
       return route?.kind === 'detail' && route.mainId === input.ref.externalId;
     });

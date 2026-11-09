@@ -3,12 +3,20 @@ import type { MovieSnapshot, SitePage } from '../../siteSupport';
 import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
 import { SOURCE_MOVIE_BATCH_SIZE, SOURCE_FIELD_NAMES, sourceMovieKey, sourcePublicUrl, type SourceMovieHead, type SourceMovieInput, type SourceMovieResponse } from '../../../shared/protocols/sourceMovie';
 import styles from './sourceMovieCapture.css?inline';
-const labels = { code: '番号', title: '标题', coverUrl: '封面来源' };
+const labels = { code: '番号', title: '标题', coverUrl: '封面来源', releaseDate: '发行日期', durationMinutes: '时长', actors: '演员', directors: '导演', makers: '厂商', publishers: '发行商', series: '系列', genres: '分类' };
 function fromMovie(movie: MovieSnapshot, page: Exclude<SitePage['snapshot'], { kind: 'unsupported' }>): SourceMovieInput | undefined {
   if (movie.ref.kind !== 'movie') return undefined;
   return { ref: { ...movie.ref, kind: 'movie' }, sourceUrl: movie.url, localeHint: page.context.locale, fields: {
     ...(movie.code ? { code: { value: movie.code.normalized, coverage: page.kind === 'detail' ? 'complete' : 'partial' } as const } : {}),
     ...(movie.title ? { title: movie.title } : {}),
+    ...(movie.releaseDate ? { releaseDate: movie.releaseDate } : {}),
+    ...(movie.durationMinutes ? { durationMinutes: movie.durationMinutes } : {}),
+    ...(movie.actors ? { actors: movie.actors } : {}),
+    ...(movie.directors ? { directors: movie.directors } : {}),
+    ...(movie.makers ? { makers: movie.makers } : {}),
+    ...(movie.publishers ? { publishers: movie.publishers } : {}),
+    ...(movie.series ? { series: movie.series } : {}),
+    ...(movie.genres ? { genres: movie.genres } : {}),
     ...(movie.coverUrl && sourcePublicUrl(movie.coverUrl.value) ? { coverUrl: movie.coverUrl } : {}),
   } };
 }
@@ -36,7 +44,9 @@ export function createSourceMovieCaptureController() {
       const row = document.createElement('div'); const term = document.createElement('dt'); const value = document.createElement('dd');
       term.textContent = labels[name];
       // 只展示资源域名，避免额外图片请求；完整公开URL仍随来源资料保存。
-      value.textContent = name === 'coverUrl' ? new URL(field.value).hostname : field.value;
+      value.textContent = Array.isArray(field.value) ? field.value.map(entity => entity.name).join('、')
+        : name === 'coverUrl' ? new URL(String(field.value)).hostname
+        : name === 'durationMinutes' ? `${field.value} 分钟` : String(field.value);
       row.append(term, value); panel.values.append(row);
     }
   }

@@ -49,3 +49,15 @@ it('restores saved feedback when the native detail nodes are replaced with ident
   expect(panel()?.textContent).toContain('已保存'); expect(panel()?.textContent).toContain('Complete title');
   expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m])=>m.type==='SOURCE_MOVIE:CAPTURE')).toHaveLength(1);
 });
+it('runs source-only mode on JavDB while retaining its existing status ownership', async () => {
+  history.replaceState(null,'','/v/opaque');
+  document.body.innerHTML='<h2 class="title is-4"><strong>ABC-001</strong><span class="current-title">JavDB title</span></h2><div class="movie-panel-info"><div class="panel-block"><strong>Released Date:</strong><span class="value">2024-02-29</span></div><div class="panel-block"><strong>Duration:</strong><span class="value">120 minute(s)</span></div></div>';
+  const settings=structuredClone(DEFAULT_SETTINGS);settings.routes.javdb={primary:location.origin,alternatives:[]};settings.routes.javbus={primary:'https://www.javbus.com',alternatives:[]};settings.emby.recognitionEnabled=false;
+  const { createContentSiteRegistry } = await import('../../apps/extension/src/apps/shared/siteRegistry');
+  const parsed=createContentSiteRegistry(settings).parse({url:location.href,document,pageInstanceId:'javdb-source'});
+  dispose=startSiteContent(settings,{kind:'site',page:parsed},{stateControls:false});await tick();
+  expect(panel()?.textContent).toContain('JavDB title');expect(panel()?.textContent).toContain('2024-02-29');expect(panel()?.textContent).toContain('120 分钟');
+  expect(document.querySelector('[data-site-movie-status]')).toBeNull();
+  expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.some(([m])=>m.type.startsWith('SITE_MOVIE:'))).toBe(false);
+  document.querySelector('.current-title')?.replaceChildren(document.createTextNode('Changed JavDB title'));await tick();expect(panel()?.textContent).toContain('Changed JavDB title');
+});

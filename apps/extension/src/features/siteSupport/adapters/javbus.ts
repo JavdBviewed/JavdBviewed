@@ -3,10 +3,12 @@
  * @description JavBus 只读列表、详情和收藏页适配
  * @module features/siteSupport
  */
+import { readDetailMetadata, resolveEntityRoute, type EntityRoutes } from './detailMetadata';
 import { explicitCode, safeHttpUrl, sourceText, pageLocale } from './pageValues';
 import { observeMovieCards, observeSinglePage, type ParsedMovieCard } from '../application/pageObservation';
 import { unsupportedPage, type MovieBinding, type MovieSnapshot, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
 
+const ENTITY_ROUTES: EntityRoutes = { actor: 'star', director: 'director', maker: 'studio', publisher: 'label', series: 'series', genre: 'genre' };
 const OBSERVED_ATTRIBUTES = ['href', 'src', 'title', 'class', 'id', 'lang'];
 const LANGUAGE_PREFIXES = new Set(['en', 'ja', 'ko']);
 const RESERVED_ROUTES = new Set(['forum', 'verify', 'login', 'logout', 'member', 'ajax', 'search', 'star', 'series', 'label', 'genre', 'actresses', 'uncensored', 'page']);
@@ -86,6 +88,12 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
   const cover = safeHttpUrl(root.querySelector('a.bigImage img')?.getAttribute('src'), context.origin);
   const ref = { siteId: context.siteId, kind: 'movie' as const, externalId: context.route.mainId };
   const movie: MovieSnapshot = {
+    ...readDetailMetadata({ context, root: info, rowSelector: 'p', labelSelector: '.header', routes: ENTITY_ROUTES, actorContainers: [...document.querySelectorAll('.star-box')], labels: {
+      releaseDate: /^(?:發行日期|发行日期|Release Date)\s*[:：]?$/i, durationMinutes: /^(?:長度|长度|Length)\s*[:：]?$/i,
+      actors: /^(?:演員|演员|Cast|Stars)\s*[:：]?$/i, directors: /^(?:導演|导演|Director)\s*[:：]?$/i,
+      makers: /^(?:製作商|制作商|Studio)\s*[:：]?$/i, publishers: /^(?:發行商|发行商|Label)\s*[:：]?$/i,
+      series: /^(?:系列|Series)\s*[:：]?$/i, genres: /^(?:類別|类别|Genre)\s*[:：]?$/i,
+    } }),
     ref, url: context.url,
     ...(code ? { code } : {}),
     ...(title ? { title: { value: title, coverage: 'complete' } as const } : {}),
@@ -116,6 +124,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
   classifyRoute: classifyJavbusRoute,
+  resolveEntityRef: url => resolveEntityRoute(url, 'javbus', ENTITY_ROUTES),
   parse(context, document) {
     if (context.route.kind === 'detail') return parseDetail(context, document);
     const parsed = [...document.querySelectorAll('#waterfall .item')]

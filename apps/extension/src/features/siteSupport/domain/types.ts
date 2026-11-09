@@ -3,6 +3,7 @@
  * @description 站点页快照与当前页面 DOM 绑定的边界类型
  * @module features/siteSupport
  */
+import type { SourceEntity } from '../../../shared/protocols/sourceMovie';
 /** 站点标识由注册表扩展，不限定为当前三个品牌。 */
 export type SiteId = string;
 export interface SiteEntityRef {
@@ -33,6 +34,14 @@ export interface MovieSnapshot {
   code?: { raw: string; normalized: string };
   title?: PageField<string>;
   coverUrl?: PageField<string>;
+  releaseDate?: PageField<string>;
+  durationMinutes?: PageField<number>;
+  actors?: PageField<SourceEntity[]>;
+  directors?: PageField<SourceEntity[]>;
+  makers?: PageField<SourceEntity[]>;
+  publishers?: PageField<SourceEntity[]>;
+  series?: PageField<SourceEntity[]>;
+  genres?: PageField<SourceEntity[]>;
 }
 interface ContentSnapshot {
   context: SiteContext;
@@ -65,6 +74,7 @@ export interface SiteAdapter {
   readonly siteId: SiteId;
   classifyRoute(url: URL): SiteRoute | null;
   parse(context: SiteContext, document: Document): SitePage;
+  resolveEntityRef?(url: URL): SiteEntityRef | null;
   /** 可选的只读变化观察；初始非内容页不启动。 */
   observe?(context: SiteContext, document: Document, initial: SitePage, onPage: (page: SitePage) => void): () => void;
 }

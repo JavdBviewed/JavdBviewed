@@ -57,3 +57,28 @@ describe('capture validation', () => {
     expect(() => parseSourceMovieCapture({type:'SOURCE_MOVIE:CAPTURE',movies:Array.from({length},()=>input)})).toThrow();
   });
 });
+describe('typed detail fields',()=>{
+ const maker={ref:{siteId:'javbus',kind:'maker' as const,externalId:'studio1'},name:'Example',url:'https://www.javbus.com/studio/studio1'};
+ it('accepts calendar dates, numeric minutes and same-site typed entity lists',()=>{
+  const rich={...input,fields:{releaseDate:{value:'2024-02-29',coverage:'complete'},durationMinutes:{value:120,coverage:'complete'},makers:{value:[maker],coverage:'partial'}}};
+  expect(parseSourceMovieCapture({type:'SOURCE_MOVIE:CAPTURE',movies:[rich]}).movies[0].fields).toEqual(rich.fields);
+ });
+ it.each([
+  {releaseDate:{value:'2023-02-29',coverage:'complete'}},
+  {durationMinutes:{value:'120',coverage:'complete'}},
+  {durationMinutes:{value:Infinity,coverage:'complete'}},
+  {actors:{value:[maker],coverage:'partial'}},
+  {makers:{value:[maker,maker],coverage:'partial'}},
+  {makers:{value:[],coverage:'complete'}},
+  {makers:{value:[{...maker,ref:{...maker.ref,siteId:'javdb'}}],coverage:'partial'}},
+  {makers:{value:[{...maker,url:'https://foreign.invalid/studio/studio1'}],coverage:'partial'}},
+ ])('rejects malformed typed values before writes',fields=>{
+  expect(()=>parseSourceMovieCapture({type:'SOURCE_MOVIE:CAPTURE',movies:[{...input,fields}]})).toThrow();
+ });
+ it('ignores object-property order in an unchanged source entity',()=>{
+  const a={...input,fields:{makers:{value:[maker],coverage:'partial' as const}}};
+  const old=advanceSourceMovie(undefined,a,1);
+  const reordered={url:maker.url,name:maker.name,ref:{externalId:'studio1',kind:'maker' as const,siteId:'javbus'}};
+  expect(advanceSourceMovie(old,{...a,fields:{makers:{value:[reordered],coverage:'partial'}}},2)).toBe(old);
+ });
+});

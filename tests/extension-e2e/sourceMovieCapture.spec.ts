@@ -72,3 +72,48 @@ test('a failed source-head write rolls back its new observation and permits expl
     await expect(page.locator('[data-site-movie-source]')).toContainText('New fixture title');expect((await records(worker)).observations).toHaveLength(2);
   } finally {await context.close();}
 });
+
+test('both site entrypoints save typed metadata without adding duplicate JavDB status controls',async({},info)=>{
+  const context=await launchExtensionContext(options(info.outputPath('profile')),{headless:true});
+  try {
+    await suppressReleaseAnnouncementForTest(context);
+    const row=(label:string,value:string)=>`<div class="panel-block"><strong>${label}</strong><span class="value">${value}</span></div>`;
+    const dbDetail=`<!doctype html><html><head><meta charset="utf-8"></head><body><h2 class="title is-4"><strong>ABC-001</strong><span class="current-title">JavDB fixture title</span></h2><div class="movie-panel-info">${row('Released Date:','2024-02-29')+row('Duration:','120 minute(s)')+row('Maker:','<a href="/makers/same?f=download">Same studio</a>')+row('Actor(s):','<a href="/actors/same">Same actor</a>')+row('Tags:','<a href="/tags?c2=14">Category A</a><a href="/tags?c4=14">Category B</a>')}</div></body></html>`;
+    const busDetail=detail.replace('</div></div></div></body>','<p><span class="header">發行日期:</span>2024-02-29</p><p><span class="header">長度:</span>120分鐘</p><p><span class="header">製作商:</span><a href="/studio/same">Same studio</a></p><p class="header">類別:</p><p><a href="/genre/14">Category A</a></p><div class="star-box"><a href="/star/same">Same actor</a></div></div></div></div></body>');
+    await context.route('https://javdb.com/**',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:dbDetail}));
+    await context.route('https://www.javbus.com/**',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:busDetail}));
+    const worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
+    const {readExtensionId,extensionPageUrl}=await import('../../scripts/extensionHarness');
+    const popup=await context.newPage();await popup.goto(extensionPageUrl(await readExtensionId(context),'popup/popup.html'));
+    const old={id:'ABC-001',videoCode:'ABC-001',title:'Existing record',status:'viewed',notes:'Keep this note',tags:['synthetic'],createdAt:1,updatedAt:2};
+    const put=await popup.evaluate(record=>new Promise(resolve=>chrome.runtime.sendMessage({type:'DB:VIEWED_PUT',payload:{record}},resolve)),old);
+    expect(put).toMatchObject({success:true});
+    const dbPage=await context.newPage();await dbPage.goto('https://javdb.com/v/Opaque');
+    const dbPanel=dbPage.locator('[data-site-movie-source]');
+    await expect(dbPanel).toContainText('已保存');await dbPanel.locator('summary').click();
+    await expect(dbPanel).toContainText('2024-02-29');await expect(dbPanel).toContainText('120 分钟');await expect(dbPanel).toContainText('Same studio');
+    await expect(dbPage.locator('[data-site-movie-status]')).toHaveCount(0);
+    const busPage=await context.newPage();await busPage.goto('https://www.javbus.com/ABC-001');
+    await expect(busPage.locator('[data-site-movie-source]')).toContainText('已保存');
+    let data=await records(worker);
+    expect(data.version).toBe(2);expect(data.heads).toHaveLength(2);
+    const heads=Object.fromEntries(data.heads.map(head=>[head.ref.siteId,head]));
+    for(const site of ['javdb','javbus']){
+      expect(heads[site].fields.releaseDate.value).toBe('2024-02-29');
+      expect(heads[site].fields.durationMinutes.value).toBe(120);
+      expect(heads[site].fields.makers.value[0].ref).toEqual({siteId:site,kind:'maker',externalId:'same'});
+      expect(heads[site].fields.actors.value[0].ref.siteId).toBe(site);
+    }
+    expect(heads.javdb.fields.genres.value.map((entity:any)=>entity.ref.externalId)).toEqual(['["c2","14"]','["c4","14"]']);
+    expect(heads.javbus.fields.genres.value[0].ref.externalId).toBe('14');
+    await dbPage.locator('.current-title').evaluate(el=>{el.textContent='Updated JavDB fixture title';});
+    await expect(dbPanel).toContainText('Updated JavDB fixture title');
+    data=await records(worker);expect(data.heads.find(head=>head.ref.siteId==='javbus').revision).toBe(heads.javbus.revision);
+    await dbPage.reload();await expect(dbPanel).toContainText('已保存');
+    const saved=await popup.evaluate(()=>new Promise(resolve=>chrome.runtime.sendMessage({type:'DB:VIEWED_GET',payload:{id:'ABC-001'}},resolve)));
+    expect(saved).toMatchObject({record:{status:'viewed',notes:'Keep this note',tags:['synthetic']}});
+    expect((await records(worker)).states).toHaveLength(0);
+    expect(await worker.evaluate(()=>indexedDB.databases())).toContainEqual({name:'javdb_v1',version:14});
+    await dbPanel.locator('summary').click();await dbPage.screenshot({path:info.outputPath('dual-site-source.png'),fullPage:true});
+  } finally {await context.close();}
+});
