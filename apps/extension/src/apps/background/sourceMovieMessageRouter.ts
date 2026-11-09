@@ -1,4 +1,5 @@
 /** @file sourceMovieMessageRouter.ts @description 从实际注册内容页接收来源资料 @module apps/background */
+import { handleSourceBackup } from './sourceBackupHandler';
 import { handleSourceMovieRead } from './sourceMovieReadHandler';
 import { parseSourceMovieCapture, SOURCE_ENTITY_FIELDS, type SourceMovieInput, type SourceMovieResponse } from '../../shared/protocols/sourceMovie';
 import { advanceSourceMovie } from '../../features/workMetadata/sourceMovieModel';
@@ -44,6 +45,9 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
 export function registerSourceMovieMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!message || typeof message !== 'object' || !('type' in message)) return false;
+    if (message.type === 'SOURCE_BACKUP:EXPORT' || message.type === 'SOURCE_BACKUP:IMPORT') {
+      void handleSourceBackup(message, sender).then(sendResponse); return true;
+    }
     if (message.type === 'SOURCE_MOVIE:QUERY' || message.type === 'SOURCE_MOVIE:GET') {
       void handleSourceMovieRead(message, sender).then(sendResponse); return true;
     }

@@ -1,0 +1,37 @@
+/** @file sourceBackupStore.ts @description 来源资料三表快照与保留当前数据的原子导入 @module platform/storage */
+import { openMultisiteDatabase } from './multisiteDatabase';
+import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
+const stores = ['movieStates', 'sourceHeads', 'sourceObservations'] as const;
+export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
+  const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
+  try {
+    const [movieStates, sourceHeads, sourceObservations] = await Promise.all([
+      tx.objectStore('movieStates').getAll(), tx.objectStore('sourceHeads').getAll(), tx.objectStore('sourceObservations').getAll(),
+    ]);
+    await tx.done;
+    return { format: 'javdb-source-library', version: 1, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations };
+  } catch (error) { await tx.done.catch(() => {}); throw error; }
+}
+/** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */
+export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
+  const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
+  const summary: SourceBackupImportSummary = { addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 };
+  try {
+    for (const row of backup.movieStates) {
+      if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
+      else { await tx.objectStore('movieStates').add(row); summary.addedStates++; }
+    }
+    const added = new Set<string>();
+    for (const row of backup.sourceHeads) {
+      if (await tx.objectStore('sourceHeads').getKey(row.key) !== undefined) summary.keptSources++;
+      else { await tx.objectStore('sourceHeads').add(row); added.add(row.key); summary.addedSources++; }
+    }
+    for (const row of backup.sourceObservations) if (added.has(row.headKey)) {
+      await tx.objectStore('sourceObservations').add(row); summary.addedObservations++;
+    }
+    await tx.done; return summary;
+  } catch (error) {
+    try { tx.abort(); } catch { /* 事务可能已中止。 */ }
+    await tx.done.catch(() => {}); throw error;
+  }
+}

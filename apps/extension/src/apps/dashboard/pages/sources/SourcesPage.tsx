@@ -7,6 +7,7 @@ import { Input } from '../../../../ui/primitives/Input/Input';
 import { PageHeader } from '../../../../ui/patterns/PageHeader/PageHeader';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
 import type { SourceMovieCursor, SourceMoviePage, SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
+import { SourceBackup } from './SourceBackup';
 import { SourceDetail } from './SourceDetail';
 
 type PageRequest = { query: string; siteId: string; cursor?: SourceMovieCursor; trail: Array<SourceMovieCursor | undefined> };
@@ -52,6 +53,7 @@ export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactE
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-5 p-5" data-source-library-page>
       <PageHeader title="来源资料" description="查看浏览时保存的各站影片资料，保留各自的标题、演员和发行信息。" />
+      {isActive && <SourceBackup onImported={() => setAttempt({ ...FIRST_PAGE })} />}
       <Card flat className="min-w-0" title="查找来源资料">
         <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto_auto]" onSubmit={search}>
           <label className="min-w-0 flex-1 text-xs font-semibold">番号或标题

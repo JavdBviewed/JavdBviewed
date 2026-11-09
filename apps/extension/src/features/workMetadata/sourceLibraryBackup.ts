@@ -1,0 +1,75 @@
+/** @file sourceLibraryBackup.ts @description 来源资料备份完整验证和历史重放 @module features/workMetadata */
+import { parseSiteMovieRequest, siteMovieKey } from '../../shared/protocols/siteMovie';
+import { parseSourceMovieCapture, sourceMovieKey, type SourceMovieHead, type SourceMovieInput, type SourceMovieObservation } from '../../shared/protocols/sourceMovie';
+import type { SourceLibraryBackup } from '../../shared/protocols/sourceLibraryBackup';
+import { advanceSourceMovie } from './sourceMovieModel';
+import { parseSourceBackupJson } from './sourceBackupJson';
+const invalid = (): never => { throw new Error('资料备份不完整或格式无效，未导入任何资料'); };
+function object(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
+  const row = value as Record<string, unknown>;
+  if (required.some(key => !Object.hasOwn(row, key)) || Object.keys(row).some(key => ![...required, ...optional].includes(key))) return invalid();
+  return row;
+}
+function integer(value: unknown, minimum = 0): void { if (!Number.isSafeInteger(value) || Number(value) < minimum) invalid(); }
+function unique(map: Set<string>, key: string): void { if (map.has(key)) invalid(); map.add(key); }
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
+  if (value === undefined) return invalid();
+  return JSON.stringify(value);
+}
+function input(value: unknown): SourceMovieInput { return parseSourceMovieCapture({ type: 'SOURCE_MOVIE:CAPTURE', movies: [value] }).movies[0]; }
+export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup {
+  try {
+    const backup = object(value, ['format', 'version', 'exportedAt', 'movieStates', 'sourceHeads', 'sourceObservations']);
+    if (backup.format !== 'javdb-source-library' || backup.version !== 1) invalid();
+    integer(backup.exportedAt);
+    for (const name of ['movieStates', 'sourceHeads', 'sourceObservations']) if (!Array.isArray(backup[name])) invalid();
+    const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
+    for (const raw of backup.movieStates as unknown[]) {
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId']);
+      const request = parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref: row.ref, status: row.status, expectedBindingRevision: row.bindingRevision, ...(Object.hasOwn(row, 'title') ? { title: row.title } : {}) });
+      if (request.type !== 'SITE_MOVIE:SET_STATUS' || row.key !== siteMovieKey(request.ref) || row.schemaVersion !== 1) invalid();
+      integer(row.updatedAt); integer(row.bindingRevision);
+      if (Object.hasOwn(row, 'legacyRecordId')) {
+        integer(row.bindingRevision, 1);
+        parseSiteMovieRequest({ type: 'SITE_MOVIE:BIND', ref: row.ref, legacyRecordId: row.legacyRecordId, expectedBindingRevision: row.bindingRevision });
+      }
+      unique(states, String(row.key));
+    }
+    for (const raw of backup.sourceHeads as unknown[]) {
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature']);
+      const parsed = input({ ref: row.ref, sourceUrl: row.sourceUrl, localeHint: row.localeHint, fields: row.fields });
+      const key = sourceMovieKey(parsed);
+      if (row.key !== key || row.schemaVersion !== 1 || heads.has(key) || typeof row.signature !== 'string') invalid();
+      integer(row.revision, 1); integer(row.observedAt);
+      heads.set(key, raw as SourceMovieHead);
+    }
+    const observations = new Map<string, SourceMovieObservation[]>();
+    const keys = new Set<string>();
+    for (const raw of backup.sourceObservations as unknown[]) {
+      const row = object(raw, ['key', 'headKey', 'revision', 'observedAt', 'input']);
+      const parsed = input(row.input); const key = sourceMovieKey(parsed);
+      integer(row.revision, 1); integer(row.observedAt);
+      if (row.headKey !== key || !heads.has(key) || !Array.isArray(row.key) || row.key.length !== 2 || row.key[0] !== key || row.key[1] !== row.revision) invalid();
+      unique(keys, JSON.stringify(row.key));
+      const group = observations.get(key) ?? []; group.push(raw as SourceMovieObservation); observations.set(key, group);
+    }
+    for (const [key, head] of heads) {
+      const group = observations.get(key) ?? [];
+      if (group.length !== head.revision) invalid();
+      group.sort((a, b) => a.revision - b.revision);
+      let current: SourceMovieHead | undefined;
+      for (const observation of group) {
+        if (observation.revision !== (current?.revision ?? 0) + 1) invalid();
+        const next = advanceSourceMovie(current, observation.input, observation.observedAt);
+        if (!next || next === current || next.revision !== observation.revision) invalid();
+        current = next;
+      }
+      if (canonical(current) !== canonical(head)) invalid();
+    }
+    return structuredClone(value) as SourceLibraryBackup;
+  } catch { return invalid(); }
+}
+export function parseSourceLibraryBackup(text: string): SourceLibraryBackup { return validateSourceLibraryBackup(parseSourceBackupJson(text)); }
