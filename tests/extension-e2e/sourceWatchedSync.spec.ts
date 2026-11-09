@@ -27,12 +27,18 @@ test('source save with no score/comment survives control replacement, page reloa
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('missing port');
-  const url = `http://127.0.0.1:${address.port}/v/synthetic`;
+  const fixtureOrigin = `http://127.0.0.1:${address.port}`;
+  const url = 'https://javdb.com/v/synthetic';
   const harness = resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_USE_CHROME_DATA: '0', JAVDB_EXTENSION_PROFILE: testInfo.outputPath('profile-watched') }, process.cwd());
   let context: Awaited<ReturnType<typeof launchExtensionContext>> | undefined;
   const launch = async () => {
     context = await launchExtensionContext(harness, { headless: false, channel: 'chromium', extraArgs: ['--no-proxy-server'] });
-    await context.route(/^https?:\/\//, route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+    await context.route(/^https?:\/\//, async route => {
+      const request = new URL(route.request().url());
+      if (request.origin !== 'https://javdb.com' || !request.pathname.startsWith('/v/synthetic')) return route.abort();
+      // 页面使用已注册站点，响应仍全部来自loopback合成服务器，不访问真实原站。
+      await route.fulfill({ response: await route.fetch({ url: fixtureOrigin + request.pathname + request.search }) });
+    });
     return context;
   };
   try {
@@ -40,7 +46,8 @@ test('source save with no score/comment survives control replacement, page reloa
     const extensionId = await readExtensionId(context!);
     await suppressReleaseAnnouncementForTest(context!);
     let dashboard = await context!.newPage();
-    await dashboard.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html'));
+    await dashboard.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/media-library-settings'));
+    await expect(dashboard.locator('#sync-emby-library')).toBeVisible();
     await dashboard.evaluate(async () => {
       await chrome.storage.local.set({ settings: { videoEnhancement: { enabled: false }, dataEnhancement: { enableMultiSource: false }, newWorks: { enabled: false } } });
       const record = { id: 'TEST-055', title: '测试', status: 'browsed', tags: ['保留'], isFavorite: true, createdAt: 1, updatedAt: 1 };
