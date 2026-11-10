@@ -32,6 +32,7 @@ describe('local backup import request', () => {
       'actors',
       'newWorks',
       'lists',
+      'sourceLibrary',
       'magnets',
       'logs',
       'magnetPushLogs',
@@ -52,7 +53,7 @@ describe('local backup import request', () => {
       },
     });
 
-    expect(issues.errors).toEqual(['viewed：写入失败']);
+    expect(issues.errors).toEqual(['观看记录：写入失败']);
     expect(issues.missing).toEqual(['actors']);
   });
 });

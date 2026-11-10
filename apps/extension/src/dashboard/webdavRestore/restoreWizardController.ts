@@ -211,6 +211,7 @@ export class WebDAVRestoreWizardController {
       restoreImportStats: this.readCheckboxValue('webdavRestoreImportStats', false),
       restoreNewWorks: this.readCheckboxValue('webdavRestoreNewWorks', false),
       restoreLists: this.readCheckboxValue('webdavRestoreLists', restoreRecords),
+      restoreSourceLibrary: this.readCheckboxValue('webdavRestoreSourceLibrary', true),
       categoryModes: this.readCategoryModes(),
     });
   }

@@ -18,7 +18,7 @@ export const BACKUP_JSON_FILENAME = 'backup.json';
 
 export async function createBackupArchive(data: unknown): Promise<Blob> {
   const zip = new (await loadJSZip())();
-  zip.file(BACKUP_JSON_FILENAME, JSON.stringify(data, null, 2));
+  zip.file(BACKUP_JSON_FILENAME, JSON.stringify(data));
   const bytes = await zip.generateAsync({
     type: 'uint8array',
     compression: 'DEFLATE',
@@ -45,7 +45,7 @@ export async function extractBackupJson(input: Blob | ArrayBuffer | Uint8Array):
   }
 
   try {
-    return await fallbackFile.async('string');
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await fallbackFile.async('uint8array'));
   } catch {
     throw new Error('备份 ZIP 中的 backup.json 无法读取');
   }
@@ -66,7 +66,8 @@ export async function readBackupFileContent(
   if (normalizedName.endsWith('.json')) {
     if (typeof input === 'string') return input;
     const source = input instanceof Blob ? await input.arrayBuffer() : input;
-    return new TextDecoder().decode(source);
+    try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(source); }
+    catch { throw new Error('备份文件不是有效的UTF-8'); }
   }
 
   throw new Error('仅支持 ZIP 或 JSON 备份文件');

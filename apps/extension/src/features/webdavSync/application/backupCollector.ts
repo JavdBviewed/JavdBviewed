@@ -3,6 +3,8 @@
  * @description backupCollector
  * @module features/webdavSync
  */
+import { readSourceLibraryBackup } from '../../../platform/storage/sourceBackupStore';
+import { parseSourceLibraryBackup } from '../../workMetadata/backup';
 import { logsGetAll as idbLogsGetAll, magnetPushLogsGetAll as idbMagnetPushLogsGetAll, initDB } from '../../../platform/storage/indexedDb';
 import { resolveChromeStorageAssetPolicy } from '../../../shared/dataAssets/assetRegistry';
 import { STORAGE_KEYS } from '../../../utils/config';
@@ -107,6 +109,7 @@ export function filterBackupSnapshotByRange(snapshot: any, range: WebdavBackupRa
   if (!range.coreData) {
     delete next.data;
     delete next.userProfile;
+    delete next.sourceLibrary;
   }
   if (!range.actorData) {
     delete next.actorRecords;
@@ -199,12 +202,16 @@ export function computeBackupStats(snapshot: any): any {
       logs: { count: countOf(snapshot.idb?.logs) },
       magnetPushLogs: { count: countOf(snapshot.idb?.magnetPushLogs) },
     },
+    sourceLibrary: snapshot.sourceLibrary ? { states: snapshot.sourceLibrary.movieStates.length, sources: snapshot.sourceLibrary.sourceHeads.length, observations: snapshot.sourceLibrary.sourceObservations.length } : undefined,
     storageViewedMapCount: snapshot.data ? Object.keys(snapshot.data || {}).length : 0,
   } as any;
 }
 
 export async function collectBackupData(options: WebDAVBackupCollectorOptions = {}): Promise<any> {
   const settings = await getSettings();
+  const range = resolveBackupRange(settings.webdav?.backupRange);
+  // 核心资料读取失败必须中止完整备份，不能留下假空的来源段。
+  const sourceLibrary = range.coreData ? parseSourceLibraryBackup(JSON.stringify(await readSourceLibraryBackup())) : undefined;
 
   const [
     recordsToSync,
@@ -257,6 +264,7 @@ export async function collectBackupData(options: WebDAVBackupCollectorOptions = 
 
   const snapshot = {
     version: '2.1',
+    ...(sourceLibrary ? { sourceLibrary } : {}),
     extensionVersion: chrome.runtime.getManifest().version,
     timestamp: new Date().toISOString(),
     settings,
@@ -288,7 +296,6 @@ export async function collectBackupData(options: WebDAVBackupCollectorOptions = 
 
   // 按 settings.webdav.backupRange 过滤（键缺失=全收集=存量用户零行为变更）；
   // stats 从过滤后的快照派生，保证与实际内容一致；backupRange 标记供诊断与真机取证。
-  const range = resolveBackupRange(settings.webdav?.backupRange);
   const filteredSnapshot = filterBackupSnapshotByRange(snapshot, range);
   filteredSnapshot.backupRange = { ...range };
   filteredSnapshot.stats = computeBackupStats(filteredSnapshot);

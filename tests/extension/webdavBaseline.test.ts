@@ -10,6 +10,7 @@ import { TELEMETRY_CLIENT_STATE_KEY } from '../../apps/extension/src/features/te
 import { STORAGE_KEYS } from '../../apps/extension/src/utils/config';
 import { getChromeStorageSnapshot, setChromeStorage } from '../setup/chrome';
 
+vi.mock('../../apps/extension/src/platform/storage/sourceBackupStore', () => ({ readSourceLibraryBackup: async () => ({ format: 'javdb-source-library', version: 1, exportedAt: 0, movieStates: [], sourceHeads: [], sourceObservations: [] }) }));
 const root = process.cwd();
 
 function readSource(relativePath: string): string {
@@ -103,7 +104,7 @@ describe('WebDAV backup and restore baseline', () => {
             },
           },
         },
-        {} as chrome.runtime.MessageSender,
+        { id: chrome.runtime.id, url: chrome.runtime.getURL('dashboard/dashboard.html'), frameId: 0 } as chrome.runtime.MessageSender,
         resolve,
       );
       expect(asyncResult).toBe(true);
@@ -121,6 +122,7 @@ describe('WebDAV backup and restore baseline', () => {
         importStats: false,
         newWorks: true,
         lists: true,
+        sourceLibrary: true,
       },
       categoryModes: {
         viewed: 'replace',
@@ -164,7 +166,7 @@ describe('WebDAV backup and restore baseline', () => {
             categoryModes: { viewed: 'merge' },
           },
         },
-        {} as chrome.runtime.MessageSender,
+        { id: chrome.runtime.id, url: chrome.runtime.getURL('dashboard/dashboard.html'), frameId: 0 } as chrome.runtime.MessageSender,
         resolve,
       );
       expect(asyncResult).toBe(true);
@@ -209,7 +211,7 @@ describe('WebDAV backup and restore baseline', () => {
     const response = await new Promise<any>((resolve) => {
       const asyncResult = listener?.(
         { type: 'webdav-upload-config', configId: 'config-b' },
-        {} as chrome.runtime.MessageSender,
+        { id: chrome.runtime.id, url: chrome.runtime.getURL('dashboard/dashboard.html'), frameId: 0 } as chrome.runtime.MessageSender,
         resolve,
       );
       handled = asyncResult === true;
@@ -262,7 +264,7 @@ describe('WebDAV backup and restore baseline', () => {
     const response = await new Promise<any>((resolve) => {
       const asyncResult = listener?.(
         { type: 'webdav-upload-all' },
-        {} as chrome.runtime.MessageSender,
+        { id: chrome.runtime.id, url: chrome.runtime.getURL('dashboard/dashboard.html'), frameId: 0 } as chrome.runtime.MessageSender,
         resolve,
       );
       handled = asyncResult === true;
@@ -615,6 +617,7 @@ describe('WebDAV backup and restore baseline', () => {
           magnetPushLogs: false,
           importStats: false,
           lists: false,
+          sourceLibrary: false,
         },
         categoryModes: {
           viewed: 'replace',

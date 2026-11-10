@@ -121,6 +121,7 @@ export class WebDAVRestoreUnifiedExecutorController {
           this.options.showRestoreResults(resp.summary, this.options.getCloudData());
         } else {
           this.options.clearProgressTimer();
+          if (resp?.summary?.categories && Object.keys(resp.summary.categories).length) this.options.showRestoreResults(resp.summary, this.options.getCloudData());
           throw new Error(resp?.error || '恢复失败');
         }
       } finally {

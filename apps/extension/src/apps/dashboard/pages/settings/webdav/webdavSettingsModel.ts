@@ -111,7 +111,7 @@ export const BACKUP_RANGE_OPTIONS: {
     key: 'coreData',
     id: 'webdavBackupCoreData',
     label: '核心数据',
-    description: '观看记录、用户资料',
+    description: '观看记录、用户资料、来源资料与新站收藏',
   },
   {
     key: 'actorData',

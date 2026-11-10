@@ -39,7 +39,7 @@ describe('WebDAV restore results model', () => {
       },
     );
 
-    expect(items).toHaveLength(10);
+    expect(items).toHaveLength(11);
     expect(items.find(item => item.key === 'settings')).toMatchObject({
       title: '扩展设置',
       statusText: '已覆盖',
@@ -109,7 +109,7 @@ describe('WebDAV restore results model', () => {
     ]);
 
     expect(html).toContain('恢复完成');
-    expect(html).toContain('数据已成功覆盖，以下是详细结果：');
+    expect(html).toContain('已按所选策略处理，以下是详细结果：');
     expect(html).toContain('扩展设置');
     expect(html).toContain('云端：有 · 12 ms');
     expect(html).toContain('id="resultsBackBtn"');

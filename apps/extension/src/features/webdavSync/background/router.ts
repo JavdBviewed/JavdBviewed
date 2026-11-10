@@ -1,3 +1,5 @@
+import { isDashboardSenderAllowed } from '../../../platform/browser/dashboardSender';
+import { parseFullBackupJson } from '../application/sourceLibrarySection';
 /**
  * @file router.ts
  * @description router
@@ -34,6 +36,7 @@ function buildUnifiedOptionsFromLegacyRestore(options: any = {}): any {
       importStats: options.restoreImportStats !== false,
       newWorks: options.restoreNewWorks === true,
       lists: options.restoreLists !== false,
+      sourceLibrary: options.restoreSourceLibrary ?? options.restoreRecords !== false,
     },
     autoBackupBeforeRestore: options.autoBackupBeforeRestore !== false,
   };
@@ -45,6 +48,9 @@ export function registerWebDAVRouterListener(handlers: WebDAVRouterHandlers): vo
   try {
     chrome.runtime.onMessage.addListener((message: any, _sender, sendResponse): boolean | void => {
       if (!message || typeof message !== 'object') return false;
+      if (['collect-backup-data', 'restore-from-json', 'WEB_DAV:RESTORE_PREVIEW', 'WEB_DAV:RESTORE_UNIFIED', 'webdav-restore', 'webdav-download-file'].includes(message.type) && !isDashboardSenderAllowed(_sender)) {
+        sendResponse({ success: false, error: '请在拓展的备份页面操作' }); return false;
+      }
       switch (message.type) {
         case 'webdav-list-files':
           handlers.listFiles().then(sendResponse).catch((e) => sendResponse({ success: false, error: e?.message }));
@@ -120,7 +126,7 @@ export function registerWebDAVRouterListener(handlers: WebDAVRouterHandlers): vo
         case 'restore-from-json': {
           const { jsonData, categories, categoryModes } = message;
           let importData: any;
-          try { importData = JSON.parse(jsonData); } catch (e: any) {
+          try { importData = parseFullBackupJson(jsonData); } catch (e: any) {
             sendResponse({ success: false, error: `JSON 解析失败: ${e?.message}` });
             return false;
           }

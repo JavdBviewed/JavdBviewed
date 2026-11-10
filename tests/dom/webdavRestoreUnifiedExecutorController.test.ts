@@ -108,6 +108,7 @@ describe('WebDAV restore unified executor controller', () => {
           actors: true,
           newWorks: true,
           lists: true,
+          sourceLibrary: true,
           logs: false,
           magnetPushLogs: true,
           importStats: true,
@@ -120,6 +121,7 @@ describe('WebDAV restore unified executor controller', () => {
           actors: 'replace',
           newWorks: 'merge',
           lists: 'merge',
+          sourceLibrary: 'merge',
           logs: 'skip',
           magnetPushLogs: 'merge',
           importStats: 'replace',
@@ -179,4 +181,12 @@ describe('WebDAV restore unified executor controller', () => {
     expect(options.logError).toHaveBeenCalledWith('恢复操作失败', { error: 'restore failed' });
     expect(options.showMessage).toHaveBeenCalledWith('恢复失败: restore failed', 'error');
   });
+  it('shows completed categories when source import fails after old records were restored', async () => {
+    const summary = { categories: { viewed: { written: 1, mode: 'merge' }, sourceLibrary: { reason: 'error', error: '来源资料导入失败' } } };
+    const { controller, options } = createController({ sendRuntimeMessage: vi.fn((_message, callback) => callback({ success: false, error: '来源资料导入失败', summary })) });
+    await controller.executeRestore({ strategy: 'smart', restoreSettings: false, restoreRecords: true, restoreUserProfile: false, restoreActorRecords: false, restoreLogs: false, restoreImportStats: false });
+    expect(options.showRestoreResults).toHaveBeenCalledWith(summary, { data: { 'AAA-001': {} } });
+    expect(options.showMessage).toHaveBeenCalledWith('恢复失败: 来源资料导入失败', 'error');
+  });
+
 });

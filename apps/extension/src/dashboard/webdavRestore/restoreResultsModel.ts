@@ -77,6 +77,7 @@ const CATEGORY_NAMES: Record<string, string> = {
   actors: '演员库',
   newWorks: '新作品',
   lists: '清单 / 系列 / 番号',
+  sourceLibrary: '来源资料与新站收藏',
   logs: '日志记录',
   magnetPushLogs: '磁力推送日志',
   importStats: '导入统计',
@@ -107,10 +108,11 @@ export function buildRestoreResultsContainerSpec(summary: any, cloudData: any): 
 }
 
 export function buildRestoreResultsHtml(items: RestoreResultItemViewModel[]): string {
+  const failed = items.some(item => item.statusClass === 'status-error');
   return `
         <div class="results-header">
-            <h4><i class="fas fa-check-circle text-success"></i> 恢复完成</h4>
-            <p>数据已成功覆盖，以下是详细结果：</p>
+            <h4><i class="fas ${failed ? 'fa-exclamation-circle text-danger' : 'fa-check-circle text-success'}"></i> ${failed ? '部分恢复失败' : '恢复完成'}</h4>
+            <p>已按所选策略处理，以下是详细结果：</p>
         </div>
         <div class="results-categories">
             ${items.map(buildRestoreResultItemHtml).join('')}
@@ -129,7 +131,7 @@ export function buildRestoreResultsHtml(items: RestoreResultItemViewModel[]): st
 }
 
 export function buildRestoreResultItemHtml(item: RestoreResultItemViewModel): string {
-  const details = item.details.join(' · ');
+  const details = item.details.join(' · ').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] || character));
   return `
         <div class="result-item">
             <div class="result-icon"><i class="${item.iconClass}"></i></div>
@@ -261,12 +263,16 @@ function buildDetails(category: string, result: any, cloudData: any): string[] {
   const detailParts = getCloudDetails(category, cloudData);
   const written = typeof result?.written === 'number' ? result.written : undefined;
 
-  if (result?.mode === 'merge') detailParts.push('策略：合并');
+  if (result?.mode === 'merge') detailParts.push(category === 'sourceLibrary' ? '策略：补充缺失，保留当前' : '策略：合并');
+  if (category === 'sourceLibrary' && typeof result?.addedStates === 'number') {
+    detailParts.push(`状态新增 ${result.addedStates} / 保留 ${result.keptStates}`, `来源新增 ${result.addedSources} / 保留 ${result.keptSources}`, `历史新增 ${result.addedObservations}`);
+  }
   if (result?.mode === 'replace') detailParts.push('策略：覆盖');
   if (typeof written === 'number') detailParts.push(`写入：${written} 条`);
   if (typeof result?.added === 'number') detailParts.push(`新增：${result.added} 条`);
   if (typeof result?.updated === 'number') detailParts.push(`更新：${result.updated} 条`);
   if (typeof result?.kept === 'number') detailParts.push(`保留：${result.kept} 条`);
+  if (result?.error) detailParts.push(String(result.error));
   if (typeof result?.durationMs === 'number') detailParts.push(`${Math.round(result.durationMs)} ms`);
   if (result?.reason && !['missing', 'error', 'not_selected'].includes(result.reason)) {
     detailParts.push(String(result.reason));

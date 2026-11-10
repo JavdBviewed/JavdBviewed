@@ -1,3 +1,4 @@
+import { parseFullBackupJson, readSourceLibrarySection } from './sourceLibrarySection';
 /**
  * @file restorePreview.ts
  * @description restorePreview
@@ -38,22 +39,23 @@ export async function parseBackupFromUrl(
     headers: { Authorization: 'Basic ' + btoa(`${auth.username}:${auth.password}`) },
   });
   if (!response.ok) throw new Error(`Download failed with status: ${response.status}`);
-  const isZip = /\.zip$/i.test(finalUrl);
-  const fileContents = isZip ? await response.arrayBuffer() : await response.text();
+  const fileContents = await response.arrayBuffer();
   onProgress?.({ stage: 'download', status: 'done', message: '云端备份下载完成' });
   onProgress?.({ stage: 'parse', status: 'running', message: '正在解析备份文件...' });
   const jsonText = await readBackupFileContent(finalUrl, fileContents);
-  const data = JSON.parse(jsonText);
+  const data = parseFullBackupJson(jsonText);
   onProgress?.({ stage: 'parse', status: 'done', message: '备份文件解析完成' });
   return data;
 }
 
 export function buildBackupPreview(importData: any): any {
   const stats = (importData && importData.stats) || {};
+  const sourceLibrary = readSourceLibrarySection(importData);
   return {
     version: importData?.version || '1.0',
     timestamp: importData?.timestamp || null,
     counts: {
+      sourceLibrary: sourceLibrary?.sourceHeads.length ?? 0,
       viewed: (stats?.idb?.viewedRecords?.count) ?? (Array.isArray(importData?.idb?.viewedRecords) ? importData.idb.viewedRecords.length : Object.keys(importData?.data || importData?.viewed || {}).length),
       actors: (stats?.idb?.actors?.count) ?? (Array.isArray(importData?.idb?.actors) ? importData.idb.actors.length : Object.keys(importData?.actorRecords || {}).length),
       newWorks: (stats?.idb?.newWorks?.count) ?? (Array.isArray(importData?.idb?.newWorks) ? importData.idb.newWorks.length : Object.keys(importData?.newWorks?.records || {}).length),
@@ -62,6 +64,7 @@ export function buildBackupPreview(importData: any): any {
       logs: (stats?.idb?.logs?.count) ?? (Array.isArray(importData?.idb?.logs) ? importData.idb.logs.length : Array.isArray(importData?.logs) ? importData.logs.length : 0),
     },
     bytes: {
+      sourceLibrary: byteSizeOf(sourceLibrary),
       settings: byteSizeOf(importData?.settings),
       userProfile: byteSizeOf(importData?.userProfile),
       viewed: byteSizeOf(importData?.idb?.viewedRecords || importData?.data || importData?.viewed),

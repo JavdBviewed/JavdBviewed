@@ -137,12 +137,14 @@ export interface MergeOptions {
     restoreImportStats: boolean;
     restoreNewWorks?: boolean; // 新增：是否恢复新作品（订阅/记录/配置）
     restoreLists?: boolean;
+    restoreSourceLibrary?: boolean;
     categoryModes?: Partial<Record<
         | 'settings'
         | 'userProfile'
         | 'viewed'
         | 'actors'
         | 'newWorks'
+        | 'sourceLibrary'
         | 'lists'
         | 'magnets'
         | 'logs'

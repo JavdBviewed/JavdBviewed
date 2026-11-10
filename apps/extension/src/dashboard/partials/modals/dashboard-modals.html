@@ -792,6 +792,21 @@
                                       </div>
                                   </div>
                               </div>
+                              <div class="form-group-checkbox available">
+                                  <div class="restore-option-layout">
+                                      <input type="checkbox" id="webdavRestoreSourceLibrary" checked>
+                                      <div class="restore-option-main">
+                                          <label for="webdavRestoreSourceLibrary"><i class="fas fa-book"></i> 来源资料与新站收藏</label>
+                                          <small>只补充缺失资料，保留当前收藏、状态和关联</small>
+                                      </div>
+                                      <div class="restore-strategy-control">
+                                          <label for="webdavRestoreSourceLibraryMode">策略</label>
+                                          <select id="webdavRestoreSourceLibraryMode" data-restore-mode-for="sourceLibrary">
+                                              <option value="merge" selected>补充缺失</option>
+                                          </select>
+                                      </div>
+                                  </div>
+                              </div>
                               <div class="form-group-checkbox">
                                   <div class="restore-option-layout">
                                       <input type="checkbox" id="webdavRestoreImportStats" checked>

@@ -54,6 +54,7 @@ export function buildQuickRestoreMergeOptions(): MergeOptions {
     restoreImportStats: true,
     restoreNewWorks: true,
     restoreLists: true,
+    restoreSourceLibrary: true,
   };
 }
 

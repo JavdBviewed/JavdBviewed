@@ -55,6 +55,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   actors: '演员库',
   newWorks: '新作品',
   lists: '清单 / 系列 / 番号',
+  sourceLibrary: '来源资料与新站收藏',
   magnets: '磁链缓存',
   logs: '日志记录',
   magnetPushLogs: '磁力推送日志',

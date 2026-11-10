@@ -255,6 +255,7 @@ export class WebDAVRestoreApplyController {
       restoreImportStats: this.readCheckboxValue('webdavRestoreImportStats', false),
       restoreNewWorks: this.readCheckboxValue('webdavRestoreNewWorks', false),
       restoreLists: this.readCheckboxValue('webdavRestoreLists', this.readCheckboxValue('webdavRestoreRecords', true)),
+      restoreSourceLibrary: this.readCheckboxValue('webdavRestoreSourceLibrary', true),
       customConflictResolutions: strategy === 'custom' ? this.options.getConflictResolutions() as any : undefined,
     };
   }
@@ -299,6 +300,7 @@ function hasAnyRestoreTarget(options: MergeOptions): boolean {
     options.restoreMagnetPushLogs ||
     options.restoreImportStats ||
     options.restoreNewWorks ||
-    options.restoreLists
+    options.restoreLists ||
+    options.restoreSourceLibrary
   );
 }

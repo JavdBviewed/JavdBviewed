@@ -178,6 +178,7 @@ describe('WebDAV restore wizard controller', () => {
       restoreImportStats: true,
       restoreNewWorks: true,
       restoreLists: true,
+      restoreSourceLibrary: true,
     });
   });
 
@@ -235,6 +236,7 @@ describe('WebDAV restore wizard controller', () => {
       restoreImportStats: true,
       restoreNewWorks: true,
       restoreLists: true,
+      restoreSourceLibrary: true,
       categoryModes: {
         viewed: 'merge',
         actors: 'replace',

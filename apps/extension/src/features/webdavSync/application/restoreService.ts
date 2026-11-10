@@ -3,6 +3,8 @@
  * @description restoreService
  * @module features/webdavSync
  */
+import { importSourceLibraryBackup } from '../../../platform/storage/sourceBackupStore';
+import { readSourceLibrarySection } from './sourceLibrarySection';
 import {
   logsBulkAdd as idbLogsBulkAdd,
   logsGetAll as idbLogsGetAll,
@@ -42,6 +44,7 @@ export interface RestoreServiceOptions {
 }
 
 export type RestoreCategoryKey =
+  | 'sourceLibrary'
   | 'settings'
   | 'userProfile'
   | 'viewed'
@@ -76,6 +79,7 @@ interface RestoreApplyOptions {
 }
 
 const DEFAULT_RESTORE_CATEGORIES: Record<RestoreCategoryKey, boolean> = {
+  sourceLibrary: true,
   settings: true,
   userProfile: true,
   viewed: true,
@@ -89,6 +93,7 @@ const DEFAULT_RESTORE_CATEGORIES: Record<RestoreCategoryKey, boolean> = {
 };
 
 const DEFAULT_RESTORE_MODES: Record<RestoreCategoryKey, RestoreCategoryMode> = {
+  sourceLibrary: 'merge',
   settings: 'replace',
   userProfile: 'replace',
   viewed: 'merge',
@@ -190,6 +195,11 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
   const tStart = Date.now();
   const summary: any = { categories: {}, startedAt: new Date().toISOString() };
   try {
+    // 预检早于任何旧库/设置写入；不依赖用户是否勾选这段。
+    const sourceLibrary = readSourceLibrarySection(importData);
+    if (sourceLibrary && shouldRestore(opts, 'sourceLibrary') && opts.categoryModes.sourceLibrary !== 'merge') {
+      throw new Error('来源资料仅支持补充导入，不能覆盖当前状态');
+    }
     const db = await initDB();
     const mark = (name: string, info: any) => { summary.categories[name] = info; };
     const selectedCategories = getSelectedRestoreCategories(opts);
@@ -486,6 +496,23 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
     await restoreRegisteredStorageAll(importData, summary);
     await restoreRegisteredIdbStores(importData, db, summary, logger);
 
+    if (shouldRestore(opts, 'sourceLibrary')) {
+      await restoreCategory('sourceLibrary', async () => {
+        if (!sourceLibrary) { mark('sourceLibrary', { mode: 'merge', reason: 'missing' }); return; }
+        try {
+          const result = await importSourceLibraryBackup(sourceLibrary);
+          mark('sourceLibrary', { mode: 'merge', ...result, written: result.addedStates + result.addedSources + result.addedObservations });
+          if (result.addedStates) {
+            void chrome.tabs.query({}).then(tabs => {
+              for (const tab of tabs) if (typeof tab.id === 'number') void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
+            }).catch(() => {});
+          }
+        } catch {
+          const error = '来源资料导入失败；本次来源资料未写入，已完成类别见恢复结果';
+          mark('sourceLibrary', { mode: 'merge', reason: 'error', error }); throw new Error(error);
+        }
+      });
+    }
     summary.totalDurationMs = Date.now() - tStart;
     emit?.({ stage: 'apply', status: 'done', message: '恢复数据写入完成' });
     return { success: true, summary };
@@ -569,6 +596,7 @@ function getSelectedRestoreCategories(opts: { categories: Record<RestoreCategory
 
 function getRestoreCategoryLabel(category: RestoreCategoryKey): string {
   const labels: Record<RestoreCategoryKey, string> = {
+    sourceLibrary: '来源资料与新站收藏',
     settings: '扩展设置',
     userProfile: '账号信息',
     viewed: '观看记录',

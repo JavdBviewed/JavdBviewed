@@ -87,7 +87,7 @@ describe('WebDAV restore options controller', () => {
     expect(magnets.closest('.form-group-checkbox')?.innerHTML).toContain('磁链缓存在此备份中不可用');
     expect(logInfo).toHaveBeenCalledWith('恢复内容选项自动配置完成', {
       availableOptions: 4,
-      unavailableOptions: 6,
+      unavailableOptions: 7,
       cloudDataKeys: ['settings', 'data', 'actorRecords'],
     });
   });

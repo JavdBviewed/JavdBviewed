@@ -1,4 +1,6 @@
-﻿import { showMessage } from './ui/toast';
+import { getRestoreCategoryLabel } from './webdavRestore/restoreExecuteConfirmModel';
+import { parseFullBackupJson, readSourceLibrarySection } from '../features/webdavSync/application/sourceLibrarySection';
+import { showMessage } from './ui/toast';
 import { logAsync } from './logger';
 import type { VideoRecord, OldVideoRecord, VideoStatus } from '../types';
 import { showConfirm } from './components/confirmModal';
@@ -173,7 +175,7 @@ export async function applyImportedData(
   mode: 'merge' | 'overwrite' = 'merge'
 ): Promise<void> {
   try {
-    let importData = JSON.parse(jsonData);
+    let importData = parseFullBackupJson(jsonData);
     
     // 检测并迁移旧版数据格式
     const version = detectBackupVersion(importData);
@@ -186,13 +188,13 @@ export async function applyImportedData(
 
     const request = buildImportRestoreRequest(importData, importType, mode);
     const response = await sendRuntimeMessage<ImportRestoreResponse>(request);
-    if (!response?.success) throw new Error(response?.error || '导入失败');
+    if (!response?.success) throw new Error(importFailureMessage(response));
 
     const issues = getImportResponseIssues(response);
     if (issues.errors.length > 0) {
-      throw new Error(`部分数据恢复失败：${issues.errors.join('；')}`);
+      throw new Error(importFailureMessage(response));
     }
-    const categories = response.summary?.categories || {};
+    const categories = response?.summary?.categories || {};
     const written = Object.values(categories).reduce(
       (total, item) => total + Number(item?.written || item?.added || item?.updated || 0),
       0,
@@ -213,16 +215,16 @@ export function buildImportRestoreRequest(
   importType: 'data' | 'settings' | 'all',
   mode: 'merge' | 'overwrite',
 ): { type: 'restore-from-json'; jsonData: string; categories: Record<string, boolean>; categoryModes: Record<string, 'merge' | 'replace'> } {
-  const allCategories = ['settings', 'userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'magnets', 'logs', 'magnetPushLogs', 'importStats'];
+  const allCategories = ['settings', 'userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'sourceLibrary', 'magnets', 'logs', 'magnetPushLogs', 'importStats'];
   const categories = Object.fromEntries(allCategories.map((category) => [category, false]));
   const selectedCategories = importType === 'settings'
     ? ['settings']
     : importType === 'data'
-      ? ['userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'magnets', 'logs', 'magnetPushLogs', 'importStats']
-      : ['settings', 'userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'magnets', 'logs', 'magnetPushLogs', 'importStats'];
+      ? ['userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'sourceLibrary', 'magnets', 'logs', 'magnetPushLogs', 'importStats']
+      : ['settings', 'userProfile', 'viewed', 'actors', 'newWorks', 'lists', 'sourceLibrary', 'magnets', 'logs', 'magnetPushLogs', 'importStats'];
   selectedCategories.forEach((category) => { categories[category] = true; });
   const categoryModes = Object.fromEntries(
-    selectedCategories.map((category) => [category, category === 'settings' ? 'replace' : mode === 'overwrite' ? 'replace' : 'merge']),
+    selectedCategories.map((category) => [category, category === 'sourceLibrary' ? 'merge' : category === 'settings' ? 'replace' : mode === 'overwrite' ? 'replace' : 'merge']),
   ) as Record<string, 'merge' | 'replace'>;
 
   return {
@@ -239,6 +241,7 @@ export interface ImportRestoreResponse {
   summary?: {
     categories?: Record<string, {
       written?: number;
+      replaced?: boolean;
       added?: number;
       updated?: number;
       reason?: 'missing' | 'error';
@@ -247,12 +250,20 @@ export interface ImportRestoreResponse {
   };
 }
 
+function importFailureMessage(response: ImportRestoreResponse): string {
+  const completed = Object.entries(response?.summary?.categories ?? {})
+    .filter(([, result]) => !result.reason && (typeof result.written === 'number' || result.replaced === true))
+    .map(([key]) => getRestoreCategoryLabel(key));
+  const errors = getImportResponseIssues(response).errors;
+  return `${errors.join('；') || response?.error || '导入失败'}${completed.length ? `；已完成：${completed.join('、')}，这些数据已保留` : ''}`;
+}
+
 export function getImportResponseIssues(response: ImportRestoreResponse): { errors: string[]; missing: string[] } {
-  const categories = response.summary?.categories || {};
+  const categories = response?.summary?.categories || {};
   const errors: string[] = [];
   const missing: string[] = [];
   for (const [category, result] of Object.entries(categories)) {
-    if (result.reason === 'error') errors.push(`${category}：${result.error || '未知错误'}`);
+    if (result.reason === 'error') errors.push(`${getRestoreCategoryLabel(category)}：${result.error || '未知错误'}`);
     if (result.reason === 'missing') missing.push(category);
   }
   return { errors, missing };
@@ -266,7 +277,7 @@ export function showImportModal(jsonData: string): void {
   // 解析并预览备份信息
   let importData: any;
   try {
-    importData = JSON.parse(jsonData);
+    importData = parseFullBackupJson(jsonData);
   } catch (e: any) {
     showMessage(`JSON 解析失败：${e?.message}`, 'error');
     return;
@@ -281,7 +292,9 @@ export function showImportModal(jsonData: string): void {
     ? importData.idb.actors.length
     : Object.keys(importData?.actorRecords || {}).length;
 
-  const message = `即将导入本地备份文件，此操作将覆盖当前数据，无法撤销。\n\n备份信息：\n• 扩展版本：${extVersion}\n• 备份时间：${timestamp}\n• 观看记录：${viewedCount} 条\n• 演员库：${actorCount} 条\n\n确认导入？`;
+  const sourceLibrary = readSourceLibrarySection(importData);
+  const sourceText = sourceLibrary ? `\n• 来源资料：${sourceLibrary.sourceHeads.length} 条，影片状态 ${sourceLibrary.movieStates.length} 条\n来源资料只补充缺失内容，保留当前收藏、状态与关联。` : '\n• 此备份不含来源资料，已有来源资料将保留。';
+  const message = `即将导入本地备份文件，已有类别按覆盖策略导入；来源资料只补充缺失内容。\n\n备份信息：\n• 扩展版本：${extVersion}\n• 备份时间：${timestamp}\n• 观看记录：${viewedCount} 条\n• 演员库：${actorCount} 条${sourceText}\n\n确认导入？`;
 
   showConfirm({ title: '导入本地备份', message, confirmText: '确认导入', cancelText: '取消' }).then((confirmed) => {
     if (!confirmed) return;
@@ -293,7 +306,7 @@ export function showImportModal(jsonData: string): void {
     sendRuntimeMessage<ImportRestoreResponse>(request).then((response) => {
       const issues = getImportResponseIssues(response);
       if (issues.errors.length > 0) {
-        showMessage(`导入失败：${issues.errors.join('；')}`, 'error');
+        showMessage(`导入失败：${importFailureMessage(response)}`, 'error');
         logAsync('ERROR', '本地备份导入部分失败', { errors: issues.errors, summary: response?.summary });
         return;
       }
@@ -301,13 +314,14 @@ export function showImportModal(jsonData: string): void {
         const s = response.summary?.categories || {};
         const viewedWritten = s.viewed?.written ?? 0;
         const actorsWritten = s.actors?.written ?? 0;
+        const sourceWritten = s.sourceLibrary?.written ?? 0;
         const missingText = issues.missing.length > 0 ? `；未找到：${issues.missing.join('、')}` : '';
-        showMessage(`导入完成：观看记录 ${viewedWritten} 条，演员库 ${actorsWritten} 条${missingText}`, issues.missing.length > 0 ? 'warn' : 'success');
+        showMessage(`导入完成：观看记录 ${viewedWritten} 条，演员库 ${actorsWritten} 条，来源资料 ${sourceWritten} 项${missingText}`, issues.missing.length > 0 ? 'warn' : 'success');
         logAsync('INFO', '本地备份导入成功', response.summary);
         // 刷新页面以加载新数据
         setTimeout(() => window.location.reload(), 1500);
       } else {
-        showMessage(`导入失败：${response?.error || '未知错误'}`, 'error');
+        showMessage(`导入失败：${importFailureMessage(response)}`, 'error');
         logAsync('ERROR', '本地备份导入失败', { error: response?.error });
       }
     }).catch((error: unknown) => {

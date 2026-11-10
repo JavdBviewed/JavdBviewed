@@ -39,3 +39,15 @@ describe('backup archive', () => {
       .rejects.toThrow('仅支持 ZIP 或 JSON 备份文件');
   });
 });
+
+it('refuses invalid UTF-8 in either JSON or ZIP without replacing corrupt bytes', async () => {
+  const bytes = new Uint8Array([123, 34, 120, 34, 58, 34, 0xc3, 0x28, 34, 125]);
+  await expect(readBackupFileContent('bad.json', bytes)).rejects.toThrow('UTF-8');
+  const zip = new JSZip(); zip.file('backup.json', bytes);
+  await expect(extractBackupJson(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow('无法读取');
+});
+
+it('preserves a leading BOM for the format validator to reject instead of silently stripping it', async () => {
+  const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 123, 125]);
+  expect(await readBackupFileContent('bom.json', bytes)).toBe('\ufeff{}');
+});
