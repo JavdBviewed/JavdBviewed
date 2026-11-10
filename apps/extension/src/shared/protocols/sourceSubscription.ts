@@ -1,6 +1,9 @@
+import type { SourceSchedulingState } from './sourceSubscriptionScheduling';
 /** 通用本地演员订阅协议；不作为Cloud传输协议。 */
 import { parseSiteMovieRequest, siteMovieKey } from './siteMovie';
 import { parseSourceMovieCapture, sourcePublicUrl, type SourceMovieInput } from './sourceMovie';
+export const SOURCE_CHECK_INTERVALS = [0, 60, 360, 720, 1440] as const;
+export type SourceCheckInterval = typeof SOURCE_CHECK_INTERVALS[number];
 export class SourceSubscriptionError extends Error { }
 export interface ActorRef { siteId: string; kind: 'actor'; externalId: string }
 export interface SourceSubscriptionInput { ref: ActorRef; name: string; url: string; enabled: boolean; removed: boolean; expectedRevision: number }
@@ -16,6 +19,8 @@ export interface SourceDiscoveredWork {
   discoveredAt: number; updatedAt: number; isRead: boolean; isHidden: boolean; stateRevision: number;
 }
 export type SourceSubscriptionRequest =
+  | { type: 'SOURCE_SUBSCRIPTION:RUNTIME' }
+  | { type: 'SOURCE_SUBSCRIPTION:SCHEDULE'; ref: ActorRef; expectedRevision: number; intervalMinutes: number }
   | { type: 'SOURCE_SUBSCRIPTION:GET'; ref: ActorRef }
   | ({ type: 'SOURCE_SUBSCRIPTION:SET' } & SourceSubscriptionInput)
   | { type: 'SOURCE_SUBSCRIPTION:LIST'; after?: string }
@@ -23,7 +28,7 @@ export type SourceSubscriptionRequest =
   | { type: 'SOURCE_SUBSCRIPTION:SCAN'; ref: ActorRef; expectedRevision: number; restart: boolean }
   | { type: 'SOURCE_SUBSCRIPTION:STOP'; ref: ActorRef; expectedRevision: number }
   | { type: 'SOURCE_SUBSCRIPTION:STATE'; key: string; field: 'isRead' | 'isHidden'; value: boolean; expectedRevision: number };
-export type SourceSubscriptionResponse = { success: true; subscription?: SourceSubscription; subscriptions?: SourceSubscription[]; works?: SourceDiscoveredWork[]; next?: string; notice?: string } | { success: false; error: string };
+export type SourceSubscriptionResponse = { success: true; runtime?: SourceSchedulingState; subscription?: SourceSubscription; subscriptions?: SourceSubscription[]; works?: SourceDiscoveredWork[]; next?: string; notice?: string } | { success: false; error: string };
 export function actorKey(ref: ActorRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
 export function sourceSubscriptionObject(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('订阅数据无效');
@@ -32,18 +37,19 @@ export function sourceSubscriptionObject(value: unknown, required: string[], opt
   return row;
 }
 export function subscriptionInteger(value: unknown, minimum = 0): void { if (!Number.isSafeInteger(value) || Number(value) < minimum) throw new Error('订阅版本或时间无效'); }
-function text(value: unknown, max: number): void {
+export function subscriptionText(value: unknown, max: number): void {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f\u007f]/.test(value) || Array.from(value).some(c => { const n = c.codePointAt(0)!; return n >= 0xd800 && n <= 0xdfff; })) throw new Error('订阅文字无效');
 }
 export function validateActorRef(value: unknown): asserts value is ActorRef {
   const ref = sourceSubscriptionObject(value, ['siteId', 'kind', 'externalId']);
   if (ref.kind !== 'actor') throw new Error('订阅演员身份无效');
   parseSiteMovieRequest({ type: 'SITE_MOVIE:GET', ref: { ...ref, kind: 'movie' } });
-  text(ref.externalId, 512);
+  subscriptionText(ref.externalId, 512);
 }
 export function parseSourceSubscriptionRequest(value: unknown): SourceSubscriptionRequest {
   const row = value as Record<string, unknown>;
   const fields: Record<string, string[]> = {
+    'SOURCE_SUBSCRIPTION:RUNTIME': [], 'SOURCE_SUBSCRIPTION:SCHEDULE': ['ref', 'expectedRevision', 'intervalMinutes'],
     'SOURCE_SUBSCRIPTION:GET': ['ref'], 'SOURCE_SUBSCRIPTION:SET': ['ref', 'name', 'url', 'enabled', 'removed', 'expectedRevision'],
     'SOURCE_SUBSCRIPTION:LIST': [], 'SOURCE_SUBSCRIPTION:WORKS': ['filter'], 'SOURCE_SUBSCRIPTION:SCAN': ['ref', 'expectedRevision', 'restart'],
     'SOURCE_SUBSCRIPTION:STOP': ['ref', 'expectedRevision'], 'SOURCE_SUBSCRIPTION:STATE': ['key', 'field', 'value', 'expectedRevision'],
@@ -53,25 +59,26 @@ export function parseSourceSubscriptionRequest(value: unknown): SourceSubscripti
   if ('ref' in row) validateActorRef(row.ref);
   if ('expectedRevision' in row) subscriptionInteger(row.expectedRevision);
   if (row.type === 'SOURCE_SUBSCRIPTION:SET') {
-    text(row.name, 512); if (!sourcePublicUrl(row.url) || typeof row.enabled !== 'boolean' || typeof row.removed !== 'boolean') throw new Error('订阅资料无效');
+    subscriptionText(row.name, 512); if (!sourcePublicUrl(row.url) || typeof row.enabled !== 'boolean' || typeof row.removed !== 'boolean') throw new Error('订阅资料无效');
   }
-  if ('after' in row) text(row.after, 2048);
+  if ('intervalMinutes' in row && !SOURCE_CHECK_INTERVALS.includes(row.intervalMinutes as SourceCheckInterval)) throw new SourceSubscriptionError('检查周期无效');
+  if ('after' in row) subscriptionText(row.after, 2048);
   if ('restart' in row && typeof row.restart !== 'boolean') throw new Error('检查参数无效');
   if ('filter' in row && !['all', 'unread', 'hidden'].includes(String(row.filter))) throw new Error('发现筛选无效');
   if (row.type === 'SOURCE_SUBSCRIPTION:STATE') {
-    text(row.key, 2048); if (!['isRead', 'isHidden'].includes(String(row.field)) || typeof row.value !== 'boolean') throw new Error('发现状态无效');
+    subscriptionText(row.key, 2048); if (!['isRead', 'isHidden'].includes(String(row.field)) || typeof row.value !== 'boolean') throw new Error('发现状态无效');
   }
   return structuredClone(row) as unknown as SourceSubscriptionRequest;
 }
 export function validateSubscription(value: unknown): asserts value is SourceSubscription {
   const row = sourceSubscriptionObject(value, ['key', 'schemaVersion', 'ref', 'name', 'url', 'revision', 'enabled', 'createdAt', 'updatedAt'], ['removedAt', 'lastCheckedAt', 'scan']);
-  validateActorRef(row.ref); text(row.name, 512);
+  validateActorRef(row.ref); subscriptionText(row.name, 512);
   if (row.key !== actorKey(row.ref) || row.schemaVersion !== 1 || !sourcePublicUrl(row.url) || typeof row.enabled !== 'boolean') throw new Error('订阅记录无效');
   subscriptionInteger(row.revision, 1); subscriptionInteger(row.createdAt); subscriptionInteger(row.updatedAt);
   for (const key of ['removedAt', 'lastCheckedAt']) if (key in row) subscriptionInteger(row[key]);
   if ('removedAt' in row && row.enabled) throw new Error('已取消订阅不能启用');
   if (row.scan !== undefined) {
-    const scan = sourceSubscriptionObject(row.scan, ['runId', 'visited', 'pages', 'status'], ['nextUrl']); text(scan.runId, 128);
+    const scan = sourceSubscriptionObject(row.scan, ['runId', 'visited', 'pages', 'status'], ['nextUrl']); subscriptionText(scan.runId, 128);
     if (!Array.isArray(scan.visited) || scan.visited.length > 1000 || !scan.visited.every(sourcePublicUrl) || new Set(scan.visited).size !== scan.visited.length || scan.pages !== scan.visited.length || !['partial', 'complete'].includes(String(scan.status))) throw new Error('检查进度无效');
     if (scan.status === 'partial' ? !sourcePublicUrl(scan.nextUrl) || scan.visited.includes(scan.nextUrl) : 'nextUrl' in scan) throw new Error('检查分页无效');
     const origin = new URL(row.url).origin;
@@ -85,7 +92,7 @@ export function validateDiscoveredWork(value: unknown): asserts value is SourceD
   for (const key of ['discoveredAt', 'updatedAt', 'stateRevision']) subscriptionInteger(row[key]);
   const keys = new Set<string>();
   for (const raw of row.sources) {
-const edge = sourceSubscriptionObject(raw, ['subscriptionKey', 'ref', 'name', 'discoveredAt']); validateActorRef(edge.ref); text(edge.name, 512); subscriptionInteger(edge.discoveredAt);
+const edge = sourceSubscriptionObject(raw, ['subscriptionKey', 'ref', 'name', 'discoveredAt']); validateActorRef(edge.ref); subscriptionText(edge.name, 512); subscriptionInteger(edge.discoveredAt);
     if (edge.subscriptionKey !== actorKey(edge.ref) || edge.ref.siteId !== movie.ref.siteId || keys.has(edge.subscriptionKey as string)) throw new Error('发现来源无效'); keys.add(edge.subscriptionKey as string);
   }
 }

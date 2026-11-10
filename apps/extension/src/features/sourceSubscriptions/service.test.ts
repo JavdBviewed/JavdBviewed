@@ -18,7 +18,7 @@ function setup(readPage: (url: string) => Promise<unknown>) {
       const result = mutate(sub!, movies.map(m => works.get(siteMovieKey(m.ref))));
       sub = result.subscription; result.works.forEach(w => works.set(w.key, w)); return structuredClone(sub);
     },
-    readPage, registry, now: () => 10, runId: () => `run-${++run}`,
+    waitBeforePage: async () => {}, readPage, registry, now: () => 10, runId: () => `run-${++run}`,
   });
   return { service, works, getSub: () => sub! };
 }
@@ -59,6 +59,16 @@ describe('source subscription scan orchestration', () => {
     await expect(service.scan(ref, 1, true)).rejects.toThrow('正在检查');
     unblock(); const result = await first;
     expect(result.notice).toContain('继续'); expect(getSub().scan?.pages).toBe(10);
+  });
+  it('supports one-page automatic work and checks cancellation again inside commit', async () => {
+    const progress: number[] = [];
+    const x = setup(async url => ({ url, ref, movies: [movie], nextUrl: input.url + '/2' }));
+    await x.service.scan(ref, 1, false, { maxPages: 1, onProgress: async sub => { progress.push(sub.scan!.pages); } });
+    expect(progress).toEqual([1]);expect(x.getSub().scan?.pages).toBe(1);
+    let allowed = true;
+    const y = setup(async url => { allowed = false;return { url, ref, movies: [movie] }; });
+    await expect(y.service.scan(ref, 1, false, { canContinue: () => allowed })).rejects.toThrow();
+    expect(y.works.size).toBe(0);expect(y.getSub().scan?.pages).toBe(0);
   });
   it('does not commit unrecognized or redirected pages', async () => {
     const { service, works, getSub } = setup(async () => ({ url: 'https://other.test/star/a', ref, movies: [movie] }));

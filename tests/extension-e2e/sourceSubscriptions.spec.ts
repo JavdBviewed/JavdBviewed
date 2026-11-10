@@ -1,36 +1,9 @@
 /** 真实MV3/IndexedDB与普通标签检查；页面为合成JavBus结构，不代表真站验收。 */
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
-import path from 'node:path';
-import { createServer, type ServerResponse } from 'node:http';
+import { test, expect, type BrowserContext } from '@playwright/test';
+import { type ServerResponse } from 'node:http';
 import { rm, writeFile } from 'node:fs/promises';
-import { launchExtensionContext, resolveExtensionHarnessOptions, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
-const origin = 'http://www.javbus.com';
-async function fixtureProxy(handler: (url: URL, response: ServerResponse) => void) {
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', origin);
-    if (url.origin !== origin || request.method !== 'GET' || !url.pathname.startsWith('/star/')) { response.writeHead(404).end();return; }
-    handler(url, response);
-  });
-  server.on('connect', (_request, socket) => { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();if (!address || typeof address === 'string') throw new Error('fixture listen');
-  return { proxy: `http://127.0.0.1:${address.port}`, close: () => { server.closeAllConnections();server.close(); } };
-}
-function fulfill(response: ServerResponse, url: URL) { response.writeHead(200, { 'content-type': 'text/html' }).end(html(url)); }
-const actor = { siteId: 'javbus', kind: 'actor', externalId: 'synthetic-a' } as const;
-const actorUrl = `${origin}/star/${actor.externalId}`;
-const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
-async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, result => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(result))), body); }
-const cards = (codes: string[]) => codes.map(code => `<div class="item"><a class="movie-box" href="/${code}"><div class="photo-info"><span>${code} Synthetic title</span><date>${code}</date></div></a></div>`).join('');
-function html(url: URL) {
-  const second = url.pathname.endsWith('/2');
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div class="container"><h3>Synthetic actor</h3></div><div id="waterfall">${cards(second ? ['ABC-002', 'ABC-003'] : ['ABC-001', 'ABC-002'])}</div>${second ? '' : `<a id="next" href="${url.pathname}/2">Next</a>`}</body></html>`;
-}
-async function dashboard(context: BrowserContext, view = 'subscriptions') {
-  const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources/' + view);
-  await expect(page.locator('[data-source-subscriptions]')).toBeVisible();return page;
-}
-async function exported(page: Page) { const response = await send(page, { type: 'SOURCE_BACKUP:EXPORT' });expect(response.success).toBe(true);return JSON.parse(response.text); }
+import { launchExtensionContext, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { origin, actor, actorUrl, options, fixtureProxy, fulfill, dashboard, send, exported } from './helpers/sourceSubscriptionFixture';
 const subscriptionData = (value: any) => ({ sourceSubscriptions: value.sourceSubscriptions, sourceWorks: value.sourceWorks });
 test('subscribes, scans ordinary tabs, preserves user states, resumes after restart and restores backups', async ({}, info) => {
   test.setTimeout(150000);

@@ -15,7 +15,7 @@ describe('source subscription sender authority', () => {
     expect(io.read).toHaveBeenCalledTimes(1);
   });
   it('does not allow a content page to enumerate, scan or change arbitrary actor URLs', async () => {
-    for (const request of [{ type: 'SOURCE_SUBSCRIPTION:LIST' }, { type: 'SOURCE_SUBSCRIPTION:SCAN', ref, expectedRevision: 1, restart: false }, { type: 'SOURCE_SUBSCRIPTION:SET', ref, name: 'Actor', url: 'https://www.javbus.com/star/a/2', enabled: true, removed: false, expectedRevision: 0 }]) {
+    for (const request of [{ type: 'SOURCE_SUBSCRIPTION:RUNTIME' }, { type: 'SOURCE_SUBSCRIPTION:SCHEDULE', ref, expectedRevision: 1, intervalMinutes: 60 }, { type: 'SOURCE_SUBSCRIPTION:LIST' }, { type: 'SOURCE_SUBSCRIPTION:SCAN', ref, expectedRevision: 1, restart: false }, { type: 'SOURCE_SUBSCRIPTION:SET', ref, name: 'Actor', url: 'https://www.javbus.com/star/a/2', enabled: true, removed: false, expectedRevision: 0 }]) {
       expect((await handleSourceSubscription(request, sender)).success).toBe(false);
     }
     expect(io.update).not.toHaveBeenCalled();

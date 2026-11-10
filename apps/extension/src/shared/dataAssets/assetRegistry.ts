@@ -444,6 +444,14 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     'Cloud 自动同步偏好是可恢复用户设置。',
   ),
   chromeStorage(
+    'storage.sourceSubscriptionScheduling',
+    'source_subscription_scheduling_v1',
+    'runtime',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '本机来源检查授权及运行信息，备份或云端接收不得启动扫描。',
+  ),
+  chromeStorage(
     'storage.cloudSession',
     'cloud_sync_session_v1',
     'runtime',
