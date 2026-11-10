@@ -1,3 +1,4 @@
+import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /** @file movieListPicker.ts @description 内容页与Dashboard共用的本地清单选择器 @module features/workMetadata */
 import { siteMovieKey, type SiteMovieRef, type SiteMovieSingleRequest, type SiteMovieView } from '../../../shared/protocols/siteMovie';
 import { requestLocalMovie } from '../localMovieClient';
@@ -22,7 +23,7 @@ export function createMovieListPicker(options: { ref: SiteMovieRef; title?: stri
   for (const list of lists) {
    const label = document.createElement('label');const checkbox = document.createElement('input');checkbox.type = 'checkbox';checkbox.checked = view?.listIds?.includes(list.id) === true;
    checkbox.disabled = busy || blocked || needsRead || !view || view.authority.kind === 'unavailable';
-   checkbox.addEventListener('change', () => { if (view) void run({ type: 'SITE_MOVIE:SET_LIST', ref: options.ref, listId: list.id, included: !view.listIds?.includes(list.id), expectedBindingRevision: view.bindingRevision, ...(options.title ? { title: options.title } : {}) }); });
+   checkbox.addEventListener('change', () => { if (view) void run({ type: 'SITE_MOVIE:SET_LIST', ref: options.ref, listId: list.id, included: !view.listIds?.includes(list.id), ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision, ...(options.title ? { title: options.title } : {}) }); });
    const text = document.createElement('span');text.textContent = list.name;label.append(checkbox, text);entries.append(label);
   }
  }
@@ -46,7 +47,7 @@ export function createMovieListPicker(options: { ref: SiteMovieRef; title?: stri
  return {
   host,
   update(next: SiteMovieView | undefined, disabled = false): void {
-   if ((disabled && !blocked) || (view && next && (view.bindingRevision !== next.bindingRevision || view.updatedAt !== next.updatedAt || JSON.stringify(view.listIds) !== JSON.stringify(next.listIds)))) { generation++;busy = false;needsRead = false;error = ''; }
+   if ((disabled && !blocked) || (view && next && (JSON.stringify(sourceWriteExpectation(view)) !== JSON.stringify(sourceWriteExpectation(next)) || view.bindingRevision !== next.bindingRevision || view.updatedAt !== next.updatedAt || JSON.stringify(view.listIds) !== JSON.stringify(next.listIds)))) { generation++;busy = false;needsRead = false;error = ''; }
    view = next;blocked = disabled;render();
   },
   dispose(): void { disposed = true;generation++;host.remove(); },

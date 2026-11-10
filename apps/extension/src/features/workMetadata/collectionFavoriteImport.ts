@@ -1,10 +1,11 @@
 /** @file collectionFavoriteImport.ts @description 当前收藏页的只读预览与明确添加，复用本地收藏命令 @module features/workMetadata */
 import type { MovieSnapshot } from '../siteSupport';
-import { SITE_MOVIE_BATCH_SIZE, siteMovieKey, type SiteMovieRef, type SiteMovieRequest, type SiteMovieResult, type SiteMovieView } from '../../shared/protocols/siteMovie';
+import { sourceWriteExpectation, SITE_MOVIE_BATCH_SIZE, siteMovieKey, type SiteMovieRef, type SiteMovieRequest, type SiteMovieResult, type SiteMovieView } from '../../shared/protocols/siteMovie';
 export interface CollectionFavoriteItem {
   ref: SiteMovieRef;
   title?: string;
   bindingRevision: number;
+  expectedSourceRecordId?: string;
   state: 'pending' | 'existing' | 'added' | 'failed' | 'blocked';
   error?: string;
 }
@@ -33,7 +34,7 @@ export async function prepareCollectionFavorites(movies: readonly MovieSnapshot[
         const ref = movie.ref as SiteMovieRef; const view = byKey.get(siteMovieKey(ref));
         if (!matches(view, ref)) throw new Error('Mismatched preview');
         const title = movie.title?.value;
-        result.push({ ref, ...(title && title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(title) ? { title } : {}), bindingRevision: view.bindingRevision,
+        result.push({ ref, ...(title && title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(title) ? { title } : {}), bindingRevision: view.bindingRevision, ...sourceWriteExpectation(view),
           state: view.authority.kind === 'unavailable' ? 'blocked' : view.isFavorite === true ? 'existing' : 'pending',
           ...(view.authority.kind === 'unavailable' ? { error: '关联记录不可用，请先处理关联' } : {}),
         });
@@ -57,14 +58,14 @@ export async function importCollectionFavorites(items: readonly CollectionFavori
       const { movie } = await request({ type: 'SITE_MOVIE:GET', ref: item.ref });
       if (!active()) break;
       if (!matches(movie, item.ref)) throw new Error('Mismatched read');
-      if (movie.bindingRevision !== item.bindingRevision || movie.authority.kind === 'unavailable') {
-        item.state = 'blocked'; item.error = movie.bindingRevision !== item.bindingRevision ? '关联已变化，请重新预览' : '关联记录不可用，请先处理关联';
+      if (movie.bindingRevision !== item.bindingRevision || sourceWriteExpectation(movie).expectedSourceRecordId !== item.expectedSourceRecordId || movie.authority.kind === 'unavailable') {
+        item.state = 'blocked'; item.error = movie.authority.kind === 'unavailable' ? '关联记录不可用，请先处理关联' : '关联已变化，请重新预览';
       } else if (movie.isFavorite === true) {
         item.state = 'existing'; delete item.error;
       } else {
         const { movie: saved } = await request({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: true,
-          expectedBindingRevision: item.bindingRevision, ...(item.title ? { title: item.title } : {}) });
-        if (!matches(saved, item.ref) || saved.bindingRevision !== item.bindingRevision || saved.isFavorite !== true || saved.authority.kind === 'unavailable') throw new Error('Unconfirmed write');
+          expectedBindingRevision: item.bindingRevision, ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), ...(item.title ? { title: item.title } : {}) });
+        if (!matches(saved, item.ref) || saved.bindingRevision !== item.bindingRevision || sourceWriteExpectation(saved).expectedSourceRecordId !== item.expectedSourceRecordId || saved.isFavorite !== true || saved.authority.kind === 'unavailable') throw new Error('Unconfirmed write');
         item.state = 'added'; delete item.error;
       }
     } catch { item.state = 'failed'; item.error = '结果未确认，重试时会先读取已保存状态'; }

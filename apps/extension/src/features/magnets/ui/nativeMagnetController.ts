@@ -1,3 +1,4 @@
+import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /** @file nativeMagnetController.ts @description 站点无关的原生磁链工具与准确状态写回 @module features/magnets */
 import type { SitePage, NativeMagnetBinding, MovieSnapshot } from '../../siteSupport/domain/types';
 import type { MagnetResult, MagnetSortMode } from '../domain/types';
@@ -79,7 +80,7 @@ export function createNativeMagnetController(config: NativeMagnetConfig, changed
           force: forceNext.has(result.magnet),
           markWatched: async () => {
             if (!valid()) throw new Error('页面已变化，请在当前影片页确认状态');
-            const saved = await requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'viewed', expectedBindingRevision: state.movie!.bindingRevision, ...(movie.title?.value ? { title: movie.title.value } : {}) });
+            const saved = await requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'viewed', ...sourceWriteExpectation(state.movie!), expectedBindingRevision: state.movie!.bindingRevision, ...(movie.title?.value ? { title: movie.title.value } : {}) });
             if (!saved.movie || siteMovieKey(saved.movie.ref) !== siteMovieKey(ref) || saved.movie.status !== 'viewed') throw new Error('本地已看状态未确认');
             if (valid()) changed();
           },

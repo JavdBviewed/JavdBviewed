@@ -1,3 +1,4 @@
+import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
 import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
@@ -15,6 +16,10 @@ export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
 }
 /** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */
 export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
+  return withSourceMovieRelationWrite(() => importMissingSources(backup));
+}
+
+async function importMissingSources(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
   const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 };
   try {

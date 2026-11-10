@@ -21,3 +21,12 @@ it('rejects cross-list cursors and malformed request fields', () => {
  const valid = { type: 'SITE_LIST:QUERY', listId: 'L', limit: 25, cursor: { listId: 'L', stage: 'source', after: row('one').key } }; expect(parseSiteListRequest(valid)).toEqual(valid);
  for (const patch of [{ cursor: { listId: 'other', stage: 'legacy', offset: 0 } }, { limit: 51 }, { script: 'x' }, { cursor: { listId: 'L', stage: 'legacy', offset: -1 } }]) expect(() => parseSiteListRequest({ ...valid, ...patch })).toThrow();
 });
+it('shows an exact-source member only through its old record and restores the independent row after unlink', async () => {
+ const ref = { siteId: 'javdb', kind: 'movie' as const, externalId: 'AbC123' };
+ const source = row('AbC123', { key: siteMovieKey(ref), ref });const old = { id: 'old', title: 'Saved', status: 'viewed' as const, createdAt: 1, updatedAt: 1 };
+ const deps = { getList: async () => list, legacyPage: async () => ({ items: [old], hasMore: false }), scan: async () => ({ records: [source], hasMore: false }), findSourceLegacy: async () => new Map([[source.key, old]]) };
+ const query = { type: 'SITE_LIST:QUERY' as const, listId: 'L', limit: 25 };
+ expect((await querySiteMovieList(query, deps)).items.map(item => item.kind)).toEqual(['legacy']);
+ source.bindingRevision = 1;
+ expect((await querySiteMovieList(query, deps)).items.map(item => item.kind)).toEqual(['legacy', 'source']);
+});

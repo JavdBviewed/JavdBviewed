@@ -2,7 +2,7 @@
 import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRef } from './siteMovie';
 import type { VideoStatus } from '../../types';
 export interface SiteFavoriteQuery { type: 'SITE_MOVIE:QUERY_FAVORITES'; limit: number; after?: string }
-export interface SiteFavoriteItem { key: string; ref: SiteMovieRef; title?: string; status: VideoStatus; bindingRevision: number; authority: 'local' | 'legacy' }
+export interface SiteFavoriteItem { key: string; ref: SiteMovieRef; title?: string; status: VideoStatus; bindingRevision: number; authority: 'local' | 'legacy'; expectedSourceRecordId?: string }
 export interface SiteFavoritePage { items: SiteFavoriteItem[]; nextCursor: string | null }
 export type SiteFavoriteResponse = { success: true; page: SiteFavoritePage } | { success: false; error: string };
 export function parseSiteFavoriteQuery(value: unknown): SiteFavoriteQuery {

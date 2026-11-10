@@ -33,3 +33,14 @@ it('includes local favorites in the independent backup and rejects nonboolean or
   expect(parseSourceLibraryBackup(JSON.stringify(backup)).movieStates[0]).toMatchObject({ isFavorite: true, favoritedAt: 4 });
   for (const invalid of [{ isFavorite: 'true' }, { favoritedAt: -1 }]) { const bad = structuredClone(backup); Object.assign(bad.movieStates[0], invalid); expect(() => parseSourceLibraryBackup(JSON.stringify(bad))).toThrow(); }
 });
+it('uses the exact page target for an existing source favorite and preserves the displayed write target', async () => {
+  const local = { ...row('AbC123'), ref: { siteId: 'javdb', kind: 'movie' as const, externalId: 'AbC123' }, bindingRevision: 0 };
+  local.key = siteMovieKey(local.ref);
+  const old = { id: 'original', title: 'Saved', status: 'viewed' as const, isFavorite: true, createdAt: 1, updatedAt: 2 };
+  const findSourceLegacy = vi.fn(async () => new Map([[local.key, old]]));
+  const result = await querySiteMovieFavorites({ type: 'SITE_MOVIE:QUERY_FAVORITES', limit: 25 }, { scan: async () => ({ records: [local], hasMore: false }), getLegacyMany: vi.fn(), findSourceLegacy });
+  expect(result.items).toMatchObject([{ status: 'viewed', authority: 'legacy', expectedSourceRecordId: 'original' }]);expect(findSourceLegacy).toHaveBeenCalledOnce();
+  const unbound = { ...local, bindingRevision: 1 };findSourceLegacy.mockClear();
+  expect((await querySiteMovieFavorites({ type: 'SITE_MOVIE:QUERY_FAVORITES', limit: 25 }, { scan: async () => ({ records: [unbound], hasMore: false }), getLegacyMany: vi.fn(), findSourceLegacy })).items).toMatchObject([{ status: 'want', authority: 'local' }]);
+  expect(findSourceLegacy).not.toHaveBeenCalled();
+});

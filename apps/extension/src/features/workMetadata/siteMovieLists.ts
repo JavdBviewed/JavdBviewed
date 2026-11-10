@@ -1,8 +1,10 @@
+import { canResolveExactSource } from './exactSourceReference';
 /** @file siteMovieLists.ts @description 同一本地清单中的旧影片与未关联来源，无按番号归并 @module features/workMetadata */
 import { isLocalMovieList, type SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import type { SiteListPage, SiteListQuery } from '../../shared/protocols/siteMovieLists';
 import type { ListRecord, VideoRecord } from '../../types';
 interface Dependencies {
+ findSourceLegacy?(refs: import('../../shared/protocols/siteMovie').SiteMovieRef[]): Promise<Map<string, VideoRecord | null>>;
  getList(id: string): Promise<ListRecord | undefined>;
  legacyPage(id: string, offset: number, limit: number): Promise<{ items: VideoRecord[]; hasMore: boolean }>;
  scan(after?: string): Promise<{ records: SiteMovieRecord[]; hasMore: boolean }>;
@@ -20,10 +22,13 @@ export async function querySiteMovieList(query: SiteListQuery, deps: Dependencie
   if (page.items.length >= query.limit) { page.nextCursor = { listId: list.id, stage: 'source' }; return page; }
  }
  const batch = await deps.scan(query.cursor?.stage === 'source' ? query.cursor.after : undefined);
+ const refs = batch.records.filter(canResolveExactSource).map(row => row.ref);
+ const sources = refs.length && deps.findSourceLegacy ? await deps.findSourceLegacy(refs) : new Map<string, VideoRecord | null>();
  let processed = 0;
  for (const row of batch.records) {
   processed++;
-  if (!row.legacyRecordId && row.listIds?.includes(list.id)) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: row.status, bindingRevision: row.bindingRevision });
+  const source = sources.get(row.key);
+  if (!row.legacyRecordId && !source && row.listIds?.includes(list.id)) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: row.status, bindingRevision: row.bindingRevision });
   if (page.items.length >= query.limit) break;
  }
  if (processed && (processed < batch.records.length || batch.hasMore)) page.nextCursor = { listId: list.id, stage: 'source', after: batch.records[processed - 1].key };

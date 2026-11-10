@@ -26,7 +26,7 @@ export function SourceFavorites({ refreshKey }: { refreshKey: unknown }): ReactE
     if (pending.current) return;
     const token = generation.current; pending.current = true; setBusy(true); setError('');
     try {
-      const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: false, expectedBindingRevision: item.bindingRevision });
+      const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: false, ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), expectedBindingRevision: item.bindingRevision });
       if (token !== generation.current) return;
       if (!result.movie || result.movie.isFavorite !== false) throw new Error('unconfirmed');
       setRequest({ ...request });

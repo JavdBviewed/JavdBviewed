@@ -1,3 +1,4 @@
+import { assertViewedSourceTarget, type ViewedSourceGuard } from './viewedSourceLookup';
 import { isLocalMovieList } from '../../shared/protocols/siteMovie';
 /**
  * @file indexedDb.ts
@@ -716,7 +717,7 @@ export async function viewedPatchListIds(
   videoId: string,
   listId: string,
   action: 'add' | 'remove',
-  options?: BulkPutCloudOptions & { requireLocalList?: boolean },
+  options?: BulkPutCloudOptions & { requireLocalList?: boolean; sourceGuard?: ViewedSourceGuard },
 ): Promise<ViewedListPatchResult> {
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList', ...(options?.requireLocalList ? ['lists' as const] : [])], 'readwrite');
@@ -725,6 +726,10 @@ export async function viewedPatchListIds(
     if (!list || !isLocalMovieList(list)) { await tx.done; throw new Error('本地清单已删除或不可用'); }
   }
   const viewedStore = tx.objectStore('viewedRecords');
+  if (options?.sourceGuard) {
+    try { await assertViewedSourceTarget(viewedStore, videoId, options.sourceGuard); }
+    catch (error) { try { tx.abort(); } catch {} await tx.done.catch(() => {});throw error; }
+  }
   const oldRecord = await viewedStore.get(videoId);
   if (options?.requireLocalList && (!oldRecord || oldRecord.deletedAt)) { await tx.done; throw new Error('关联记录已删除或不存在'); }
   if (!oldRecord) { await tx.done; return { changed: false }; }
@@ -822,23 +827,24 @@ export async function viewedPut(record: VideoRecord): Promise<ViewedPutResult> {
 }
 
 /** 只修改准确已有记录的人工状态；事务内读取最新正文，避免覆盖并发的笔记/标签。 */
-export async function viewedPatchStatus(id: string, status: VideoRecord['status']): Promise<VideoRecord> {
+export async function viewedPatchStatus(id: string, status: VideoRecord['status'], sourceGuard?: ViewedSourceGuard): Promise<VideoRecord> {
   if (!id || !['untracked', 'browsed', 'want', 'viewed'].includes(status)) throw new Error('影片状态无效');
-  return patchExistingViewedRecord(id, previous => ({ ...previous, status, updatedAt: Date.now() }));
+  return patchExistingViewedRecord(id, previous => ({ ...previous, status, updatedAt: Date.now() }), sourceGuard);
 }
 
 /** 收藏与观看状态独立；在准确旧记录事务中更新，避免覆盖并发备注/媒体字段。 */
-export async function viewedPatchFavorite(id: string, isFavorite: boolean): Promise<VideoRecord> {
+export async function viewedPatchFavorite(id: string, isFavorite: boolean, sourceGuard?: ViewedSourceGuard): Promise<VideoRecord> {
   if (!id || typeof isFavorite !== 'boolean') throw new Error('收藏状态无效');
   return patchExistingViewedRecord(id, previous => ({ ...previous, isFavorite,
-    ...(isFavorite && !previous.isFavorite ? { favoritedAt: Date.now() } : {}), updatedAt: Date.now() }));
+    ...(isFavorite && !previous.isFavorite ? { favoritedAt: Date.now() } : {}), updatedAt: Date.now() }), sourceGuard);
 }
 
-async function patchExistingViewedRecord(id: string, change: (previous: VideoRecord) => VideoRecord): Promise<VideoRecord> {
+async function patchExistingViewedRecord(id: string, change: (previous: VideoRecord) => VideoRecord, sourceGuard?: ViewedSourceGuard): Promise<VideoRecord> {
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
   try {
     const store = tx.objectStore('viewedRecords');
+    if (sourceGuard) await assertViewedSourceTarget(store, id, sourceGuard);
     const previous = await store.get(id) as VideoRecord | undefined;
     if (!previous || previous.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
     const next = normalizeViewedRecord(change(previous));

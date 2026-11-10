@@ -37,12 +37,17 @@ export interface SiteMovieView {
   listIds?: string[] | null;
   updatedAt: number;
   bindingRevision: number;
+  identityConflict?: true;
   media?: SiteMovieMedia;
   shared?: SiteMovieSharedInfo;
-  authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string };
+  authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string; via?: 'same-source' };
 }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
-type Base = { ref: SiteMovieRef };
+type Base = { ref: SiteMovieRef; expectedSourceRecordId?: string };
+/** 所有写入口携带已展示的派生目标；人工关联仍由bindingRevision保护。 */
+export function sourceWriteExpectation(view: SiteMovieView): { expectedSourceRecordId?: string } {
+  return view.authority.kind !== 'local' && view.authority.via === 'same-source' ? { expectedSourceRecordId: view.authority.legacyRecordId } : {};
+}
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:GET_LISTS' }
@@ -87,7 +92,9 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
   };
   if (typeof input.type !== 'string' || !Object.hasOwn(fields, input.type)) throw new Error('影片操作无效');
-  const allowed = fields[input.type];
+  const allowed = [...fields[input.type]];
+  if (allowed.includes('expectedBindingRevision')) allowed.push('expectedSourceRecordId');
+  if ('expectedSourceRecordId' in input && !text(input.expectedSourceRecordId, 512)) throw new Error('原站对应记录无效');
   if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
   if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');
   if (input.type === 'SITE_MOVIE:SET_STATUS' && !SITE_MOVIE_STATUSES.includes(input.status as VideoStatus)) throw new Error('影片状态无效');

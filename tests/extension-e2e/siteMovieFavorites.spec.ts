@@ -87,7 +87,7 @@ test('real stored nonfavorites do not hide a later favorite behind an empty scan
     await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: false, expectedBindingRevision: 0 });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await worker.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('javdb_multisite_v1', 2); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('javdb_multisite_v1'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
       const tx = db.transaction('movieStates', 'readwrite'); tx.objectStore('movieStates').clear();
       for (let i = 0; i < 501; i++) { const ref = { siteId: 'future-site', kind: 'movie', externalId: String(i).padStart(4, '0') }; tx.objectStore('movieStates').put({ key: JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]), schemaVersion: 1, ref, status: 'untracked', updatedAt: 1, bindingRevision: 0, isFavorite: i === 500 }); }
       await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); db.close();

@@ -1,3 +1,5 @@
+import { withSourceMovieRelationWrite } from '../../platform/storage/sourceMovieRelationLock';
+import { findSourceLegacy, patchSourceLegacy } from './exactSourceLegacy';
 import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../features/media/watchHistory';
 /**
  * @file siteMovieMessageRouter.ts
@@ -16,6 +18,7 @@ import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
+  findSourceLegacy, patchSourceLegacy, withRelationWrite: withSourceMovieRelationWrite,
   getLists: listsGetAll, setLegacyList: patchLocalLegacyList,
   readMedia: createSiteMovieMediaReader(async () => {
     const [stored, settings] = await Promise.all([

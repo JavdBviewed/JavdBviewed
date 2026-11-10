@@ -63,3 +63,12 @@ it('keeps the search query stable while its candidate lookup is pending', async 
   await act(async () => { finish({ candidates: [] }); });
   expect(host.querySelector<HTMLInputElement>('[aria-label="查找已有记录"]')?.disabled).toBe(false);
 });
+it('explains an exact source match and carries its displayed target through state changes',async()=>{
+  const exact = {...view,bindingRevision:0,authority:{kind:'legacy' as const,legacyRecordId:'exact-old',title:'Original',via:'same-source' as const}};
+  await mount(exact);expect(host.textContent).toContain('已按原站页面对应');
+  request.mockResolvedValueOnce({movie:{...exact,status:'viewed'}});await click('已看');
+  expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:SET_STATUS',expectedSourceRecordId:'exact-old',expectedBindingRevision:0});
+  request.mockResolvedValueOnce({movie:{...view,bindingRevision:1}});await click('解除关联');
+  expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:UNBIND',expectedSourceRecordId:'exact-old'});
+  expect(host.textContent).toContain('独立的拓展状态');
+});

@@ -1,3 +1,4 @@
+import { sourceWriteExpectation } from '../../../../shared/protocols/siteMovie';
 /** @file SourceMovieActions.tsx @description 来源详情复用状态命令和准确旧记录关联 @module apps/dashboard/pages/sources */
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Button } from '../../../../ui/primitives/Button/Button';
@@ -87,19 +88,19 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
     {error && <p role="alert" className="break-words text-xs text-[var(--color-danger)]">{error}</p>}
     {!view ? <p role="status" className="text-xs">{busy ? '正在读取拓展状态…' : '读取状态后可操作'}</p> : <>
       <p className="break-words text-xs">{view.authority.kind === 'legacy'
-        ? `已关联：${view.authority.title || view.authority.legacyRecordId}`
-        : view.authority.kind === 'unavailable' ? '原关联记录已删除或不存在，请先解除关联' : '这条来源使用独立的拓展状态'}</p>
+        ? `${view.authority.via === 'same-source' ? '已按原站页面对应' : '已关联'}：${view.authority.title || view.authority.legacyRecordId}`
+        : view.authority.kind === 'unavailable' ? '原关联记录已删除或不存在，请先解除关联' : view.identityConflict ? '多条已有记录指向同一原站页面，请确认应关联的记录；当前使用独立状态。' : '这条来源使用独立的拓展状态'}</p>
       <div className="flex flex-wrap gap-2">{SITE_MOVIE_STATUSES.map(status => <Button key={status} size="sm"
         variant={view.status === status ? 'primary' : 'secondary'} disabled={disabled || view.authority.kind === 'unavailable'} aria-pressed={view.status === status}
-        onClick={() => void run({ type: 'SITE_MOVIE:SET_STATUS', ref: head.ref, status, expectedBindingRevision: view.bindingRevision,
+        onClick={() => void run({ type: 'SITE_MOVIE:SET_STATUS', ref: head.ref, status, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
           ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{STATUS_LABELS[status]}</Button>)}</div>
       <Button size="sm" variant="secondary" className="mt-2" disabled={disabled || view.authority.kind === 'unavailable'} aria-label="拓展收藏" aria-pressed={view.isFavorite === true}
-        onClick={() => void run({ type: 'SITE_MOVIE:SET_FAVORITE', ref: head.ref, isFavorite: view.isFavorite !== true, expectedBindingRevision: view.bindingRevision,
+        onClick={() => void run({ type: 'SITE_MOVIE:SET_FAVORITE', ref: head.ref, isFavorite: view.isFavorite !== true, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
           ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{view.isFavorite ? '取消拓展收藏' : '收藏到拓展'}</Button>
       <LocalLists head={head} view={view} disabled={disabled} onSaved={setView} />
       <SharedInfo view={view} />
       {view.authority.kind !== 'local' ? <Button size="sm" variant="secondary" disabled={disabled}
-        onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>
+        onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>
         <p className="text-xs">选择同一影片的已有记录后，共用它的状态；关联不会覆盖原有状态。</p>
         <form className="my-3 flex flex-wrap gap-2" onSubmit={search}>
           <Input aria-label="查找已有记录" disabled={disabled} value={query} onChange={e => { setQuery(e.currentTarget.value); setChosen(undefined); setCandidates([]); setSearched(false); }} maxLength={256} />
@@ -111,7 +112,7 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
         {chosen && <div className="mt-3 rounded border border-[var(--color-border)] p-3" role="group" aria-label="确认记录关联">
           <p className="break-words">{chosen.title} · {chosen.id}</p>
           <p className="text-xs">确认是同一影片后，将共用这条已有记录的状态和资料。</p>
-          <div className="flex gap-2"><Button size="sm" disabled={disabled} onClick={() => void run({ type: 'SITE_MOVIE:BIND', ref: head.ref, legacyRecordId: chosen.id, expectedBindingRevision: view.bindingRevision })}>确认关联</Button>
+          <div className="flex gap-2"><Button size="sm" disabled={disabled} onClick={() => void run({ type: 'SITE_MOVIE:BIND', ref: head.ref, legacyRecordId: chosen.id, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision })}>确认关联</Button>
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => setChosen(undefined)}>取消</Button></div>
         </div>}
       </>}

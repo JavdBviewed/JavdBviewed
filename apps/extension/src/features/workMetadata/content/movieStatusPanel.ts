@@ -1,3 +1,4 @@
+import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /**
  * @file movieStatusPanel.ts
  * @description 正常详情页的拓展状态与明确记录关联，原站收藏不受影响
@@ -62,8 +63,8 @@ export function createMovieStatusController() {
         button?.setAttribute('aria-pressed', String(view.status === value));
         if (button) button.title = `标记为${label}`;
       }
-      description.textContent = view.authority.kind === 'local' ? '本机记录' : view.authority.kind === 'legacy'
-        ? `共用已有记录：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
+      description.textContent = view.authority.kind === 'local' ? view.identityConflict ? '多条已有记录指向同一原站页面，暂使用独立状态，请手动确认关联。' : '本机记录' : view.authority.kind === 'legacy'
+        ? `${view.authority.via === 'same-source' ? '已按原站页面对应' : '共用已有记录'}：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
       unlink.hidden = view.authority.kind === 'local';
     }
     async function load(): Promise<void> {
@@ -96,21 +97,21 @@ export function createMovieStatusController() {
       button.addEventListener('click', () => {
         if (!current) return;
         const title = mounted?.movie.title?.value;
-        void change({ type: 'SITE_MOVIE:SET_STATUS', ref, status: value as keyof typeof labels, expectedBindingRevision: current.bindingRevision,
+        void change({ type: 'SITE_MOVIE:SET_STATUS', ref, status: value as keyof typeof labels, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision,
           ...(title && title.length <= 4096 ? { title } : {}) });
       }); actions.append(button);
     }
     favorite.addEventListener('click', () => {
       if (!current) return;
       const title = mounted?.movie.title?.value;
-      void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}) });
+      void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}) });
     });
     retry.addEventListener('click', () => { void load(); });
-    unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, expectedBindingRevision: current.bindingRevision }); });
+    unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision }); });
     search.addEventListener('submit', event => {
       event.preventDefault(); if (!valid() || busy || !current) return;
       const query = input.value.trim(); if (!query) { feedback.textContent = '请输入影片番号或标题'; return; }
-      const revision = current.bindingRevision; setBusy(true); results.replaceChildren(); feedback.textContent = '正在查找…';
+      const revision = current.bindingRevision; const sourceExpected = sourceWriteExpectation(current); setBusy(true); results.replaceChildren(); feedback.textContent = '正在查找…';
       void requestLocalMovie({ type: 'SITE_MOVIE:SEARCH', ref, query }).then(response => {
         if (!valid()) return;
         const candidates = response.candidates ?? []; feedback.textContent = candidates.length ? '请确认影片后再关联' : '没有找到已有记录';
@@ -118,7 +119,7 @@ export function createMovieStatusController() {
           const row = document.createElement('div'); row.className = 'candidate';
           const text = document.createElement('span'); text.textContent = `${candidate.videoCode ? candidate.videoCode + ' · ' : ''}${candidate.title} · ${labels[candidate.status]}`;
           const bind = document.createElement('button'); bind.type = 'button'; bind.textContent = '关联这条记录';
-          bind.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND', ref, legacyRecordId: candidate.id, expectedBindingRevision: revision }); });
+          bind.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND', ref, legacyRecordId: candidate.id, ...sourceExpected, expectedBindingRevision: revision }); });
           row.append(text, bind); results.append(row);
         }
       }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })

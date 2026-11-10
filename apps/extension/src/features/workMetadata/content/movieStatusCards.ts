@@ -1,3 +1,4 @@
+import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /**
  * @file movieStatusCards.ts
  * @description 列表卡片共用本地影片状态，按页面身份释放和批量读取
@@ -82,7 +83,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     const token = generation; state.busy = true; state.error = ''; render(state);
     try {
       const result = await requestLocalMovie({ ...('status' in change ? { type: 'SITE_MOVIE:SET_STATUS' as const, status: change.status } : { type: 'SITE_MOVIE:SET_FAVORITE' as const, isFavorite: change.isFavorite }), ref: state.ref,
-        expectedBindingRevision: state.view.bindingRevision, ...(state.movie.title?.value ? { title: state.movie.title.value } : {}) });
+        ...sourceWriteExpectation(state.view), expectedBindingRevision: state.view.bindingRevision, ...(state.movie.title?.value ? { title: state.movie.title.value } : {}) });
       if (!current(token)) return;
       if (!result.movie || siteMovieKey(result.movie.ref) !== siteMovieKey(state.ref)) throw new Error('影片状态保存结果无效，请重新读取');
       state.view = result.movie;

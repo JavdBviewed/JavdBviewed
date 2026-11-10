@@ -92,3 +92,17 @@ it('stopping during preview reads prevents later chunks and rejects late authori
   await expect(prepareCollectionFavorites(Array.from({ length: 101 }, (_, i) => movie(String(i))), read, () => active)).rejects.toThrow('读取');
   expect(read).toHaveBeenCalledTimes(1); expect(h.stored.size).toBe(0);
 });
+it('freezes the exact source target in preview and blocks a changed target before favorite writes', async () => {
+  const ref = movie('AbC123', 'javdb').ref as SiteMovieRef;
+  let target = 'original';
+  const request = vi.fn(async (input: SiteMovieRequest) => {
+    const view = { ref, status: 'want' as const, updatedAt: 1, bindingRevision: 0, isFavorite: input.type === 'SITE_MOVIE:SET_FAVORITE', authority: { kind: 'legacy' as const, legacyRecordId: target, via: 'same-source' as const } };
+    return input.type === 'SITE_MOVIE:GET_MANY' ? { movies: [view] } : { movie: view };
+  });
+  const preview = await prepareCollectionFavorites([movie('AbC123', 'javdb')], request);
+  expect(preview[0].expectedSourceRecordId).toBe('original');target = 'changed';
+  expect((await importCollectionFavorites(preview, request))[0].state).toBe('blocked');
+  expect(request.mock.calls.some(([input]) => input.type === 'SITE_MOVIE:SET_FAVORITE')).toBe(false);
+  target = 'original';expect((await importCollectionFavorites(preview, request))[0].state).toBe('added');
+  expect(request.mock.calls.find(([input]) => input.type === 'SITE_MOVIE:SET_FAVORITE')?.[0]).toMatchObject({ expectedSourceRecordId: 'original' });
+});
