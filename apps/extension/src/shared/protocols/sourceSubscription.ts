@@ -60,7 +60,8 @@ export function parseSourceSubscriptionRequest(value: unknown): SourceSubscripti
     'SOURCE_SUBSCRIPTION:STOP': ['ref', 'expectedRevision'], 'SOURCE_SUBSCRIPTION:STATE': ['key', 'field', 'value', 'expectedRevision'],
   };
   if (!row || typeof row.type !== 'string' || !Object.hasOwn(fields, row.type)) throw new Error('订阅操作无效');
-  sourceSubscriptionObject(row, ['type', ...fields[row.type]], ['SOURCE_SUBSCRIPTION:LIST', 'SOURCE_SUBSCRIPTION:WORKS', 'SOURCE_SUBSCRIPTION:GROUPS'].includes(row.type) ? ['after'] : []);
+  sourceSubscriptionObject(row, ['type', ...fields[row.type]], row.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE' ? ['expectedGroupToken'] : ['SOURCE_SUBSCRIPTION:LIST', 'SOURCE_SUBSCRIPTION:WORKS', 'SOURCE_SUBSCRIPTION:GROUPS'].includes(row.type) ? ['after'] : []);
+  if (Object.hasOwn(row, 'expectedGroupToken') && (typeof row.expectedGroupToken !== 'string' || !/^[a-f0-9]{64}$/.test(row.expectedGroupToken))) throw new Error('发现身份版本无效');
   if ('ref' in row) validateActorRef(row.ref);
   if ('expectedRevision' in row) subscriptionInteger(row.expectedRevision);
   if (row.type === 'SOURCE_SUBSCRIPTION:SET') {

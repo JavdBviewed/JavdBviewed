@@ -108,3 +108,15 @@ describe('grouped source discoveries', () => {
     expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.textContent).toContain('作品来源或状态已变化');
   });
 });
+
+it('labels automatic discovery groups and sends the displayed identity token', async () => {
+  const refs = ['A', 'B'].map(externalId => ({ siteId: 'javbus', kind: 'movie', externalId }));
+  const works = refs.map((ref, index) => ({ key: JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]), movie: { ref, sourceUrl: `https://www.javbus.com/${ref.externalId}`, fields: { title: { value: 'Synthetic group' } } }, sources: [{ name: `Actor ${index}` }] }));
+  const group = { key: works[0].key, basis: 'proven-identity', token: 'a'.repeat(64), works, members: works.map(work => ({ key: work.key, bindingRevision: 0, stateRevision: 0 })), isRead: false, isHidden: false, conflicts: { isRead: false, isHidden: false } };
+  send.mockImplementation(async request => request.type === 'SOURCE_SUBSCRIPTION:RUNTIME' ? { success: true, runtime: { version: 1, revision: 0, entries: [] } } : { success: true, groups: [group] });
+  act(() => root.render(<SourceSubscriptions mode="discoveries" refreshKey={0} />)); await flush();
+  expect(host.textContent).toContain('已按作品依据自动关联');
+  expect(host.querySelector('[data-source-discovery-group]')?.textContent).not.toContain('已手动关联');
+  await click('整组标为已读');
+  expect(send).toHaveBeenCalledWith({ type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key: group.key, field: 'isRead', value: true, expectedMembers: group.members, expectedGroupToken: group.token });
+});

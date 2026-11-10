@@ -23,3 +23,9 @@ describe('group discovery requests', () => {
     { key: 'bad' }, { field: ['isRead'] }, { field: 'watched' }, { value: 1 }, { expectedRevision: 1 },
   ])('rejects invalid group operation %j', patch => { expect(() => parseSourceSubscriptionRequest({ ...request(), ...patch })).toThrow(); });
 });
+
+it('accepts the displayed automatic identity token and rejects malformed tokens', () => {
+  const action = { ...request(), expectedGroupToken: 'a'.repeat(64) };
+  expect(parseSourceSubscriptionRequest(action)).toEqual(action);
+  for (const token of ['', 'a'.repeat(63), 'A'.repeat(64), 1, null]) expect(() => parseSourceSubscriptionRequest({ ...action, expectedGroupToken: token })).toThrow();
+});

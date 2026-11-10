@@ -59,7 +59,7 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
   const disabled = busy || loading;const next = loaded?.data.next;
   const items = mode === 'subscriptions' ? loaded?.data.subscriptions : loaded?.data.groups;
   return <Card flat title={mode === 'subscriptions' ? '演员订阅' : '新发现'} data-source-subscriptions={mode}>
-    <p className="mt-0 text-xs leading-6 text-[var(--color-fg-muted)]">{mode === 'subscriptions' ? '在支持的演员页订阅后，可在这里检查作品。手动每次最多检查10页。自动检查仅在本机开启，每次处理一页，进度自动保存；关闭此页后仍会继续。导入备份不会开启自动检查。暂停或取消会保留已有发现。JavDB 原有订阅仍在新作品中心管理。' : '手动关联到同一影片的发现会合并展示，并保留每个站点和演员来源。已读和隐藏按各自的明确选择判断；新来源不会重置已有选择，状态不一致时可在卡片中统一设置。'}</p>
+    <p className="mt-0 text-xs leading-6 text-[var(--color-fg-muted)]">{mode === 'subscriptions' ? '在支持的演员页订阅后，可在这里检查作品。手动每次最多检查10页。自动检查仅在本机开启，每次处理一页，进度自动保存；关闭此页后仍会继续。导入备份不会开启自动检查。暂停或取消会保留已有发现。JavDB 原有订阅仍在新作品中心管理。' : '有可靠作品依据或已手动关联的发现会合并展示，并保留每个站点和演员来源。仅番号相同不会自动合并。已读和隐藏按各自的明确选择判断；新来源不会重置已有选择，状态不一致时可在卡片中统一设置。'}</p>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" disabled={loading} onClick={() => { setRequest(value => ({ ...value }));void refreshRuntime(); }}>刷新列表</Button>
       {mode === 'discoveries' && <label className="text-xs">显示 <select aria-label="发现筛选" value={filter} disabled={disabled} className="rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 text-[var(--color-fg)]" onChange={e => { setFilter(e.target.value as typeof filter);setRequest({ trail: [] }); }}><option value="unread">未读</option><option value="all">全部可见</option><option value="hidden">已隐藏</option></select></label>}

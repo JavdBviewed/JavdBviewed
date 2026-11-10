@@ -8,10 +8,10 @@ export function SourceDiscoveryCard({ group, disabled, onAction }: { group: Sour
   const title = typeof first.movie.fields.title?.value === 'string' ? first.movie.fields.title.value : first.movie.ref.externalId;
   const prefix = group.works.length > 1 ? '整组' : '';
   const label = (field: 'isRead' | 'isHidden', value: boolean) => prefix + (field === 'isRead' ? value ? '标为已读' : '标为未读' : value ? '隐藏' : '恢复显示');
-  const apply = (field: 'isRead' | 'isHidden', value: boolean) => onAction({ type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key: group.key, field, value, expectedMembers: group.members });
+  const apply = (field: 'isRead' | 'isHidden', value: boolean) => onAction({ type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key: group.key, field, value, expectedMembers: group.members, ...(group.token ? { expectedGroupToken: group.token } : {}) });
   return <article data-source-discovery-group className="min-w-0 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3">
     <h3 className="m-0 break-words text-sm font-semibold">{title}</h3>
-    <p className="my-2 text-xs text-[var(--color-fg-muted)]">{group.isRead ? '已读' : '未读'} · {group.works.length} 个影片来源{group.works.length > 1 ? ' · 已手动关联' : ''}</p>
+    <p className="my-2 text-xs text-[var(--color-fg-muted)]">{group.isRead ? '已读' : '未读'} · {group.works.length} 个影片来源{group.basis === 'proven-identity' ? ' · 已按作品依据自动关联' : group.basis === 'explicit-legacy' ? ' · 已手动关联' : ''}</p>
     <ul className="my-3 list-none space-y-2 p-0 text-xs">
       {group.works.map(work => <li key={work.key} className="break-words">
         <a href={work.movie.sourceUrl} target="_blank" rel="noopener noreferrer">{work.movie.ref.siteId} · {typeof work.movie.fields.code?.value === 'string' ? work.movie.fields.code.value : work.movie.ref.externalId}</a>

@@ -4,13 +4,14 @@ import { parseSiteMovieRequest, siteMovieKey } from './siteMovie';
 export const SOURCE_DISCOVERY_GROUP_LIMIT = 64;
 export interface SourceDiscoveryMember { key: string; bindingRevision: number; stateRevision: number | null }
 export interface SourceDiscoveryGroup {
-  key: string; basis: 'same-source' | 'explicit-legacy';
+  key: string; basis: 'same-source' | 'explicit-legacy' | 'proven-identity';
+  token?: string;
   members: SourceDiscoveryMember[]; works: SourceDiscoveredWork[];
   isRead: boolean; isHidden: boolean; conflicts: { isRead: boolean; isHidden: boolean };
 }
 export type SourceDiscoveryGroupRequest =
   | { type: 'SOURCE_SUBSCRIPTION:GROUPS'; filter: 'all' | 'unread' | 'hidden'; after?: string }
-  | { type: 'SOURCE_SUBSCRIPTION:GROUP_STATE'; key: string; field: 'isRead' | 'isHidden'; value: boolean; expectedMembers: SourceDiscoveryMember[] };
+  | { type: 'SOURCE_SUBSCRIPTION:GROUP_STATE'; key: string; field: 'isRead' | 'isHidden'; value: boolean; expectedMembers: SourceDiscoveryMember[]; expectedGroupToken?: string };
 /** 身份键必须完整且规范，不能接受仅番号或JSON别名。 */
 export function validateDiscoveryKey(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('发现身份无效');
