@@ -41,3 +41,10 @@ it('uses configured Emby/Jellyfin playback and 115 membership without returning 
   const drive = createSiteMovieMediaReader(async () => ({ servers: [], drive115State: { version: 1, updatedAt: 1, entries: [{ key: 'k', folderCid: 'folder', videoFileId: 'video', pickCode: 'secret-pick', code: 'ABC-001' }] } }));
   expect((await drive([record])).get('old')).toEqual({ state: 'ready', inLibrary: true, realWatched: false });
 });
+it('shares retained watch history after files disappear and keeps explicit manual cancellation', async () => {
+  const reader = createSiteMovieMediaReader(async () => ({ servers: [], embyIndex: { entries: {}, updatedAt: 20 },
+    watchEvidence: { 'ABC-001': { source: 'emby', watched: true, percent: 95, lastPlayedAt: 10 } },
+  }));
+  expect((await reader([record])).get('old')).toEqual({ state: 'ready', inLibrary: false, realWatched: true });
+  expect((await reader([{ ...record, mediaStateOverrides: { realWatched: false } }])).get('old')).toEqual({ state: 'ready', inLibrary: false, realWatched: false, pinned: { realWatched: false } });
+});

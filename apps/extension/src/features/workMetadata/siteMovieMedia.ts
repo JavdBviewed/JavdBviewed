@@ -5,7 +5,7 @@ import { parseLocalMediaLibraryIndex } from '../localMediaLibrary';
 import type { EmbyLibraryIndex } from '../embyLibrary/types';
 import type { VideoRecord } from '../../types';
 import type { SiteMovieMedia } from '../../shared/protocols/siteMovie';
-export interface SiteMovieMediaInput { embyIndex?: unknown; drive115State?: unknown; localState?: unknown; servers: unknown }
+export interface SiteMovieMediaInput { embyIndex?: unknown; drive115State?: unknown; localState?: unknown; servers: unknown; watchEvidence?: unknown }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 export function createSiteMovieMediaReader(load: () => Promise<SiteMovieMediaInput>) {
   return async (records: VideoRecord[]): Promise<Map<string, SiteMovieMedia>> => {
@@ -16,7 +16,7 @@ export function createSiteMovieMediaReader(load: () => Promise<SiteMovieMediaInp
     const localState = parseLocalMediaLibraryIndex(input.localState);
     if (input.localState != null && !localState) throw new Error('媒体索引无效');
     const hits = buildMediaStateHitMap({ records, embyIndex: input.embyIndex as EmbyLibraryIndex | null | undefined,
-      drive115State: normalizeDrive115LibraryState(input.drive115State), localState, servers: input.servers });
+      drive115State: normalizeDrive115LibraryState(input.drive115State), localState, servers: input.servers, watchEvidence: input.watchEvidence });
     return new Map(records.map(record => {
       const hit = hits.get(getMediaStateRecordKey(record));
       const pinned = normalizeMediaStateOverrides(record.mediaStateOverrides);

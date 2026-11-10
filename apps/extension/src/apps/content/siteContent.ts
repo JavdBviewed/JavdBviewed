@@ -72,7 +72,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     }
     function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string): void {
         if (disposed || areaName !== 'local') return;
-        if ([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, 'settings']
+        if ([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, STORAGE_KEYS.MEDIA_WATCH_EVIDENCE, STORAGE_KEYS.MEDIA_DELETION_HISTORY, 'settings']
             .some(key => Object.hasOwn(changes, key))) refreshStatuses();
     }
 

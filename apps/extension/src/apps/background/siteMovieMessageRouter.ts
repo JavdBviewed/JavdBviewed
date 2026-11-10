@@ -1,3 +1,4 @@
+import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../features/media/watchHistory';
 /**
  * @file siteMovieMessageRouter.ts
  * @description 根据真实发送页校验多站点本地状态操作
@@ -15,11 +16,12 @@ import { createContentSiteRegistry, type ContentRuntimeSettings } from '../share
 const service = createLocalMovieService({
   readMedia: createSiteMovieMediaReader(async () => {
     const [stored, settings] = await Promise.all([
-      chrome.storage.local.get([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE]),
+      chrome.storage.local.get([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, STORAGE_KEYS.MEDIA_WATCH_EVIDENCE, STORAGE_KEYS.MEDIA_DELETION_HISTORY]),
       getSettings(),
     ]);
     return { embyIndex: stored[STORAGE_KEYS.EMBY_LIBRARY_STATE], drive115State: stored[STORAGE_KEYS.DRIVE115_LIBRARY_STATE],
-      localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers };
+      localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers,
+      watchEvidence: mergeWatchEvidenceStates(stored[STORAGE_KEYS.MEDIA_WATCH_EVIDENCE], evidenceFromDeletionHistory(stored[STORAGE_KEYS.MEDIA_DELETION_HISTORY])) };
   }),
   readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus, setLegacyFavorite: viewedPatchFavorite,
   searchLegacy: async query => (await viewedQuery({ search: query, includeVideoCode: true, offset: 0, limit: 20 })).items,
