@@ -106,3 +106,20 @@ it('freezes the exact source target in preview and blocks a changed target befor
   target = 'original';expect((await importCollectionFavorites(preview, request))[0].state).toBe('added');
   expect(request.mock.calls.find(([input]) => input.type === 'SITE_MOVIE:SET_FAVORITE')?.[0]).toMatchObject({ expectedSourceRecordId: 'original' });
 });
+
+it('preserves group scope from preview and blocks a changed token without silently authorizing the new group',async()=>{
+ const ref=movie('ABC-001').ref as SiteMovieRef;
+ let token='a'.repeat(64);let isFavorite=false;
+ const value=()=>({ref,status:'want' as const,updatedAt:1,bindingRevision:0,authority:{kind:'local' as const},isFavorite,group:{token,count:2,conflicts:{status:false,favorite:false,lists:[]}}});
+ const request=vi.fn(async (input:SiteMovieRequest)=>{
+  if(input.type==='SITE_MOVIE:GET_MANY')return {movies:[value()]};
+  if(input.type==='SITE_MOVIE:SET_FAVORITE'){expect(input.expectedGroupToken).toBe(token);isFavorite=true;token='b'.repeat(64);}
+  return {movie:value()};
+ });
+ const rows=await prepareCollectionFavorites([movie('ABC-001')],request);expect(rows[0]).toMatchObject({expectedGroupToken:token,groupCount:2});
+ expect((await importCollectionFavorites(rows,request))[0].state).toBe('added');
+ // A confirmed successful write can advance the token; retry detects the existing favorite with no second write.
+ expect((await importCollectionFavorites([{...rows[0],state:'failed'}],request))[0].state).toBe('existing');
+ isFavorite=false;request.mockClear();
+ expect((await importCollectionFavorites(rows,request))[0].state).toBe('blocked');expect(request.mock.calls.every(([r])=>r.type==='SITE_MOVIE:GET')).toBe(true);
+});

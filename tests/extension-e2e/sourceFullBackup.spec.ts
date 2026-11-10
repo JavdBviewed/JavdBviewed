@@ -17,7 +17,8 @@ function fullSourceFixture() {
   const ref = { siteId: source.sourceHeads[0].ref.siteId, kind: 'actor' as const, externalId: 'synthetic-actor' };
   const sub = changeSubscription(undefined, { ref, name: 'Synthetic actor', url: new URL('/star/synthetic-actor', source.sourceHeads[0].sourceUrl).href, enabled: false, removed: true, expectedRevision: 0 }, 1);
   const work = mergeDiscovery(undefined, sub, source.sourceObservations[0].input, 2);work.isRead = true;work.isHidden = true;
-  return { ...source, version: 3 as const, sourceSubscriptions: [sub], sourceWorks: [work] };
+  Object.assign(source.movieStates[0], { statusChoice: source.movieStates[0].status, listIds: [], listChoices: { 'explicit-cancel': false }, isFavorite: false });
+  return { ...source, version: 4 as const, sourceSubscriptions: [sub], sourceWorks: [work] };
 }
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }

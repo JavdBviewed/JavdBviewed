@@ -12,7 +12,7 @@ interface SourceLibraryBackupBase {
 }
 export type SourceLibraryBackup = SourceLibraryBackupBase & (
   { version: 1; sourceSubscriptions?: never; sourceWorks?: never } |
-  { version: 2 | 3; sourceSubscriptions: SourceSubscription[]; sourceWorks: SourceDiscoveredWork[] }
+  { version: 2 | 3 | 4; sourceSubscriptions: SourceSubscription[]; sourceWorks: SourceDiscoveredWork[] }
 );
 export interface SourceBackupImportSummary {
   addedSubscriptions: number;

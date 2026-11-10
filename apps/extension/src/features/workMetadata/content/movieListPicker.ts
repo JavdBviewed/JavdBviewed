@@ -22,9 +22,10 @@ export function createMovieListPicker(options: { ref: SiteMovieRef; title?: stri
   entries.replaceChildren();
   for (const list of lists) {
    const label = document.createElement('label');const checkbox = document.createElement('input');checkbox.type = 'checkbox';checkbox.checked = view?.listIds?.includes(list.id) === true;
+   checkbox.indeterminate = view?.group?.conflicts.lists.includes(list.id) === true;
    checkbox.disabled = busy || blocked || needsRead || !view || view.authority.kind === 'unavailable';
    checkbox.addEventListener('change', () => { if (view) void run({ type: 'SITE_MOVIE:SET_LIST', ref: options.ref, listId: list.id, included: !view.listIds?.includes(list.id), ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision, ...(options.title ? { title: options.title } : {}) }); });
-   const text = document.createElement('span');text.textContent = list.name;label.append(checkbox, text);entries.append(label);
+   const text = document.createElement('span');text.textContent = list.name + (checkbox.indeterminate ? '（来源选择不一致）' : '');label.append(checkbox, text);entries.append(label);
   }
  }
  async function run(request: SiteMovieSingleRequest): Promise<void> {

@@ -6,6 +6,8 @@ export interface CollectionFavoriteItem {
   title?: string;
   bindingRevision: number;
   expectedSourceRecordId?: string;
+  expectedGroupToken?: string;
+  groupCount?: number;
   state: 'pending' | 'existing' | 'added' | 'failed' | 'blocked';
   error?: string;
 }
@@ -34,7 +36,7 @@ export async function prepareCollectionFavorites(movies: readonly MovieSnapshot[
         const ref = movie.ref as SiteMovieRef; const view = byKey.get(siteMovieKey(ref));
         if (!matches(view, ref)) throw new Error('Mismatched preview');
         const title = movie.title?.value;
-        result.push({ ref, ...(title && title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(title) ? { title } : {}), bindingRevision: view.bindingRevision, ...sourceWriteExpectation(view),
+        result.push({ ref, ...(title && title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(title) ? { title } : {}), bindingRevision: view.bindingRevision, ...sourceWriteExpectation(view), ...(view.group ? { groupCount: view.group.count } : {}),
           state: view.authority.kind === 'unavailable' ? 'blocked' : view.isFavorite === true ? 'existing' : 'pending',
           ...(view.authority.kind === 'unavailable' ? { error: '关联记录不可用，请先处理关联' } : {}),
         });
@@ -62,9 +64,11 @@ export async function importCollectionFavorites(items: readonly CollectionFavori
         item.state = 'blocked'; item.error = movie.authority.kind === 'unavailable' ? '关联记录不可用，请先处理关联' : '关联已变化，请重新预览';
       } else if (movie.isFavorite === true) {
         item.state = 'existing'; delete item.error;
+      } else if (sourceWriteExpectation(movie).expectedGroupToken !== item.expectedGroupToken) {
+        item.state = 'blocked'; item.error = '作品来源或状态已变化，请重新预览';
       } else {
         const { movie: saved } = await request({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: true,
-          expectedBindingRevision: item.bindingRevision, ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), ...(item.title ? { title: item.title } : {}) });
+          expectedBindingRevision: item.bindingRevision, ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), ...(item.expectedGroupToken ? { expectedGroupToken: item.expectedGroupToken } : {}), ...(item.title ? { title: item.title } : {}) });
         if (!matches(saved, item.ref) || saved.bindingRevision !== item.bindingRevision || sourceWriteExpectation(saved).expectedSourceRecordId !== item.expectedSourceRecordId || saved.isFavorite !== true || saved.authority.kind === 'unavailable') throw new Error('Unconfirmed write');
         item.state = 'added'; delete item.error;
       }

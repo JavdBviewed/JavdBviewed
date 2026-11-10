@@ -53,7 +53,7 @@ export function createSourceMovieCaptureController() {
     const feedback=document.createElement('p');feedback.setAttribute('role','status');feedback.textContent='正在保存来源资料…';
     const values=document.createElement('dl'); const retry=document.createElement('button');retry.type='button';retry.textContent='重试保存资料';retry.hidden=true;
     retry.addEventListener('click',()=>{ if (page) { queued.clear(); update(page); } });
-    const note=document.createElement('p');note.className='note';note.textContent='列表资料不会覆盖完整详情；作品关联需另外核对，观看状态保持独立。';
+    const note=document.createElement('p');note.className='note';note.textContent='列表资料不会覆盖完整详情；各站原始资料保留，共享状态以已确认的作品关联为准。';
     section.append(summary,feedback,values,retry,note);shadow.append(style,section);anchor.after(host);
     panel={host,anchor,key,feedback,values,retry};
     const saved = outcomes.get(key); if (saved) render(saved.head, saved.error);

@@ -4,6 +4,7 @@ import { isLocalMovieList, type SiteMovieRecord } from '../../shared/protocols/s
 import type { SiteListPage, SiteListQuery } from '../../shared/protocols/siteMovieLists';
 import type { ListRecord, VideoRecord } from '../../types';
 interface Dependencies {
+  projectAutomatic?(rows: SiteMovieRecord[]): Promise<Map<string, import('../../shared/protocols/siteMovie').SiteMovieView>>;
  findSourceLegacy?(refs: import('../../shared/protocols/siteMovie').SiteMovieRef[]): Promise<Map<string, VideoRecord | null>>;
  getList(id: string): Promise<ListRecord | undefined>;
  legacyPage(id: string, offset: number, limit: number): Promise<{ items: VideoRecord[]; hasMore: boolean }>;
@@ -24,11 +25,14 @@ export async function querySiteMovieList(query: SiteListQuery, deps: Dependencie
  const batch = await deps.scan(query.cursor?.stage === 'source' ? query.cursor.after : undefined);
  const refs = batch.records.filter(canResolveExactSource).map(row => row.ref);
  const sources = refs.length && deps.findSourceLegacy ? await deps.findSourceLegacy(refs) : new Map<string, VideoRecord | null>();
+ const automatic = deps.projectAutomatic ? await deps.projectAutomatic(batch.records) : new Map();
  let processed = 0;
  for (const row of batch.records) {
   processed++;
   const source = sources.get(row.key);
-  if (!row.legacyRecordId && !source && row.listIds?.includes(list.id)) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: row.status, bindingRevision: row.bindingRevision });
+  const grouped = !row.legacyRecordId && !source ? automatic.get(row.key) : undefined;
+  const included = grouped ? grouped.listIds?.includes(list.id) || grouped.group?.conflicts.lists.includes(list.id) : row.listIds?.includes(list.id);
+  if (!row.legacyRecordId && !source && included) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: grouped ? grouped.status : row.status, bindingRevision: grouped?.bindingRevision ?? row.bindingRevision, ...(grouped?.group ? { group: grouped.group } : {}) });
   if (page.items.length >= query.limit) break;
  }
  if (processed && (processed < batch.records.length || batch.hasMore)) page.nextCursor = { listId: list.id, stage: 'source', after: batch.records[processed - 1].key };

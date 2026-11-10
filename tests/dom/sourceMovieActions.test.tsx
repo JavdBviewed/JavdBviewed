@@ -72,3 +72,12 @@ it('explains an exact source match and carries its displayed target through stat
   expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:UNBIND',expectedSourceRecordId:'exact-old'});
   expect(host.textContent).toContain('独立的拓展状态');
 });
+
+it('shows automatic group scope and conflicts and carries its read token on every explicit action',async()=>{
+ const group={token:'a'.repeat(64),count:2,conflicts:{status:true,favorite:true,lists:['one']}};
+ const shared:SiteMovieView={...view,bindingRevision:0,status:null,isFavorite:null,group};
+ await mount(shared);expect(host.textContent).toContain('已识别 2 个同作品来源');expect(host.textContent).toContain('观看状态、收藏、清单存在不同选择');
+ request.mockResolvedValue({movie:shared});await click('已看');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,status:'viewed'});
+ await click('拓展收藏');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,isFavorite:true});
+ await click('不再自动关联此来源');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,type:'SITE_MOVIE:UNBIND'});
+});

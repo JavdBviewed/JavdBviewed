@@ -5,7 +5,7 @@ import { parseSourceMovieCapture, SOURCE_ENTITY_FIELDS, type SourceMovieInput, t
 import { advanceSourceMovie } from '../../features/workMetadata/sourceMovieModel';
 import { captureSourceMovies } from '../../platform/storage/sourceMovieStore';
 import { getSettings } from '../../utils/storage';
-import { isSiteMovieSenderAllowed } from './siteMovieMessageRouter';
+import { isSiteMovieSenderAllowed, notifyOtherMovieTabs } from './siteMovieMessageRouter';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 export function isSourceMovieSenderAllowed(sender: chrome.runtime.MessageSender, inputs: SourceMovieInput[], settings: ContentRuntimeSettings, currentUrl?: string): boolean {
   if (sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !sender.url) return false;
@@ -39,7 +39,14 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const request = parseSourceMovieCapture(message); const settings = await getSettings();
     const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
     if (!isSourceMovieSenderAllowed(sender, request.movies, settings, tab?.url)) return { success: false, error: '来源页面已变化，请刷新后重试' };
-    const heads = await captureSourceMovies(request.movies, (previous, input) => advanceSourceMovie(previous, input, Date.now()));
+    let changed = false;
+    const heads = await captureSourceMovies(request.movies, (previous, input) => {
+      const next = advanceSourceMovie(previous, input, Date.now());
+      if (next && next !== previous) changed = true;
+      return next;
+    });
+    // 只有提交后的实际变化才失效通知；含采集页，避免先读状态后采集形成旧组。
+    if (changed) notifyOtherMovieTabs({});
     return { success: true, heads };
   } catch { return { success: false, error: '来源资料保存失败，请重试' }; }
 }

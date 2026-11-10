@@ -91,7 +91,9 @@ export function createCollectionFavoriteController(onSaved: () => void, readPort
       for (const item of items) {
         const row = document.createElement('li'); const title = document.createElement('span'); title.textContent = item.title || item.ref.externalId;
         const state = document.createElement('span'); state.className = `result ${item.state}`; state.textContent = item.error || labels[item.state];
-        row.append(title, state); list.append(row);
+        row.append(title, state);
+        if (item.groupCount) { const scope = document.createElement('span'); scope.textContent = `共享 ${item.groupCount} 个同作品来源的拓展收藏`; row.append(scope); }
+        list.append(row);
       }
       const n = (state: CollectionFavoriteItem['state']) => items!.filter(item => item.state === state).length;
       feedback.textContent = `${note ? note + ' · ' : ''}${batch ? `本批读取 ${batch.batchPages} 页 · ` : ''}${busy && !reading ? '正在添加 · ' : ''}新增 ${n('added')} · 已收藏 ${n('existing')} · 待添加 ${n('pending')} · 未确认 ${n('failed')} · 不可用 ${n('blocked')}`;

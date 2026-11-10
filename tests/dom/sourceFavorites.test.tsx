@@ -37,3 +37,11 @@ it('drops a late query when hidden or unmounted', async () => {
   await act(async () => { root?.unmount(); }); root = undefined;
   await act(async () => { finish({ success: true, page: { items: [item], nextCursor: null } }); }); expect(host.textContent).toBe('');
 });
+
+it('discloses group removal and preserves the displayed token when cancelling',async()=>{
+ const group={token:'a'.repeat(64),count:2,conflicts:{status:false,favorite:true,lists:[]}};
+ send.mockResolvedValueOnce({success:true,page:{items:[{...item,group}],nextCursor:null}});await mount();
+ expect(host.textContent).toContain('取消会应用到这组来源');expect(host.textContent).toContain('收藏选择不一致');
+ send.mockResolvedValueOnce({success:false,error:'changed'});await click('取消收藏');
+ expect(send.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:SET_FAVORITE',expectedGroupToken:group.token,isFavorite:false});
+});

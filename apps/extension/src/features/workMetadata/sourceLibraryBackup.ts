@@ -25,17 +25,26 @@ function input(value: unknown): SourceMovieInput { return parseSourceMovieCaptur
 export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup {
   try {
     const version = value && typeof value === 'object' && 'version' in value ? value.version : undefined;
-    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...((version === 2 || version === 3) ? ['sourceSubscriptions', 'sourceWorks'] : [])];
+    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...((version === 2 || version === 3 || version === 4) ? ['sourceSubscriptions', 'sourceWorks'] : [])];
     const backup = object(value, ['format', 'version', 'exportedAt', ...sections]);
-    if (backup.format !== 'javdb-source-library' || ![1, 2, 3].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
+    if (backup.format !== 'javdb-source-library' || ![1, 2, 3, 4].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
     integer(backup.exportedAt);
     for (const name of sections) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
     for (const raw of backup.movieStates as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt', 'listIds']);
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt', 'listIds', ...(version === 4 ? ['statusChoice', 'listChoices', 'stateRevision'] : [])]);
       const request = parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref: row.ref, status: row.status, expectedBindingRevision: row.bindingRevision, ...(Object.hasOwn(row, 'title') ? { title: row.title } : {}) });
       if (request.type !== 'SITE_MOVIE:SET_STATUS' || row.key !== siteMovieKey(request.ref) || row.schemaVersion !== 1) invalid();
       integer(row.updatedAt); integer(row.bindingRevision);
+      if (Object.hasOwn(row, 'stateRevision')) integer(row.stateRevision, 1);
+      if (Object.hasOwn(row, 'statusChoice') && row.statusChoice !== row.status) invalid();
+      if (Object.hasOwn(row, 'listChoices')) {
+        const choices = row.listChoices;
+        if (!choices || typeof choices !== 'object' || Array.isArray(choices) || Object.values(choices).some(value => typeof value !== 'boolean')) return invalid();
+        validateSiteMovieListIds(Object.keys(choices));
+        const ids = Array.isArray(row.listIds) ? row.listIds : [];
+        if (Object.entries(choices).some(([id, included]) => ids.includes(id) !== included)) invalid();
+      }
       if (Object.hasOwn(row, 'isFavorite') && typeof row.isFavorite !== 'boolean') invalid();
       if (Object.hasOwn(row, 'listIds')) validateSiteMovieListIds(row.listIds);
       if (Object.hasOwn(row, 'favoritedAt')) integer(row.favoritedAt);
@@ -46,7 +55,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       unique(states, String(row.key));
     }
     for (const raw of backup.sourceHeads as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature'], version === 3 ? ['identity'] : []);
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature'], (version === 3 || version === 4) ? ['identity'] : []);
       if (Object.hasOwn(row, 'identity')) parseSourceIdentity(row.identity);
       const parsed = input({ ref: row.ref, sourceUrl: row.sourceUrl, localeHint: row.localeHint, fields: row.fields });
       const key = sourceMovieKey(parsed);
@@ -58,7 +67,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
     const keys = new Set<string>();
     for (const raw of backup.sourceObservations as unknown[]) {
       const row = object(raw, ['key', 'headKey', 'revision', 'observedAt', 'input']);
-      if (version !== 3 && row.input && typeof row.input === 'object' && Object.hasOwn(row.input, 'identity')) invalid();
+      if (version !== 3 && version !== 4 && row.input && typeof row.input === 'object' && Object.hasOwn(row.input, 'identity')) invalid();
       const parsed = input(row.input); const key = sourceMovieKey(parsed);
       integer(row.revision, 1); integer(row.observedAt);
       if (row.headKey !== key || !heads.has(key) || !Array.isArray(row.key) || row.key.length !== 2 || row.key[0] !== key || row.key[1] !== row.revision) invalid();
@@ -78,7 +87,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       }
       if (canonical(current) !== canonical(head)) invalid();
     }
-    if ((version === 2 || version === 3)) {
+    if ((version === 2 || version === 3 || version === 4)) {
       const subscriptions = new Set<string>();const works = new Set<string>();
       for (const row of backup.sourceSubscriptions as unknown[]) { validateSubscription(row);unique(subscriptions, row.key); }
       for (const row of backup.sourceWorks as unknown[]) {

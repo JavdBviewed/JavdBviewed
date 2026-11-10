@@ -10,6 +10,9 @@ export interface SiteMovieRecord {
   schemaVersion: 1;
   ref: SiteMovieRef;
   status: VideoStatus;
+  statusChoice?: VideoStatus;
+  stateRevision?: number;
+  listChoices?: Record<string, boolean>;
   updatedAt: number;
   bindingRevision: number;
   isFavorite?: boolean;
@@ -38,14 +41,16 @@ export interface SiteMovieView {
   updatedAt: number;
   bindingRevision: number;
   identityConflict?: true;
+  group?: { token: string; count: number; conflicts: { status: boolean; favorite: boolean; lists: string[] } };
   media?: SiteMovieMedia;
   shared?: SiteMovieSharedInfo;
   authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string; via?: 'same-source' };
 }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
-type Base = { ref: SiteMovieRef; expectedSourceRecordId?: string };
+type Base = { ref: SiteMovieRef; expectedSourceRecordId?: string; expectedGroupToken?: string };
 /** 所有写入口携带已展示的派生目标；人工关联仍由bindingRevision保护。 */
-export function sourceWriteExpectation(view: SiteMovieView): { expectedSourceRecordId?: string } {
+export function sourceWriteExpectation(view: SiteMovieView): { expectedSourceRecordId?: string; expectedGroupToken?: string } {
+  if (view.group) return { expectedGroupToken: view.group.token };
   return view.authority.kind !== 'local' && view.authority.via === 'same-source' ? { expectedSourceRecordId: view.authority.legacyRecordId } : {};
 }
 export type SiteMovieSingleRequest = Base & (
@@ -93,7 +98,8 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   };
   if (typeof input.type !== 'string' || !Object.hasOwn(fields, input.type)) throw new Error('影片操作无效');
   const allowed = [...fields[input.type]];
-  if (allowed.includes('expectedBindingRevision')) allowed.push('expectedSourceRecordId');
+  if (allowed.includes('expectedBindingRevision')) allowed.push('expectedSourceRecordId', 'expectedGroupToken');
+  if ('expectedGroupToken' in input && (typeof input.expectedGroupToken !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedGroupToken))) throw new Error('作品来源版本无效');
   if ('expectedSourceRecordId' in input && !text(input.expectedSourceRecordId, 512)) throw new Error('原站对应记录无效');
   if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
   if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');

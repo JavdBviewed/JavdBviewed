@@ -188,3 +188,42 @@ test('shared details and media stay tied to an explicit record across changes, e
     expect((await message(popup, { type: 'DB:VIEWED_GET', payload: { id: 'fixture-old' } })).record).toMatchObject({ status: 'viewed', notes: 'Updated fixture note' });
   } finally { await context.close(); }
 });
+
+test('a background refresh keeps unlink usable and cannot replace the subsequent explicit result', async ({}, info) => {
+  const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
+  try {
+    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    const id = await readExtensionId(context); const popup = await context.newPage(); await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
+    const record = { id: 'refresh-fixture', title: 'Existing ABC-001', videoCode: 'ABC-001', status: 'browsed', createdAt: 1, updatedAt: 2 };
+    expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record } })).success).toBe(true);
+    expect((await message(popup, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0 })).success).toBe(true);
+    expect((await message(popup, { type: 'SITE_MOVIE:BIND', ref, legacyRecordId: record.id, expectedBindingRevision: 0 })).success).toBe(true);
+    const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
+    await expect(status(page, 'browsed')).toHaveAttribute('aria-pressed', 'true');
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    await worker.evaluate(() => {
+      const original = chrome.storage.local.get;
+      const releases: Array<() => void> = [];
+      const probe = { reads: 0, unlinks: 0, release: () => { chrome.storage.local.get = original; for (const resolve of releases) resolve(); } };
+      Object.assign(globalThis, { sourceRefreshProbe: probe });
+      chrome.runtime.onMessage.addListener(message => { if (message.type === 'SITE_MOVIE:UNBIND') probe.unlinks += 1; });
+      chrome.storage.local.get = function (...args: Parameters<typeof chrome.storage.local.get>) {
+        const result = original.apply(chrome.storage.local, args);
+        if (Array.isArray(args[0]) && args[0].includes('local_media_library_state')) {
+          probe.reads += 1;
+          return Promise.resolve(result).then(value => new Promise(resolve => releases.push(() => resolve(value))));
+        }
+        return result;
+      } as typeof chrome.storage.local.get;
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => worker.evaluate(() => (globalThis as typeof globalThis & { sourceRefreshProbe: { reads: number } }).sourceRefreshProbe.reads)).toBeGreaterThan(0);
+    const unlink = page.getByRole('button', { name: '解除关联', exact: true });
+    await expect(unlink).toBeEnabled(); await unlink.click();
+    await expect.poll(() => worker.evaluate(() => (globalThis as typeof globalThis & { sourceRefreshProbe: { unlinks: number } }).sourceRefreshProbe.unlinks)).toBe(1);
+    await worker.evaluate(() => (globalThis as typeof globalThis & { sourceRefreshProbe: { release: () => void } }).sourceRefreshProbe.release());
+    await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-site-movie-status]')).not.toContainText('共用已有记录');
+    await page.screenshot({ path: info.outputPath('refresh-unlink.png'), fullPage: true });
+  } finally { await context.close(); }
+});

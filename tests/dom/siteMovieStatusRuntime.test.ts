@@ -142,3 +142,55 @@ it('favorites are independent, survive remount and retain their state on a faile
   expect(panel()?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
   expect(panel()?.textContent).toContain('保存失败');
 });
+
+it('keeps displayed actions usable during a refresh and ignores its late response after unlink', async () => {
+  let invalidate: ((message: { type: string }) => void) | undefined;
+  vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(callback => { invalidate = callback; });
+  let pendingRead: ((value: unknown) => void) | undefined;
+  let reads = 0; let unlinks = 0;
+  const linked = { status: 'browsed', bindingRevision: 1, updatedAt: 1, authority: { kind: 'legacy', legacyRecordId: 'old', title: 'Existing' } };
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (message.type === 'SITE_MOVIE:GET') {
+      if (reads++ === 0) callback?.({ success: true, movie: linked });
+      else pendingRead = callback;
+    } else if (message.type === 'SITE_MOVIE:UNBIND') {
+      unlinks += 1;
+      expect(message.expectedBindingRevision).toBe(1);
+      callback?.({ success: true, movie: { status: 'want', bindingRevision: 2, updatedAt: 2, authority: { kind: 'local' } } });
+    } else callback?.({ success: true, heads: [] });
+  });
+  start(); await tick();
+  const unlink = [...(panel()?.querySelectorAll('button') ?? [])].find(value => value.textContent === '解除关联');
+  invalidate?.({ type: 'SITE_MOVIE:CHANGED' }); await tick();
+  expect(pendingRead).toBeTypeOf('function');
+  expect(unlink?.disabled).toBe(false);
+  unlink?.click(); await tick();
+  expect(unlinks).toBe(1);
+  expect(button('want')?.getAttribute('aria-pressed')).toBe('true');
+  pendingRead?.({ success: true, movie: linked }); await tick();
+  expect(button('want')?.getAttribute('aria-pressed')).toBe('true');
+  expect(panel()?.textContent).not.toContain('共用已有记录');
+  expect(panel()?.textContent).toContain('已保存');
+});
+
+it('keeps a list result when an earlier passive state read returns later', async () => {
+  let invalidate: ((message: { type: string }) => void) | undefined;
+  vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(callback => { invalidate = callback; });
+  let pendingRead: ((value: unknown) => void) | undefined; let reads = 0;
+  const base = { ref: { siteId: 'javbus', kind: 'movie', externalId: 'ABC-001' }, status: 'want', bindingRevision: 0, updatedAt: 1, authority: { kind: 'local' }, listIds: [] };
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (message.type === 'SITE_MOVIE:GET') {
+      if (reads++ === 0) callback?.({ success: true, movie: base }); else pendingRead = callback;
+    } else if (message.type === 'SITE_MOVIE:GET_LISTS') callback?.({ success: true, movie: base, lists: [{ id: 'one', name: 'One' }] });
+    else if (message.type === 'SITE_MOVIE:SET_LIST') callback?.({ success: true, movie: { ...base, updatedAt: 2, listIds: ['one'] } });
+    else callback?.({ success: true, heads: [] });
+  });
+  start(); await tick();
+  const picker = panel()?.querySelector('[data-site-movie-lists]')?.shadowRoot;
+  picker?.querySelector<HTMLButtonElement>('button')?.click(); await tick();
+  invalidate?.({ type: 'SITE_MOVIE:CHANGED' }); await tick();
+  picker?.querySelector<HTMLInputElement>('input')?.click(); await tick();
+  expect(picker?.querySelector<HTMLInputElement>('input')?.checked).toBe(true);
+  pendingRead?.({ success: true, movie: base }); await tick();
+  expect(picker?.querySelector<HTMLInputElement>('input')?.checked).toBe(true);
+});

@@ -1,3 +1,4 @@
+import { projectAutomaticMovieRecords } from './automaticMovieState';
 import { findSourceLegacy } from './exactSourceLegacy';
 /** @file siteListMessageHandler.ts @description Dashboard本地清单成员读取与移除 @module apps/background */
 import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
@@ -17,7 +18,7 @@ export async function handleSiteListMessage(message: unknown, sender: chrome.run
   const request = parseSiteListRequest(message);
   if (request.type === 'SITE_LIST:OPTIONS') return { success: true, lists: (await listsGetAll()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
   if (request.type === 'SITE_LIST:REMOVE_LEGACY') { await patchLocalLegacyList(request.videoId, request.listId, false); return { success: true }; }
-  const page = await querySiteMovieList(request, { findSourceLegacy, getList: listsGet, scan: scanSiteMovieRecords,
+  const page = await querySiteMovieList(request, { projectAutomatic: projectAutomaticMovieRecords, findSourceLegacy, getList: listsGet, scan: scanSiteMovieRecords,
    legacyPage: async (listId, offset, limit) => { const result = await viewedQuery({ listIds: [listId], offset, limit }); return { items: result.items, hasMore: offset + result.items.length < result.total }; },
   });
   return { success: true, page };

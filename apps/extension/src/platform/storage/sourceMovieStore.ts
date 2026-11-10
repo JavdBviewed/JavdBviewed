@@ -1,8 +1,12 @@
+import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceMovieStore.ts @description 来源历史与当前完整字段同事务保存 @module platform/storage */
 import { summarizeSourceMovie, type SourceMovieQuery, type SourceMoviePage } from '../../shared/protocols/sourceMovieQuery';
 import { openMultisiteDatabase } from './multisiteDatabase';
 import { sourceMovieKey, type SourceMovieHead, type SourceMovieInput } from '../../shared/protocols/sourceMovie';
 export async function captureSourceMovies(inputs: SourceMovieInput[], advance: (previous: SourceMovieHead | undefined, input: SourceMovieInput) => SourceMovieHead | undefined): Promise<(SourceMovieHead | null)[]> {
+  return withSourceMovieRelationWrite(() => captureLocked(inputs, advance));
+}
+async function captureLocked(inputs: SourceMovieInput[], advance: (previous: SourceMovieHead | undefined, input: SourceMovieInput) => SourceMovieHead | undefined): Promise<(SourceMovieHead | null)[]> {
   const tx = (await openMultisiteDatabase()).transaction(['sourceHeads', 'sourceObservations'], 'readwrite');
   const heads = tx.objectStore('sourceHeads'); const observations = tx.objectStore('sourceObservations');
   const results: (SourceMovieHead | null)[] = [];

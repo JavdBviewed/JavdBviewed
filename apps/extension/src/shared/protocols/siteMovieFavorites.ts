@@ -1,8 +1,8 @@
 /** @file siteMovieFavorites.ts @description Dashboard新站记录收藏查询 @module shared/protocols */
-import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRef } from './siteMovie';
+import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRef, type SiteMovieView } from './siteMovie';
 import type { VideoStatus } from '../../types';
 export interface SiteFavoriteQuery { type: 'SITE_MOVIE:QUERY_FAVORITES'; limit: number; after?: string }
-export interface SiteFavoriteItem { key: string; ref: SiteMovieRef; title?: string; status: VideoStatus; bindingRevision: number; authority: 'local' | 'legacy'; expectedSourceRecordId?: string }
+export interface SiteFavoriteItem { key: string; ref: SiteMovieRef; title?: string; status: VideoStatus | null; bindingRevision: number; authority: 'local' | 'legacy'; expectedSourceRecordId?: string; group?: SiteMovieView['group'] }
 export interface SiteFavoritePage { items: SiteFavoriteItem[]; nextCursor: string | null }
 export type SiteFavoriteResponse = { success: true; page: SiteFavoritePage } | { success: false; error: string };
 export function parseSiteFavoriteQuery(value: unknown): SiteFavoriteQuery {

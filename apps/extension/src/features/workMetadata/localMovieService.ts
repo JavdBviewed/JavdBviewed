@@ -1,3 +1,4 @@
+import { changeLocalMovieChoice } from './automaticMovieState';
 import { canResolveExactSource } from './exactSourceReference';
 /**
  * @file localMovieService.ts
@@ -9,6 +10,8 @@ import { normalizeMediaStateOverrides } from '../media';
 import type { ListRecord, VideoRecord, VideoStatus } from '../../types';
 export type SourceLegacyMutation = Extract<SiteMovieSingleRequest, { type: 'SITE_MOVIE:SET_STATUS' | 'SITE_MOVIE:SET_FAVORITE' | 'SITE_MOVIE:SET_LIST' }>;
 interface Dependencies {
+  projectAutomatic?(views: SiteMovieView[]): Promise<SiteMovieView[]>;
+  changeAutomatic?(request: SiteMovieSingleRequest, current: SiteMovieRecord): Promise<SiteMovieView | undefined>;
   withRelationWrite?<T>(work: () => Promise<T>): Promise<T>;
   findSourceLegacy?(refs: SiteMovieRef[]): Promise<Map<string, VideoRecord | null>>;
   patchSourceLegacy?(ref: SiteMovieRef, id: string, request: SourceLegacyMutation): Promise<VideoRecord>;
@@ -60,7 +63,7 @@ export function createLocalMovieService(deps: Dependencies) {
     if (active.length) {
       try { media = await deps.readMedia(active); } catch { /* 附加读取失败不能否定已经成功的状态保存。 */ }
     }
-    return effective.map((record, index) => {
+    const result: SiteMovieView[] = effective.map((record, index) => {
       const derived = !records[index].legacyRecordId && !!record.legacyRecordId;
       const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt, ...(sources.get(record.key) === null && canResolveExactSource(records[index]) ? { identityConflict: true as const } : {}) };
       if (!record.legacyRecordId) return { ...base, status: record.status, listIds: record.listIds ?? [], isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
@@ -74,6 +77,7 @@ export function createLocalMovieService(deps: Dependencies) {
         ...(includeDetails ? { shared: sharedInfo(old) } : {}),
       };
     });
+    return deps.projectAutomatic ? deps.projectAutomatic(result) : result;
   }
   async function view(record: SiteMovieRecord, saved?: VideoRecord, includeDetails = true, resolved?: Map<string, VideoRecord | null>): Promise<SiteMovieView> {
     return (await views([record], includeDetails, saved, resolved))[0];
@@ -87,6 +91,8 @@ export function createLocalMovieService(deps: Dependencies) {
     if (request.type === 'SITE_MOVIE:GET_LISTS') return { movie: await view(current, undefined, includeDetails), lists: (await deps.getLists()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };
     assertBinding(current, request.expectedBindingRevision);
+    const automatic = await deps.changeAutomatic?.(request, current);
+    if (automatic) return { movie: automatic };
     const sources = await resolveSources([current]);
     const match = canResolveExactSource(current) ? sources.get(current.key) : undefined;
     const source = match || undefined;
@@ -114,20 +120,8 @@ export function createLocalMovieService(deps: Dependencies) {
     const saved = await deps.update(request.ref, previous => {
       const next = { ...(previous ?? initial(request.ref)) };
       assertBinding(next, request.expectedBindingRevision);
-      if (request.type === 'SITE_MOVIE:SET_STATUS') {
-        next.status = request.status;
-        if (request.title) next.title = request.title;
-      } else if (request.type === 'SITE_MOVIE:SET_LIST') {
-        const ids = new Set(next.listIds ?? []);
-        if (request.included) ids.add(request.listId); else ids.delete(request.listId);
-        next.listIds = [...ids]; validateSiteMovieListIds(next.listIds);
-        if (request.title) next.title = request.title;
-      } else if (request.type === 'SITE_MOVIE:SET_FAVORITE') {
-        if (next.isFavorite !== request.isFavorite) {
-          next.isFavorite = request.isFavorite;
-          if (request.isFavorite) next.favoritedAt = Date.now();
-        }
-        if (request.title) next.title = request.title;
+      if (request.type === 'SITE_MOVIE:SET_STATUS' || request.type === 'SITE_MOVIE:SET_FAVORITE' || request.type === 'SITE_MOVIE:SET_LIST') {
+        return changeLocalMovieChoice(next, request, Date.now());
       } else {
         if (next.bindingRevision >= Number.MAX_SAFE_INTEGER) throw new Error('关联版本超出范围');
         next.bindingRevision += 1;

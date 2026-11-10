@@ -26,7 +26,7 @@ export function SourceFavorites({ refreshKey }: { refreshKey: unknown }): ReactE
     if (pending.current) return;
     const token = generation.current; pending.current = true; setBusy(true); setError('');
     try {
-      const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: false, ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), expectedBindingRevision: item.bindingRevision });
+      const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_FAVORITE', ref: item.ref, isFavorite: false, ...(item.group ? { expectedGroupToken: item.group.token } : {}), ...(item.expectedSourceRecordId ? { expectedSourceRecordId: item.expectedSourceRecordId } : {}), expectedBindingRevision: item.bindingRevision });
       if (token !== generation.current) return;
       if (!result.movie || result.movie.isFavorite !== false) throw new Error('unconfirmed');
       setRequest({ ...request });
@@ -42,7 +42,7 @@ export function SourceFavorites({ refreshKey }: { refreshKey: unknown }): ReactE
     {!busy && !error && !items.length && <EmptyState title={next ? '这一页没有收藏' : '还没有收藏影片'} description={next ? '还有记录可继续查找。' : '在影片详情、列表卡片或来源资料详情中点击拓展收藏。'} />}
     <div className="flex flex-col gap-3">{items.map(item => <article key={item.key} className="flex min-w-0 flex-col items-start gap-3 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1"><strong className="block break-words text-sm">{item.title || item.ref.externalId}</strong>
-        <p className="mb-0 mt-1 break-all text-xs">{item.ref.siteId} · {item.ref.externalId} · {statusLabels[item.status]}{item.authority === 'legacy' ? ' · 已关联记录' : ''}</p></div>
+        <p className="mb-0 mt-1 break-all text-xs">{item.ref.siteId} · {item.ref.externalId} · {item.group?.conflicts.status || item.status === null ? '状态有分歧' : statusLabels[item.status]}{item.authority === 'legacy' ? ' · 已关联记录' : ''}</p>{item.group && <p className="mb-0 text-xs">{item.group.count} 个同作品来源 · 取消会应用到这组来源{item.group.conflicts.favorite ? ' · 收藏选择不一致' : ''}</p>}</div>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => void remove(item)} aria-label={`取消收藏 ${item.ref.externalId}`}>取消收藏</Button>
     </article>)}</div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>第 {(loaded?.request.trail.length ?? 0) + 1} 页</span><span className="flex gap-2">

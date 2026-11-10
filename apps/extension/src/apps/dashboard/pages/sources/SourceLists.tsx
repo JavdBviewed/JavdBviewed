@@ -36,7 +36,7 @@ export function SourceLists({ initialListId = '', refreshKey }: { initialListId?
   const token = generation.current;pending.current = true;setBusy(true);setError('');
   try {
    if (member.kind === 'source') {
-    const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_LIST', ref: member.ref, listId: request.listId, included: false, expectedBindingRevision: member.bindingRevision });
+    const result = await requestLocalMovie({ type: 'SITE_MOVIE:SET_LIST', ref: member.ref, ...(member.group ? { expectedGroupToken: member.group.token } : {}), listId: request.listId, included: false, expectedBindingRevision: member.bindingRevision });
     if (!Array.isArray(result.movie?.listIds) || result.movie.listIds.includes(request.listId)) throw new Error('unconfirmed');
    } else {
     const result = await sendRuntimeMessage<SiteListResponse>({ type: 'SITE_LIST:REMOVE_LEGACY', listId: request.listId, videoId: member.id });if (!result?.success) throw new Error('remove');
@@ -56,7 +56,7 @@ export function SourceLists({ initialListId = '', refreshKey }: { initialListId?
   <p role="status" className="text-xs">{busy ? '正在读取清单…' : current ? `${current.page.list.name} · 本页 ${items.length} 部` : '选择清单后查看成员'}</p>
   {!busy && !error && request.listId && !items.length && <EmptyState title={next ? '这一页没有匹配影片' : '清单暂无影片'} description={next ? '后面还有来源记录，可继续翻页。' : '在新站影片详情或来源资料详情中选择本地清单。'} />}
   <div className="flex flex-col gap-3">{items.map(item => <article key={item.key} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded border border-[var(--color-border)] p-3">
-   <div className="min-w-0 flex-1"><strong className="break-words text-sm">{item.title}</strong><p className="mb-0 mt-1 break-all text-xs">{item.kind === 'legacy' ? `番号库 · ${item.id}` : `${item.ref.siteId} · ${item.ref.externalId}`} · {labels[item.status]}</p></div>
+   <div className="min-w-0 flex-1"><strong className="break-words text-sm">{item.title}</strong><p className="mb-0 mt-1 break-all text-xs">{item.kind === 'legacy' ? `番号库 · ${item.id}` : `${item.ref.siteId} · ${item.ref.externalId}`} · {item.status === null || (item.kind === 'source' && item.group?.conflicts.status) ? '状态有分歧' : labels[item.status]}</p>{item.kind === 'source' && item.group && <p className="mb-0 text-xs">{item.group.count} 个同作品来源 · 移除会应用到这组来源{item.group.conflicts.lists.includes(request.listId) ? ' · 清单选择不一致' : ''}</p>}</div>
    <Button size="sm" variant="secondary" disabled={busy} aria-label={`移出清单 ${item.kind === 'legacy' ? item.id : item.ref.externalId}`} onClick={() => void remove(item)}>移出清单</Button>
   </article>)}</div>
   {current && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>第 {current.request.trail.length + 1} 页</span><span className="flex gap-2">

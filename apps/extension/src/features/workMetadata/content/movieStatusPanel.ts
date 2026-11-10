@@ -1,3 +1,4 @@
+import { automaticMovieStateNotice } from '../automaticMovieStateNotice';
 import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /**
  * @file movieStatusPanel.ts
@@ -35,7 +36,7 @@ export function createMovieStatusController() {
     const sharedInfo = createSharedMovieInfo(document); section.append(sharedInfo.root);
     const actions = document.createElement('div'); actions.className = 'actions'; section.append(actions);
     const favorite = document.createElement('button'); favorite.type = 'button'; favorite.textContent = '收藏到拓展'; favorite.dataset.favorite = ''; favorite.setAttribute('aria-label', '拓展收藏'); actions.append(favorite);
-    const listPicker = createMovieListPicker({ ref, ...(movie.title?.value ? { title: movie.title.value } : {}), onSaved: next => { if (valid()) { render(next); feedback.textContent = '清单状态已更新'; } } });
+    const listPicker = createMovieListPicker({ ref, ...(movie.title?.value ? { title: movie.title.value } : {}), onSaved: next => { if (valid()) { readSerial += 1; render(next); feedback.textContent = '清单状态已更新'; } } });
     section.append(listPicker.host);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
@@ -47,7 +48,7 @@ export function createMovieStatusController() {
     const results = document.createElement('div'); details.append(results);
     const unlink = document.createElement('button'); unlink.type = 'button'; unlink.textContent = '解除关联'; unlink.hidden = true;
     section.append(feedback, retry, unlink, details); anchor.after(host);
-    let current: SiteMovieView | undefined; let busy = false; let readSerial = 0; let refreshPending = false;
+    let current: SiteMovieView | undefined; let busy = false; let reading = false; let readSerial = 0; let refreshPending = false;
     const valid = () => token === generation && host.isConnected && location.origin + location.pathname === pageUrl;
     function setBusy(value: boolean): void {
       busy = value; listPicker.update(current, value);
@@ -63,24 +64,37 @@ export function createMovieStatusController() {
         button?.setAttribute('aria-pressed', String(view.status === value));
         if (button) button.title = `标记为${label}`;
       }
-      description.textContent = view.authority.kind === 'local' ? view.identityConflict ? '多条已有记录指向同一原站页面，暂使用独立状态，请手动确认关联。' : '本机记录' : view.authority.kind === 'legacy'
+      description.textContent = view.authority.kind === 'local' ? view.group ? automaticMovieStateNotice(view) : view.identityConflict ? '多条已有记录指向同一原站页面，暂使用独立状态，请手动确认关联。' : '本机记录' : view.authority.kind === 'legacy'
         ? `${view.authority.via === 'same-source' ? '已按原站页面对应' : '共用已有记录'}：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
-      unlink.hidden = view.authority.kind === 'local';
+      unlink.hidden = view.authority.kind === 'local' && !view.group;
+      unlink.textContent = view.group ? '不再自动关联此来源' : '解除关联';
     }
     async function load(): Promise<void> {
       if (!valid() || busy) return;
-      const serial = ++readSerial; setBusy(true); feedback.textContent = '';
+      if (reading) { refreshPending = true; return; }
+      reading = true;
+      const serial = ++readSerial; const blocking = !current;
+      // 已显示的操作保留可用；后台仍核验其版本，刷新不能吞掉点击。
+      if (blocking) setBusy(true);
+      feedback.textContent = '';
       try {
         const response = await requestLocalMovie({ type: 'SITE_MOVIE:GET', ref });
         if (!valid() || serial !== readSerial) return;
         if (!response.movie) throw new Error('未能读取影片状态，请重试');
         render(response.movie);
+        if (!blocking) setBusy(false);
       } catch (error) {
         if (valid() && serial === readSerial) { feedback.textContent = error instanceof Error ? error.message : '读取失败，请重试'; retry.hidden = false; }
-      } finally { if (valid() && serial === readSerial) setBusy(false); }
+      } finally {
+        reading = false;
+        if (blocking && valid() && serial === readSerial) setBusy(false);
+        else if (refreshPending && !busy && valid()) { refreshPending = false; void load(); }
+      }
     }
     async function change(request: SiteMovieSingleRequest): Promise<void> {
       if (!valid() || busy) return;
+      // 用户操作先于在途读取，旧读取不能覆盖保存结果或重新启用按钮。
+      readSerial += 1;
       setBusy(true); feedback.textContent = '正在保存…';
       try {
         const response = await requestLocalMovie(request);
@@ -111,7 +125,7 @@ export function createMovieStatusController() {
     search.addEventListener('submit', event => {
       event.preventDefault(); if (!valid() || busy || !current) return;
       const query = input.value.trim(); if (!query) { feedback.textContent = '请输入影片番号或标题'; return; }
-      const revision = current.bindingRevision; const sourceExpected = sourceWriteExpectation(current); setBusy(true); results.replaceChildren(); feedback.textContent = '正在查找…';
+      const revision = current.bindingRevision; const sourceExpected = sourceWriteExpectation(current); readSerial += 1; setBusy(true); results.replaceChildren(); feedback.textContent = '正在查找…';
       void requestLocalMovie({ type: 'SITE_MOVIE:SEARCH', ref, query }).then(response => {
         if (!valid()) return;
         const candidates = response.candidates ?? []; feedback.textContent = candidates.length ? '请确认影片后再关联' : '没有找到已有记录';

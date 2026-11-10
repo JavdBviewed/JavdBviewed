@@ -1,3 +1,4 @@
+import { projectAutomaticMovieViews, changeAutomaticMovie } from './automaticMovieState';
 import { withSourceMovieRelationWrite } from '../../platform/storage/sourceMovieRelationLock';
 import { findSourceLegacy, patchSourceLegacy } from './exactSourceLegacy';
 import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../features/media/watchHistory';
@@ -18,6 +19,7 @@ import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
+  projectAutomatic: projectAutomaticMovieViews, changeAutomatic: changeAutomaticMovie,
   findSourceLegacy, patchSourceLegacy, withRelationWrite: withSourceMovieRelationWrite,
   getLists: listsGetAll, setLegacyList: patchLocalLegacyList,
   readMedia: createSiteMovieMediaReader(async () => {
@@ -47,7 +49,7 @@ export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, r
     return route?.kind === 'detail' ? route.mainId === ref.externalId : !!route && ['list', 'actor', 'collection'].includes(route.kind);
   } catch { return false; }
 }
-function notifyOtherMovieTabs(sender: chrome.runtime.MessageSender): void {
+export function notifyOtherMovieTabs(sender: chrome.runtime.MessageSender): void {
   void chrome.tabs.query({}).then(tabs => {
     for (const tab of tabs) if (typeof tab.id === 'number' && tab.id !== sender.tab?.id) void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
   }).catch(() => {});
@@ -72,7 +74,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     return { success: true, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const publicErrors = ['清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
+    const publicErrors = ['影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
     return { success: false, error: publicErrors.includes(message) ? message : '影片状态读取或保存失败，请重试' };
   }
 }

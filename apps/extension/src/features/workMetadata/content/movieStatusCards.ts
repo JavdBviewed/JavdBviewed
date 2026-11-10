@@ -1,3 +1,4 @@
+import { automaticMovieStateNotice } from '../automaticMovieStateNotice';
 import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /**
  * @file movieStatusCards.ts
@@ -37,12 +38,12 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
       if (mount.state !== state) continue;
       const view = state.view;
       filtering.set(root, display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref)) ? movieCardFilterReasons(view, display) : []);
-      mount.badge.textContent = view ? (view.status ? labels[view.status] : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
+      mount.badge.textContent = view ? (view.status ? labels[view.status] : view.group?.conflicts.status ? '状态有分歧' : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
       mount.media.hidden = !settings.showStatusBadge || !mount.media.textContent;
-      mount.badge.title = view?.authority.kind === 'legacy' ? '共用已关联记录的状态' : '拓展本机状态';
-      mount.feedback.textContent = state.error || (view?.authority.kind === 'unavailable' ? '请在详情页处理失效关联' : '');
+      mount.badge.title = view?.group ? automaticMovieStateNotice(view) : view?.authority.kind === 'legacy' ? '共用已关联记录的状态' : '拓展本机状态';
+      mount.feedback.textContent = state.error || (view?.group && (view.group.conflicts.status || view.group.conflicts.favorite || view.group.conflicts.lists.length) ? '来源选择不一致，请在详情确认' : '') || (view?.authority.kind === 'unavailable' ? '请在详情页处理失效关联' : '');
       mount.retry.hidden = !state.error;
       mount.retry.disabled = state.busy || state.reading;
       for (const button of mount.buttons) {
