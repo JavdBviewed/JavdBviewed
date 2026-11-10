@@ -1,3 +1,4 @@
+import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 /** @file sourceFullBackup.spec.ts @description 完整ZIP和本机合成WebDAV的真实拓展备份恢复 @module tests/extension-e2e */
 import { test, expect, type BrowserContext, type Page, type Worker } from '@playwright/test';
 import { createServer } from 'node:http';
@@ -9,10 +10,14 @@ import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 function fullSourceFixture() {
   const source = sourceBackupFixture();
+  source.sourceObservations[0].input.identity = { scheme: 'av-catalog', code: 'ABC-001', facts: [{ name: 'future.edition', value: 'synthetic-original' }] };
+  let current = advanceSourceMovie(undefined, source.sourceObservations[0].input, 1)!;
+  current = advanceSourceMovie(current, source.sourceObservations[1].input, 2)!;
+  source.sourceHeads = [current];
   const ref = { siteId: source.sourceHeads[0].ref.siteId, kind: 'actor' as const, externalId: 'synthetic-actor' };
   const sub = changeSubscription(undefined, { ref, name: 'Synthetic actor', url: new URL('/star/synthetic-actor', source.sourceHeads[0].sourceUrl).href, enabled: false, removed: true, expectedRevision: 0 }, 1);
   const work = mergeDiscovery(undefined, sub, source.sourceObservations[0].input, 2);work.isRead = true;work.isHidden = true;
-  return { ...source, version: 2 as const, sourceSubscriptions: [sub], sourceWorks: [work] };
+  return { ...source, version: 3 as const, sourceSubscriptions: [sub], sourceWorks: [work] };
 }
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
@@ -52,6 +57,7 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
     expect((await send(page, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
     expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
     const original = await sourceContents(page);
+    expect(original.sourceHeads[0].identity.facts).toEqual([{ name: 'future.edition', value: 'synthetic-original' }]);
     const downloadPromise = page.waitForEvent('download'); await page.locator('#exportBtn').click();
     const download = await downloadPromise; const file = info.outputPath('complete-backup.zip'); await download.saveAs(file);
     const archive = await JSZip.loadAsync(await readFile(file)); const json = archive.file('backup.json'); expect(json).not.toBeNull();
