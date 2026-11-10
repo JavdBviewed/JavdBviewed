@@ -7,6 +7,7 @@
 export { createSitePageSession } from './application/pageSession';
 export { createSiteRegistry } from './application/siteRegistry';
 export { javdbAdapter, classifyJavdbRoute, collectJavdbListRecordIds } from './adapters/javdb';
+export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
 export { unsupportedPage } from './domain/types';
 export type { SiteAdapter, SiteContext, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';

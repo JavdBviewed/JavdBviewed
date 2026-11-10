@@ -3,6 +3,7 @@
  * @description 重复注入、异步设置与启动失败的所有权
  * @module tests/dom
  */
+import { missavDetail } from '../fixtures/missav';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createContentBootstrap, type ContentBootstrapHost } from '../../apps/extension/src/apps/content/contentBootstrapLifetime';
 
@@ -85,4 +86,84 @@ describe('content bootstrap ownership', () => {
     expect((await create()()).kind).toBe('already-running');
     expect(starts).toEqual([]);
   });
+});
+
+describe('normal registered pages with delayed content', () => {
+  const card = '<div class="grid"><div class="thumbnail"><a class="text-secondary" href="https://missav.ws/cn/abc-001">Synthetic title</a></div></div>';
+  function delayed() {
+    const host: ContentBootstrapHost = { location: { href: 'https://missav.ws/cn' } };
+    const startSite = vi.fn(async () => {});
+    const run = createContentBootstrap({ host, document, loadSettings: async () => ({}), startSite, startJavdb: vi.fn(), startEmby: vi.fn(), reportFailure: vi.fn() });
+    return { host, startSite, run };
+  }
+  beforeEach(() => { document.body.innerHTML = ''; delete document.documentElement.dataset.javdbExtensionInjected; });
+  it('retains single bootstrap ownership until a real card arrives without a second injection', async () => {
+    const { host, startSite, run } = delayed(); const result = run(); const duplicate = run();
+    expect(result).toBe(duplicate); await Promise.resolve(); await Promise.resolve();
+    expect(startSite).not.toHaveBeenCalled(); expect(host.__javdbExtensionInjected).toBe(true);
+    document.body.innerHTML = card; expect((await result).kind).toBe('site'); expect(startSite).toHaveBeenCalledOnce();
+  });
+  it('times out without marking an empty/challenge page successful, then allows explicit retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, startSite, run } = delayed(); const result = run(); await vi.advanceTimersByTimeAsync(30001);
+      expect((await result).kind).toBe('unsupported'); expect(startSite).not.toHaveBeenCalled();
+      expect(host.__javdbExtensionInjected).toBeUndefined(); expect(document.documentElement.dataset.javdbExtensionInjected).toBeUndefined();
+      document.body.innerHTML = card; expect((await run()).kind).toBe('site'); expect(startSite).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it('stops on navigation even when the old delayed card appears later', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, startSite, run } = delayed(); const result = run(); await vi.advanceTimersByTimeAsync(0);
+      host.location.href = 'https://unrelated.example/'; await vi.advanceTimersByTimeAsync(500);
+      expect((await result).kind).toBe('unsupported'); document.body.innerHTML = card; await vi.advanceTimersByTimeAsync(1);
+      expect(startSite).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it('cleans observers and timers on page unload', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, startSite, run } = delayed(); const result = run(); await vi.advanceTimersByTimeAsync(0);
+      window.dispatchEvent(new Event('pagehide')); expect((await result).kind).toBe('unsupported');
+      expect(host.__javdbExtensionInjected).toBeUndefined(); expect(startSite).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+it('does not mount a ready page if navigation wins the final bootstrap continuation', async () => {
+  document.body.innerHTML = '<div class="thumbnail"><a class="text-secondary" href="https://missav.ws/cn/abc-001">Synthetic</a></div>';
+  const host: ContentBootstrapHost = { location: { href: 'https://missav.ws/cn' } };
+  const startSite = vi.fn(async () => {});
+  const run = createContentBootstrap({ host, document, loadSettings: async () => ({}), startSite,
+    startJavdb: vi.fn(), startEmby: vi.fn(), reportFailure: vi.fn() });
+  const pending = run();
+  await Promise.resolve();
+  await Promise.resolve();
+  host.location.href = 'https://unrelated.example/';
+  expect((await pending).kind).toBe('unsupported');
+  expect(startSite).not.toHaveBeenCalled();
+  expect(host.__javdbExtensionInjected).toBeUndefined();
+});
+
+
+it('starts a delayed detail after only its required metadata attribute becomes available', async () => {
+  document.head.innerHTML = '';
+  document.body.innerHTML = missavDetail();
+  document.querySelector('meta[property="og:type"]')!.setAttribute('content', '');
+  const host: ContentBootstrapHost = { location: { href: 'https://missav.ws/dm75/cn/abc-001-uncensored-leak' } };
+  const startSite = vi.fn(async () => {});
+  const run = createContentBootstrap({ host, document, loadSettings: async () => ({}), startSite,
+    startJavdb: vi.fn(), startEmby: vi.fn(), reportFailure: vi.fn() });
+  vi.useFakeTimers();
+  try {
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(startSite).not.toHaveBeenCalled();
+    document.querySelector('meta[property="og:type"]')!.setAttribute('content', 'video.other');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(startSite).toHaveBeenCalledOnce();
+    expect((await pending).kind).toBe('site');
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { window.dispatchEvent(new Event('pagehide')); vi.useRealTimers(); }
 });

@@ -3,6 +3,7 @@
  * @description 在异步配置和重复注入之间维持唯一启动所有权
  * @module apps/content
  */
+import { waitForSiteContent } from './contentReady';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { selectContentRuntime, type ContentRuntimeSettings, type ContentRuntimeTarget, type SiteContentTarget } from './contentSiteRouting';
 
@@ -28,9 +29,17 @@ export function createContentBootstrap<T extends ContentRuntimeSettings>(options
     if (host.__javdbExtensionInjected) return Promise.resolve({ kind: 'already-running' });
     host.__javdbExtensionInjected = true;
     let runtimeStarted = false;
-    const execution: Promise<ContentBootstrapResult> = Promise.resolve().then(async () => {
+    const execution: Promise<ContentBootstrapResult> = Promise.resolve().then(async (): Promise<ContentBootstrapResult> => {
       const settings = await options.loadSettings();
-      const target = selectContentRuntime(settings, { url: host.location.href, document, pageInstanceId: getPageInstanceId() });
+      const pageInstanceId = getPageInstanceId();
+      const expectedUrl = host.location.href;
+      const initial = selectContentRuntime(settings, { url: expectedUrl, document, pageInstanceId });
+      const target = await waitForSiteContent(settings, { location: host.location, document, pageInstanceId }, initial);
+      // 内容等待会让出微任务；真正挂载前再次确认当前页面。
+      if (host.location.href !== expectedUrl) {
+        release();
+        return { kind: 'unsupported', reason: 'page-changed' };
+      }
       if (target.kind === 'unsupported') {
         release();
         return target;

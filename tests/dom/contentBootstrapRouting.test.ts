@@ -62,3 +62,13 @@ describe('content runtime selection', () => {
     expect(select('https://bus.example/', collision)).toMatchObject({ kind: 'unsupported', reason: 'ambiguous-origin' });
   });
 });
+it('routes actual MissAV cards through the shared runtime but rejects unrelated hosts and empty saved pages', () => {
+ document.body.innerHTML = '<main><div class="grid"><div class="thumbnail"><a class="text-secondary" href="https://missav.ws/dm75/cn/abc-001">Synthetic</a></div></div></main>';
+ const result = select('https://missav.ws/dm247/cn'); expect(result.kind).toBe('site');
+ if (result.kind === 'site') expect(result.page.bindings.movies[0].ref).toEqual({ siteId: 'missav', kind: 'movie', externalId: 'abc-001' });
+ expect(select('https://missav.ws.evil.test/cn').kind).toBe('unsupported');
+ expect(select('https://not-registered.missav.ws/cn').kind).toBe('unsupported');
+ expect(select('https://missav.ws/cn/saved').kind).toBe('unsupported');
+ const collision = { ...settings, routes: { ...settings.routes, javdb: { primary: 'https://missav.ws', alternatives: [] } } };
+ expect(select('https://missav.ws/cn', collision)).toMatchObject({ kind: 'unsupported', reason: 'ambiguous-origin' });
+});

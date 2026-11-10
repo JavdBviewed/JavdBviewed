@@ -15,6 +15,7 @@
   ],
   "host_permissions": [
     "*://*.javbus.com/*",
+    "https://missav.ws/*",
     "*://*.javdb.com/*",
     "*://javdb.com/*",
     "*://javdb570.com/*",
@@ -51,6 +52,7 @@
     {
       "matches": [
         "*://*.javbus.com/*",
+        "https://missav.ws/*",
         "*://*.javdb.com/*",
         "*://javdb.com/*",
         "*://javdb570.com/*",

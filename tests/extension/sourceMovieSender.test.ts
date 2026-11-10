@@ -46,3 +46,13 @@ it('accepts only the registered JavDB query identity without discarding unknown 
  values[0].url='https://javdb.com/tags?c4=14';
  expect(isSourceMovieSenderAllowed(tab,[item],DEFAULT_SETTINGS,item.sourceUrl)).toBe(false);
 });
+it('uses the same source admission contract for MissAV routes and exact actor namespaces', () => {
+ const item: SourceMovieInput = { ref: { siteId: 'missav', kind: 'movie', externalId: 'abc-001-uncensored-leak' }, sourceUrl: 'https://missav.ws/dm75/cn/abc-001-uncensored-leak', localeHint: 'zh-Hans', fields: { title: { value: 'Synthetic', coverage: 'complete' }, actors: { value: [{ ref: { siteId: 'missav', kind: 'actor', externalId: 'actresses/actor-a' }, name: 'Synthetic actor', url: 'https://missav.ws/dm31/cn/actresses/actor-a' }], coverage: 'partial' } } };
+ const tab = { ...sender, url: item.sourceUrl, origin: 'https://missav.ws' };
+ expect(isSourceMovieSenderAllowed(tab, [item], DEFAULT_SETTINGS, item.sourceUrl)).toBe(true);
+ expect(isSourceMovieSenderAllowed({ ...tab, url: 'https://missav.ws/dm247/cn' }, [item], DEFAULT_SETTINGS, 'https://missav.ws/dm247/cn')).toBe(false);
+ expect(isSourceMovieSenderAllowed(tab, [{ ...item, ref: { ...item.ref, externalId: 'abc-001' } }], DEFAULT_SETTINGS, item.sourceUrl)).toBe(false);
+ const actor = (item.fields.actors!.value as import('../../apps/extension/src/shared/protocols/sourceMovie').SourceEntity[])[0];
+ actor.url = 'https://missav.ws/cn/actors/actor-a';
+ expect(isSourceMovieSenderAllowed(tab, [item], DEFAULT_SETTINGS, item.sourceUrl)).toBe(false);
+});

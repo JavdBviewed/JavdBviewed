@@ -1,5 +1,5 @@
 /** @file siteRegistry.ts @description 内容与后台共用精确站点注册 @module apps/shared */
-import { createSiteRegistry, javdbAdapter, javbusAdapter } from '../../features/siteSupport';
+import { createSiteRegistry, javdbAdapter, javbusAdapter, missavAdapter } from '../../features/siteSupport';
 import type { EmbyMatchUrlConfig } from '../../features/embyEnhancement';
 interface SiteRoutes {
   primary?: string;
@@ -13,6 +13,7 @@ export interface ContentRuntimeSettings {
 const builtins = [
   { adapter: javdbAdapter, hosts: ['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com'] },
   { adapter: javbusAdapter, hosts: ['javbus.com', 'www.javbus.com'] },
+  { adapter: missavAdapter, hosts: ['missav.ws'] },
 ];
 
 export function createContentSiteRegistry(settings: ContentRuntimeSettings) {

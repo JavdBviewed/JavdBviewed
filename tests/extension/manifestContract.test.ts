@@ -34,12 +34,12 @@ describe('extension manifest contract', () => {
     );
   });
 
-  it('loads the expected content scripts on JavDB, JavBus, 115, and all-frame helpers', () => {
+  it('loads the expected content scripts on JavDB, JavBus, MissAV, 115, and all-frame helpers', () => {
     expect(manifest.content_scripts).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           js: expect.arrayContaining(['content/index.ts']),
-          matches: expect.arrayContaining(['*://*.javdb.com/*', '*://*.javbus.com/*']),
+          matches: expect.arrayContaining(['*://*.javdb.com/*', '*://*.javbus.com/*', 'https://missav.ws/*']),
           run_at: 'document_end',
         }),
         expect.objectContaining({
@@ -60,10 +60,11 @@ describe('extension manifest contract', () => {
       ]),
     );
   });
-  it('javdb 会话采集声明 cookies 权限；host_permissions 零新增（10-19 线 2：A.2）', () => {
+  it('声明既有会话采集权限和明确登记的站点权限', () => {
     expect(manifest.permissions).toContain('cookies');
     expect(manifest.host_permissions).toEqual([
       '*://*.javbus.com/*',
+      'https://missav.ws/*',
       '*://*.javdb.com/*',
       '*://javdb.com/*',
       '*://javdb570.com/*',
