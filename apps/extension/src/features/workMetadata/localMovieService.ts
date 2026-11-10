@@ -5,13 +5,14 @@ import { canResolveExactSource } from './exactSourceReference';
  * @description 来源本地状态与用户明确关联的旧记录服务
  * @module features/workMetadata
  */
-import { isLocalMovieList, validateSiteMovieListIds, siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia, type SiteMovieSharedInfo } from '../../shared/protocols/siteMovie';
-import { normalizeMediaStateOverrides } from '../media';
+import { isLocalMovieList, siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia } from '../../shared/protocols/siteMovie';
+import { legacyMovieView } from './legacyMovieView';
+import type { AutomaticMovieChange } from './automaticMovieService';
 import type { ListRecord, VideoRecord, VideoStatus } from '../../types';
 export type SourceLegacyMutation = Extract<SiteMovieSingleRequest, { type: 'SITE_MOVIE:SET_STATUS' | 'SITE_MOVIE:SET_FAVORITE' | 'SITE_MOVIE:SET_LIST' }>;
 interface Dependencies {
-  projectAutomatic?(views: SiteMovieView[]): Promise<SiteMovieView[]>;
-  changeAutomatic?(request: SiteMovieSingleRequest, current: SiteMovieRecord): Promise<SiteMovieView | undefined>;
+  projectAutomatic?(views: SiteMovieView[], includeDetails: boolean): Promise<SiteMovieView[]>;
+  changeAutomatic?(request: SiteMovieSingleRequest, current: SiteMovieRecord, includeDetails: boolean): Promise<AutomaticMovieChange>;
   withRelationWrite?<T>(work: () => Promise<T>): Promise<T>;
   findSourceLegacy?(refs: SiteMovieRef[]): Promise<Map<string, VideoRecord | null>>;
   patchSourceLegacy?(ref: SiteMovieRef, id: string, request: SourceLegacyMutation): Promise<VideoRecord>;
@@ -33,14 +34,6 @@ export function createLocalMovieService(deps: Dependencies) {
   const initial = (ref: SiteMovieRef): SiteMovieRecord => ({ key: siteMovieKey(ref), schemaVersion: 1, ref, status: 'untracked', updatedAt: 0, bindingRevision: 0 });
   function assertBinding(record: SiteMovieRecord, revision: number): void {
     if (record.bindingRevision !== revision) throw new Error('关联已变化，请重新读取后操作');
-  }
-  function sharedInfo(record: VideoRecord): SiteMovieSharedInfo {
-    const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [];
-    return { isFavorite: record.isFavorite === true, tags: strings(record.tags), userTags: strings(record.userTags),
-      ...(typeof record.notes === 'string' && record.notes ? { notes: record.notes } : {}),
-      ...(typeof record.userNotes === 'string' && record.userNotes ? { userNotes: record.userNotes } : {}),
-      ...(typeof record.userRating === 'number' && Number.isFinite(record.userRating) ? { userRating: record.userRating } : {}),
-    };
   }
   async function resolveSources(records: SiteMovieRecord[]): Promise<Map<string, VideoRecord | null>> {
     const refs = records.filter(canResolveExactSource).map(record => record.ref);
@@ -68,16 +61,9 @@ export function createLocalMovieService(deps: Dependencies) {
       const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt, ...(sources.get(record.key) === null && canResolveExactSource(records[index]) ? { identityConflict: true as const } : {}) };
       if (!record.legacyRecordId) return { ...base, status: record.status, listIds: record.listIds ?? [], isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
       const old = known.get(record.legacyRecordId);
-      if (!old || old.deletedAt) return { ...base, status: null, isFavorite: null, listIds: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId, ...(derived ? { via: 'same-source' as const } : {}) } };
-      const pinned = normalizeMediaStateOverrides(old.mediaStateOverrides);
-      const fallback: SiteMovieMedia = { state: 'unavailable', ...(pinned ? { pinned } : {}) };
-      return { ...base, status: old.status, listIds: old.listIds ?? [], isFavorite: old.isFavorite === true, updatedAt: old.updatedAt,
-        authority: { kind: 'legacy', legacyRecordId: old.id, title: old.title, ...(derived ? { via: 'same-source' as const } : {}) },
-        media: media.get(old.id) ?? fallback,
-        ...(includeDetails ? { shared: sharedInfo(old) } : {}),
-      };
+      return legacyMovieView(base, record.legacyRecordId, old, media.get(record.legacyRecordId), includeDetails, derived ? 'same-source' : undefined);
     });
-    return deps.projectAutomatic ? deps.projectAutomatic(result) : result;
+    return deps.projectAutomatic ? deps.projectAutomatic(result, includeDetails) : result;
   }
   async function view(record: SiteMovieRecord, saved?: VideoRecord, includeDetails = true, resolved?: Map<string, VideoRecord | null>): Promise<SiteMovieView> {
     return (await views([record], includeDetails, saved, resolved))[0];
@@ -91,12 +77,12 @@ export function createLocalMovieService(deps: Dependencies) {
     if (request.type === 'SITE_MOVIE:GET_LISTS') return { movie: await view(current, undefined, includeDetails), lists: (await deps.getLists()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };
     assertBinding(current, request.expectedBindingRevision);
-    const automatic = await deps.changeAutomatic?.(request, current);
-    if (automatic) return { movie: automatic };
+    const automatic = await deps.changeAutomatic?.(request, current, includeDetails);
+    if (automatic && automatic !== 'relation-validated') return { movie: automatic };
     const sources = await resolveSources([current]);
     const match = canResolveExactSource(current) ? sources.get(current.key) : undefined;
     const source = match || undefined;
-    if ((source?.id ?? undefined) !== request.expectedSourceRecordId) throw new Error('原站对应记录已变化，请重新读取后操作');
+    if (automatic !== 'relation-validated' && (source?.id ?? undefined) !== request.expectedSourceRecordId) throw new Error('原站对应记录已变化，请重新读取后操作');
     if (source && (request.type === 'SITE_MOVIE:SET_STATUS' || request.type === 'SITE_MOVIE:SET_FAVORITE' || request.type === 'SITE_MOVIE:SET_LIST')) {
       if (source.deletedAt) throw new Error('原站对应记录已删除，请先解除关联');
       if (!deps.patchSourceLegacy) throw new Error('原站对应记录暂不可修改');

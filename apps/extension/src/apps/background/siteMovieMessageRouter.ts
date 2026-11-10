@@ -1,7 +1,7 @@
 import { projectAutomaticMovieViews, changeAutomaticMovie } from './automaticMovieState';
 import { withSourceMovieRelationWrite } from '../../platform/storage/sourceMovieRelationLock';
 import { findSourceLegacy, patchSourceLegacy } from './exactSourceLegacy';
-import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../features/media/watchHistory';
+import { readSiteMovieMedia } from './siteMovieMediaReader';
 /**
  * @file siteMovieMessageRouter.ts
  * @description 根据真实发送页校验多站点本地状态操作
@@ -10,8 +10,6 @@ import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../fea
 import { handleSiteListMessage, patchLocalLegacyList } from './siteListMessageHandler';
 import { refreshSiteListLayout } from './siteListLayoutHandler';
 import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
-import { createSiteMovieMediaReader } from '../../features/workMetadata/siteMovieMedia';
-import { STORAGE_KEYS } from '../../utils/config';
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
@@ -22,15 +20,7 @@ const service = createLocalMovieService({
   projectAutomatic: projectAutomaticMovieViews, changeAutomatic: changeAutomaticMovie,
   findSourceLegacy, patchSourceLegacy, withRelationWrite: withSourceMovieRelationWrite,
   getLists: listsGetAll, setLegacyList: patchLocalLegacyList,
-  readMedia: createSiteMovieMediaReader(async () => {
-    const [stored, settings] = await Promise.all([
-      chrome.storage.local.get([STORAGE_KEYS.EMBY_LIBRARY_STATE, STORAGE_KEYS.DRIVE115_LIBRARY_STATE, STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, STORAGE_KEYS.MEDIA_WATCH_EVIDENCE, STORAGE_KEYS.MEDIA_DELETION_HISTORY]),
-      getSettings(),
-    ]);
-    return { embyIndex: stored[STORAGE_KEYS.EMBY_LIBRARY_STATE], drive115State: stored[STORAGE_KEYS.DRIVE115_LIBRARY_STATE],
-      localState: stored[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE], servers: settings.emby?.mediaServers,
-      watchEvidence: mergeWatchEvidenceStates(stored[STORAGE_KEYS.MEDIA_WATCH_EVIDENCE], evidenceFromDeletionHistory(stored[STORAGE_KEYS.MEDIA_DELETION_HISTORY])) };
-  }),
+  readMedia: readSiteMovieMedia,
   readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus, setLegacyFavorite: viewedPatchFavorite,
   searchLegacy: async query => (await viewedQuery({ search: query, includeVideoCode: true, offset: 0, limit: 20 })).items,
 });

@@ -89,8 +89,9 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
     {error && <p role="alert" className="break-words text-xs text-[var(--color-danger)]">{error}</p>}
     {!view ? <p role="status" className="text-xs">{busy ? '正在读取拓展状态…' : '读取状态后可操作'}</p> : <>
       <p className="break-words text-xs">{view.authority.kind === 'legacy'
-        ? `${view.authority.via === 'same-source' ? '已按原站页面对应' : '已关联'}：${view.authority.title || view.authority.legacyRecordId}`
-        : view.authority.kind === 'unavailable' ? '原关联记录已删除或不存在，请先解除关联' : view.group ? automaticMovieStateNotice(view) : view.identityConflict ? '多条已有记录指向同一原站页面，请确认应关联的记录；当前使用独立状态。' : '这条来源使用独立的拓展状态'}</p>
+        ? `${view.authority.via === 'proven-identity' ? '已按作品依据共用记录' : view.authority.via === 'same-source' ? '已按原站页面对应' : '已关联'}：${view.authority.title || view.authority.legacyRecordId}`
+        : view.authority.kind === 'unavailable' ? '原关联记录已删除或不存在，请先解除关联' : view.group ? automaticMovieStateNotice(view) : view.identityConflict ? '作品来源对应多条已有记录，请确认应关联的记录；当前使用独立状态。' : '这条来源使用独立的拓展状态'}</p>
+      {view.group && view.authority.kind !== 'local' && <p className="break-words text-xs">{automaticMovieStateNotice(view)}</p>}
       <div className="flex flex-wrap gap-2">{SITE_MOVIE_STATUSES.map(status => <Button key={status} size="sm"
         variant={view.status === status ? 'primary' : 'secondary'} disabled={disabled || view.authority.kind === 'unavailable'} aria-pressed={view.status === status}
         onClick={() => void run({ type: 'SITE_MOVIE:SET_STATUS', ref: head.ref, status, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
@@ -101,7 +102,7 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
       <LocalLists head={head} view={view} disabled={disabled} onSaved={setView} />
       <SharedInfo view={view} />
       {view.group && <Button size="sm" variant="secondary" disabled={disabled} onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision })}>不再自动关联此来源</Button>}
-      {view.authority.kind !== 'local' ? <Button size="sm" variant="secondary" disabled={disabled}
+      {view.authority.kind !== 'local' ? view.group ? null : <Button size="sm" variant="secondary" disabled={disabled}
         onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>
         <p className="text-xs">选择同一影片的已有记录后，共用它的状态；关联不会覆盖原有状态。</p>
         <form className="my-3 flex flex-wrap gap-2" onSubmit={search}>

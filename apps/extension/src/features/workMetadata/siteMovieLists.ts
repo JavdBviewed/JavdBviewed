@@ -32,7 +32,7 @@ export async function querySiteMovieList(query: SiteListQuery, deps: Dependencie
   const source = sources.get(row.key);
   const grouped = !row.legacyRecordId && !source ? automatic.get(row.key) : undefined;
   const included = grouped ? grouped.listIds?.includes(list.id) || grouped.group?.conflicts.lists.includes(list.id) : row.listIds?.includes(list.id);
-  if (!row.legacyRecordId && !source && included) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: grouped ? grouped.status : row.status, bindingRevision: grouped?.bindingRevision ?? row.bindingRevision, ...(grouped?.group ? { group: grouped.group } : {}) });
+  if (!row.legacyRecordId && !source && (!grouped || grouped.authority.kind === 'local') && included) page.items.push({ key: row.key, kind: 'source', ref: row.ref, title: row.title || row.ref.externalId, status: grouped ? grouped.status : row.status, bindingRevision: grouped?.bindingRevision ?? row.bindingRevision, ...(grouped?.group ? { group: grouped.group } : {}) });
   if (page.items.length >= query.limit) break;
  }
  if (processed && (processed < batch.records.length || batch.hasMore)) page.nextCursor = { listId: list.id, stage: 'source', after: batch.records[processed - 1].key };

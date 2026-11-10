@@ -21,3 +21,15 @@ it('keeps conflicting choices visible and does not silently favor a positive vot
  expect((await querySiteMovieFavorites({type:'SITE_MOVIE:QUERY_FAVORITES',limit:25},removed)).items).toHaveLength(0);
  expect((await querySiteMovieList({type:'SITE_LIST:QUERY',listId:'one',limit:25},removed)).items).toHaveLength(0);
 });
+it('carries the automatic legacy target in favorites and avoids duplicate legacy list entries',async()=>{
+ const bridged:SiteMovieView={...view,authority:{kind:'legacy',legacyRecordId:'old',via:'proven-identity'}};
+ const changed={...deps,projectAutomatic:async()=>new Map([[row.key,bridged]])};
+ expect((await querySiteMovieFavorites({type:'SITE_MOVIE:QUERY_FAVORITES',limit:25},changed)).items[0]).toMatchObject({authority:'legacy',group:bridged.group,expectedSourceRecordId:'old'});
+ expect((await querySiteMovieList({type:'SITE_LIST:QUERY',listId:'one',limit:25},changed)).items).toHaveLength(0);
+});
+it('does not show retained local favorite or list state behind an unavailable automatic target',async()=>{
+ const unavailable:SiteMovieView={...view,status:null,isFavorite:null,listIds:null,authority:{kind:'unavailable',legacyRecordId:'old',via:'proven-identity'}};
+ const changed={...deps,scan:async()=>({records:[{...row,isFavorite:true,listIds:['one']}],hasMore:false}),projectAutomatic:async()=>new Map([[row.key,unavailable]])};
+ expect((await querySiteMovieFavorites({type:'SITE_MOVIE:QUERY_FAVORITES',limit:25},changed)).items).toHaveLength(0);
+ expect((await querySiteMovieList({type:'SITE_LIST:QUERY',listId:'one',limit:25},changed)).items).toHaveLength(0);
+});

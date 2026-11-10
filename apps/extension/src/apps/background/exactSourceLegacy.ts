@@ -14,8 +14,8 @@ async function identifier() {
 export async function findSourceLegacy(refs: SiteMovieRef[]): Promise<Map<string, VideoRecord | null>> {
   return readViewedSourceMatches(refs.map(siteMovieKey), await identifier());
 }
-export async function patchSourceLegacy(ref: SiteMovieRef, id: string, request: SourceLegacyMutation): Promise<VideoRecord> {
-  const sourceGuard = { key: siteMovieKey(ref), identify: await identifier() };
+export async function patchSourceLegacy(ref: SiteMovieRef, id: string, request: SourceLegacyMutation, guardRefs: SiteMovieRef[] = [ref]): Promise<VideoRecord> {
+  const sourceGuard = { key: siteMovieKey(ref), additionalKeys: guardRefs.map(siteMovieKey), identify: await identifier() };
   if (request.type === 'SITE_MOVIE:SET_STATUS') return viewedPatchStatus(id, request.status, sourceGuard);
   if (request.type === 'SITE_MOVIE:SET_FAVORITE') return viewedPatchFavorite(id, request.isFavorite, sourceGuard);
   const result = await viewedPatchListIds(id, request.listId, request.included ? 'add' : 'remove', { requireLocalList: true, sourceGuard });

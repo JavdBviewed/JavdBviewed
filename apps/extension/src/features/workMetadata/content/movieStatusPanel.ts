@@ -64,8 +64,9 @@ export function createMovieStatusController() {
         button?.setAttribute('aria-pressed', String(view.status === value));
         if (button) button.title = `标记为${label}`;
       }
-      description.textContent = view.authority.kind === 'local' ? view.group ? automaticMovieStateNotice(view) : view.identityConflict ? '多条已有记录指向同一原站页面，暂使用独立状态，请手动确认关联。' : '本机记录' : view.authority.kind === 'legacy'
-        ? `${view.authority.via === 'same-source' ? '已按原站页面对应' : '共用已有记录'}：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
+      description.textContent = view.authority.kind === 'local' ? view.group ? automaticMovieStateNotice(view) : view.identityConflict ? '作品来源对应多条已有记录，暂使用独立状态，请手动确认关联。' : '本机记录' : view.authority.kind === 'legacy'
+        ? `${view.authority.via === 'proven-identity' ? '已按作品依据共用记录' : view.authority.via === 'same-source' ? '已按原站页面对应' : '共用已有记录'}：${view.authority.title ?? '影片记录'}` : '关联记录已删除或不可用；解除关联后可继续使用本机记录。';
+      if (view.group && view.authority.kind !== 'local') description.textContent += `。${automaticMovieStateNotice(view)}`;
       unlink.hidden = view.authority.kind === 'local' && !view.group;
       unlink.textContent = view.group ? '不再自动关联此来源' : '解除关联';
     }

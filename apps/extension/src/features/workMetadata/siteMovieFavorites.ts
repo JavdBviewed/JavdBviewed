@@ -1,6 +1,6 @@
 import { canResolveExactSource } from './exactSourceReference';
 /** @file siteMovieFavorites.ts @description 收藏页投影按准确关联读取，不推断跨站身份 @module features/workMetadata */
-import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import { sourceWriteExpectation, type SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import type { SiteFavoritePage, SiteFavoriteQuery } from '../../shared/protocols/siteMovieFavorites';
 import type { VideoRecord } from '../../types';
 interface Dependencies {
@@ -23,10 +23,10 @@ export async function querySiteMovieFavorites(query: SiteFavoriteQuery, deps: De
     const source = canResolveExactSource(row) ? sources.get(row.key) : undefined;
     const exact = source || undefined;
     const old = row.legacyRecordId ? legacy.get(row.legacyRecordId) : exact;
-    const grouped = !row.legacyRecordId && !exact ? automatic.get(row.key) : undefined;
-    const isFavorite = row.legacyRecordId || exact ? !!old && !old.deletedAt && old.isFavorite === true : grouped ? grouped.isFavorite === true || grouped.group?.conflicts.favorite === true : row.isFavorite === true;
-    if (isFavorite) items.push({ key: row.key, ref: row.ref, title: old?.title || row.title, status: old ? old.status : grouped ? grouped.status : row.status, ...(grouped?.group ? { group: grouped.group } : {}),
-      bindingRevision: grouped?.bindingRevision ?? row.bindingRevision, authority: row.legacyRecordId || exact ? 'legacy' : 'local', ...(exact ? { expectedSourceRecordId: exact.id } : {}) });
+    const grouped = !row.legacyRecordId ? automatic.get(row.key) : undefined;
+    const isFavorite = grouped ? grouped.isFavorite === true || grouped.group?.conflicts.favorite === true : row.legacyRecordId || exact ? !!old && !old.deletedAt && old.isFavorite === true : row.isFavorite === true;
+    if (isFavorite) items.push({ key: row.key, ref: row.ref, title: old?.title || row.title, status: grouped ? grouped.status : old ? old.status : row.status, ...(grouped?.group ? { group: grouped.group } : {}),
+      bindingRevision: grouped?.bindingRevision ?? row.bindingRevision, authority: row.legacyRecordId || exact || grouped?.authority.kind === 'legacy' ? 'legacy' : 'local', ...(grouped ? sourceWriteExpectation(grouped) : exact ? { expectedSourceRecordId: exact.id } : {}) });
     if (items.length >= query.limit) break;
   }
   const next = processed < batch.records.length || batch.hasMore;

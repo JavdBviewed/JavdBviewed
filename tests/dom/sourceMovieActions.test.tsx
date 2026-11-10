@@ -81,3 +81,10 @@ it('shows automatic group scope and conflicts and carries its read token on ever
  await click('拓展收藏');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,isFavorite:true});
  await click('不再自动关联此来源');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,type:'SITE_MOVIE:UNBIND'});
 });
+it('explains automatic legacy reuse and retains proof and target conditions on unlink',async()=>{
+ const group={token:'a'.repeat(64),count:2,conflicts:{status:false,favorite:false,lists:[]}};
+ const shared:SiteMovieView={...view,bindingRevision:0,group,authority:{kind:'legacy',legacyRecordId:'old',via:'proven-identity'}};
+ await mount(shared);expect(host.textContent).toContain('已按作品依据共用记录');expect(host.textContent).toContain('已识别 2 个同作品来源');expect([...host.querySelectorAll('button')].filter(button=>button.textContent==='解除关联')).toHaveLength(0);
+ request.mockResolvedValueOnce({movie:shared});await click('已看');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,expectedSourceRecordId:'old',status:'viewed'});
+ request.mockResolvedValueOnce({movie:{...view,bindingRevision:1}});await click('不再自动关联此来源');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:UNBIND',expectedGroupToken:group.token,expectedSourceRecordId:'old'});
+});

@@ -21,8 +21,9 @@ export async function readViewedSourceMatches(keys: string[], identify: ViewedSo
   try { const matches = await scanViewedSourceMatches(tx.store, new Set(keys), identify);await tx.done;return matches; }
   catch (error) { await tx.done.catch(() => {});throw error; }
 }
-export type ViewedSourceGuard = { key: string; identify: ViewedSourceIdentifier };
+export type ViewedSourceGuard = { key: string; additionalKeys?: string[]; identify: ViewedSourceIdentifier };
 export async function assertViewedSourceTarget<Names extends Array<StoreNames<JavdbDB>>, Mode extends 'readonly' | 'readwrite'>(store: IDBPObjectStore<JavdbDB, Names, 'viewedRecords', Mode>, id: string, guard: ViewedSourceGuard): Promise<void> {
-  const match = (await scanViewedSourceMatches(store, new Set([guard.key]), guard.identify)).get(guard.key);
-  if (!match || match.deletedAt || match.id !== id) throw new Error('原站对应记录已变化，请重新读取后操作');
+  const matches = await scanViewedSourceMatches(store, new Set([guard.key, ...(guard.additionalKeys ?? [])]), guard.identify);
+  const match = matches.get(guard.key);
+  if (!match || match.deletedAt || match.id !== id || [...matches.values()].some(row => !row || row.deletedAt || row.id !== id)) throw new Error('原站对应记录已变化，请重新读取后操作');
 }

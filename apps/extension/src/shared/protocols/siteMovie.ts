@@ -44,14 +44,16 @@ export interface SiteMovieView {
   group?: { token: string; count: number; conflicts: { status: boolean; favorite: boolean; lists: string[] } };
   media?: SiteMovieMedia;
   shared?: SiteMovieSharedInfo;
-  authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string; via?: 'same-source' };
+  authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string; via?: 'same-source' | 'proven-identity' };
 }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
 type Base = { ref: SiteMovieRef; expectedSourceRecordId?: string; expectedGroupToken?: string };
 /** 所有写入口携带已展示的派生目标；人工关联仍由bindingRevision保护。 */
 export function sourceWriteExpectation(view: SiteMovieView): { expectedSourceRecordId?: string; expectedGroupToken?: string } {
-  if (view.group) return { expectedGroupToken: view.group.token };
-  return view.authority.kind !== 'local' && view.authority.via === 'same-source' ? { expectedSourceRecordId: view.authority.legacyRecordId } : {};
+  return {
+    ...(view.group ? { expectedGroupToken: view.group.token } : {}),
+    ...(view.authority.kind !== 'local' && view.authority.via ? { expectedSourceRecordId: view.authority.legacyRecordId } : {}),
+  };
 }
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
