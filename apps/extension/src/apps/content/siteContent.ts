@@ -19,7 +19,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let lastUrl = '';
     let pending = Promise.resolve();
     const movieStatus = createMovieStatusController();
-    const movieCards = createMovieCardStatusController({ ...settings.listEnhancement });
+    const movieCards = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
     const sourceMovies = createSourceMovieCaptureController();
     const collectionFavorites = createCollectionFavoriteController(refreshStatuses);
     let session = createSession(settings);
@@ -94,7 +94,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 return;
             }
             session.dispose();
-            movieCards.configure(next.listEnhancement);
+            movieCards.configure(next.listEnhancement, next.display);
             session = createSession(next);
             lastUrl = '';
             refresh();

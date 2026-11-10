@@ -63,6 +63,8 @@ export interface MovieBinding {
   legacyRecordId?: string;
 }
 export interface PageBindings {
+  /** 当前页可过滤的卡片集合及搜索页豁免；DOM布局不进入持久快照。 */
+  list?: { root: Element; filterExempt: boolean };
   movies: MovieBinding[];
   nextPage?: HTMLAnchorElement;
 }
@@ -72,6 +74,8 @@ export interface SitePage {
 }
 export interface SiteAdapter {
   readonly siteId: SiteId;
+  /** 经后台验证后可序列化执行的原生布局入口；必须自包含且复核URL。 */
+  refreshListLayout?(expectedUrl: string): boolean;
   classifyRoute(url: URL): SiteRoute | null;
   parse(context: SiteContext, document: Document): SitePage;
   resolveEntityRef?(url: URL): SiteEntityRef | null;

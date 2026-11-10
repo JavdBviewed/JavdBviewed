@@ -4,6 +4,7 @@ import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../fea
  * @description 根据真实发送页校验多站点本地状态操作
  * @module apps/background
  */
+import { refreshSiteListLayout } from './siteListLayoutHandler';
 import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
 import { createSiteMovieMediaReader } from '../../features/workMetadata/siteMovieMedia';
 import { STORAGE_KEYS } from '../../utils/config';
@@ -69,6 +70,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
 }
 export function registerSiteMovieMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (message && typeof message === 'object' && 'type' in message && message.type === 'SITE_LIST:REFLOW') { void refreshSiteListLayout(message, sender).then(sendResponse); return true; }
     if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
     if (message.type === 'SITE_MOVIE:QUERY_FAVORITES') { void handleSiteMovieFavorites(message, sender).then(sendResponse); return true; }
     void handle(message, sender).then(sendResponse); return true;

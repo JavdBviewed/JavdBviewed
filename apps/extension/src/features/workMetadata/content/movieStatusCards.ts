@@ -3,6 +3,7 @@
  * @description 列表卡片共用本地影片状态，按页面身份释放和批量读取
  * @module features/workMetadata/content
  */
+import { createMovieCardFiltering, hasMovieCardFilters, movieCardFilterReasons } from './movieCardFiltering';
 import { mediaBadges } from './sharedMovieInfo';
 import type { ExtensionSettings, VideoStatus } from '../../../types';
 import type { MovieBinding, MovieSnapshot, SitePage } from '../../siteSupport';
@@ -13,8 +14,10 @@ const labels: Record<VideoStatus, string> = { untracked: '未标记', browsed: '
 interface State { ref: SiteMovieRef; movie: MovieSnapshot; view?: SiteMovieView; busy: boolean; reading: boolean; error: string }
 interface Mount { host: HTMLElement; state: State; badge: HTMLElement; media: HTMLElement; feedback: HTMLElement; buttons: HTMLButtonElement[]; retry: HTMLButtonElement; restorePosition: () => void }
 type Settings = ExtensionSettings['listEnhancement'];
-export function createMovieCardStatusController(initialSettings: Settings) {
+export function createMovieCardStatusController(initialSettings: Settings, initialDisplay?: ExtensionSettings['display']) {
   let settings = initialSettings;
+  let display = initialDisplay;
+  const filtering = createMovieCardFiltering();
   let generation = 0;
   let pageUrl = '';
   let running = false;
@@ -22,16 +25,17 @@ export function createMovieCardStatusController(initialSettings: Settings) {
   const mounts = new Map<Element, Mount>();
   const dirty = new Set<string>();
   const current = (token: number) => token === generation && location.href === pageUrl;
-  function remove(root: Element, mount: Mount): void { mount.host.remove(); mount.restorePosition(); mounts.delete(root); }
+  function remove(root: Element, mount: Mount): void { filtering.remove(root); mount.host.remove(); mount.restorePosition(); mounts.delete(root); }
   function clear(): void {
-    generation += 1; running = false; pageUrl = '';
+    filtering.clear(); generation += 1; running = false; pageUrl = '';
     for (const [root, mount] of mounts) remove(root, mount);
     states.clear(); dirty.clear();
   }
   function render(state: State): void {
-    for (const mount of mounts.values()) {
+    for (const [root, mount] of mounts) {
       if (mount.state !== state) continue;
       const view = state.view;
+      filtering.set(root, display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref)) ? movieCardFilterReasons(view, display) : []);
       mount.badge.textContent = view ? (view.status ? labels[view.status] : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
@@ -96,6 +100,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     const root = binding.root;
     const href = binding.link?.href;
     const host = document.createElement('div'); host.dataset.siteMovieCard = ''; host.dataset.javdbExtensionOwned = '';
+    host.hidden = !settings.showStatusBadge && !settings.enableStatusQuickAction;
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = styles;
     const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态');
@@ -124,7 +129,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     section.append(badge, media, actions, feedback, retry); shadow.append(style, section);
     // 独立于原站链接，浮在卡片内，不改变瀑布流计算出的卡片高度。
     let restorePosition = () => {};
-    if (root instanceof HTMLElement && (!getComputedStyle(root).position || getComputedStyle(root).position === 'static')) {
+    if (!host.hidden && root instanceof HTMLElement && (!getComputedStyle(root).position || getComputedStyle(root).position === 'static')) {
       const original = root.style.position; root.style.position = 'relative';
       restorePosition = () => { if (root.style.position === 'relative') root.style.position = original; };
     }
@@ -132,8 +137,9 @@ export function createMovieCardStatusController(initialSettings: Settings) {
     root.append(host); mounts.set(root, { host, state, badge, media, buttons, feedback, retry, restorePosition }); render(state);
   }
   function update(page: SitePage): void {
-    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
+    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
     if (pageUrl !== location.href) { clear(); pageUrl = location.href; }
+    filtering.update(page.bindings.list, hasMovieCardFilters(display));
     const movies = new Map(page.snapshot.movies.filter(movie => movie.ref.kind === 'movie').map(movie => [siteMovieKey(movie.ref as SiteMovieRef), movie]));
     const roots = new Set<Element>(); const keys = new Set<string>();
     for (const binding of page.bindings.movies) {
@@ -145,7 +151,7 @@ export function createMovieCardStatusController(initialSettings: Settings) {
       if (!state) { state = { ref, movie, busy: false, reading: false, error: '' }; states.set(key, state); dirty.add(key); }
       state.movie = movie;
       const previous = mounts.get(binding.root);
-      if (previous?.state === state && previous.host.isConnected) continue;
+      if (previous?.state === state && previous.host.isConnected) { render(state); continue; }
       if (previous) remove(binding.root, previous);
       mount(binding, state);
     }
@@ -156,9 +162,9 @@ export function createMovieCardStatusController(initialSettings: Settings) {
   return {
     update,
     refresh(): void { for (const key of states.keys()) dirty.add(key); schedule(); },
-    configure(next: Settings): void {
+    configure(next: Settings, nextDisplay?: ExtensionSettings['display']): void {
       if (settings.enabled !== next.enabled || settings.showStatusBadge !== next.showStatusBadge || settings.enableStatusQuickAction !== next.enableStatusQuickAction) clear();
-      settings = { ...next };
+      settings = { ...next }; display = nextDisplay;
     },
     dispose: clear,
   };

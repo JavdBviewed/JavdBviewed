@@ -3,6 +3,7 @@
  * @description JavBus 只读列表、详情和收藏页适配
  * @module features/siteSupport
  */
+import { refreshJavbusListLayout } from './javbusLayout';
 import { readDetailMetadata, resolveEntityRoute, type EntityRoutes } from './detailMetadata';
 import { explicitCode, safeHttpUrl, sourceText, pageLocale } from './pageValues';
 import { observeMovieCards, observeSinglePage, type ParsedMovieCard } from '../application/pageObservation';
@@ -106,6 +107,8 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
   if (!parsed.length) return unsupportedPage('missing-content');
   if (context.route.kind === 'actor' && !document.querySelector('.avatar-box, .star-box, .container h3')) return unsupportedPage('missing-content');
   if (context.route.kind === 'detail') return unsupportedPage('unsupported-route');
+  const root = document.querySelector('#waterfall');
+  const filterExempt = /^\/(?:en\/|ja\/|ko\/)?search(?:\/|$)/.test(new URL(context.url).pathname);
   const next = document.querySelector<HTMLAnchorElement>('a#next');
   const nextUrl = safeHttpUrl(next?.getAttribute('href'), context.origin);
   return {
@@ -116,6 +119,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
     },
     bindings: {
       movies: parsed.map(item => item.binding),
+      ...(root ? { list: { root, filterExempt } } : {}),
       ...(next && nextUrl?.origin === context.origin ? { nextPage: next } : {}),
     },
   };
@@ -123,6 +127,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
+  refreshListLayout: refreshJavbusListLayout,
   classifyRoute: classifyJavbusRoute,
   resolveEntityRef: url => resolveEntityRoute(url, 'javbus', ENTITY_ROUTES),
   parse(context, document) {

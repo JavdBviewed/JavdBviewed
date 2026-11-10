@@ -20,7 +20,9 @@ function isSourceMutation(record: MutationRecord): boolean {
 }
 
 function bindingsEqual(left: SitePage, right: SitePage): boolean {
-  return left.bindings.nextPage === right.bindings.nextPage
+  return left.bindings.list?.root === right.bindings.list?.root
+    && left.bindings.list?.filterExempt === right.bindings.list?.filterExempt
+    && left.bindings.nextPage === right.bindings.nextPage
     && left.bindings.movies.length === right.bindings.movies.length
     && left.bindings.movies.every((binding, index) => {
       const other = right.bindings.movies[index];

@@ -1,0 +1,7 @@
+:host { display: block; color: #283448; font: 14px/1.5 system-ui, sans-serif; margin: 12px 0; }
+:host([hidden]) { display: none; }
+section { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; border: 1px solid #dce3ed; border-radius: 8px; background: #f6f8fb; }
+button { font: inherit; padding: 5px 10px; border: 1px solid #c0cddd; border-radius: 5px; color: #24528c; background: #fff; cursor: pointer; }
+button:hover { background: #eaf0f8; }
+button:focus-visible { outline: 2px solid #3268a8; outline-offset: 2px; }
+[hidden] { display: none; }
