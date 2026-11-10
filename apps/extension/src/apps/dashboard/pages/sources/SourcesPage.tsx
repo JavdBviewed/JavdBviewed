@@ -7,6 +7,8 @@ import { Input } from '../../../../ui/primitives/Input/Input';
 import { PageHeader } from '../../../../ui/patterns/PageHeader/PageHeader';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
 import type { SourceMovieCursor, SourceMoviePage, SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
+import { SourceLists } from './SourceLists';
+import { parseSourceListHash } from '../../../../shared/utils/siteListNavigation';
 import { SourceFavorites } from './SourceFavorites';
 import { SourceBackup } from './SourceBackup';
 import { SourceDetail } from './SourceDetail';
@@ -15,7 +17,12 @@ type PageRequest = { query: string; siteId: string; cursor?: SourceMovieCursor; 
 const FIRST_PAGE: PageRequest = { query: '', siteId: '', trail: [] };
 
 export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactElement {
-  const [mode, setMode] = useState<'sources' | 'favorites'>('sources');
+  const [mode, setMode] = useState<'sources' | 'favorites' | 'lists'>(parseSourceListHash(location.hash) ? 'lists' : 'sources');
+  const [listRoute, setListRoute] = useState(parseSourceListHash(location.hash));
+  useEffect(() => {
+    const change = () => { const route = parseSourceListHash(location.hash);setListRoute(route);if (route) setMode('lists'); };
+    window.addEventListener('hashchange', change);return () => window.removeEventListener('hashchange', change);
+  }, []);
   const [query, setQuery] = useState('');
   const [siteId, setSiteId] = useState('');
   const [attempt, setAttempt] = useState<PageRequest>(FIRST_PAGE);
@@ -59,8 +66,9 @@ export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactE
       <div className="flex flex-wrap gap-2" aria-label="来源资料视图">
         <Button variant={mode === 'sources' ? 'primary' : 'secondary'} aria-pressed={mode === 'sources'} onClick={() => setMode('sources')}>已保存资料</Button>
         <Button variant={mode === 'favorites' ? 'primary' : 'secondary'} aria-pressed={mode === 'favorites'} onClick={() => setMode('favorites')}>扩展收藏</Button>
+        <Button variant={mode === 'lists' ? 'primary' : 'secondary'} aria-pressed={mode === 'lists'} onClick={() => setMode('lists')}>本地清单</Button>
       </div>
-      {mode === 'favorites' ? isActive && <SourceFavorites refreshKey={attempt} /> : <>
+      {mode === 'lists' ? isActive && <SourceLists initialListId={listRoute?.listId} refreshKey={attempt} /> : mode === 'favorites' ? isActive && <SourceFavorites refreshKey={attempt} /> : <>
       <Card flat className="min-w-0" title="查找来源资料">
         <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto_auto]" onSubmit={search}>
           <label className="min-w-0 flex-1 text-xs font-semibold">番号或标题

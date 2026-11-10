@@ -9,6 +9,10 @@ describe('source library backup', () => {
     expect(parseSourceLibraryBackup(JSON.stringify(backup))).toEqual(backup);
     expect(backup.sourceHeads[0].fields.title?.value).toBe('Synthetic complete title');
   });
+  it('preserves independent list membership including unknown-site records', () => {
+    const backup = sourceBackupFixture();backup.movieStates[0].listIds = ['local-a', 'local-b'];
+    expect(parseSourceLibraryBackup(JSON.stringify(backup)).movieStates[0].listIds).toEqual(['local-a', 'local-b']);
+  });
   it('accepts empty snapshots and property order differences', () => {
     expect(validateSourceLibraryBackup({ sourceObservations: [], sourceHeads: [], movieStates: [], exportedAt: 0, version: 1, format: 'javdb-source-library' }).movieStates).toEqual([]);
     const backup = sourceBackupFixture();
@@ -17,6 +21,8 @@ describe('source library backup', () => {
     expect(validateSourceLibraryBackup(backup)).toEqual(backup);
   });
   it.each([
+    ['duplicate list membership', (v: any) => { v.movieStates[0].listIds = ['L', 'L']; }],
+    ['invalid list membership', (v: any) => { v.movieStates[0].listIds = ['']; }],
     ['wrong format', (v: any) => { v.format = 'other'; }],
     ['unknown version', (v: any) => { v.version = 2; }],
     ['extra credentials', (v: any) => { v.cookies = ['private']; }],

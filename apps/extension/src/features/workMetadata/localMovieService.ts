@@ -3,10 +3,12 @@
  * @description 来源本地状态与用户明确关联的旧记录服务
  * @module features/workMetadata
  */
-import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia, type SiteMovieSharedInfo } from '../../shared/protocols/siteMovie';
+import { isLocalMovieList, validateSiteMovieListIds, siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia, type SiteMovieSharedInfo } from '../../shared/protocols/siteMovie';
 import { normalizeMediaStateOverrides } from '../media';
-import type { VideoRecord, VideoStatus } from '../../types';
+import type { ListRecord, VideoRecord, VideoStatus } from '../../types';
 interface Dependencies {
+  getLists(): Promise<ListRecord[]>;
+  setLegacyList(id: string, listId: string, included: boolean): Promise<VideoRecord>;
   readMedia(records: VideoRecord[]): Promise<Map<string, SiteMovieMedia>>;
   readMany(refs: SiteMovieRef[]): Promise<(SiteMovieRecord | undefined)[]>;
   getLegacyMany(ids: string[]): Promise<(VideoRecord | undefined)[]>;
@@ -43,12 +45,12 @@ export function createLocalMovieService(deps: Dependencies) {
     }
     return records.map(record => {
       const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt };
-      if (!record.legacyRecordId) return { ...base, status: record.status, isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
+      if (!record.legacyRecordId) return { ...base, status: record.status, listIds: record.listIds ?? [], isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
       const old = known.get(record.legacyRecordId);
-      if (!old || old.deletedAt) return { ...base, status: null, isFavorite: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId } };
+      if (!old || old.deletedAt) return { ...base, status: null, isFavorite: null, listIds: null, authority: { kind: 'unavailable', legacyRecordId: record.legacyRecordId } };
       const pinned = normalizeMediaStateOverrides(old.mediaStateOverrides);
       const fallback: SiteMovieMedia = { state: 'unavailable', ...(pinned ? { pinned } : {}) };
-      return { ...base, status: old.status, isFavorite: old.isFavorite === true, updatedAt: old.updatedAt,
+      return { ...base, status: old.status, listIds: old.listIds ?? [], isFavorite: old.isFavorite === true, updatedAt: old.updatedAt,
         authority: { kind: 'legacy', legacyRecordId: old.id, title: old.title },
         media: media.get(old.id) ?? fallback,
         ...(includeDetails ? { shared: sharedInfo(old) } : {}),
@@ -64,14 +66,17 @@ export function createLocalMovieService(deps: Dependencies) {
       return { candidates: matches.filter(x => !x.deletedAt).slice(0, 20).map(x => ({ id: x.id, title: x.title, status: x.status, ...(x.videoCode ? { videoCode: x.videoCode } : {}) })) };
     }
     const current = (await deps.read(request.ref)) ?? initial(request.ref);
+    if (request.type === 'SITE_MOVIE:GET_LISTS') return { movie: await view(current, undefined, includeDetails), lists: (await deps.getLists()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };
     assertBinding(current, request.expectedBindingRevision);
-    if ((request.type === 'SITE_MOVIE:SET_STATUS' || request.type === 'SITE_MOVIE:SET_FAVORITE') && current.legacyRecordId) {
+    if (request.type === 'SITE_MOVIE:SET_LIST' && !(await deps.getLists()).some(list => list.id === request.listId && isLocalMovieList(list))) throw new Error('本地清单已删除或不可用');
+    if ((request.type === 'SITE_MOVIE:SET_STATUS' || request.type === 'SITE_MOVIE:SET_FAVORITE' || request.type === 'SITE_MOVIE:SET_LIST') && current.legacyRecordId) {
       const old = await deps.getLegacy(current.legacyRecordId);
       if (!old || old.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
       const saved = request.type === 'SITE_MOVIE:SET_STATUS'
         ? await deps.setLegacyStatus(current.legacyRecordId, request.status)
-        : await deps.setLegacyFavorite(current.legacyRecordId, request.isFavorite);
+        : request.type === 'SITE_MOVIE:SET_FAVORITE' ? await deps.setLegacyFavorite(current.legacyRecordId, request.isFavorite)
+        : await deps.setLegacyList(current.legacyRecordId, request.listId, request.included);
       return { movie: await view(current, saved, includeDetails) };
     }
     if (request.type === 'SITE_MOVIE:BIND') {
@@ -83,6 +88,11 @@ export function createLocalMovieService(deps: Dependencies) {
       assertBinding(next, request.expectedBindingRevision);
       if (request.type === 'SITE_MOVIE:SET_STATUS') {
         next.status = request.status;
+        if (request.title) next.title = request.title;
+      } else if (request.type === 'SITE_MOVIE:SET_LIST') {
+        const ids = new Set(next.listIds ?? []);
+        if (request.included) ids.add(request.listId); else ids.delete(request.listId);
+        next.listIds = [...ids]; validateSiteMovieListIds(next.listIds);
         if (request.title) next.title = request.title;
       } else if (request.type === 'SITE_MOVIE:SET_FAVORITE') {
         if (next.isFavorite !== request.isFavorite) {

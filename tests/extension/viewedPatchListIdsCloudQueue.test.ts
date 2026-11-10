@@ -48,8 +48,8 @@ function mockDb(tx: unknown) {
 async function loadModule() {
   const mod = await import('../../apps/extension/src/platform/storage/indexedDb');
   return mod as unknown as {
-    viewedPatchListIds: (videoId: string, listId: string, action: 'add' | 'remove', options?: { skipCloudEnqueue?: boolean }) => Promise<{ changed: boolean; record?: VideoLike }>;
-    viewedBulkPatchListIds: (videoIds: string[] | 'all', listId: string, action: 'add' | 'remove', options?: { skipCloudEnqueue?: boolean }) => Promise<{ successCount: number; failCount: number }>;
+    viewedPatchListIds: (videoId: string, listId: string, action: 'add' | 'remove', options?: { skipCloudEnqueue?: boolean; requireLocalList?: boolean }) => Promise<{ changed: boolean; record?: VideoLike }>;
+    viewedBulkPatchListIds: (videoIds: string[] | 'all', listId: string, action: 'add' | 'remove', options?: { skipCloudEnqueue?: boolean; requireLocalList?: boolean }) => Promise<{ successCount: number; failCount: number }>;
   };
 }
 
@@ -58,6 +58,21 @@ describe('viewedPatchListIds cloud pending queue', () => {
     vi.resetModules();
     vi.doUnmock('../../apps/extension/src/platform/storage/indexedDbConnection');
     vi.doUnmock('../../apps/extension/src/features/cloudSync/enqueueLocalChange');
+  });
+
+  it('新站清单写入在事务中拒绝不存在的清单和已删除影片', async () => {
+    const { tx, viewedStore } = setupMockDb([{ id: 'V1', title: 'T', status: 'viewed', createdAt: 1, updatedAt: 2 }]);
+    const getStore = tx.objectStore.getMockImplementation()!;
+    const localList = { get: vi.fn(async () => undefined as unknown) };
+    tx.objectStore.mockImplementation(name => name === 'lists' ? localList as any : getStore(name));
+    mockDb(tx); mockCloud({ enqueueVideoChange: vi.fn(), enqueueVideoChanges: vi.fn(), scheduleEnqueue: vi.fn() });
+    const { viewedPatchListIds } = await loadModule();
+    await expect(viewedPatchListIds('V1', 'L1', 'add', { requireLocalList: true })).rejects.toThrow('清单');
+    expect(viewedStore.put).not.toHaveBeenCalled();
+    localList.get.mockResolvedValue({ id: 'L1', source: 'local', type: 'local' });
+    viewedStore.get.mockResolvedValue({ id: 'V1', deletedAt: 3 } as any);
+    await expect(viewedPatchListIds('V1', 'L1', 'add', { requireLocalList: true })).rejects.toThrow('记录');
+    expect(viewedStore.put).not.toHaveBeenCalled();
   });
 
   it('add 成员关系变化：入队一次，payload 含新 listIds', async () => {

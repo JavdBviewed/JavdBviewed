@@ -1,0 +1,9 @@
+:host { display: block; font: 13px/1.5 system-ui, sans-serif; color: #243c38; margin: 8px 0; }
+button { padding: 6px 10px; border: 1px solid #b6c8c3; border-radius: 5px; background: #f6faf8; color: inherit; font: inherit; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #3268a8; outline-offset: 2px; }
+section { margin-top: 8px; padding: 10px 12px; border: 1px solid #cedbd6; border-radius: 6px; background: #f7faf8; }
+p { margin: 0 0 8px; }
+label { display: flex; align-items: center; gap: 8px; padding: 5px 0; overflow-wrap: anywhere; }
+a { display: block; margin-top: 8px; color: #245e50; }
+[hidden] { display: none; }

@@ -38,8 +38,9 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
   let context = await launchExtensionContext(options(profileA), { headless: true });
   try {
     await context.route(/^https?:\/\//, route => route.abort()); let page = await open(context);
-    const fixture = sourceBackupFixture();
-    const old = { id: 'synthetic-old-id', title: 'Synthetic legacy', status: 'viewed', isFavorite: true, notes: 'Synthetic note', createdAt: 1, updatedAt: 2 };
+    const fixture = sourceBackupFixture();fixture.movieStates[0].listIds = ['local-independent'];
+    for (const id of ['local-independent', 'local-legacy']) expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id, name: id, type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
+    const old = { id: 'synthetic-old-id', title: 'Synthetic legacy', status: 'viewed', isFavorite: true, notes: 'Synthetic note', listIds: ['local-legacy'], createdAt: 1, updatedAt: 2 };
     expect((await send(page, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
     expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
     const original = await sourceContents(page);
@@ -60,13 +61,14 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
     await page.screenshot({ path: info.outputPath('complete-import-mobile.png'), fullPage: true });
     await Promise.all([page.waitForEvent('load'), page.locator('#confirmOk').click()]);
     expect(await sourceContents(page)).toEqual(original);
+    const restoredLists = await send(page, { type: 'DB:LISTS_GET_ALL' });expect(restoredLists.records.map((row: any) => row.id)).toEqual(expect.arrayContaining(['local-independent', 'local-legacy']));
     const ref = fixture.movieStates[0].ref;
-    expect(await send(page, { type: 'SITE_MOVIE:GET', ref })).toMatchObject({ success: true, movie: { status: 'viewed', isFavorite: true, authority: { kind: 'legacy' } } });
+    expect(await send(page, { type: 'SITE_MOVIE:GET', ref })).toMatchObject({ success: true, movie: { status: 'viewed', isFavorite: true, listIds: ['local-legacy'], authority: { kind: 'legacy' } } });
     expect((await send(page, { type: 'SITE_MOVIE:UNBIND', ref, expectedBindingRevision: 1 })).success).toBe(true);
     expect((await send(page, { type: 'SITE_MOVIE:SET_FAVORITE', ref, expectedBindingRevision: 2, isFavorite: true })).success).toBe(true);
     const second = await send(page, { type: 'restore-from-json', jsonData: text, ...onlySources });
     expect(second).toMatchObject({ success: true, summary: { categories: { sourceLibrary: { addedStates: 0, keptStates: 1, addedSources: 0, keptSources: 1 } } } });
-    expect(await send(page, { type: 'SITE_MOVIE:GET', ref })).toMatchObject({ movie: { isFavorite: true, bindingRevision: 2, authority: { kind: 'local' } } });
+    expect(await send(page, { type: 'SITE_MOVIE:GET', ref })).toMatchObject({ movie: { isFavorite: true, bindingRevision: 2, listIds: ['local-independent'], authority: { kind: 'local' } } });
     const beforeRestart = await sourceContents(page);
     await context.close(); context = await launchExtensionContext(options(profileB), { headless: true });
     await context.route(/^https?:\/\//, route => route.abort()); page = await open(context);

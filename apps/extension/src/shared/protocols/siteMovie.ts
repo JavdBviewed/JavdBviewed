@@ -3,7 +3,7 @@
  * @description 多站点影片的本地状态消息；与Cloud传输协议分离
  * @module shared/protocols
  */
-import type { VideoStatus } from '../../types';
+import type { ListRecord, VideoStatus } from '../../types';
 export interface SiteMovieRef { siteId: string; kind: 'movie'; externalId: string }
 export interface SiteMovieRecord {
   key: string;
@@ -14,6 +14,7 @@ export interface SiteMovieRecord {
   bindingRevision: number;
   isFavorite?: boolean;
   favoritedAt?: number;
+  listIds?: string[];
   legacyRecordId?: string;
   title?: string;
 }
@@ -33,6 +34,7 @@ export interface SiteMovieView {
   ref: SiteMovieRef;
   status: VideoStatus | null;
   isFavorite?: boolean | null;
+  listIds?: string[] | null;
   updatedAt: number;
   bindingRevision: number;
   media?: SiteMovieMedia;
@@ -43,6 +45,8 @@ export interface SiteMovieCandidate { id: string; title: string; status: VideoSt
 type Base = { ref: SiteMovieRef };
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
+  | { type: 'SITE_MOVIE:GET_LISTS' }
+  | { type: 'SITE_MOVIE:SET_LIST'; listId: string; included: boolean; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
@@ -51,7 +55,7 @@ export type SiteMovieSingleRequest = Base & (
 );
 export const SITE_MOVIE_BATCH_SIZE = 100;
 export type SiteMovieRequest = SiteMovieSingleRequest | { type: 'SITE_MOVIE:GET_MANY'; refs: SiteMovieRef[] };
-export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[] };
+export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; lists?: Array<{ id: string; name: string }> };
 export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
@@ -77,7 +81,7 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   }
   validateRef(input.ref);
   const fields: Record<string, string[]> = {
-    'SITE_MOVIE:GET': [], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
+    'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
     'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title'],
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
@@ -87,9 +91,16 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
   if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');
   if (input.type === 'SITE_MOVIE:SET_STATUS' && !SITE_MOVIE_STATUSES.includes(input.status as VideoStatus)) throw new Error('影片状态无效');
+  if (input.type === 'SITE_MOVIE:SET_LIST' && (!text(input.listId, 512) || typeof input.included !== 'boolean')) throw new Error('清单参数无效');
   if (input.type === 'SITE_MOVIE:SET_FAVORITE' && typeof input.isFavorite !== 'boolean') throw new Error('收藏状态无效');
   if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');
   if (input.type === 'SITE_MOVIE:SEARCH' && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
   if (input.type === 'SITE_MOVIE:BIND' && !text(input.legacyRecordId, 512)) throw new Error('关联记录无效');
   return structuredClone(input) as SiteMovieRequest;
+}
+
+/** 仅扩展创建的普通清单可接受新站成员；不把原站/分类清单当本地目录。 */
+export function isLocalMovieList(list: ListRecord): boolean { return list.source === 'local' && list.type === 'local' && !list.deletedAt; }
+export function validateSiteMovieListIds(value: unknown): asserts value is string[] {
+  if (!Array.isArray(value) || value.length > 1000 || value.some(id => !text(id, 512)) || new Set(value).size !== value.length) throw new Error('清单参数无效');
 }

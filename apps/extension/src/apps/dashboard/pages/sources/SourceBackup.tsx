@@ -66,7 +66,7 @@ export function SourceBackup({ onImported }: { onImported: () => void }): ReactE
     finally { finish(id); }
   }
   return <Card flat title="资料备份" className="min-w-0" data-source-backup>
-    <p className="m-0 mb-3 text-xs leading-6 text-[var(--color-fg-muted)]">保存各站来源资料、独立状态及关联。已有影片记录的正文不在此文件内，请继续使用完整数据备份。</p>
+    <p className="m-0 mb-3 text-xs leading-6 text-[var(--color-fg-muted)]">保存各站来源资料、独立状态及关联。已有影片记录和清单名称不在此文件内，请继续使用完整数据备份。</p>
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={busy} onClick={() => void exportBackup()}>导出资料备份</Button>
       <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}>导入资料备份</Button>
@@ -75,7 +75,7 @@ export function SourceBackup({ onImported }: { onImported: () => void }): ReactE
     {busy && <p role="status" className="mb-0 text-xs">正在处理资料备份…</p>}
     {preview && <div className="mt-3 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3" role="region" aria-label="资料导入预览">
       <p className="mt-0 text-sm">文件包含 {preview.sources} 份来源资料、{preview.states} 条状态和 {preview.observations} 条资料变化。</p>
-      <p className="text-xs leading-6">只补充本机缺少的数据；已有状态、关联和来源资料保持不变。关联的旧影片记录若不在本机，需要从完整备份另外恢复。</p>
+      <p className="text-xs leading-6">只补充本机缺少的数据；已有状态、关联和来源资料保持不变。关联的旧影片记录或清单若不在本机，需要从完整备份另外恢复。</p>
       <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void importBackup()}>确认补充导入</Button><Button disabled={busy} variant="secondary" onClick={() => setPreview(undefined)}>取消</Button></div>
     </div>}
     {message && <p role={failed ? 'alert' : 'status'} className="mb-0 text-xs leading-6">{message}</p>}

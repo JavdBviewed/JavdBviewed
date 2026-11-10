@@ -3,6 +3,7 @@
  * @description 正常详情页的拓展状态与明确记录关联，原站收藏不受影响
  * @module features/workMetadata/content
  */
+import { createMovieListPicker } from './movieListPicker';
 import { createSharedMovieInfo } from './sharedMovieInfo';
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
 import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
@@ -12,8 +13,8 @@ import styles from './movieStatusPanel.css?inline';
 const labels = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' } as const;
 export function createMovieStatusController() {
   let generation = 0;
-  let mounted: { key: string; anchor: Element; host: HTMLElement; refresh: () => void; movie: MovieSnapshot } | undefined;
-  function clear(): void { generation += 1; mounted?.host.remove(); mounted = undefined; }
+  let mounted: { key: string; anchor: Element; host: HTMLElement; refresh: () => void; dispose: () => void; movie: MovieSnapshot } | undefined;
+  function clear(): void { generation += 1; mounted?.dispose(); mounted?.host.remove(); mounted = undefined; }
   function update(page: SitePage): void {
     if (page.snapshot.kind !== 'detail') { clear(); return; }
     const movie = page.snapshot.movies[0];
@@ -33,6 +34,8 @@ export function createMovieStatusController() {
     const sharedInfo = createSharedMovieInfo(document); section.append(sharedInfo.root);
     const actions = document.createElement('div'); actions.className = 'actions'; section.append(actions);
     const favorite = document.createElement('button'); favorite.type = 'button'; favorite.textContent = '收藏到拓展'; favorite.dataset.favorite = ''; favorite.setAttribute('aria-label', '拓展收藏'); actions.append(favorite);
+    const listPicker = createMovieListPicker({ ref, ...(movie.title?.value ? { title: movie.title.value } : {}), onSaved: next => { if (valid()) { render(next); feedback.textContent = '清单状态已更新'; } } });
+    section.append(listPicker.host);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
     const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = '关联已有记录'; details.append(summary);
@@ -46,14 +49,14 @@ export function createMovieStatusController() {
     let current: SiteMovieView | undefined; let busy = false; let readSerial = 0; let refreshPending = false;
     const valid = () => token === generation && host.isConnected && location.origin + location.pathname === pageUrl;
     function setBusy(value: boolean): void {
-      busy = value;
+      busy = value; listPicker.update(current, value);
       shadow.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = value; });
       if (!value && (!current || current.authority.kind === 'unavailable')) actions.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = true; });
       if (!value && refreshPending && valid()) { refreshPending = false; void load(); }
     }
     function render(view: SiteMovieView): void {
       favorite.textContent = view.isFavorite ? '取消拓展收藏' : '收藏到拓展'; favorite.setAttribute('aria-pressed', String(view.isFavorite === true));
-      current = view; retry.hidden = view.authority.kind !== 'legacy' && view.media?.state !== 'unavailable'; sharedInfo.render(view);
+      current = view; listPicker.update(view, busy); retry.hidden = view.authority.kind !== 'legacy' && view.media?.state !== 'unavailable'; sharedInfo.render(view);
       for (const [value, label] of Object.entries(labels)) {
         const button = actions.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
         button?.setAttribute('aria-pressed', String(view.status === value));
@@ -121,7 +124,7 @@ export function createMovieStatusController() {
       }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })
         .finally(() => { if (valid()) setBusy(false); });
     });
-    mounted = { key, anchor, host, refresh: () => { if (busy) refreshPending = true; else void load(); }, movie };
+    mounted = { key, anchor, host, dispose: listPicker.dispose, refresh: () => { if (busy) refreshPending = true; else void load(); }, movie };
     void load();
   }
   return { update, refresh: () => mounted?.refresh(), dispose: clear };

@@ -13,6 +13,11 @@ import {
 } from './navModel';
 
 describe('Dashboard 9C navigation model', () => {
+  it('preserves exact local-list deep links and rejects malformed list identities', () => {
+    const hash = '#tab-sources/lists/' + encodeURIComponent('local/作品');
+    expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
+    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/%00'))).toBe('#tab-sources');
+  });
   it('preserves settings drive subtab hashes during navigation', () => {
     const state = resolveDashboardNavState('#tab-settings/drive-settings/openlist');
     expect(state.subPath).toBe('drive-settings/openlist');

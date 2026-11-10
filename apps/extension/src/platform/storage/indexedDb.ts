@@ -1,3 +1,4 @@
+import { isLocalMovieList } from '../../shared/protocols/siteMovie';
 /**
  * @file indexedDb.ts
  * @description IndexedDB 门面（Facade） —— 提供稳定的 CRUD API，内部由 focused modules 实现
@@ -715,16 +716,22 @@ export async function viewedPatchListIds(
   videoId: string,
   listId: string,
   action: 'add' | 'remove',
-  options?: BulkPutCloudOptions,
+  options?: BulkPutCloudOptions & { requireLocalList?: boolean },
 ): Promise<ViewedListPatchResult> {
   const db = await initDB();
-  const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
+  const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList', ...(options?.requireLocalList ? ['lists' as const] : [])], 'readwrite');
+  if (options?.requireLocalList) {
+    const list = await tx.objectStore('lists').get(listId);
+    if (!list || !isLocalMovieList(list)) { await tx.done; throw new Error('本地清单已删除或不可用'); }
+  }
   const viewedStore = tx.objectStore('viewedRecords');
   const oldRecord = await viewedStore.get(videoId);
+  if (options?.requireLocalList && (!oldRecord || oldRecord.deletedAt)) { await tx.done; throw new Error('关联记录已删除或不存在'); }
   if (!oldRecord) { await tx.done; return { changed: false }; }
   const record = normalizeViewedRecord(oldRecord);
   const oldIds = Array.isArray(record.listIds) ? record.listIds : [];
   const changed = action === 'add' ? !oldIds.includes(listId) : oldIds.includes(listId);
+  if (!changed && options?.requireLocalList) { await tx.done; return { changed: false, record }; }
   const ids = new Set<string>(oldIds);
   if (action === 'add') ids.add(listId);
   else ids.delete(listId);

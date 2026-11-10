@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactElement } from '
 import { Button } from '../../../../ui/primitives/Button/Button';
 import { Input } from '../../../../ui/primitives/Input/Input';
 import { requestLocalMovie } from '../../../../features/workMetadata/localMovieClient';
+import { createMovieListPicker } from '../../../../features/workMetadata/content/movieListPicker';
 import { createSharedMovieInfo } from '../../../../features/workMetadata/content/sharedMovieInfo';
 import { SITE_MOVIE_STATUSES, type SiteMovieCandidate, type SiteMovieView } from '../../../../shared/protocols/siteMovie';
 import type { SourceMovieHead } from '../../../../shared/protocols/sourceMovie';
@@ -19,6 +20,16 @@ function SharedInfo({ view }: { view: SiteMovieView }): ReactElement {
     return () => info.root.remove();
   }, [view]);
   return <div ref={host} className="text-xs [&_dd]:m-0 [&_dl]:grid [&_dl]:gap-2 [&_p]:my-2" />;
+}
+
+function LocalLists({ head, view, disabled, onSaved }: { head: SourceMovieHead; view: SiteMovieView; disabled: boolean; onSaved(view: SiteMovieView): void }): ReactElement {
+  const host = useRef<HTMLDivElement>(null);const picker = useRef<ReturnType<typeof createMovieListPicker> | undefined>(undefined);const callback = useRef(onSaved);callback.current = onSaved;
+  useEffect(() => {
+    const control = createMovieListPicker({ ref: head.ref, ...(typeof head.fields.title?.value === 'string' ? { title: head.fields.title.value } : {}), onSaved: next => callback.current(next) });
+    picker.current = control;host.current?.append(control.host);return () => { control.dispose();picker.current = undefined; };
+  }, [head]);
+  useEffect(() => { picker.current?.update(view, disabled); }, [head, view, disabled]);
+  return <div ref={host} />;
 }
 
 export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactElement {
@@ -85,6 +96,7 @@ export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactEl
       <Button size="sm" variant="secondary" className="mt-2" disabled={disabled || view.authority.kind === 'unavailable'} aria-label="拓展收藏" aria-pressed={view.isFavorite === true}
         onClick={() => void run({ type: 'SITE_MOVIE:SET_FAVORITE', ref: head.ref, isFavorite: view.isFavorite !== true, expectedBindingRevision: view.bindingRevision,
           ...(typeof title === 'string' && title.trim() ? { title } : {}) })}>{view.isFavorite ? '取消拓展收藏' : '收藏到拓展'}</Button>
+      <LocalLists head={head} view={view} disabled={disabled} onSaved={setView} />
       <SharedInfo view={view} />
       {view.authority.kind !== 'local' ? <Button size="sm" variant="secondary" disabled={disabled}
         onClick={() => void run({ type: 'SITE_MOVIE:UNBIND', ref: head.ref, expectedBindingRevision: view.bindingRevision })}>解除关联</Button> : <>

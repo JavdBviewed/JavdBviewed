@@ -18,6 +18,8 @@ beforeEach(() => {
   readMedia = vi.fn(async records => new Map(records.map(record => [record.id, { state: 'ready' as const, inLibrary: true, realWatched: false }])));
   service = createLocalMovieService({
     readMedia,
+    getLists: async () => ['local-a', 'local-b', 'deleted', 'remote'].map(id => ({ id, name: id, type: id === 'remote' ? 'mine' as const : 'local' as const, source: id === 'remote' ? 'javdb' as const : 'local' as const, createdAt: 1, updatedAt: 1, ...(id === 'deleted' ? { deletedAt: 2 } : {}) })),
+    setLegacyList: async (id, listId, included) => { const old = legacy.get(id)!; const ids = new Set(old.listIds ?? []); if (included) ids.add(listId); else ids.delete(listId); const next = { ...old, listIds: [...ids] }; legacy.set(id, next); return next; },
     readMany: async refs => refs.map(r => structuredClone(rows.get(siteMovieKey(r)))),
     getLegacyMany: async ids => ids.map(id => structuredClone(legacy.get(id))),
     read: async r => structuredClone(rows.get(siteMovieKey(r))),
@@ -164,5 +166,42 @@ describe('local site movie favorites', () => {
   });
   it.each(['true', 1, null, undefined])('refuses a nonboolean favorite flag %s', isFavorite => {
     expect(() => parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_FAVORITE', ref, expectedBindingRevision: 0, isFavorite })).toThrow();
+  });
+});
+
+describe('local list memberships', () => {
+  it.each(['GET_LISTS', 'SET_LIST'] as const)('keeps %s within the caller detail boundary', async action => {
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    const request = parseSiteMovieRequest({ type: `SITE_MOVIE:${action}`, ref,
+      ...(action === 'SET_LIST' ? { listId: 'local-a', included: true, expectedBindingRevision: 1 } : {}),
+    });
+    const summary = await service.execute(request, { includeShared: false });
+    expect(summary.movie?.authority).toMatchObject({ kind: 'legacy', legacyRecordId: 'old-key' });
+    expect(summary.movie?.shared).toBeUndefined();
+    if (action === 'SET_LIST') expect(summary.movie?.listIds).toContain('local-a');
+    const detail = await service.execute(request, { includeShared: true });
+    expect(detail.movie?.shared?.notes).toBe('keep');
+  });
+  it('adds independent membership with a delta and restores it after unlink', async () => {
+    await call('SET_LIST', { listId: 'local-a', included: true, expectedBindingRevision: 0 });
+    await call('SET_LIST', { listId: 'local-a', included: true, expectedBindingRevision: 0 });
+    expect((await call('GET')).movie?.listIds).toEqual(['local-a']);
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    await call('SET_LIST', { listId: 'local-b', included: true, expectedBindingRevision: 1 });
+    expect(legacy.get('old-key')?.listIds).toContain('local-b');
+    expect(rows.get(siteMovieKey(ref))?.listIds).toEqual(['local-a']);
+    await call('UNBIND', { expectedBindingRevision: 1 });
+    expect((await call('GET')).movie?.listIds).toEqual(['local-a']);
+  });
+  it('rejects stale binding and absent, deleted or nonlocal lists without writing', async () => {
+    for (const listId of ['missing', 'deleted', 'remote']) await expect(call('SET_LIST', { listId, included: true, expectedBindingRevision: 0 })).rejects.toThrow('清单');
+    expect(rows.size).toBe(0);
+    await call('BIND', { legacyRecordId: 'old-key', expectedBindingRevision: 0 });
+    await expect(call('SET_LIST', { listId: 'local-a', included: true, expectedBindingRevision: 0 })).rejects.toThrow('关联已变化');
+    expect(legacy.get('old-key')?.listIds ?? []).not.toContain('local-a');
+  });
+  it('returns only active local list options and does not infer membership from metadata', async () => {
+    const result = await call('GET_LISTS'); expect(result.lists?.map(row => row.id)).toEqual(['local-a', 'local-b']);
+    expect(result.movie?.listIds).toEqual([]); expect(rows.size).toBe(0);
   });
 });

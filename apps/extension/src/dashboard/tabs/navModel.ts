@@ -1,3 +1,4 @@
+import { parseSourceListHash, sourceListHash } from '../../shared/utils/siteListNavigation';
 /**
  * @file navModel.ts
  * @description Dashboard 9C 导航分组模型与 hash 解析
@@ -181,6 +182,11 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
     : pathSegments[0];
   if (!tabId) {
     return getDefaultNavState();
+  }
+
+  if (tabId === 'tab-sources') {
+    const state = findStateByTabId(tabId) ?? getDefaultNavState();const route = parseSourceListHash('#' + normalized);
+    return route ? { ...state, subPath: sourceListHash(route.listId).slice('#tab-sources/'.length) } : state;
   }
 
   if (tabId === 'tab-media') {

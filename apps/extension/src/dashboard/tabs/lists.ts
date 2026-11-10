@@ -1,3 +1,4 @@
+import { sourceListHash } from '../../shared/utils/siteListNavigation';
 import type { ListRecord } from '../../types';
 import { dbListsPut, dbListsDelete, dbListsGetAllNormalized } from '../dbClient';
 import { STATE } from '../state';
@@ -124,6 +125,8 @@ export class ListsTab {
             const target = e.target as HTMLElement | null;
             if (this.handleSourceLinkClick(e, target)) return;
 
+            const allMovies = target?.closest('[data-source-list-open]') as HTMLElement | null;
+            if (allMovies) { location.hash = sourceListHash(allMovies.getAttribute('data-source-list-open') || '');return; }
             const renameConfirmBtn = target?.closest('.list-rename-confirm-btn') as HTMLElement | null;
             if (renameConfirmBtn) {
                 this.commitRename(renameConfirmBtn.getAttribute('data-list-id') || '');
@@ -532,7 +535,7 @@ export class ListsTab {
 
     private renderItem(l: ListRecord): string {
         const count = typeof l.moviesCount === 'number' ? l.moviesCount : undefined;
-        const meta = count !== undefined ? `${count} 部` : '';
+        const meta = count !== undefined ? `${l.source === 'local' ? '番号库 ' : ''}${count} 部` : '';
         const safeName = this.escapeHtml(String(l.name || l.id));
         const safeMeta = this.escapeHtml(meta);
         const safeId   = this.escapeHtml(String(l.id));
@@ -560,6 +563,7 @@ export class ListsTab {
         if (l.source === 'local') {
             actionBtns = `
                 <div class="list-item-actions">
+                    <button class="list-members-btn" data-source-list-open="${safeId}" title="查看全部影片" aria-label="查看全部影片 ${safeName}"><i class="fas fa-film"></i></button>
                     <button class="list-rename-btn" data-list-id="${safeId}" title="重命名"><i class="fas fa-pen"></i></button>
                     <button class="list-delete-btn" data-list-id="${safeId}" title="删除"><i class="fas fa-trash"></i></button>
                 </div>`;

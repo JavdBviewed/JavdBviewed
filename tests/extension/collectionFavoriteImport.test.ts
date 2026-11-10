@@ -9,6 +9,7 @@ const movie = (id: string, siteId = 'javbus'): MovieSnapshot => ({ ref: { siteId
 function harness() {
   const stored = new Map<string, SiteMovieRecord>(); const old = new Map<string, VideoRecord>(); const failures = new Set<string>();
   const service = createLocalMovieService({
+    getLists: async () => [], setLegacyList: async () => { throw new Error('Unexpected list write'); },
     read: async ref => stored.get(siteMovieKey(ref)), readMany: async refs => refs.map(ref => stored.get(siteMovieKey(ref))),
     update: async (ref, mutate) => { if (failures.has(ref.externalId)) throw new Error('private diagnostic'); const next = mutate(stored.get(siteMovieKey(ref))); stored.set(next.key, next); return next; },
     getLegacy: async id => old.get(id), getLegacyMany: async ids => ids.map(id => old.get(id)), searchLegacy: async () => [], readMedia: async () => new Map(),
