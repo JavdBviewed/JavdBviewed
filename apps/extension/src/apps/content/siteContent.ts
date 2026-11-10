@@ -3,6 +3,8 @@
  * @description 新站点页面会话的装配、变化与释放
  * @module apps/content
  */
+import { createNativeMagnetController } from '../../features/magnets/ui/nativeMagnetController';
+import { normalizeMagnetSortMode } from '../../features/magnets/application/resultSort';
 import type { ExtensionSettings } from '../../types';
 import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController, createCollectionFavoriteController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
@@ -21,6 +23,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     const movieStatus = createMovieStatusController();
     const movieCards = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
     const sourceMovies = createSourceMovieCaptureController();
+    const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
     const collectionFavorites = createCollectionFavoriteController(refreshStatuses);
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
@@ -46,6 +49,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 target.page = page;
                 if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); collectionFavorites.update(page); }
                 sourceMovies.update(page);
+                nativeMagnets.update(page);
             },
         });
     }
@@ -62,6 +66,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         target.page = session.update({ url, document, pageInstanceId });
         if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); collectionFavorites.update(target.page); }
         sourceMovies.update(target.page);
+        nativeMagnets.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
@@ -95,6 +100,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             }
             session.dispose();
             movieCards.configure(next.listEnhancement, next.display);
+            nativeMagnets.configure({ enabled: options.stateControls !== false && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
             session = createSession(next);
             lastUrl = '';
             refresh();
@@ -111,6 +117,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         movieStatus.dispose();
         movieCards.dispose();
         sourceMovies.dispose();
+        nativeMagnets.dispose();
         collectionFavorites.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);

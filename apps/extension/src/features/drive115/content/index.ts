@@ -282,7 +282,7 @@ export async function handlePushToDrive115(
     videoId: string,
     magnetUrl: string,
     magnetName: string,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; actionIdentity?: string; markWatched?: () => Promise<void> } = {},
 ): Promise<void> {
     const pageContext = getPageContext();
     const correlationId = `drive115-push:${videoId}:${Date.now()}`;
@@ -396,8 +396,8 @@ export async function handlePushToDrive115(
 
         // 跨页同磁链同动作合并；force 时追加唯一后缀绕过 dedupe
         const actionDedupeKey = options.force
-            ? `drive115:push:${videoId}:${magnetUrl}:force:${Date.now()}`
-            : `drive115:push:${videoId}:${magnetUrl}`;
+            ? `drive115:push:${options.actionIdentity ?? videoId}:${magnetUrl}:force:${Date.now()}`
+            : `drive115:push:${options.actionIdentity ?? videoId}:${magnetUrl}`;
         rootTask = await ensureManagedTaskRegistered(createManagedTaskDescriptor({
             label: 'drive115:push',
             phase: 'critical',
@@ -418,6 +418,7 @@ export async function handlePushToDrive115(
         if (rootTask.reused && (rootTask.status === 'done' || rootTask.status === 'error')) {
             const reusedStatus = rootTask.status;
             if (reusedStatus === 'done') {
+                button.dataset.drive115Force = '1';
                 button.innerHTML = '已推送';
                 button.className = 'button is-success is-small drive115-push-btn';
                 showToast(`${magnetName} 已在其他页面推送成功`, 'success');
@@ -528,6 +529,7 @@ export async function handlePushToDrive115(
 
         if (result.success) {
             // 成功状态
+            button.dataset.drive115Force = '1';
             button.innerHTML = '推送成功';
             button.className = 'button is-success is-small drive115-push-btn';
             showToast(`${magnetName} 推送到115网盘成功`, 'success');
@@ -544,15 +546,18 @@ export async function handlePushToDrive115(
                     console.log('[JavDB Ext] 开始标记视频为已看...');
                     const task = getRootTask();
                     await progressManagedTask(task.taskId, { stage: 'mark-watched', detail: `stars=${stars}`, progressPct: 85 });
-                    await markVideoAsWatched(videoId, stars);
+                    if (options.markWatched) await options.markWatched();
+                    else await markVideoAsWatched(videoId, stars);
                     endStage('mark-watched', 'done', `stars=${stars}`);
                     log('markVideoAsWatched函数执行完毕');
                     console.log('[JavDB Ext] markVideoAsWatched函数执行完毕');
 
-                    // 由于markVideoAsWatched内部会刷新页面，不需要恢复按钮状态
-                    await progressManagedTask(task.taskId, { stage: 'done', detail: 'push + mark complete', progressPct: 100 });
-                    await completeManagedTask(task.taskId);
-                    return;
+                    // 旧JavDB入口会刷新页面；新站回调只改准确本地状态，继续恢复按钮。
+                    if (!options.markWatched) {
+                        await progressManagedTask(task.taskId, { stage: 'done', detail: 'push + mark complete', progressPct: 100 });
+                        await completeManagedTask(task.taskId);
+                        return;
+                    }
                 }
             } catch (error) {
                 endStage('mark-watched', 'error', error instanceof Error ? error.message : String(error), error instanceof Error ? error.message : String(error));
@@ -592,6 +597,7 @@ export async function handlePushToDrive115(
         const errorMessage = error instanceof Error ? error.message : '未知错误';
 
         // 错误状态
+        button.dataset.drive115Force = '1';
         button.innerHTML = '推送失败';
         button.className = 'button is-danger is-small drive115-push-btn';
 

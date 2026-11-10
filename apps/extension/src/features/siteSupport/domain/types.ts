@@ -3,6 +3,7 @@
  * @description 站点页快照与当前页面 DOM 绑定的边界类型
  * @module features/siteSupport
  */
+import type { MagnetResult } from '../../magnets/domain/types';
 import type { SourceEntity } from '../../../shared/protocols/sourceMovie';
 /** 站点标识由注册表扩展，不限定为当前三个品牌。 */
 export type SiteId = string;
@@ -62,7 +63,13 @@ export interface MovieBinding {
   /** 仅供旧记录读取兼容，不替代来源身份，不进入同步。 */
   legacyRecordId?: string;
 }
+export interface NativeMagnetBinding {
+  root: Element;
+  /** Read the current native table. DOM and results never enter source metadata. */
+  read(): MagnetResult[];
+}
 export interface PageBindings {
+  nativeMagnets?: NativeMagnetBinding;
   /** 当前页可过滤的卡片集合及搜索页豁免；DOM布局不进入持久快照。 */
   list?: { root: Element; filterExempt: boolean };
   movies: MovieBinding[];

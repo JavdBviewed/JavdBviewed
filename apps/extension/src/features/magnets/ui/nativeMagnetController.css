@@ -1,0 +1,15 @@
+:host { display: block; margin: 16px 0; color: #263248; font: 14px/1.6 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #d8e0eb; border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #306be6; outline-offset: 2px; }
+button:disabled, select:disabled { opacity: .55; cursor: default; }
+button[data-toggle] { color: #275fc4; font-weight: 600; }
+section { padding: 16px; border: 1px solid #d8e0eb; border-radius: 10px; margin-top: 8px; background: #fff; }
+.toolbar, .actions, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+label { display: inline-flex; align-items: center; gap: 6px; }
+article { padding: 12px 0; border-top: 1px solid #e6ebf2; overflow-wrap: anywhere; }
+a { color: #275fc4; text-decoration: none; }
+p { margin: 8px 0; font-size: 12px; color: #56657d; }
+nav { justify-content: flex-end; margin-top: 12px; }
+@media (prefers-color-scheme: dark) { :host { color: #d7e2f3; } section, button, select { background: #182232; border-color: #3c4b63; } a, button[data-toggle] { color: #9cbdff; } p { color: #adbbd0; } article { border-color: #3c4b63; } }

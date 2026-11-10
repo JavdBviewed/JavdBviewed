@@ -3,6 +3,7 @@
  * @description JavBus 只读列表、详情和收藏页适配
  * @module features/siteSupport
  */
+import { readNativeJavbusMagnets } from './javbusMagnets';
 import { refreshJavbusListLayout } from './javbusLayout';
 import { readDetailMetadata, resolveEntityRoute, type EntityRoutes } from './detailMetadata';
 import { explicitCode, safeHttpUrl, sourceText, pageLocale } from './pageValues';
@@ -100,7 +101,7 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
     ...(title ? { title: { value: title, coverage: 'complete' } as const } : {}),
     ...(cover ? { coverUrl: { value: cover.href, coverage: 'complete' } as const } : {}),
   };
-  return { snapshot: { kind: 'detail', context, subject: ref, movies: [movie], coverage: 'partial' }, bindings: { movies: [{ ref, root, badgeHost: heading }] } };
+  return { snapshot: { kind: 'detail', context, subject: ref, movies: [movie], coverage: 'partial' }, bindings: { movies: [{ ref, root, badgeHost: heading }], ...readNativeJavbusMagnets(document, code?.normalized ?? ref.externalId) } };
 }
 
 function listPage(context: SiteContext, document: Document, parsed: ParsedMovieCard[]): SitePage {
