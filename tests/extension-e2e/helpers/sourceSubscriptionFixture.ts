@@ -9,7 +9,11 @@ export async function fixtureProxy(handler: (url: URL, response: ServerResponse)
     if (url.origin !== origin || request.method !== 'GET' || !url.pathname.startsWith('/star/')) { response.writeHead(404).end();return; }
     handler(url, response);
   });
-  server.on('connect', (_request, socket) => { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); });
+  server.on('connect', (_request, socket) => {
+    // 拒绝外部TLS后浏览器可主动重置连接；收掉该socket，不能终止整个验收进程。
+    socket.on('error', () => socket.destroy());
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+  });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();if (!address || typeof address === 'string') throw new Error('fixture listen');
   return { proxy: `http://127.0.0.1:${address.port}`, close: () => { server.closeAllConnections();server.close(); } };
