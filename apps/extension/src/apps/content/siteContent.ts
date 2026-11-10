@@ -4,7 +4,7 @@
  * @module apps/content
  */
 import type { ExtensionSettings } from '../../types';
-import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController } from '../../features/workMetadata';
+import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController, createCollectionFavoriteController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { STORAGE_KEYS } from '../../utils/config';
@@ -21,6 +21,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     const movieStatus = createMovieStatusController();
     const movieCards = createMovieCardStatusController({ ...settings.listEnhancement });
     const sourceMovies = createSourceMovieCaptureController();
+    const collectionFavorites = createCollectionFavoriteController(refreshStatuses);
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
@@ -43,7 +44,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 // pushState不会发popstate；旧观察先到时立即切代，不能挂旧URL的新资料。
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
-                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); }
+                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); collectionFavorites.update(page); }
                 sourceMovies.update(page);
             },
         });
@@ -59,7 +60,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         const url = window.location.href;
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
-        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); }
+        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); collectionFavorites.update(target.page); }
         sourceMovies.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
@@ -110,6 +111,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         movieStatus.dispose();
         movieCards.dispose();
         sourceMovies.dispose();
+        collectionFavorites.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onStorageChanged);

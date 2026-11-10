@@ -1,0 +1,15 @@
+:host { display: block; clear: both; margin: 12px 0; color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+section { padding: 14px 16px; border: 1px solid #b8c3d2; border-radius: 8px; background: light-dark(#f6f8fb, #202733); color: light-dark(#243044, #edf2fa); }
+h3 { font: inherit; font-weight: 650; margin: 0 0 8px; }
+p { margin: 6px 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; padding: 6px 10px; border: 1px solid #8999ae; border-radius: 5px; background: light-dark(#fff, #293344); color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid #3d7fff; outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: wait; }
+ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 7px 0; border-top: 1px solid #8999ae55; overflow-wrap: anywhere; }
+li > span { min-width: 0; }
+.result { font-size: 12px; }
+.failed, .blocked { color: light-dark(#a22d18, #ffa993); }
+.added { color: light-dark(#22633f, #9dddb4); }
+[hidden] { display: none !important; }
