@@ -1,3 +1,4 @@
+import { readJavbusIdentityFacts, javbusIdentityClass } from './javbusIdentity';
 /**
  * @file javbus.ts
  * @description JavBus 只读列表、详情和收藏页适配
@@ -98,6 +99,7 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
       series: /^(?:系列|Series)\s*[:：]?$/i, genres: /^(?:類別|类别|Genre)\s*[:：]?$/i,
     } }),
     ref, url: context.url,
+    identityFacts: readJavbusIdentityFacts(document, cover?.href),
     ...(code ? { code } : {}),
     ...(title ? { title: { value: title, coverage: 'complete' } as const } : {}),
     ...(cover ? { coverUrl: { value: cover.href, coverage: 'complete' } as const } : {}),
@@ -132,6 +134,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
+  identityClass: javbusIdentityClass,
   collectionIdentity: javbusCollectionIdentity,
   refreshListLayout: refreshJavbusListLayout,
   classifyRoute: classifyJavbusRoute,

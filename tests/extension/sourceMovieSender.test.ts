@@ -56,3 +56,9 @@ it('uses the same source admission contract for MissAV routes and exact actor na
  actor.url = 'https://missav.ws/cn/actors/actor-a';
  expect(isSourceMovieSenderAllowed(tab, [item], DEFAULT_SETTINGS, item.sourceUrl)).toBe(false);
 });
+
+it('rejects identity observations from partial list pages even without a complete field claim',()=>{
+ const identity={scheme:'av-catalog',code:null,facts:[]};
+ expect(isSourceMovieSenderAllowed(sender,[{...input,identity}],DEFAULT_SETTINGS,sender.url)).toBe(false);
+ expect(isSourceMovieSenderAllowed({...sender,url:input.sourceUrl},[{...input,identity}],DEFAULT_SETTINGS,input.sourceUrl)).toBe(true);
+});

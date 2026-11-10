@@ -1,3 +1,4 @@
+import type { SourceIdentityResolution } from './sourceIdentity';
 /** @file sourceMovieQuery.ts @description Dashboard来源资料查询消息与摘要 @module shared/protocols */
 import type { SourceMovieProjection } from './sourceMovieProjection';
 import { parseSourceMovieCapture, sourceMovieKey, type SourceMovieHead } from './sourceMovie';
@@ -9,7 +10,7 @@ export interface SourceMovieSummary {
 }
 export interface SourceMoviePage { items: SourceMovieSummary[]; nextCursor: SourceMovieCursor | null }
 export type SourceMovieReadResponse = { success: false; error: string }
-  | { success: true; page: SourceMoviePage } | { success: true; head: SourceMovieHead | null } | { success: true; projection: SourceMovieProjection | null };
+  | { success: true; page: SourceMoviePage } | { success: true; head: SourceMovieHead | null; identity?: SourceIdentityResolution } | { success: true; projection: SourceMovieProjection | null };
 function record(value: unknown, allowed: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key))) throw new Error('来源查询参数无效');
   return value as Record<string, unknown>;

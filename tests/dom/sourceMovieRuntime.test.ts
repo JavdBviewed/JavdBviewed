@@ -61,3 +61,17 @@ it('runs source-only mode on JavDB while retaining its existing status ownership
   expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.some(([m])=>m.type.startsWith('SITE_MOVIE:'))).toBe(false);
   document.querySelector('.current-title')?.replaceChildren(document.createTextNode('Changed JavDB title'));await tick();expect(panel()?.textContent).toContain('Changed JavDB title');
 });
+
+it('captures proof-only changes and an explicit unknown without relying on title or code changes', async () => {
+  const script=document.createElement('script');
+  const declaration=(value:string)=>`var gid = 123; var uc = ${value}; var img = '${location.origin}/cover.jpg';`;
+  script.textContent=declaration('0');document.body.append(script);start();await tick();
+  script.textContent=declaration('1');await tick();
+  script.textContent=declaration('0');await tick();
+  script.remove();await tick();
+  const messages=vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m])=>m.type==='SOURCE_MOVIE:CAPTURE');
+  expect(messages.map(([m])=>m.movies[0].identity.facts)).toEqual([
+    [{name:'javbus.uc',value:'0'}],[{name:'javbus.uc',value:'1'}],[{name:'javbus.uc',value:'0'}],[],
+  ]);
+  expect(messages.every(([m])=>m.movies[0].fields.code.value==='ABC-001' && m.movies[0].fields.title.value==='Complete title')).toBe(true);
+});

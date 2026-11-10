@@ -1,3 +1,4 @@
+import { sourceIdentityTuple } from '../../../shared/protocols/sourceIdentity';
 import { sourceMovieFromSnapshot } from '../sourceMovieInput';
 /** @file sourceMovieCapture.ts @description 将有效页面资料保存到本机，并展示详情保存结果 @module features/workMetadata/content */
 import type { MovieSnapshot, SitePage } from '../../siteSupport';
@@ -6,7 +7,10 @@ import { SOURCE_MOVIE_BATCH_SIZE, SOURCE_FIELD_NAMES, sourceMovieKey, sourcePubl
 import styles from './sourceMovieCapture.css?inline';
 const labels = { code: '番号', title: '标题', coverUrl: '封面来源', releaseDate: '发行日期', durationMinutes: '时长', actors: '演员', directors: '导演', makers: '厂商', publishers: '发行商', series: '系列', genres: '分类' };
 
-function signature(input: SourceMovieInput): string { return JSON.stringify([input.sourceUrl, input.localeHint, ...SOURCE_FIELD_NAMES.map(name => [name, input.fields[name]])]); }
+function signature(input: SourceMovieInput): string {
+  return JSON.stringify([input.sourceUrl, input.localeHint, ...SOURCE_FIELD_NAMES.map(name => [name, input.fields[name]]),
+    ...(input.identity !== undefined ? [['identity', sourceIdentityTuple(input.identity)]] : [])]);
+}
 export function createSourceMovieCaptureController() {
   let generation = 0;
   let url = '';

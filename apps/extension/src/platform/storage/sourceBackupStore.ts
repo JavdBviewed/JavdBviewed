@@ -11,7 +11,7 @@ export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
       tx.objectStore('sourceSubscriptions').getAll(), tx.objectStore('sourceWorks').getAll(),
     ]);
     await tx.done;
-    return { format: 'javdb-source-library', version: 2, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks };
+    return { format: 'javdb-source-library', version: 3, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks };
   } catch (error) { await tx.done.catch(() => {}); throw error; }
 }
 /** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */

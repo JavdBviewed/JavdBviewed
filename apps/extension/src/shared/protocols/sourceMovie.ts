@@ -1,3 +1,4 @@
+import { parseSourceIdentity, type SourceIdentityEvidence } from './sourceIdentity';
 /** @file sourceMovie.ts @description 本机来源资料消息与独立记录，非Cloud传输协议 @module shared/protocols */
 import { parseSiteMovieRequest, siteMovieKey, type SiteMovieRef } from './siteMovie';
 import { normalizeVideoCodeCandidate } from '../utils/videoCodeExtractor';
@@ -13,6 +14,8 @@ export interface SourceMovieInput {
   /** 页面语言提示，不当作已证明的字段语言或作品身份。 */
   localeHint: string;
   fields: Partial<Record<SourceFieldName, SourceField>>;
+  /** Latest complete-detail identity observation; partial cards do not supply it. */
+  identity?: SourceIdentityEvidence;
 }
 export interface SourceMovieHead extends SourceMovieInput {
   key: string;
@@ -57,13 +60,18 @@ export function parseSourceMovieCapture(value: unknown): SourceMovieCapture {
   if (request.type !== 'SOURCE_MOVIE:CAPTURE' || !Array.isArray(request.movies) || !request.movies.length || request.movies.length > SOURCE_MOVIE_BATCH_SIZE) throw new Error('来源资料参数无效');
   const keys = new Set<string>();
   for (const raw of request.movies) {
-    const input = obj(raw); exact(input, ['ref', 'sourceUrl', 'localeHint', 'fields']);
+    const input = obj(raw); exact(input, ['ref', 'sourceUrl', 'localeHint', 'fields', 'identity']);
     parseSiteMovieRequest({ type: 'SITE_MOVIE:GET', ref: input.ref });
     if (!sourcePublicUrl(input.sourceUrl) || !text(input.localeHint, 48) || !/^(?:und|[a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/i.test(input.localeHint)) throw new Error('来源资料身份无效');
     const key = sourceMovieKey(input as unknown as SourceMovieInput);
     if (keys.has(key)) throw new Error('来源资料身份重复');
     keys.add(key);
     const fields = obj(input.fields); exact(fields, SOURCE_FIELD_NAMES);
+    if (Object.hasOwn(input, 'identity')) {
+      const identity = parseSourceIdentity(input.identity);
+      const code = fields.code === undefined ? undefined : obj(fields.code);
+      if (code ? code.coverage !== 'complete' || code.value !== identity.code : identity.code !== null) throw new Error('来源身份与本次完整番号不一致');
+    }
     for (const [key, rawField] of Object.entries(fields)) {
       const field = obj(rawField); exact(field, ['value', 'coverage']);
       if (!['partial', 'complete'].includes(String(field.coverage))) throw new Error('来源资料字段无效');
@@ -88,5 +96,7 @@ export function parseSourceMovieCapture(value: unknown): SourceMovieCapture {
       }
     }
   }
-  return structuredClone(request) as unknown as SourceMovieCapture;
+  const result = structuredClone(request) as unknown as SourceMovieCapture;
+  for (const input of result.movies) if (input.identity !== undefined) input.identity = parseSourceIdentity(input.identity);
+  return result;
 }

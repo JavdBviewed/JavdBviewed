@@ -3,7 +3,9 @@ import type { MovieSnapshot, SitePage } from '../siteSupport';
 import { sourcePublicUrl, type SourceMovieInput } from '../../shared/protocols/sourceMovie';
 export function sourceMovieFromSnapshot(movie: MovieSnapshot, page: Exclude<SitePage['snapshot'], { kind: 'unsupported' }>): SourceMovieInput | undefined {
   if (movie.ref.kind !== 'movie') return undefined;
-  return { ref: { ...movie.ref, kind: 'movie' }, sourceUrl: movie.url, localeHint: page.context.locale, fields: {
+  return { ref: { ...movie.ref, kind: 'movie' }, sourceUrl: movie.url, localeHint: page.context.locale,
+    ...(page.kind === 'detail' ? { identity: { scheme: movie.code?.normalized.startsWith('FC2-') ? 'fc2-ppv' : 'av-catalog', code: movie.code?.normalized ?? null, facts: movie.identityFacts ?? [] } } : {}),
+    fields: {
     ...(movie.code ? { code: { value: movie.code.normalized, coverage: page.kind === 'detail' ? 'complete' : 'partial' } as const } : {}),
     ...(movie.title ? { title: movie.title } : {}),
     ...(movie.releaseDate ? { releaseDate: movie.releaseDate } : {}),

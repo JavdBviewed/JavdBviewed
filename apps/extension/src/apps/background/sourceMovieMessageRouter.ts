@@ -17,6 +17,7 @@ export function isSourceMovieSenderAllowed(sender: chrome.runtime.MessageSender,
     if ('snapshot' in current) return false;
     const pageKind = current.adapter.classifyRoute(senderUrl)?.kind;
     return inputs.every(input => {
+      if (pageKind !== 'detail' && input.identity !== undefined) return false;
       if (pageKind !== 'detail' && Object.values(input.fields).some(field => field.coverage === 'complete')) return false;
       if (!isSiteMovieSenderAllowed(sender, input.ref, settings, currentUrl)) return false;
       const url = new URL(input.sourceUrl); const target = registry.resolve(url.href);

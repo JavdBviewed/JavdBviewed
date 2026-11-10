@@ -42,3 +42,14 @@ export async function querySourceMovies(query: SourceMovieQuery): Promise<Source
 export async function readSourceMovie(key: string): Promise<SourceMovieHead | null> {
   return (await (await openMultisiteDatabase()).get('sourceHeads',key)) ?? null;
 }
+
+/** Read a subject's current language projections in the same transaction as the selected head. */
+export async function readSourceMovieIdentityContext(key: string): Promise<{ head: SourceMovieHead | null; heads: SourceMovieHead[] }> {
+  const tx = (await openMultisiteDatabase()).transaction('sourceHeads', 'readonly');
+  try {
+    const head = await tx.store.get(key);
+    const heads = head ? await tx.store.index('by-ref').getAll([head.ref.siteId, head.ref.kind, head.ref.externalId], 65) : [];
+    await tx.done;
+    return { head: head ?? null, heads };
+  } catch (error) { await tx.done.catch(() => {});throw error; }
+}

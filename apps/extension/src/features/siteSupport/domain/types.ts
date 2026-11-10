@@ -1,3 +1,4 @@
+import type { SourceIdentityEvidence, SourceIdentityFact } from '../../../shared/protocols/sourceIdentity';
 /**
  * @file types.ts
  * @description 站点页快照与当前页面 DOM 绑定的边界类型
@@ -33,6 +34,7 @@ export interface MovieSnapshot {
   ref: SiteEntityRef;
   url: string;
   code?: { raw: string; normalized: string };
+  identityFacts?: SourceIdentityFact[];
   title?: PageField<string>;
   coverUrl?: PageField<string>;
   releaseDate?: PageField<string>;
@@ -82,6 +84,8 @@ export interface SitePage {
 }
 export interface SiteAdapter {
   readonly siteId: SiteId;
+  /** Only registered, independently validated facts may produce an edition class. */
+  identityClass?(identity: SourceIdentityEvidence, subject: SiteEntityRef): string | undefined;
   /** 经后台验证后可序列化执行的原生布局入口；必须自包含且复核URL。 */
   refreshListLayout?(expectedUrl: string): boolean;
   /** 可选的收藏只读分页身份；不包含页码，不授权原站写入。 */

@@ -1,3 +1,4 @@
+import { parseSourceIdentity } from '../../shared/protocols/sourceIdentity';
 import { validateSubscription, validateDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 /** @file sourceLibraryBackup.ts @description 来源资料备份完整验证和历史重放 @module features/workMetadata */
 import { validateSiteMovieListIds, parseSiteMovieRequest, siteMovieKey } from '../../shared/protocols/siteMovie';
@@ -24,9 +25,9 @@ function input(value: unknown): SourceMovieInput { return parseSourceMovieCaptur
 export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup {
   try {
     const version = value && typeof value === 'object' && 'version' in value ? value.version : undefined;
-    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...(version === 2 ? ['sourceSubscriptions', 'sourceWorks'] : [])];
+    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...((version === 2 || version === 3) ? ['sourceSubscriptions', 'sourceWorks'] : [])];
     const backup = object(value, ['format', 'version', 'exportedAt', ...sections]);
-    if (backup.format !== 'javdb-source-library' || ![1, 2].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
+    if (backup.format !== 'javdb-source-library' || ![1, 2, 3].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
     integer(backup.exportedAt);
     for (const name of sections) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
@@ -45,17 +46,19 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       unique(states, String(row.key));
     }
     for (const raw of backup.sourceHeads as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature']);
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature'], version === 3 ? ['identity'] : []);
+      if (Object.hasOwn(row, 'identity')) parseSourceIdentity(row.identity);
       const parsed = input({ ref: row.ref, sourceUrl: row.sourceUrl, localeHint: row.localeHint, fields: row.fields });
       const key = sourceMovieKey(parsed);
       if (row.key !== key || row.schemaVersion !== 1 || heads.has(key) || typeof row.signature !== 'string') invalid();
       integer(row.revision, 1); integer(row.observedAt);
-      heads.set(key, raw as SourceMovieHead);
+      heads.set(key, { ...raw as SourceMovieHead, ...(row.identity !== undefined ? { identity: parseSourceIdentity(row.identity) } : {}) });
     }
     const observations = new Map<string, SourceMovieObservation[]>();
     const keys = new Set<string>();
     for (const raw of backup.sourceObservations as unknown[]) {
       const row = object(raw, ['key', 'headKey', 'revision', 'observedAt', 'input']);
+      if (version !== 3 && row.input && typeof row.input === 'object' && Object.hasOwn(row.input, 'identity')) invalid();
       const parsed = input(row.input); const key = sourceMovieKey(parsed);
       integer(row.revision, 1); integer(row.observedAt);
       if (row.headKey !== key || !heads.has(key) || !Array.isArray(row.key) || row.key.length !== 2 || row.key[0] !== key || row.key[1] !== row.revision) invalid();
@@ -75,7 +78,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       }
       if (canonical(current) !== canonical(head)) invalid();
     }
-    if (version === 2) {
+    if ((version === 2 || version === 3)) {
       const subscriptions = new Set<string>();const works = new Set<string>();
       for (const row of backup.sourceSubscriptions as unknown[]) { validateSubscription(row);unique(subscriptions, row.key); }
       for (const row of backup.sourceWorks as unknown[]) {
@@ -83,7 +86,10 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
         if (row.sources.some(edge => !subscriptions.has(edge.subscriptionKey))) invalid();
       }
     }
-    return structuredClone(value) as SourceLibraryBackup;
+    const normalized = structuredClone(value) as SourceLibraryBackup;
+    normalized.sourceHeads = [...heads.values()].map(head => structuredClone(head));
+    for (const observation of normalized.sourceObservations) observation.input = input(observation.input);
+    return normalized;
   } catch { return invalid(); }
 }
 export function parseSourceLibraryBackup(text: string): SourceLibraryBackup { return validateSourceLibraryBackup(parseSourceBackupJson(text)); }
