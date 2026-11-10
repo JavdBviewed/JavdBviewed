@@ -7,13 +7,13 @@ export interface MultisiteDatabase extends DBSchema {
   sourceSubscriptions: { key: string; value: SourceSubscription };
   sourceWorks: { key: string; value: SourceDiscoveredWork };
   movieStates: { key: string; value: SiteMovieRecord; indexes: { 'by-legacy': string } };
-  sourceHeads: { key: string; value: SourceMovieHead; indexes: { 'by-ref': [string, string, string] } };
+  sourceHeads: { key: string; value: SourceMovieHead; indexes: { 'by-ref': [string, string, string]; 'by-identity-code': [string, string] } };
   sourceObservations: { key: [string, number]; value: SourceMovieObservation; indexes: { 'by-head': string } };
 }
 let database: Promise<IDBPDatabase<MultisiteDatabase>> | undefined;
 export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>> {
   if (!database) {
-    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 4, {
+    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 5, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) db.createObjectStore('movieStates', { keyPath: 'key' });
         if (oldVersion < 2) {
@@ -28,6 +28,7 @@ export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>
           tx.objectStore('movieStates').createIndex('by-legacy', 'legacyRecordId');
           tx.objectStore('sourceHeads').createIndex('by-ref', ['ref.siteId', 'ref.kind', 'ref.externalId']);
         }
+        if (oldVersion < 5) tx.objectStore('sourceHeads').createIndex('by-identity-code', ['identity.scheme', 'identity.code']);
       },
       blocking() { void closeMultisiteDatabase(); },
       terminated() { database = undefined; },

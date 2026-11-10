@@ -46,7 +46,7 @@ test('upgrades v3 without data changes and compares only explicit members across
   const key=fixtures[0].sourceHeads[0].key;
   const result=await project(page,key);expect(result.success).toBe(true);expect(result.projection.members.map((v:any)=>v.siteId).sort()).toEqual(['future-fourth','javbus','javdb']);
   expect(result.projection.fields.title.hasDifferences).toBe(true);expect(result.projection.fields.title.candidates).toHaveLength(2);
-  const after=await snapshot(worker);expect(after.version).toBe(4);expect(after.rows).toEqual(before.rows);
+  const after=await snapshot(worker);expect(after.version).toBe(5);expect(after.rows).toEqual(before.rows);
   const sourcePage=page.locator('[data-source-library-page]');await sourcePage.getByRole('button').filter({hasText:'javbus'}).click();
   await page.getByRole('button',{name:'比较关联资料',exact:true}).click();const comparison=page.locator('[data-source-projection]');
   await expect(comparison).toContainText('3 个影片来源');await expect(comparison).toContainText('来源值不同');await comparison.locator('summary').click();await expect(comparison).toContainText('Different saved title');
@@ -55,7 +55,7 @@ test('upgrades v3 without data changes and compares only explicit members across
   await comparison.getByRole('button',{name:'刷新比较'}).click();await expect(comparison).toContainText('2 个影片来源');expect((await project(page,key)).projection.fields.title.hasDifferences).toBe(false);
   const current=await snapshot(worker);expect(current.rows.sourceHeads).toEqual(before.rows.sourceHeads);expect(current.rows.sourceObservations).toEqual(before.rows.sourceObservations);
   expect((current.rows.movieStates as any[]).map(row=>row.status)).toEqual((before.rows.movieStates as any[]).map(row=>row.status));
-  await writeFile(info.outputPath('safe-result.json'),JSON.stringify({syntheticSites:4,normalProviderAcceptance:false,migration:'3-to-4',allRowsPreservedOnUpgrade:true,memberCounts:[3,2],unboundSameCodeExcluded:true,sourceDataAndStatusesUnchanged:true},null,2));
+  await writeFile(info.outputPath('safe-result.json'),JSON.stringify({syntheticSites:4,normalProviderAcceptance:false,migration:'3-to-5',allRowsPreservedOnUpgrade:true,memberCounts:[3,2],unboundSameCodeExcluded:true,sourceDataAndStatusesUnchanged:true},null,2));
  }finally{await context.close();await rm(profile,{recursive:true,force:true});}
 });
 test('rejects over-limit membership or page variants instead of returning truncated projections',async({},info)=>{

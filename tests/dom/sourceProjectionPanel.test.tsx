@@ -28,3 +28,10 @@ describe('source projection comparison',()=>{
   expect(host.textContent).not.toContain('99');expect(send.mock.calls.at(-1)?.[0].key).toBe('two');
  });
 });
+
+it('explains automatic identity separately from manual correspondence without claiming status synchronization',async()=>{
+ send.mockResolvedValue({success:true,projection:{...projection(),basis:'proven-identity'}});await render();await click('比较关联资料');
+ expect(host.textContent).toContain('按来源身份依据自动识别');
+ expect(host.textContent).toContain('影片状态保留');
+ expect(send.mock.calls.every(([request])=>request.type==='SOURCE_MOVIE:PROJECT')).toBe(true);
+});

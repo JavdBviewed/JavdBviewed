@@ -201,7 +201,7 @@ test('published 2.x and multisite code preserve both databases through upgrade, 
     for (const page of context.pages()) if (page !== dash) await page.close();
     saved = await exported(dash); const beforeRollback = sourceData(saved); const newSchema = await databaseSnapshot(context);
     expect(newSchema.find(db => db.name === 'javdb_v1')).toEqual(baselineSchema.find(db => db.name === 'javdb_v1'));
-    expect(newSchema.find(db => db.name === 'javdb_multisite_v1')?.version).toBe(4);
+    expect(newSchema.find(db => db.name === 'javdb_multisite_v1')?.version).toBe(5);
     await checkpoint({ stage: 'multisite-first-upgrade', fiveStores: true, sourceHeads: saved.sourceHeads.length, states: saved.movieStates.length, discoveries: saved.sourceWorks?.length, subscriptions: saved.sourceSubscriptions?.length });
     const readCount = actorReads;
     await close(); installed = baselineDirectory; context = await launch(profile); dash = await openDashboard(context);
