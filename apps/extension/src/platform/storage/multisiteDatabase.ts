@@ -3,7 +3,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import type { SourceMovieHead, SourceMovieObservation } from '../../shared/protocols/sourceMovie';
 import type { SourceSubscription, SourceDiscoveredWork } from '../../shared/protocols/sourceSubscription';
-interface MultisiteDatabase extends DBSchema {
+export interface MultisiteDatabase extends DBSchema {
   sourceSubscriptions: { key: string; value: SourceSubscription };
   sourceWorks: { key: string; value: SourceDiscoveredWork };
   movieStates: { key: string; value: SiteMovieRecord; indexes: { 'by-legacy': string } };

@@ -4,6 +4,7 @@ import { Button } from '../../../../ui/primitives/Button/Button';
 import { Card } from '../../../../ui/primitives/Card/Card';
 import { EmptyState } from '../../../../ui/patterns/EmptyState/EmptyState';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
+import { SourceDiscoveryCard } from './SourceDiscoveryCard';
 import { useSourceSubscriptionRuntime } from './useSourceSubscriptionRuntime';
 import { actorKey } from '../../../../shared/protocols/sourceSubscription';
 import type { SourceSubscription, SourceSubscriptionRequest, SourceSubscriptionResponse } from '../../../../shared/protocols/sourceSubscription';
@@ -21,7 +22,7 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
   useEffect(() => { mounted.current = true;return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     let cancelled = false;setLoading(true);setLoadError('');
-    void sendRuntimeMessage<SourceSubscriptionResponse>({ type: mode === 'subscriptions' ? 'SOURCE_SUBSCRIPTION:LIST' : 'SOURCE_SUBSCRIPTION:WORKS', ...(mode === 'discoveries' ? { filter } : {}), ...(request.after ? { after: request.after } : {}) })
+    void sendRuntimeMessage<SourceSubscriptionResponse>({ type: mode === 'subscriptions' ? 'SOURCE_SUBSCRIPTION:LIST' : 'SOURCE_SUBSCRIPTION:GROUPS', ...(mode === 'discoveries' ? { filter } : {}), ...(request.after ? { after: request.after } : {}) })
       .then(response => { if (!response?.success) throw new Error('read');if (!cancelled) setLoaded({ request, data: response }); })
       .catch(() => { if (!cancelled) setLoadError('列表读取失败，已有结果保留，请刷新重试。'); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -56,9 +57,9 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
     void action({ type: 'SOURCE_SUBSCRIPTION:SET', ref: item.ref, name: item.name, url: item.url, enabled, removed, expectedRevision: item.revision });
   }
   const disabled = busy || loading;const next = loaded?.data.next;
-  const items = mode === 'subscriptions' ? loaded?.data.subscriptions : loaded?.data.works;
+  const items = mode === 'subscriptions' ? loaded?.data.subscriptions : loaded?.data.groups;
   return <Card flat title={mode === 'subscriptions' ? '演员订阅' : '新发现'} data-source-subscriptions={mode}>
-    <p className="mt-0 text-xs leading-6 text-[var(--color-fg-muted)]">{mode === 'subscriptions' ? '在支持的演员页订阅后，可在这里检查作品。手动每次最多检查10页。自动检查仅在本机开启，每次处理一页，进度自动保存；关闭此页后仍会继续。导入备份不会开启自动检查。暂停或取消会保留已有发现。JavDB 原有订阅仍在新作品中心管理。' : '同一站点的影片保留所有订阅来源。已读和隐藏不会因再次发现而重置；不同站点的作品暂时分别展示。'}</p>
+    <p className="mt-0 text-xs leading-6 text-[var(--color-fg-muted)]">{mode === 'subscriptions' ? '在支持的演员页订阅后，可在这里检查作品。手动每次最多检查10页。自动检查仅在本机开启，每次处理一页，进度自动保存；关闭此页后仍会继续。导入备份不会开启自动检查。暂停或取消会保留已有发现。JavDB 原有订阅仍在新作品中心管理。' : '手动关联到同一影片的发现会合并展示，并保留每个站点和演员来源。已读和隐藏按各自的明确选择判断；新来源不会重置已有选择，状态不一致时可在卡片中统一设置。'}</p>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" disabled={loading} onClick={() => { setRequest(value => ({ ...value }));void refreshRuntime(); }}>刷新列表</Button>
       {mode === 'discoveries' && <label className="text-xs">显示 <select aria-label="发现筛选" value={filter} disabled={disabled} className="rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 text-[var(--color-fg)]" onChange={e => { setFilter(e.target.value as typeof filter);setRequest({ trail: [] }); }}><option value="unread">未读</option><option value="all">全部可见</option><option value="hidden">已隐藏</option></select></label>}
@@ -87,11 +88,7 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
           <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, !item.enabled, false)}>{item.enabled ? '暂停订阅' : '恢复订阅'}</Button>
           <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, false, true)}>取消订阅</Button>
         </div>
-      </article>) : loaded?.data.works?.map(item => <article key={item.key} className="min-w-0 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3">
-        <a className="block break-words text-sm font-semibold" href={item.movie.sourceUrl} target="_blank" rel="noopener noreferrer">{typeof item.movie.fields.title?.value === 'string' ? item.movie.fields.title.value : item.movie.ref.externalId}</a>
-        <p className="my-2 break-words text-xs text-[var(--color-fg-muted)]">{item.movie.ref.siteId} · {typeof item.movie.fields.code?.value === 'string' ? item.movie.fields.code.value : item.movie.ref.externalId} · {item.isRead ? '已读' : '未读'} · 来源：{item.sources.map(source => source.name).join('、')}</p>
-        <div className="flex flex-wrap gap-2">{(['isRead', 'isHidden'] as const).map(field => <Button key={field} size="sm" variant="secondary" disabled={disabled} onClick={() => void action({ type: 'SOURCE_SUBSCRIPTION:STATE', key: item.key, field, value: !item[field], expectedRevision: item.stateRevision })}>{field === 'isRead' ? item.isRead ? '标为未读' : '标为已读' : item.isHidden ? '恢复显示' : '隐藏'}</Button>)}</div>
-      </article>)}
+      </article>) : loaded?.data.groups?.map(group => <SourceDiscoveryCard key={group.key} group={group} disabled={disabled} onAction={input => void action(input)} />)}
     </div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>第 {(loaded?.request.trail.length ?? 0) + 1} 页</span><span className="flex gap-2">
       <Button size="sm" variant="secondary" disabled={disabled || !loaded?.request.trail.length} onClick={() => { if (loaded) { const trail = loaded.request.trail;setRequest({ after: trail.at(-1), trail: trail.slice(0, -1) }); } }}>上一页</Button>

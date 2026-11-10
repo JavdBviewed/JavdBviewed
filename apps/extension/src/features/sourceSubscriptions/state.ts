@@ -67,9 +67,18 @@ export function mergeDiscovery(previous: SourceDiscoveredWork | undefined, subsc
     key, schemaVersion: 1, movie: display, sources,
     discoveredAt: previous?.discoveredAt ?? now, updatedAt: now,
     isRead: previous?.isRead ?? false, isHidden: previous?.isHidden ?? false, stateRevision: previous?.stateRevision ?? 0,
+    ...(previous?.stateChoices ? { stateChoices: { ...previous.stateChoices } } : {}),
+  };
+}
+/** 旧格式无法还原逐维操作史；有过操作的旧false须保留为反对票。 */
+export function readDiscoveryChoices(work: SourceDiscoveredWork): NonNullable<SourceDiscoveredWork['stateChoices']> {
+  if (work.stateChoices) return { ...work.stateChoices };
+  return {
+    ...(work.stateRevision > 0 || work.isRead ? { isRead: work.isRead } : {}),
+    ...(work.stateRevision > 0 || work.isHidden ? { isHidden: work.isHidden } : {}),
   };
 }
 export function changeDiscoveryState(previous: SourceDiscoveredWork, field: 'isRead' | 'isHidden', value: boolean, expected: number, now: number): SourceDiscoveredWork {
   if (previous.stateRevision !== expected) throw new SourceSubscriptionError('影片状态已变化，请刷新后重试');
-  return { ...previous, [field]: value, stateRevision: nextRevision(previous.stateRevision), updatedAt: now };
+  return { ...previous, [field]: value, stateChoices: { ...readDiscoveryChoices(previous), [field]: value }, stateRevision: nextRevision(previous.stateRevision), updatedAt: now };
 }

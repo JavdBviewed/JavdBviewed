@@ -1,3 +1,5 @@
+import { projectDiscoveryState } from '../../features/sourceSubscriptions/discoveryGroup';
+import { listSourceDiscoveryGroups, updateSourceDiscoveryGroup } from '../../platform/storage/sourceDiscoveryGroupStore';
 /** 新站演员订阅消息：内容页限当前演员，Dashboard管理检查和发现。 */
 import { isDashboardSenderAllowed } from '../../platform/browser/dashboardSender';
 import { sourceSubscriptionScheduler, initializeSourceSubscriptionScheduling, syncSourceSubscriptionAlarm } from './sourceSubscriptionRuntime';
@@ -41,6 +43,10 @@ export async function handleSourceSubscription(message: unknown, sender: chrome.
         return { success: true, subscription };
       }
       case 'SOURCE_SUBSCRIPTION:LIST': return { success: true, ...await listSourceSubscriptions(request.after) };
+      case 'SOURCE_SUBSCRIPTION:GROUPS': return { success: true, ...await listSourceDiscoveryGroups(request.filter, request.after, projectDiscoveryState) };
+      case 'SOURCE_SUBSCRIPTION:GROUP_STATE':
+        await updateSourceDiscoveryGroup(request, previous => changeDiscoveryState(previous, request.field, request.value, previous.stateRevision, Date.now()));
+        return { success: true, notice: '已保存发现状态' };
       case 'SOURCE_SUBSCRIPTION:WORKS': return { success: true, ...await listSourceDiscoveries(request.filter, request.after) };
       case 'SOURCE_SUBSCRIPTION:SCAN': return { success: true, ...await sourceSubscriptionScheduler.run(request.ref, request.expectedRevision, request.restart) };
       case 'SOURCE_SUBSCRIPTION:STOP': return { success: true, subscription: await sourceSubscriptionScheduler.stop(request.ref, request.expectedRevision), notice: '已停止检查，当前进度保留' };

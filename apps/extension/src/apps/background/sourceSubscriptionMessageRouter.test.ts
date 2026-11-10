@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const io = vi.hoisted(() => ({ read: vi.fn(), update: vi.fn(), settings: vi.fn() }));
+const io = vi.hoisted(() => ({ read: vi.fn(), update: vi.fn(), settings: vi.fn(), groups: vi.fn(), groupUpdate: vi.fn() }));
 vi.mock('../../utils/storage', () => ({ getSettings: io.settings }));
 vi.mock('../../platform/storage/sourceSubscriptionStore', () => ({ readSourceSubscription: io.read, updateSourceSubscription: io.update, commitSourceDiscoveryPage: vi.fn(), listSourceSubscriptions: vi.fn(), listSourceDiscoveries: vi.fn(), updateSourceDiscovery: vi.fn() }));
+vi.mock('../../platform/storage/sourceDiscoveryGroupStore', () => ({ listSourceDiscoveryGroups: io.groups, updateSourceDiscoveryGroup: io.groupUpdate }));
 import { handleSourceSubscription } from './sourceSubscriptionMessageRouter';
 const ref = { siteId: 'javbus', kind: 'actor', externalId: 'a' };
 const sender = { id: 'test', frameId: 0, tab: { id: 1 }, url: 'https://www.javbus.com/star/a', origin: 'https://www.javbus.com' } as chrome.runtime.MessageSender;
@@ -25,4 +26,21 @@ describe('source subscription sender authority', () => {
     const result = await handleSourceSubscription({ type: 'SOURCE_SUBSCRIPTION:GET', ref }, sender);
     expect(result.success).toBe(false);expect(JSON.stringify(result)).not.toContain('Synthetic secret');
   });
+});
+
+it('restricts group lists and atomic group actions to the top-level Dashboard', async () => {
+  const key = JSON.stringify(['site', 1, 'javbus', 'movie', 'SYN-001']);
+  const list = { type: 'SOURCE_SUBSCRIPTION:GROUPS', filter: 'all' };
+  const action = { type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key, field: 'isRead', value: true, expectedMembers: [{ key, bindingRevision: 0, stateRevision: 0 }] };
+  const dash = { id: 'test', frameId: 0, url: 'chrome-extension://test/dashboard/dashboard.html' } as chrome.runtime.MessageSender;
+  io.groups.mockResolvedValue({ groups: [] });io.groupUpdate.mockResolvedValue(undefined);
+  for (const other of [sender, { ...dash, frameId: 1 }, { ...dash, id: 'foreign' }, { ...dash, url: 'chrome-extension://test/popup/popup.html' }]) {
+    expect((await handleSourceSubscription(list, other)).success).toBe(false);
+    expect((await handleSourceSubscription(action, other)).success).toBe(false);
+  }
+  expect(io.groups).not.toHaveBeenCalled();expect(io.groupUpdate).not.toHaveBeenCalled();
+  expect((await handleSourceSubscription(list, dash)).success).toBe(true);
+  expect((await handleSourceSubscription(action, dash)).success).toBe(true);
+  io.groupUpdate.mockRejectedValueOnce(new Error('Synthetic private storage details'));
+  const failed = await handleSourceSubscription(action, dash);expect(failed.success).toBe(false);expect(JSON.stringify(failed)).not.toContain('Synthetic private');
 });

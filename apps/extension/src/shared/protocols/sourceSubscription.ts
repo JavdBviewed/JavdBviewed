@@ -1,3 +1,4 @@
+import { validateDiscoveryKey, validateDiscoveryMembers, type SourceDiscoveryGroup, type SourceDiscoveryGroupRequest } from './sourceDiscoveryGroup';
 import type { SourceSchedulingState } from './sourceSubscriptionScheduling';
 /** 通用本地演员订阅协议；不作为Cloud传输协议。 */
 import { parseSiteMovieRequest, siteMovieKey } from './siteMovie';
@@ -17,8 +18,11 @@ export interface SourceDiscoveredWork {
   key: string; schemaVersion: 1; movie: SourceMovieInput;
   sources: Array<{ subscriptionKey: string; ref: ActorRef; name: string; discoveredAt: number }>;
   discoveredAt: number; updatedAt: number; isRead: boolean; isHidden: boolean; stateRevision: number;
+  /** 缺少某维选择不代表用户明确设置false。旧记录没有此字段时保守读取。 */
+  stateChoices?: Partial<Record<'isRead' | 'isHidden', boolean>>;
 }
 export type SourceSubscriptionRequest =
+  | SourceDiscoveryGroupRequest
   | { type: 'SOURCE_SUBSCRIPTION:RUNTIME' }
   | { type: 'SOURCE_SUBSCRIPTION:SCHEDULE'; ref: ActorRef; expectedRevision: number; intervalMinutes: number }
   | { type: 'SOURCE_SUBSCRIPTION:GET'; ref: ActorRef }
@@ -28,7 +32,7 @@ export type SourceSubscriptionRequest =
   | { type: 'SOURCE_SUBSCRIPTION:SCAN'; ref: ActorRef; expectedRevision: number; restart: boolean }
   | { type: 'SOURCE_SUBSCRIPTION:STOP'; ref: ActorRef; expectedRevision: number }
   | { type: 'SOURCE_SUBSCRIPTION:STATE'; key: string; field: 'isRead' | 'isHidden'; value: boolean; expectedRevision: number };
-export type SourceSubscriptionResponse = { success: true; runtime?: SourceSchedulingState; subscription?: SourceSubscription; subscriptions?: SourceSubscription[]; works?: SourceDiscoveredWork[]; next?: string; notice?: string } | { success: false; error: string };
+export type SourceSubscriptionResponse = { success: true; runtime?: SourceSchedulingState; subscription?: SourceSubscription; subscriptions?: SourceSubscription[]; works?: SourceDiscoveredWork[]; groups?: SourceDiscoveryGroup[]; next?: string; notice?: string } | { success: false; error: string };
 export function actorKey(ref: ActorRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
 export function sourceSubscriptionObject(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('订阅数据无效');
@@ -50,12 +54,13 @@ export function parseSourceSubscriptionRequest(value: unknown): SourceSubscripti
   const row = value as Record<string, unknown>;
   const fields: Record<string, string[]> = {
     'SOURCE_SUBSCRIPTION:RUNTIME': [], 'SOURCE_SUBSCRIPTION:SCHEDULE': ['ref', 'expectedRevision', 'intervalMinutes'],
+    'SOURCE_SUBSCRIPTION:GROUPS': ['filter'], 'SOURCE_SUBSCRIPTION:GROUP_STATE': ['key', 'field', 'value', 'expectedMembers'],
     'SOURCE_SUBSCRIPTION:GET': ['ref'], 'SOURCE_SUBSCRIPTION:SET': ['ref', 'name', 'url', 'enabled', 'removed', 'expectedRevision'],
     'SOURCE_SUBSCRIPTION:LIST': [], 'SOURCE_SUBSCRIPTION:WORKS': ['filter'], 'SOURCE_SUBSCRIPTION:SCAN': ['ref', 'expectedRevision', 'restart'],
     'SOURCE_SUBSCRIPTION:STOP': ['ref', 'expectedRevision'], 'SOURCE_SUBSCRIPTION:STATE': ['key', 'field', 'value', 'expectedRevision'],
   };
   if (!row || typeof row.type !== 'string' || !Object.hasOwn(fields, row.type)) throw new Error('订阅操作无效');
-  sourceSubscriptionObject(row, ['type', ...fields[row.type]], ['SOURCE_SUBSCRIPTION:LIST', 'SOURCE_SUBSCRIPTION:WORKS'].includes(row.type) ? ['after'] : []);
+  sourceSubscriptionObject(row, ['type', ...fields[row.type]], ['SOURCE_SUBSCRIPTION:LIST', 'SOURCE_SUBSCRIPTION:WORKS', 'SOURCE_SUBSCRIPTION:GROUPS'].includes(row.type) ? ['after'] : []);
   if ('ref' in row) validateActorRef(row.ref);
   if ('expectedRevision' in row) subscriptionInteger(row.expectedRevision);
   if (row.type === 'SOURCE_SUBSCRIPTION:SET') {
@@ -64,10 +69,11 @@ export function parseSourceSubscriptionRequest(value: unknown): SourceSubscripti
   if ('intervalMinutes' in row && !SOURCE_CHECK_INTERVALS.includes(row.intervalMinutes as SourceCheckInterval)) throw new SourceSubscriptionError('检查周期无效');
   if ('after' in row) subscriptionText(row.after, 2048);
   if ('restart' in row && typeof row.restart !== 'boolean') throw new Error('检查参数无效');
-  if ('filter' in row && !['all', 'unread', 'hidden'].includes(String(row.filter))) throw new Error('发现筛选无效');
-  if (row.type === 'SOURCE_SUBSCRIPTION:STATE') {
-    subscriptionText(row.key, 2048); if (!['isRead', 'isHidden'].includes(String(row.field)) || typeof row.value !== 'boolean') throw new Error('发现状态无效');
+  if ('filter' in row && (typeof row.filter !== 'string' || !['all', 'unread', 'hidden'].includes(row.filter))) throw new Error('发现筛选无效');
+  if (row.type === 'SOURCE_SUBSCRIPTION:STATE' || row.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE') {
+    subscriptionText(row.key, 2048); if (typeof row.field !== 'string' || !['isRead', 'isHidden'].includes(row.field) || typeof row.value !== 'boolean') throw new Error('发现状态无效');
   }
+  if (row.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE') { validateDiscoveryKey(row.key); validateDiscoveryMembers(row.expectedMembers); }
   return structuredClone(row) as unknown as SourceSubscriptionRequest;
 }
 export function validateSubscription(value: unknown): asserts value is SourceSubscription {
@@ -86,10 +92,17 @@ export function validateSubscription(value: unknown): asserts value is SourceSub
   }
 }
 export function validateDiscoveredWork(value: unknown): asserts value is SourceDiscoveredWork {
-  const row = sourceSubscriptionObject(value, ['key', 'schemaVersion', 'movie', 'sources', 'discoveredAt', 'updatedAt', 'isRead', 'isHidden', 'stateRevision']);
+  const row = sourceSubscriptionObject(value, ['key', 'schemaVersion', 'movie', 'sources', 'discoveredAt', 'updatedAt', 'isRead', 'isHidden', 'stateRevision'], ['stateChoices']);
   const movie = parseSourceMovieCapture({ type: 'SOURCE_MOVIE:CAPTURE', movies: [row.movie] }).movies[0];
   if (row.schemaVersion !== 1 || row.key !== siteMovieKey(movie.ref) || typeof row.isRead !== 'boolean' || typeof row.isHidden !== 'boolean' || !Array.isArray(row.sources) || !row.sources.length || row.sources.length > 1000) throw new Error('发现记录无效');
   for (const key of ['discoveredAt', 'updatedAt', 'stateRevision']) subscriptionInteger(row[key]);
+  if ('stateChoices' in row) {
+    const choices = sourceSubscriptionObject(row.stateChoices, [], ['isRead', 'isHidden']);
+    if (!Object.keys(choices).length || Number(row.stateRevision) < 1) throw new Error('发现选择无效');
+    for (const field of ['isRead', 'isHidden'] as const) {
+      if (field in choices && typeof choices[field] !== 'boolean' || row[field] !== (choices[field] === true)) throw new Error('发现选择与状态不一致');
+    }
+  }
   const keys = new Set<string>();
   for (const raw of row.sources) {
 const edge = sourceSubscriptionObject(raw, ['subscriptionKey', 'ref', 'name', 'discoveredAt']); validateActorRef(edge.ref); subscriptionText(edge.name, 512); subscriptionInteger(edge.discoveredAt);

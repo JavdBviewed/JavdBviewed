@@ -76,3 +76,35 @@ describe('source subscription Dashboard feedback', () => {
   });
 
 });
+
+describe('grouped source discoveries', () => {
+  const firstKey = JSON.stringify(['site', 1, 'javbus', 'movie', 'SYN-001']);
+  const secondKey = JSON.stringify(['site', 1, 'missav', 'movie', 'SYN-001']);
+  const members = [{ key: firstKey, bindingRevision: 1, stateRevision: 2 }, { key: secondKey, bindingRevision: 1, stateRevision: 1 }];
+  const group = {
+    key: firstKey, basis: 'explicit-legacy', members, isRead: false, isHidden: false, conflicts: { isRead: true, isHidden: true },
+    works: ['javbus', 'missav'].map((siteId, i) => ({ key: members[i].key, movie: { ref: { siteId, kind: 'movie', externalId: 'SYN-001' }, sourceUrl: `https://${siteId}.test/SYN-001`, fields: { title: { value: 'Synthetic shared discovery' }, code: { value: 'SYN-001' } } }, sources: [{ name: `Actor ${i}` }] })),
+  };
+  it('shows every source, exposes both conflict choices and sends the complete membership in one action', async () => {
+    send.mockImplementation(async (request: any) => request.type === 'SOURCE_SUBSCRIPTION:RUNTIME' ? { success: true, runtime: { version: 1, revision: 0, entries: [] } } : request.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE' ? { success: true } : { success: true, groups: [group] });
+    act(() => root.render(<SourceSubscriptions mode="discoveries" refreshKey={0} />));await flush();
+    expect(send.mock.calls.some(([r]) => r.type === 'SOURCE_SUBSCRIPTION:GROUPS')).toBe(true);
+    expect(host.querySelectorAll('article')).toHaveLength(1);
+    expect(host.textContent).toContain('已读状态不一致');expect(host.textContent).toContain('隐藏状态不一致');
+    expect(host.textContent).toContain('Actor 0');expect(host.textContent).toContain('Actor 1');
+    expect(host.querySelectorAll('article a')).toHaveLength(2);
+    await click('整组标为未读');
+    expect(send.mock.calls.find(([r]) => r.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE')?.[0]).toEqual({ type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key: firstKey, field: 'isRead', value: false, expectedMembers: members });
+    expect(send.mock.calls.some(([r]) => r.type === 'SOURCE_SUBSCRIPTION:STATE')).toBe(false);
+  });
+  it('retains the group and explanation when a stale operation and follow-up read both fail', async () => {
+    let failed = false;
+    send.mockImplementation(async (request: any) => {
+      if (request.type === 'SOURCE_SUBSCRIPTION:RUNTIME') return { success: true, runtime: { version: 1, revision: 0, entries: [] } };
+      if (request.type === 'SOURCE_SUBSCRIPTION:GROUP_STATE') { failed = true;return { success: false, error: '作品来源或状态已变化，请刷新后重新选择' }; }
+      return failed ? { success: false, error: 'read' } : { success: true, groups: [group] };
+    });
+    act(() => root.render(<SourceSubscriptions mode="discoveries" refreshKey={0} />));await flush();await click('整组标为已读');
+    expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.textContent).toContain('作品来源或状态已变化');
+  });
+});
