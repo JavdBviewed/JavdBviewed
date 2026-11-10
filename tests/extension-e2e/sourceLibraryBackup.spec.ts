@@ -93,6 +93,6 @@ test('a late write failure rolls back all three stores and malformed input never
     expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(broken) })).success).toBe(false);
     expect(contents(await exported(page))).toEqual(saved);
     const versions = await worker.evaluate(async () => (await indexedDB.databases()).filter(db => ['javdb_v1', 'javdb_multisite_v1'].includes(db.name!)).map(db => [db.name, db.version]));
-    expect(versions).toContainEqual(['javdb_v1', 14]); expect(versions).toContainEqual(['javdb_multisite_v1', 2]);
+    expect(versions).toContainEqual(['javdb_v1', 14]); expect(versions).toContainEqual(['javdb_multisite_v1', 3]);
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 });

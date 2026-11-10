@@ -1,3 +1,4 @@
+import { createActorSubscriptionController, captureSourceActorPage } from '../../features/sourceSubscriptions';
 /**
  * @file siteContent.ts
  * @description 新站点页面会话的装配、变化与释放
@@ -22,6 +23,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let pending = Promise.resolve();
     const movieStatus = createMovieStatusController();
     const movieCards = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
+    const actorSubscriptions = createActorSubscriptionController();
     const sourceMovies = createSourceMovieCaptureController();
     const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
     const collectionFavorites = createCollectionFavoriteController(refreshStatuses);
@@ -47,7 +49,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 // pushState不会发popstate；旧观察先到时立即切代，不能挂旧URL的新资料。
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
-                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); collectionFavorites.update(page); }
+                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); collectionFavorites.update(page); actorSubscriptions.update(page); }
                 sourceMovies.update(page);
                 nativeMagnets.update(page);
             },
@@ -64,7 +66,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         const url = window.location.href;
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
-        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); collectionFavorites.update(target.page); }
+        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); collectionFavorites.update(target.page); actorSubscriptions.update(target.page); }
         sourceMovies.update(target.page);
         nativeMagnets.update(target.page);
         navigationObserver.disconnect();
@@ -74,7 +76,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     }
 
     function refreshStatuses(): void {
-        if (options.stateControls !== false) { movieStatus.refresh(); movieCards.refresh(); }
+        if (options.stateControls !== false) { movieStatus.refresh(); movieCards.refresh(); void actorSubscriptions.refresh(); }
     }
     function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string): void {
         if (disposed || areaName !== 'local') return;
@@ -82,8 +84,14 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             .some(key => Object.hasOwn(changes, key))) refreshStatuses();
     }
 
-    function onMessage(message: { type?: string; settings?: Partial<ExtensionSettings> }): void {
+    function onMessage(message: { type?: string; expectedUrl?: string; settings?: Partial<ExtensionSettings> }, sender?: chrome.runtime.MessageSender, sendResponse?: (response: unknown) => void): void {
         if (disposed) return;
+        if (message?.type === 'SOURCE_SUBSCRIPTION:PAGE') {
+            if (sender?.id !== chrome.runtime.id || sender.tab || message.expectedUrl !== window.location.href) { sendResponse?.({ success: false }); return; }
+            try { readCurrentPage(); sendResponse?.({ success: true, page: captureSourceActorPage(target.page) }); }
+            catch { sendResponse?.({ success: false }); }
+            return;
+        }
         if (message?.type === 'SITE_MOVIE:CHANGED') { refreshStatuses(); return; }
         if (message?.type !== 'settings-updated') return;
         pending = pending.then(async () => {
@@ -119,6 +127,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         sourceMovies.dispose();
         nativeMagnets.dispose();
         collectionFavorites.dispose();
+        actorSubscriptions.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onStorageChanged);

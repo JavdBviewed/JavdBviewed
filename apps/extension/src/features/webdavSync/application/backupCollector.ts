@@ -202,7 +202,7 @@ export function computeBackupStats(snapshot: any): any {
       logs: { count: countOf(snapshot.idb?.logs) },
       magnetPushLogs: { count: countOf(snapshot.idb?.magnetPushLogs) },
     },
-    sourceLibrary: snapshot.sourceLibrary ? { states: snapshot.sourceLibrary.movieStates.length, sources: snapshot.sourceLibrary.sourceHeads.length, observations: snapshot.sourceLibrary.sourceObservations.length } : undefined,
+    sourceLibrary: snapshot.sourceLibrary ? { states: snapshot.sourceLibrary.movieStates.length, sources: snapshot.sourceLibrary.sourceHeads.length, observations: snapshot.sourceLibrary.sourceObservations.length, subscriptions: snapshot.sourceLibrary.sourceSubscriptions?.length ?? 0, works: snapshot.sourceLibrary.sourceWorks?.length ?? 0 } : undefined,
     storageViewedMapCount: snapshot.data ? Object.keys(snapshot.data || {}).length : 0,
   } as any;
 }

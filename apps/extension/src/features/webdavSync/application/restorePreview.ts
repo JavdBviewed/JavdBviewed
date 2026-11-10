@@ -55,7 +55,7 @@ export function buildBackupPreview(importData: any): any {
     version: importData?.version || '1.0',
     timestamp: importData?.timestamp || null,
     counts: {
-      sourceLibrary: sourceLibrary?.sourceHeads.length ?? 0,
+      sourceLibrary: sourceLibrary ? sourceLibrary.sourceHeads.length + sourceLibrary.movieStates.length + (sourceLibrary.sourceSubscriptions?.length ?? 0) + (sourceLibrary.sourceWorks?.length ?? 0) : 0,
       viewed: (stats?.idb?.viewedRecords?.count) ?? (Array.isArray(importData?.idb?.viewedRecords) ? importData.idb.viewedRecords.length : Object.keys(importData?.data || importData?.viewed || {}).length),
       actors: (stats?.idb?.actors?.count) ?? (Array.isArray(importData?.idb?.actors) ? importData.idb.actors.length : Object.keys(importData?.actorRecords || {}).length),
       newWorks: (stats?.idb?.newWorks?.count) ?? (Array.isArray(importData?.idb?.newWorks) ? importData.idb.newWorks.length : Object.keys(importData?.newWorks?.records || {}).length),

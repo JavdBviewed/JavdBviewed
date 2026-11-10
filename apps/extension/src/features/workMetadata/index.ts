@@ -6,3 +6,5 @@ export { createMovieCardStatusController } from './content/movieStatusCards';
 export { createSourceMovieCaptureController } from './content/sourceMovieCapture';
 
 export { createCollectionFavoriteController } from './content/collectionFavoritePanel';
+
+export { sourceMovieFromSnapshot } from './sourceMovieInput';

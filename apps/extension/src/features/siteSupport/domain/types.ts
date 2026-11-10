@@ -69,6 +69,7 @@ export interface NativeMagnetBinding {
   read(): MagnetResult[];
 }
 export interface PageBindings {
+  actor?: { name: string; host: Element };
   nativeMagnets?: NativeMagnetBinding;
   /** 当前页可过滤的卡片集合及搜索页豁免；DOM布局不进入持久快照。 */
   list?: { root: Element; filterExempt: boolean };

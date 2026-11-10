@@ -502,7 +502,7 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
         if (!sourceLibrary) { mark('sourceLibrary', { mode: 'merge', reason: 'missing' }); return; }
         try {
           const result = await importSourceLibraryBackup(sourceLibrary);
-          mark('sourceLibrary', { mode: 'merge', ...result, written: result.addedStates + result.addedSources + result.addedObservations });
+          mark('sourceLibrary', { mode: 'merge', ...result, written: result.addedStates + result.addedSources + result.addedObservations + (result.addedSubscriptions ?? 0) + (result.addedWorks ?? 0) });
           if (result.addedStates) {
             void chrome.tabs.query({}).then(tabs => {
               for (const tab of tabs) if (typeof tab.id === 'number') void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
@@ -597,7 +597,7 @@ function getSelectedRestoreCategories(opts: { categories: Record<RestoreCategory
 
 function getRestoreCategoryLabel(category: RestoreCategoryKey): string {
   const labels: Record<RestoreCategoryKey, string> = {
-    sourceLibrary: '来源资料与新站收藏',
+    sourceLibrary: '来源资料、收藏与订阅发现',
     settings: '扩展设置',
     userProfile: '账号信息',
     viewed: '观看记录',

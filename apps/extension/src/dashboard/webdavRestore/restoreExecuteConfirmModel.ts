@@ -32,7 +32,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   actors: '演员库',
   newWorks: '新作品',
   lists: '清单 / 系列 / 番号',
-  sourceLibrary: '来源资料与新站收藏',
+  sourceLibrary: '来源资料、收藏与订阅发现',
   logs: '日志记录',
   magnetPushLogs: '磁力推送日志',
   importStats: '导入统计',
@@ -119,7 +119,7 @@ export function buildRestoreExecuteConfirmHtml(input: {
             <div style="line-height: 1.8;">
                 <div class="alert-error">
                     <p>⚠️ 确认恢复策略</p>
-                    <p>覆盖类别会先清空本地同类数据；合并类别会保留本地独有数据并按记录标识去重。来源资料只补充缺失内容，保留当前收藏、状态和关联。</p>
+                    <p>覆盖类别会先清空本地同类数据；合并类别会保留本地独有数据并按记录标识去重。来源资料只补充缺失内容，保留当前收藏、状态、关联和订阅发现。导入不会自动开始检查。</p>
                 </div>
                 
                 <div style="background: var(--surface-secondary); padding: 16px; border-radius: 8px; margin-bottom: 16px;">

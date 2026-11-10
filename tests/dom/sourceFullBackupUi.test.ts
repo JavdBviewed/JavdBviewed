@@ -18,7 +18,7 @@ it('selects source data for all/data imports but excludes settings-only and neve
   expect(buildImportRestoreRequest({}, 'settings', 'merge').categories.sourceLibrary).toBe(false);
 });
 it('shows exact source counts and makes old missing backups unavailable', () => {
-  expect(buildRestoreOptionViewModels({ sourceLibrary: sourceBackupFixture() }).find(v => v.dataKey === 'sourceLibrary')).toMatchObject({ checked: true, disabled: false, statsText: '状态 1 · 来源 1 · 历史 2' });
+  expect(buildRestoreOptionViewModels({ sourceLibrary: sourceBackupFixture() }).find(v => v.dataKey === 'sourceLibrary')).toMatchObject({ checked: true, disabled: false, statsText: '状态 1 · 来源 1 · 历史 2 · 订阅 0 · 发现 0' });
   expect(buildRestoreOptionViewModels({}).find(v => v.dataKey === 'sourceLibrary')).toMatchObject({ checked: false, disabled: true });
 });
 it('honors the source checkbox and explains additive restore at confirmation', () => {
@@ -28,7 +28,7 @@ it('honors the source checkbox and explains additive restore at confirmation', (
   const categories = buildRestoreCategorySelection(selected); const categoryModes = buildRestoreCategoryModes({ ...selected, explicitModes: { sourceLibrary: 'replace' } });
   expect(categoryModes.sourceLibrary).toBe('merge');
   const html = buildRestoreExecuteConfirmHtml({ categories, categoryModes, autoBackupBeforeRestore: false });
-  expect(html).toContain('保留当前'); expect(html).toContain('来源资料与新站收藏：<strong>补充缺失</strong>');
+  expect(html).toContain('保留当前'); expect(html).toContain('来源资料、收藏与订阅发现：<strong>补充缺失</strong>');
 });
 it('does not open a local import confirmation for a duplicated source state field', () => {
   confirmation.mockClear();

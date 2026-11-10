@@ -4,8 +4,16 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
+import { changeSubscription, mergeDiscovery } from '../../apps/extension/src/features/sourceSubscriptions/state';
 import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+function fullSourceFixture() {
+  const source = sourceBackupFixture();
+  const ref = { siteId: source.sourceHeads[0].ref.siteId, kind: 'actor' as const, externalId: 'synthetic-actor' };
+  const sub = changeSubscription(undefined, { ref, name: 'Synthetic actor', url: new URL('/star/synthetic-actor', source.sourceHeads[0].sourceUrl).href, enabled: false, removed: true, expectedRevision: 0 }, 1);
+  const work = mergeDiscovery(undefined, sub, source.sourceObservations[0].input, 2);work.isRead = true;work.isHidden = true;
+  return { ...source, version: 2 as const, sourceSubscriptions: [sub], sourceWorks: [work] };
+}
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
 async function open(context: BrowserContext, allowedUrl = '') {
@@ -38,7 +46,7 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
   let context = await launchExtensionContext(options(profileA), { headless: true });
   try {
     await context.route(/^https?:\/\//, route => route.abort()); let page = await open(context);
-    const fixture = sourceBackupFixture();fixture.movieStates[0].listIds = ['local-independent'];
+    const fixture = fullSourceFixture();fixture.movieStates[0].listIds = ['local-independent'];
     for (const id of ['local-independent', 'local-legacy']) expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id, name: id, type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
     const old = { id: 'synthetic-old-id', title: 'Synthetic legacy', status: 'viewed', isFavorite: true, notes: 'Synthetic note', listIds: ['local-legacy'], createdAt: 1, updatedAt: 2 };
     expect((await send(page, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
@@ -50,6 +58,7 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
     if (!json) throw new Error('backup.json missing');
     const text = await json.async('string'); const backup = JSON.parse(text);
     expect(backup.sourceLibrary.movieStates).toEqual(fixture.movieStates); expect(backup.sourceLibrary.sourceObservations).toHaveLength(2);
+    expect(backup.sourceLibrary.sourceSubscriptions).toEqual(fixture.sourceSubscriptions);expect(backup.sourceLibrary.sourceWorks).toEqual(fixture.sourceWorks);
     expect(backup.idb.viewedRecords).toContainEqual(expect.objectContaining(old));
     await context.close(); context = await launchExtensionContext(options(profileB), { headless: true });
     await context.route(/^https?:\/\//, route => route.abort()); page = await open(context);
@@ -98,7 +107,7 @@ test('uploads and downloads a real ZIP through isolated WebDAV and protects both
     await context.route(/^https?:\/\//, route => route.request().url().startsWith(baseUrl) ? route.continue() : route.abort());
     let page = await open(context, baseUrl); let worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await configureDav(worker, baseUrl);
-    const fixture = sourceBackupFixture(); expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
+    const fixture = fullSourceFixture(); expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
     const before = await sourceContents(page);
     expect(await send(page, { type: 'webdav-upload' })).toMatchObject({ success: true });
     const file = [...files.keys()].find(key => key.endsWith('.zip')); expect(file).toBeTruthy();
@@ -106,12 +115,13 @@ test('uploads and downloads a real ZIP through isolated WebDAV and protects both
     const uploaded = files.get(file); expect(uploaded).toBeDefined(); if (!uploaded) throw new Error('uploaded bytes missing');
     const zip = await JSZip.loadAsync(uploaded); const entry = zip.file('backup.json'); if (!entry) throw new Error('backup.json missing');
     const backup = JSON.parse(await entry.async('string'));
-    expect(backup.sourceLibrary.sourceObservations).toHaveLength(2); expect(backup).not.toHaveProperty('settings');
+    expect(backup.sourceLibrary.sourceObservations).toHaveLength(2);
+    expect(backup.sourceLibrary.sourceSubscriptions).toEqual(fixture.sourceSubscriptions);expect(backup.sourceLibrary.sourceWorks).toEqual(fixture.sourceWorks); expect(backup).not.toHaveProperty('settings');
     await context.close(); context = await launchExtensionContext(options(profileB), { headless: true });
     await context.route(/^https?:\/\//, route => route.request().url().startsWith(baseUrl) ? route.continue() : route.abort());
     page = await open(context, baseUrl); worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker'); await configureDav(worker, baseUrl);
     const preview = await send(page, { type: 'WEB_DAV:RESTORE_PREVIEW', filename: file });
-    expect(preview).toMatchObject({ success: true, preview: { counts: { sourceLibrary: 1 } } });
+    expect(preview).toMatchObject({ success: true, preview: { counts: { sourceLibrary: 4 } } });
     // 从实际文件选择、类别勾选和确认入口恢复，不能只证明后台消息可调用。
     await page.locator('#syncDown').click();
     await page.locator('.webdav-file-item').filter({ hasText: file.split('/').pop()! }).click();
@@ -126,13 +136,13 @@ test('uploads and downloads a real ZIP through isolated WebDAV and protects both
     await page.locator('#webdavRestoreSourceLibrary').uncheck();
     await page.locator('#webdavRestoreSourceLibrary').check();
     await page.locator('#webdavRestoreConfirm').click();
-    await expect(page.locator('.confirm-modal')).toContainText('来源资料与新站收藏');
+    await expect(page.locator('.confirm-modal')).toContainText('来源资料、收藏与订阅发现');
     await expect(page.locator('.confirm-modal')).toContainText('补充缺失');
     await page.locator('.confirm-modal').evaluate(async element => { await Promise.all(element.getAnimations({ subtree: true }).filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))); });
     await page.screenshot({ path: info.outputPath('webdav-confirm.png'), fullPage: true });
     await page.locator('#confirmOk').click();
     await expect(page.locator('#restoreResultsContainer')).toContainText('恢复完成');
-    await expect(page.locator('#restoreResultsContainer')).toContainText('来源资料与新站收藏');
+    await expect(page.locator('#restoreResultsContainer')).toContainText('来源资料、收藏与订阅发现');
     expect(await sourceContents(page)).toEqual(before);
     // 原始坏字段必须在旧数据写入前失败，不能等JSON.parse覆盖后再判断。
     const old = { id: 'preserved-old', title: 'Keep current', status: 'viewed', createdAt: 1, updatedAt: 2 };

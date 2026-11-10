@@ -31,6 +31,7 @@ import { getSettings, getValue, saveSettings } from '../../utils/storage';
 import { initializeBackgroundAlarmWiring } from './alarmRouter';
 import { registerDbMessageRouter } from './dbMessageRouter';
 import { registerSiteMovieMessageRouter } from './siteMovieMessageRouter';
+import { registerSourceSubscriptionMessageRouter } from './sourceSubscriptionMessageRouter';
 import { registerSourceMovieMessageRouter } from './sourceMovieMessageRouter';
 import {
   registerDynamicContentScripts,
@@ -121,7 +122,7 @@ if (shouldRunBootstrapStep('emby-content-scripts')) registerEmbyDynamicContentSc
 if (shouldRunBootstrapStep('route-auto-update')) initializeRouteAutoUpdate();
 
 if (shouldRunBootstrapStep('webdav-router')) registerWebDAVRouter();
-if (shouldRunBootstrapStep('db-router')) { registerDbMessageRouter(); registerSiteMovieMessageRouter(); registerSourceMovieMessageRouter(); }
+if (shouldRunBootstrapStep('db-router')) { registerDbMessageRouter(); registerSiteMovieMessageRouter(); registerSourceMovieMessageRouter(); registerSourceSubscriptionMessageRouter(); }
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 

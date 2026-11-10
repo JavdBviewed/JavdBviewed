@@ -293,7 +293,7 @@ export function showImportModal(jsonData: string): void {
     : Object.keys(importData?.actorRecords || {}).length;
 
   const sourceLibrary = readSourceLibrarySection(importData);
-  const sourceText = sourceLibrary ? `\n• 来源资料：${sourceLibrary.sourceHeads.length} 条，影片状态 ${sourceLibrary.movieStates.length} 条\n来源资料只补充缺失内容，保留当前收藏、状态与关联。` : '\n• 此备份不含来源资料，已有来源资料将保留。';
+  const sourceText = sourceLibrary ? `\n• 来源资料：${sourceLibrary.sourceHeads.length} 条，影片状态 ${sourceLibrary.movieStates.length} 条，订阅 ${sourceLibrary.sourceSubscriptions?.length ?? 0} 条，发现 ${sourceLibrary.sourceWorks?.length ?? 0} 条\n来源资料只补充缺失内容，保留当前收藏、状态、关联和订阅发现。` : '\n• 此备份不含来源资料，已有来源资料将保留。';
   const message = `即将导入本地备份文件，已有类别按覆盖策略导入；来源资料只补充缺失内容。\n\n备份信息：\n• 扩展版本：${extVersion}\n• 备份时间：${timestamp}\n• 观看记录：${viewedCount} 条\n• 演员库：${actorCount} 条${sourceText}\n\n确认导入？`;
 
   showConfirm({ title: '导入本地备份', message, confirmText: '确认导入', cancelText: '取消' }).then((confirmed) => {

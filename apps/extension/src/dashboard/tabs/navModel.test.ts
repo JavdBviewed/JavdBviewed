@@ -13,6 +13,9 @@ import {
 } from './navModel';
 
 describe('Dashboard 9C navigation model', () => {
+  it.each(['subscriptions', 'discoveries'])('preserves the source %s route', view => {
+    const hash = '#tab-sources/' + view;expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
+  });
   it('preserves exact local-list deep links and rejects malformed list identities', () => {
     const hash = '#tab-sources/lists/' + encodeURIComponent('local/作品');
     expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);

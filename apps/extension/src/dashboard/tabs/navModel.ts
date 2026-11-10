@@ -186,6 +186,7 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
 
   if (tabId === 'tab-sources') {
     const state = findStateByTabId(tabId) ?? getDefaultNavState();const route = parseSourceListHash('#' + normalized);
+    if (pathSegments.length === 1 && ['subscriptions', 'discoveries'].includes(pathSegments[0])) return { ...state, subPath: pathSegments[0] };
     return route ? { ...state, subPath: sourceListHash(route.listId).slice('#tab-sources/'.length) } : state;
   }
 

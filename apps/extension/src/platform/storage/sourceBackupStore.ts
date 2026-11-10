@@ -1,21 +1,22 @@
-/** @file sourceBackupStore.ts @description 来源资料三表快照与保留当前数据的原子导入 @module platform/storage */
+/** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
 import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
-const stores = ['movieStates', 'sourceHeads', 'sourceObservations'] as const;
+const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks'] as const;
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
   try {
-    const [movieStates, sourceHeads, sourceObservations] = await Promise.all([
+    const [movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks] = await Promise.all([
       tx.objectStore('movieStates').getAll(), tx.objectStore('sourceHeads').getAll(), tx.objectStore('sourceObservations').getAll(),
+      tx.objectStore('sourceSubscriptions').getAll(), tx.objectStore('sourceWorks').getAll(),
     ]);
     await tx.done;
-    return { format: 'javdb-source-library', version: 1, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations };
+    return { format: 'javdb-source-library', version: 2, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks };
   } catch (error) { await tx.done.catch(() => {}); throw error; }
 }
 /** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */
 export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
-  const summary: SourceBackupImportSummary = { addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 };
+  const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 };
   try {
     for (const row of backup.movieStates) {
       if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
@@ -28,6 +29,14 @@ export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Pr
     }
     for (const row of backup.sourceObservations) if (added.has(row.headKey)) {
       await tx.objectStore('sourceObservations').add(row); summary.addedObservations++;
+    }
+    for (const row of backup.sourceSubscriptions ?? []) {
+      if (await tx.objectStore('sourceSubscriptions').getKey(row.key) !== undefined) summary.keptSubscriptions++;
+      else { await tx.objectStore('sourceSubscriptions').add(row);summary.addedSubscriptions++; }
+    }
+    for (const row of backup.sourceWorks ?? []) {
+      if (await tx.objectStore('sourceWorks').getKey(row.key) !== undefined) summary.keptWorks++;
+      else { await tx.objectStore('sourceWorks').add(row);summary.addedWorks++; }
     }
     await tx.done; return summary;
   } catch (error) {

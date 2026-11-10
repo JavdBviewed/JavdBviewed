@@ -24,7 +24,7 @@ describe('source library backup', () => {
     ['duplicate list membership', (v: any) => { v.movieStates[0].listIds = ['L', 'L']; }],
     ['invalid list membership', (v: any) => { v.movieStates[0].listIds = ['']; }],
     ['wrong format', (v: any) => { v.format = 'other'; }],
-    ['unknown version', (v: any) => { v.version = 2; }],
+    ['unknown version', (v: any) => { v.version = 3; }],
     ['extra credentials', (v: any) => { v.cookies = ['private']; }],
     ['duplicate state', (v: any) => { v.movieStates.push(v.movieStates[0]); }],
     ['wrong state key', (v: any) => { v.movieStates[0].key = 'wrong'; }],

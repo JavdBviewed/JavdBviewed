@@ -1,3 +1,4 @@
+import { validateSubscription, validateDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 /** @file sourceLibraryBackup.ts @description 来源资料备份完整验证和历史重放 @module features/workMetadata */
 import { validateSiteMovieListIds, parseSiteMovieRequest, siteMovieKey } from '../../shared/protocols/siteMovie';
 import { parseSourceMovieCapture, sourceMovieKey, type SourceMovieHead, type SourceMovieInput, type SourceMovieObservation } from '../../shared/protocols/sourceMovie';
@@ -22,10 +23,12 @@ function canonical(value: unknown): string {
 function input(value: unknown): SourceMovieInput { return parseSourceMovieCapture({ type: 'SOURCE_MOVIE:CAPTURE', movies: [value] }).movies[0]; }
 export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup {
   try {
-    const backup = object(value, ['format', 'version', 'exportedAt', 'movieStates', 'sourceHeads', 'sourceObservations']);
-    if (backup.format !== 'javdb-source-library' || backup.version !== 1) invalid();
+    const version = value && typeof value === 'object' && 'version' in value ? value.version : undefined;
+    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...(version === 2 ? ['sourceSubscriptions', 'sourceWorks'] : [])];
+    const backup = object(value, ['format', 'version', 'exportedAt', ...sections]);
+    if (backup.format !== 'javdb-source-library' || ![1, 2].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
     integer(backup.exportedAt);
-    for (const name of ['movieStates', 'sourceHeads', 'sourceObservations']) if (!Array.isArray(backup[name])) invalid();
+    for (const name of sections) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
     for (const raw of backup.movieStates as unknown[]) {
       const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt', 'listIds']);
@@ -71,6 +74,14 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
         current = next;
       }
       if (canonical(current) !== canonical(head)) invalid();
+    }
+    if (version === 2) {
+      const subscriptions = new Set<string>();const works = new Set<string>();
+      for (const row of backup.sourceSubscriptions as unknown[]) { validateSubscription(row);unique(subscriptions, row.key); }
+      for (const row of backup.sourceWorks as unknown[]) {
+        validateDiscoveredWork(row);unique(works, row.key);
+        if (row.sources.some(edge => !subscriptions.has(edge.subscriptionKey))) invalid();
+      }
     }
     return structuredClone(value) as SourceLibraryBackup;
   } catch { return invalid(); }

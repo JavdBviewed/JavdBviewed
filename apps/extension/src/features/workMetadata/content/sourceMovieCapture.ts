@@ -1,25 +1,11 @@
+import { sourceMovieFromSnapshot } from '../sourceMovieInput';
 /** @file sourceMovieCapture.ts @description 将有效页面资料保存到本机，并展示详情保存结果 @module features/workMetadata/content */
 import type { MovieSnapshot, SitePage } from '../../siteSupport';
 import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
 import { SOURCE_MOVIE_BATCH_SIZE, SOURCE_FIELD_NAMES, sourceMovieKey, sourcePublicUrl, type SourceMovieHead, type SourceMovieInput, type SourceMovieResponse } from '../../../shared/protocols/sourceMovie';
 import styles from './sourceMovieCapture.css?inline';
 const labels = { code: '番号', title: '标题', coverUrl: '封面来源', releaseDate: '发行日期', durationMinutes: '时长', actors: '演员', directors: '导演', makers: '厂商', publishers: '发行商', series: '系列', genres: '分类' };
-function fromMovie(movie: MovieSnapshot, page: Exclude<SitePage['snapshot'], { kind: 'unsupported' }>): SourceMovieInput | undefined {
-  if (movie.ref.kind !== 'movie') return undefined;
-  return { ref: { ...movie.ref, kind: 'movie' }, sourceUrl: movie.url, localeHint: page.context.locale, fields: {
-    ...(movie.code ? { code: { value: movie.code.normalized, coverage: page.kind === 'detail' ? 'complete' : 'partial' } as const } : {}),
-    ...(movie.title ? { title: movie.title } : {}),
-    ...(movie.releaseDate ? { releaseDate: movie.releaseDate } : {}),
-    ...(movie.durationMinutes ? { durationMinutes: movie.durationMinutes } : {}),
-    ...(movie.actors ? { actors: movie.actors } : {}),
-    ...(movie.directors ? { directors: movie.directors } : {}),
-    ...(movie.makers ? { makers: movie.makers } : {}),
-    ...(movie.publishers ? { publishers: movie.publishers } : {}),
-    ...(movie.series ? { series: movie.series } : {}),
-    ...(movie.genres ? { genres: movie.genres } : {}),
-    ...(movie.coverUrl && sourcePublicUrl(movie.coverUrl.value) ? { coverUrl: movie.coverUrl } : {}),
-  } };
-}
+
 function signature(input: SourceMovieInput): string { return JSON.stringify([input.sourceUrl, input.localeHint, ...SOURCE_FIELD_NAMES.map(name => [name, input.fields[name]])]); }
 export function createSourceMovieCaptureController() {
   let generation = 0;
@@ -52,7 +38,7 @@ export function createSourceMovieCaptureController() {
   }
   function mount(next: SitePage): void {
     if (next.snapshot.kind !== 'detail') { panel?.host.remove(); panel = undefined; return; }
-    const input = fromMovie(next.snapshot.movies[0], next.snapshot); const binding = next.bindings.movies[0]; const anchor = binding?.badgeHost ?? binding?.root;
+    const input = sourceMovieFromSnapshot(next.snapshot.movies[0], next.snapshot); const binding = next.bindings.movies[0]; const anchor = binding?.badgeHost ?? binding?.root;
     if (!input || !anchor?.isConnected) { panel?.host.remove(); panel = undefined; return; }
     const key = sourceMovieKey(input);
     if (panel?.key === key && panel.anchor === anchor && panel.host.isConnected) return;
@@ -98,7 +84,7 @@ export function createSourceMovieCaptureController() {
     page=next; mount(next);
     const inputs=new Map<string,SourceMovieInput>();const conflicting=new Set<string>();
     for(const movie of next.snapshot.movies) {
-      const input=fromMovie(movie,next.snapshot);if(!input) continue;
+      const input=sourceMovieFromSnapshot(movie,next.snapshot);if(!input) continue;
       const key=sourceMovieKey(input);const previous=inputs.get(key);
       if(previous && signature(previous)!==signature(input)) conflicting.add(key);
       else inputs.set(key,input);

@@ -77,7 +77,7 @@ const CATEGORY_NAMES: Record<string, string> = {
   actors: '演员库',
   newWorks: '新作品',
   lists: '清单 / 系列 / 番号',
-  sourceLibrary: '来源资料与新站收藏',
+  sourceLibrary: '来源资料、收藏与订阅发现',
   logs: '日志记录',
   magnetPushLogs: '磁力推送日志',
   importStats: '导入统计',
@@ -265,7 +265,7 @@ function buildDetails(category: string, result: any, cloudData: any): string[] {
 
   if (result?.mode === 'merge') detailParts.push(category === 'sourceLibrary' ? '策略：补充缺失，保留当前' : '策略：合并');
   if (category === 'sourceLibrary' && typeof result?.addedStates === 'number') {
-    detailParts.push(`状态新增 ${result.addedStates} / 保留 ${result.keptStates}`, `来源新增 ${result.addedSources} / 保留 ${result.keptSources}`, `历史新增 ${result.addedObservations}`);
+    detailParts.push(`状态新增 ${result.addedStates} / 保留 ${result.keptStates}`, `来源新增 ${result.addedSources} / 保留 ${result.keptSources}`, `历史新增 ${result.addedObservations}`, `订阅新增 ${result.addedSubscriptions ?? 0} / 保留 ${result.keptSubscriptions ?? 0}`, `发现新增 ${result.addedWorks ?? 0} / 保留 ${result.keptWorks ?? 0}`);
   }
   if (result?.mode === 'replace') detailParts.push('策略：覆盖');
   if (typeof written === 'number') detailParts.push(`写入：${written} 条`);

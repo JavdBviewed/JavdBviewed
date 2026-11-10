@@ -19,7 +19,7 @@ beforeEach(() => {
 it('includes validated source history and state in complete snapshots and derived counts', async () => {
   const backup = await collectBackupData();
   expect(backup.sourceLibrary).toEqual(sourceBackupFixture());
-  expect(buildBackupPreview(backup).counts.sourceLibrary).toBe(1);
+  expect(buildBackupPreview(backup).counts.sourceLibrary).toBe(2);
 });
 it('omits the source domain without opening it when core backup is disabled', async () => {
   setChromeStorage({ settings: { webdav: { backupRange: { coreData: false } } } });

@@ -110,6 +110,8 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
   if (context.route.kind === 'detail') return unsupportedPage('unsupported-route');
   const root = document.querySelector('#waterfall');
   const filterExempt = /^\/(?:en\/|ja\/|ko\/)?search(?:\/|$)/.test(new URL(context.url).pathname);
+  const actorHost = document.querySelector('.avatar-box .photo-info, .star-box .photo-info, .container h3');
+  const actorName = sourceText(actorHost).trim();
   const next = document.querySelector<HTMLAnchorElement>('a#next');
   const nextUrl = safeHttpUrl(next?.getAttribute('href'), context.origin);
   return {
@@ -120,6 +122,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
     },
     bindings: {
       movies: parsed.map(item => item.binding),
+      ...(context.route.kind === 'actor' && actorHost && actorName ? { actor: { name: actorName.slice(0, 512), host: actorHost } } : {}),
       ...(root ? { list: { root, filterExempt } } : {}),
       ...(next && nextUrl?.origin === context.origin ? { nextPage: next } : {}),
     },

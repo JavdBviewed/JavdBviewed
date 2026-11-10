@@ -52,7 +52,7 @@ export interface RestoreOptionViewModel extends RestoreOptionDefinition {
 }
 
 export const RESTORE_OPTION_DEFINITIONS: RestoreOptionDefinition[] = [
-  { id: 'webdavRestoreSourceLibrary', dataKey: 'sourceLibrary', required: false, name: '来源资料与新站收藏' },
+  { id: 'webdavRestoreSourceLibrary', dataKey: 'sourceLibrary', required: false, name: '来源资料、收藏与订阅发现' },
   { id: 'webdavRestoreSettings', dataKey: 'settings', required: true, name: '扩展设置' },
   { id: 'webdavRestoreRecords', dataKey: 'data', required: true, name: '观看记录' },
   { id: 'webdavRestoreUserProfile', dataKey: 'userProfile', required: true, name: '账号信息' },
@@ -161,7 +161,7 @@ function hasOptionData(dataKey: RestoreOptionDataKey, dataset: any): boolean {
 function buildOptionStatsText(dataKey: RestoreOptionDataKey, data: any): string | undefined {
   switch (dataKey) {
     case 'sourceLibrary':
-      return `状态 ${data.movieStates.length} · 来源 ${data.sourceHeads.length} · 历史 ${data.sourceObservations.length}`;
+      return `状态 ${data.movieStates.length} · 来源 ${data.sourceHeads.length} · 历史 ${data.sourceObservations.length} · 订阅 ${data.sourceSubscriptions?.length ?? 0} · 发现 ${data.sourceWorks?.length ?? 0}`;
     case 'data':
       return `包含 ${countCollection(data)} 条观看记录`;
     case 'actorRecords':
