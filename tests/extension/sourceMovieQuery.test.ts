@@ -13,6 +13,8 @@ describe('source library query', () => {
   it('normalizes search and limits pages while retaining unrecognized site identities', () => {
     expect(parseSourceMovieRead({ type: 'SOURCE_MOVIE:QUERY', query: ' AbC ', siteId: 'future-site', limit: 25 })).toEqual({type:'SOURCE_MOVIE:QUERY',query:'abc',siteId:'future-site',limit:25});
     expect(parseSourceMovieRead({type:'SOURCE_MOVIE:GET',key})).toEqual({type:'SOURCE_MOVIE:GET',key});
+    expect(parseSourceMovieRead({type:'SOURCE_MOVIE:PROJECT',key})).toEqual({type:'SOURCE_MOVIE:PROJECT',key});
+    expect(()=>parseSourceMovieRead({type:'SOURCE_MOVIE:PROJECT',key, siteId:'other'})).toThrow();
   });
   it.each([
     {limit:0}, {limit:51}, {limit:1.5}, {query:'x'.repeat(257)}, {query:42}, {siteId:'bad/site'}, {extra:true},

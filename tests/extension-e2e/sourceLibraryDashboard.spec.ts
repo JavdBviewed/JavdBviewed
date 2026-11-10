@@ -1,6 +1,7 @@
 /** @file sourceLibraryDashboard.spec.ts @description Dashboard来源资料真实MV3/IDB检索、操作与重启 @module tests/extension-e2e */
 import { test, expect, type Worker, type Page } from '@playwright/test';
 import path from 'node:path';
+import { rm } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 const head = (siteId: string, id: string, title: string) => {
@@ -72,9 +73,9 @@ test('source dashboard saves status and explicit association across a full brows
     expect((await send(page, {type: 'DB:VIEWED_GET', payload: {id: record.id}})).record).toMatchObject({status: 'want', notes: '保留已有备注', tags: ['合成标签']});
     await expect(library).not.toContainText('保留已有备注');
     const databases = await context.serviceWorkers()[0].evaluate(() => indexedDB.databases());
-    expect(databases).toContainEqual({name: 'javdb_multisite_v1', version: 2});
+    expect(databases).toContainEqual({name: 'javdb_multisite_v1', version: 4});
     expect(databases).toContainEqual({name: 'javdb_v1', version: 14});
-  } finally { await context.close(); }
+  } finally { await context.close();await rm(info.outputPath('profile'),{recursive:true,force:true}); }
 });
 test('filtered scans continue past an empty scan window without skipping or duplicating results', async ({}, info) => {
   const context = await launchExtensionContext(options(info.outputPath('profile')), {headless: true});
@@ -93,18 +94,18 @@ test('filtered scans continue past an empty scan window without skipping or dupl
     await expect(library).toContainText('这一页没有匹配资料');
     await library.getByRole('button', {name: '下一页', exact: true}).click();
     await expect(library).toContainText('本页 25 条');
-    const first = await library.locator('button[aria-pressed]').allTextContents();
+    const first = await library.getByRole('button', {name: /^BUS-\d+ · 来源资料$/}).allTextContents();
     await library.getByRole('button', {name: '下一页', exact: true}).click();
     await expect(library).toContainText('本页 6 条');
-    const second = await library.locator('button[aria-pressed]').allTextContents();
+    const second = await library.getByRole('button', {name: /^BUS-\d+ · 来源资料$/}).allTextContents();
     expect(new Set([...first, ...second]).size).toBe(31);
     await expect(library.getByRole('button', {name: '下一页', exact: true})).toBeDisabled();
     await library.getByRole('button', {name: '上一页', exact: true}).click();
     await expect(library).toContainText('本页 25 条');
-    expect(await library.locator('button[aria-pressed]').allTextContents()).toEqual(first);
+    expect(await library.getByRole('button', {name: /^BUS-\d+ · 来源资料$/}).allTextContents()).toEqual(first);
     await library.getByLabel('搜索来源资料').fill('bus-030'); await library.getByRole('button', {name: '搜索', exact: true}).click();
     await expect(library).toContainText('这一页没有匹配资料');
     await library.getByRole('button', {name: '下一页', exact: true}).click();
     await expect(library).toContainText('本页 1 条'); await expect(library).toContainText('BUS-030');
-  } finally { await context.close(); }
+  } finally { await context.close();await rm(info.outputPath('profile'),{recursive:true,force:true}); }
 });

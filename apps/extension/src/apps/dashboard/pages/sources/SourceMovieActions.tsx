@@ -32,7 +32,7 @@ function LocalLists({ head, view, disabled, onSaved }: { head: SourceMovieHead; 
   return <div ref={host} />;
 }
 
-export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactElement {
+export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMovieHead; onBindingChanged?(): void }): ReactElement {
   const [view, setView] = useState<SiteMovieView>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +56,7 @@ export function SourceMovieActions({ head }: { head: SourceMovieHead }): ReactEl
         setCandidates(result.candidates); setSearched(true); setChosen(undefined);
       } else {
         if (!result.movie) throw new Error('结果无效');
-        setView(result.movie); setNeedsRead(false); setChosen(undefined); setCandidates([]); setSearched(false);
+        setView(result.movie);if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:UNBIND') onBindingChanged?.(); setNeedsRead(false); setChosen(undefined); setCandidates([]); setSearched(false);
       }
     } catch (cause) {
       if (token !== generation.current) return;

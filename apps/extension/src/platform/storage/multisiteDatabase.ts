@@ -6,15 +6,15 @@ import type { SourceSubscription, SourceDiscoveredWork } from '../../shared/prot
 interface MultisiteDatabase extends DBSchema {
   sourceSubscriptions: { key: string; value: SourceSubscription };
   sourceWorks: { key: string; value: SourceDiscoveredWork };
-  movieStates: { key: string; value: SiteMovieRecord };
-  sourceHeads: { key: string; value: SourceMovieHead };
+  movieStates: { key: string; value: SiteMovieRecord; indexes: { 'by-legacy': string } };
+  sourceHeads: { key: string; value: SourceMovieHead; indexes: { 'by-ref': [string, string, string] } };
   sourceObservations: { key: [string, number]; value: SourceMovieObservation; indexes: { 'by-head': string } };
 }
 let database: Promise<IDBPDatabase<MultisiteDatabase>> | undefined;
 export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>> {
   if (!database) {
-    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 3, {
-      upgrade(db, oldVersion) {
+    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 4, {
+      upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) db.createObjectStore('movieStates', { keyPath: 'key' });
         if (oldVersion < 2) {
           db.createObjectStore('sourceHeads', { keyPath: 'key' });
@@ -23,6 +23,10 @@ export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>
         if (oldVersion < 3) {
           db.createObjectStore('sourceSubscriptions', { keyPath: 'key' });
           db.createObjectStore('sourceWorks', { keyPath: 'key' });
+        }
+        if (oldVersion < 4) {
+          tx.objectStore('movieStates').createIndex('by-legacy', 'legacyRecordId');
+          tx.objectStore('sourceHeads').createIndex('by-ref', ['ref.siteId', 'ref.kind', 'ref.externalId']);
         }
       },
       blocking() { void closeMultisiteDatabase(); },

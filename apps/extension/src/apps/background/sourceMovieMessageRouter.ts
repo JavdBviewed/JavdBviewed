@@ -48,7 +48,7 @@ export function registerSourceMovieMessageRouter(): void {
     if (message.type === 'SOURCE_BACKUP:EXPORT' || message.type === 'SOURCE_BACKUP:IMPORT') {
       void handleSourceBackup(message, sender).then(sendResponse); return true;
     }
-    if (message.type === 'SOURCE_MOVIE:QUERY' || message.type === 'SOURCE_MOVIE:GET') {
+    if (message.type === 'SOURCE_MOVIE:PROJECT' || message.type === 'SOURCE_MOVIE:QUERY' || message.type === 'SOURCE_MOVIE:GET') {
       void handleSourceMovieRead(message, sender).then(sendResponse); return true;
     }
     if (message.type !== 'SOURCE_MOVIE:CAPTURE') return false;

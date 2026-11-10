@@ -8,3 +8,5 @@ export { createSourceMovieCaptureController } from './content/sourceMovieCapture
 export { createCollectionFavoriteController } from './content/collectionFavoritePanel';
 
 export { sourceMovieFromSnapshot } from './sourceMovieInput';
+
+export { projectSourceFields } from './sourceProjection';

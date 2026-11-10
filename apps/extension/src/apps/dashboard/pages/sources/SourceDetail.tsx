@@ -3,16 +3,15 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { Button } from '../../../../ui/primitives/Button/Button';
 import { MediaCover } from '../../../../ui/primitives/MediaCover/MediaCover';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
-import { SOURCE_FIELD_NAMES, sourcePublicUrl, type SourceMovieHead, type SourceFieldName } from '../../../../shared/protocols/sourceMovie';
+import { SOURCE_FIELD_NAMES, sourcePublicUrl, type SourceMovieHead } from '../../../../shared/protocols/sourceMovie';
 import type { SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
 import { SourceMovieActions } from './SourceMovieActions';
-const FIELD_LABELS: Record<SourceFieldName, string> = {
-  code: '番号', title: '标题', coverUrl: '封面', releaseDate: '发行日期', durationMinutes: '时长',
-  actors: '演员', directors: '导演', makers: '制作商', publishers: '发行商', series: '系列', genres: '分类',
-};
+import { SOURCE_FIELD_LABELS } from './sourceFieldLabels';
+import { SourceProjectionPanel } from './SourceProjectionPanel';
 export function SourceDetail({ sourceKey }: { sourceKey: string }): ReactElement {
   const [head, setHead] = useState<SourceMovieHead | null>();
   const [error, setError] = useState(false);
+  const [bindingRefresh,setBindingRefresh] = useState(0);
   const [retry, setRetry] = useState(0);
   const [coverVisible, setCoverVisible] = useState(false);
   useEffect(() => {
@@ -42,12 +41,13 @@ export function SourceDetail({ sourceKey }: { sourceKey: string }): ReactElement
       const value = Array.isArray(field.value) ? field.value.map(entity => entity.name).join('、')
         : name === 'durationMinutes' ? `${field.value} 分钟` : String(field.value);
       return <div key={name} className="grid grid-cols-[80px_minmax(0,1fr)] gap-3 border-t border-[var(--color-border)] pt-2">
-        <dt>{FIELD_LABELS[name]}</dt><dd className="m-0 break-words text-[var(--color-fg)]">{value}
+        <dt>{SOURCE_FIELD_LABELS[name]}</dt><dd className="m-0 break-words text-[var(--color-fg)]">{value}
           <span className="ml-2 text-xs text-[var(--color-fg-subtle)]">{field.coverage === 'partial' ? '部分资料' : '完整资料'}</span>
         </dd>
       </div>;
     })}</dl>
     <p className="m-0 text-xs">最后保存：{new Date(head.observedAt).toLocaleString()}</p>
-    <SourceMovieActions key={head.key} head={head} />
+    <SourceMovieActions key={head.key} head={head} onBindingChanged={()=>setBindingRefresh(value=>value+1)} />
+    <SourceProjectionPanel key={`projection-${head.key}`} sourceKey={head.key} refreshKey={bindingRefresh}/>
   </div>;
 }
