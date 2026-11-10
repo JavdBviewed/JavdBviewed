@@ -86,3 +86,9 @@ it('a lost write response is reconciled before retry and does not blindly replay
   expect((await importCollectionFavorites(uncertain, h.request))[0].state).toBe('existing');
   expect(h.request.mock.calls.map(([r]) => r.type)).toEqual(['SITE_MOVIE:GET']);
 });
+it('stopping during preview reads prevents later chunks and rejects late authorization', async () => {
+  let active = true; const h = harness();
+  const read = vi.fn(async (input: SiteMovieRequest) => { const result = await h.request(input); active = false; return result; });
+  await expect(prepareCollectionFavorites(Array.from({ length: 101 }, (_, i) => movie(String(i))), read, () => active)).rejects.toThrow('读取');
+  expect(read).toHaveBeenCalledTimes(1); expect(h.stored.size).toBe(0);
+});

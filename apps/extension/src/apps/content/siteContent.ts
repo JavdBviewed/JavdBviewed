@@ -9,6 +9,7 @@ import { normalizeMagnetSortMode } from '../../features/magnets/application/resu
 import type { ExtensionSettings } from '../../types';
 import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController, createCollectionFavoriteController } from '../../features/workMetadata';
 import { createSitePageSession } from '../../features/siteSupport';
+import { fetchCollectionDocument, waitForCollectionPage } from '../../platform/browser/collectionPageFetch';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings } from '../../utils/storage';
@@ -26,7 +27,16 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     const actorSubscriptions = createActorSubscriptionController();
     const sourceMovies = createSourceMovieCaptureController();
     const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
-    const collectionFavorites = createCollectionFavoriteController(refreshStatuses);
+    let collectionRegistry = createContentSiteRegistry(settings);
+    const collectionFavorites = createCollectionFavoriteController(refreshStatuses, {
+        resolve: url => collectionRegistry.resolve(url),
+        waitForPage: waitForCollectionPage,
+        readPage: async (url, signal) => {
+            const parsed = new URL(url);
+            const document = await fetchCollectionDocument(url, window.location.origin, signal);
+            return collectionRegistry.parse({ url: parsed.href, document, pageInstanceId: crypto.randomUUID() });
+        },
+    });
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
@@ -41,6 +51,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     return dispose;
 
     function createSession(current: ExtensionSettings) {
+        collectionRegistry = createContentSiteRegistry(current);
         return createSitePageSession({
             registry: createContentSiteRegistry(current),
             // 正常详情页同步更新本地状态控件；站点资料仍由只读解析器提供。
@@ -107,6 +118,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 return;
             }
             session.dispose();
+            collectionFavorites.dispose();
             movieCards.configure(next.listEnhancement, next.display);
             nativeMagnets.configure({ enabled: options.stateControls !== false && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
             session = createSession(next);

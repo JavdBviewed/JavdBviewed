@@ -3,6 +3,7 @@
  * @description JavBus 只读列表、详情和收藏页适配
  * @module features/siteSupport
  */
+import { javbusCollectionIdentity } from './javbusCollection';
 import { readNativeJavbusMagnets } from './javbusMagnets';
 import { refreshJavbusListLayout } from './javbusLayout';
 import { readDetailMetadata, resolveEntityRoute, type EntityRoutes } from './detailMetadata';
@@ -131,6 +132,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
+  collectionIdentity: javbusCollectionIdentity,
   refreshListLayout: refreshJavbusListLayout,
   classifyRoute: classifyJavbusRoute,
   resolveEntityRef: url => resolveEntityRoute(url, 'javbus', ENTITY_ROUTES),

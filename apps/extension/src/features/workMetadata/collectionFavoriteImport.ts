@@ -13,7 +13,7 @@ function matches(view: SiteMovieView | undefined, ref: SiteMovieRef): view is Si
   return !!view?.ref && siteMovieKey(view.ref) === siteMovieKey(ref) && Number.isSafeInteger(view.bindingRevision) && view.bindingRevision >= 0;
 }
 /** 当前页没有完整收藏集语义：只读当前已加载成员，不做删除或隐式翻页。 */
-export async function prepareCollectionFavorites(movies: readonly MovieSnapshot[], request: Request): Promise<CollectionFavoriteItem[]> {
+export async function prepareCollectionFavorites(movies: readonly MovieSnapshot[], request: Request, shouldContinue: () => boolean = () => true): Promise<CollectionFavoriteItem[]> {
   const unique = new Map<string, MovieSnapshot>();
   for (const movie of movies) {
     if (movie.ref.kind !== 'movie') continue;
@@ -23,8 +23,10 @@ export async function prepareCollectionFavorites(movies: readonly MovieSnapshot[
   const pending = [...unique.values()]; const result: CollectionFavoriteItem[] = [];
   try {
     for (let offset = 0; offset < pending.length; offset += SITE_MOVIE_BATCH_SIZE) {
+      if (!shouldContinue()) throw new Error('Preview stopped');
       const batch = pending.slice(offset, offset + SITE_MOVIE_BATCH_SIZE);
       const { movies: views } = await request({ type: 'SITE_MOVIE:GET_MANY', refs: batch.map(movie => movie.ref as SiteMovieRef) });
+      if (!shouldContinue()) throw new Error('Preview stopped');
       if (!views || views.length !== batch.length) throw new Error('Incomplete preview');
       const byKey = new Map(views.map(view => [siteMovieKey(view.ref), view]));
       for (const movie of batch) {

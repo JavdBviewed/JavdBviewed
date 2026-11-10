@@ -84,6 +84,8 @@ export interface SiteAdapter {
   readonly siteId: SiteId;
   /** 经后台验证后可序列化执行的原生布局入口；必须自包含且复核URL。 */
   refreshListLayout?(expectedUrl: string): boolean;
+  /** 可选的收藏只读分页身份；不包含页码，不授权原站写入。 */
+  collectionIdentity?(url: URL): string | null;
   classifyRoute(url: URL): SiteRoute | null;
   parse(context: SiteContext, document: Document): SitePage;
   resolveEntityRef?(url: URL): SiteEntityRef | null;
