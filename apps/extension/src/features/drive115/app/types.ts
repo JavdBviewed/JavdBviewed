@@ -43,7 +43,7 @@ export interface NormalizedDrive115Settings {
 /** 离线下载选项 */
 export interface Drive115OfflineOptionsUnified {
   videoId: string;                                    // 关联的番号
-  magnetUrl: string;                                  // 磁力链接
+  magnetUrl: string;                                  // 离线链接（磁力或 ed2k，字段名沿用）
   downloadDir?: string;                               // 下载目录（覆盖默认）
   autoVerify?: boolean;                               // 下载后自动验证文件
 }

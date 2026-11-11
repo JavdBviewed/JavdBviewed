@@ -68,6 +68,7 @@ import {
   renderMagnetSourceFilterBar,
 } from './magnetSourceFilterControls';
 import { decorateNativeMagnetRow, selectNativeMagnetRows } from './nativeMagnetRows';
+import { collectJavdbMagnetsFromContent, parseSukebeiMagnetRows } from './magnetDomParsers';
 import { createUnifiedMagnetItem } from './unifiedMagnetItem';
 import { writeResourceTagIndexFromMagnetResults } from '../../listEnhancement';
 
@@ -617,61 +618,18 @@ export class MagnetSearchManager {
   }
 
   /**
-   * 解析Sukebei结果
+   * 解析Sukebei结果（磁力 + ed2k，委托纯函数解析器）
    */
   private parseSukebeiResults(doc: Document): MagnetResult[] {
-    const results: MagnetResult[] = [];
-
     try {
       log('Parsing Sukebei results...');
-      const rows = doc.querySelectorAll('tbody tr');
-      log(`Found ${rows.length} rows in Sukebei response`);
-
-      rows.forEach((row, index) => {
-        const nameElement = row.querySelector('td:nth-child(2) a[title]');
-        const magnetElement = row.querySelector('a[href^="magnet:"]');
-        const sizeElement = row.querySelector('td:nth-child(4)');
-        const dateElement = row.querySelector('td:nth-child(5)');
-        const seedersElement = row.querySelector('td:nth-child(6)');
-        const leechersElement = row.querySelector('td:nth-child(7)');
-
-        if (nameElement && magnetElement) {
-          const name = (nameElement.getAttribute('title') || nameElement.textContent?.trim() || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
-          const magnet = (magnetElement as HTMLAnchorElement).href.split('&')[0]; // 清理磁力链接
-          const size = sizeElement?.textContent?.trim() || '';
-          const date = dateElement?.textContent?.trim().split(' ')[0] || '';
-          const seeders = parseInt(seedersElement?.textContent?.trim() || '0', 10);
-          const leechers = parseInt(leechersElement?.textContent?.trim() || '0', 10);
-
-          log(`Sukebei row ${index + 1}: ${name.substring(0, 50)}... (${size})`);
-
-          // 使用改进的匹配逻辑
-          const isValid = this.isValidResult(name, this.currentVideoId || '');
-          log(`Sukebei row ${index + 1} valid: ${isValid}`);
-
-          if (isValid) {
-            results.push({
-              name,
-              magnet,
-              size,
-              sizeBytes: parseSizeToBytes(size),
-              date: normalizeMagnetDate(date, 'Sukebei'),
-              seeders,
-              leechers,
-              source: 'Sukebei',
-              hasSubtitle: detectMagnetSubtitle(name),
-              quality: detectMagnetQuality(name),
-            });
-          }
-        } else {
-          log(`Sukebei row ${index + 1}: Missing name or magnet element`);
-        }
-      });
+      const results = parseSukebeiMagnetRows(doc, this.currentVideoId || '');
+      log(`Sukebei parsed ${results.length} results`);
+      return results;
     } catch (error) {
       log('Error parsing Sukebei results:', error);
+      return [];
     }
-
-    return results;
   }
 
   /**
@@ -816,88 +774,23 @@ export class MagnetSearchManager {
   }
 
   /**
-   * 收集JavDB原生磁力数据
+   * 收集JavDB原生磁力数据（磁力 + ed2k，委托纯函数解析器）
    */
   private collectJavdbMagnets(): MagnetResult[] {
-    const results: MagnetResult[] = [];
-
     try {
       const magnetContent = document.querySelector('#magnets-content');
       if (!magnetContent) {
         log('No magnet content area found');
-        return results;
+        return [];
       }
 
-      const magnetItems = magnetContent.querySelectorAll('.item.columns');
-      log(`Found ${magnetItems.length} JavDB native magnet items`);
-
-      magnetItems.forEach((item, index) => {
-        try {
-          const nameElement = item.querySelector('.magnet-name .name');
-          const magnetLink = item.querySelector('a[href^="magnet:"]');
-          const metaElement = item.querySelector('.meta');
-          const dateElement = item.querySelector('.date .time');
-          const tagsElements = item.querySelectorAll('.tags .tag');
-
-          if (nameElement && magnetLink) {
-            const name = nameElement.textContent?.trim() || '';
-            const magnet = (magnetLink as HTMLAnchorElement).href;
-            const meta = metaElement?.textContent?.trim() || '';
-            const date = dateElement?.textContent?.trim() || '';
-
-            // 解析文件大小
-            const sizeMatch = meta.match(/([0-9.]+)\s*(GB|MB|KB|TB)/i);
-            const size = sizeMatch ? `${sizeMatch[1]} ${sizeMatch[2]}` : '';
-
-            // 检查标签
-            let hasSubtitle = false;
-            let quality = '';
-
-            tagsElements.forEach(tag => {
-              const tagText = tag.textContent?.trim() || '';
-              if (tagText.includes('字幕') || tagText.includes('subtitle')) {
-                hasSubtitle = true;
-              }
-              if (tagText.includes('高清') || tagText.includes('HD')) {
-                quality = 'HD';
-              }
-              if (tagText.includes('1080P') || tagText.includes('1080p')) {
-                quality = '1080P';
-              }
-              if (tagText.includes('720P') || tagText.includes('720p')) {
-                quality = '720P';
-              }
-              if (tagText.includes('4K')) {
-                quality = '4K';
-              }
-            });
-
-            results.push({
-              name,
-              magnet,
-              size,
-              sizeBytes: parseSizeToBytes(size),
-              date: normalizeMagnetDate(date, 'JavDB'),
-              seeders: 0, // JavDB不提供种子数
-              leechers: 0,
-              source: 'JavDB',
-              hasSubtitle,
-              quality,
-            });
-
-            log(`Collected JavDB magnet ${index + 1}: ${name.substring(0, 50)}...`);
-          }
-        } catch (error) {
-          log(`Error collecting JavDB magnet ${index + 1}:`, error);
-        }
-      });
-
+      const results = collectJavdbMagnetsFromContent(magnetContent);
       log(`Successfully collected ${results.length} JavDB native magnets`);
+      return results;
     } catch (error) {
       log('Error collecting JavDB magnets:', error);
+      return [];
     }
-
-    return results;
   }
 
   /**
@@ -1268,22 +1161,22 @@ export class MagnetSearchManager {
 
 
   /**
-   * 复制磁力链接
+   * 复制链接（磁力或 ed2k）
    */
-  private async copyMagnet(magnet: string): Promise<void> {
+  private async copyMagnet(url: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(magnet);
-      showToast('磁力链接已复制到剪贴板', 'success');
+      await navigator.clipboard.writeText(url);
+      showToast('链接已复制到剪贴板', 'success');
     } catch (error) {
-      log('Failed to copy magnet:', error);
+      log('Failed to copy link:', error);
       showToast('复制失败，请手动复制', 'error');
     }
   }
 
   /**
-   * 推送磁力链接到115（直接使用详情页的完整逻辑）
+   * 推送到115（磁力或 ed2k，直接使用详情页的完整推送逻辑）
    */
-  private async push115(button: HTMLButtonElement, magnet: string, name: string): Promise<void> {
+  private async push115(button: HTMLButtonElement, url: string, name: string): Promise<void> {
     try {
       log(`Pushing to 115: ${name}`);
 
@@ -1297,7 +1190,7 @@ export class MagnetSearchManager {
       await handlePushToDrive115(
         button,
         this.currentVideoId || 'unknown',
-        magnet,
+        url,
         name,
         { force },
       );

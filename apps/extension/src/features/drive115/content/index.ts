@@ -138,9 +138,13 @@ async function inject115ButtonsIntoNativeMagnetList(): Promise<void> {
         onItem: async (item) => {
             if (item.querySelector('.drive115-push-btn')) return;
             const magnetLink = item.querySelector('a[href^="magnet:"]') as HTMLAnchorElement | null;
-            if (!magnetLink) return;
+            // 仅 ed2k 的原生条目兜底（ed2k 用 getAttribute 读取，避免 href 规范化差异）
+            const ed2kLink = magnetLink ? null : item.querySelector('a[href^="ed2k://"]') as HTMLAnchorElement | null;
+            if (!magnetLink && !ed2kLink) return;
+            const pushUrl = magnetLink ? magnetLink.href : (ed2kLink?.getAttribute('href') || '').trim();
+            const primaryLink = magnetLink || ed2kLink;
             const nameEl = item.querySelector('.magnet-name .name') as HTMLElement | null;
-            const magnetName = (nameEl?.textContent || magnetLink.textContent || 'magnet').trim();
+            const magnetName = (nameEl?.textContent || primaryLink?.textContent || 'magnet').trim();
 
             const btn = document.createElement('button');
             btn.className = 'button is-success is-small drive115-push-btn';
@@ -150,7 +154,7 @@ async function inject115ButtonsIntoNativeMagnetList(): Promise<void> {
                 log(`[Drive115] Push button clicked: ${videoId} | ${magnetName}`);
                 const force = btn.dataset.drive115Force === '1';
                 if (force) delete btn.dataset.drive115Force;
-                void handlePushToDrive115(btn, videoId, magnetLink.href, magnetName, { force }).catch((error) => {
+                void handlePushToDrive115(btn, videoId, pushUrl, magnetName, { force }).catch((error) => {
                     log('[Drive115] Push click handler failed:', error);
                 });
             });
@@ -280,7 +284,7 @@ export async function initDrive115Features(): Promise<void> {
 export async function handlePushToDrive115(
     button: HTMLButtonElement,
     videoId: string,
-    magnetUrl: string,
+    url: string,
     magnetName: string,
     options: { force?: boolean } = {},
 ): Promise<void> {
@@ -394,10 +398,10 @@ export async function handlePushToDrive115(
             cachedSettings.lastManualPushDirectory = directorySelection.cid;
         }
 
-        // 跨页同磁链同动作合并；force 时追加唯一后缀绕过 dedupe
+        // 跨页同链接（磁力或 ed2k）同动作合并；force 时追加唯一后缀绕过 dedupe
         const actionDedupeKey = options.force
-            ? `drive115:push:${videoId}:${magnetUrl}:force:${Date.now()}`
-            : `drive115:push:${videoId}:${magnetUrl}`;
+            ? `drive115:push:${videoId}:${url}:force:${Date.now()}`
+            : `drive115:push:${videoId}:${url}`;
         rootTask = await ensureManagedTaskRegistered(createManagedTaskDescriptor({
             label: 'drive115:push',
             phase: 'critical',
@@ -481,10 +485,10 @@ export async function handlePushToDrive115(
 
         // 单版本：统一走 v2 应用服务
         let result: { success: boolean; data?: any; error?: string };
-        const urls = magnetUrl;
+        const urls = url;
         try {
             await beginStage('prepare', `videoId=${videoId}`, 5);
-            await addLogV2({ timestamp: Date.now(), level: 'info', message: `内容脚本：发起 115 推送，videoId=${videoId}，name=${magnetName}，magnet=${magnetUrl}，page=${window.location.href}` });
+            await addLogV2({ timestamp: Date.now(), level: 'info', message: `内容脚本：发起 115 推送，videoId=${videoId}，name=${magnetName}，url=${url}，page=${window.location.href}` });
             const wpPathId = directorySelection.cid;
 
             endStage('prepare', 'done', 'request prepared');
@@ -518,12 +522,12 @@ export async function handlePushToDrive115(
                 await progressManagedTask(task.taskId, { stage: 'push-api', detail: 'push complete', progressPct: 70 });
             } else {
                 endStage('push-api', 'error', res.message || 'push failed', res.message || 'push failed');
-                await addLogV2({ timestamp: Date.now(), level: 'error', message: `内容脚本：推送失败：${res.message || '未知错误'}，videoId=${videoId}，magnet=${magnetUrl}` });
+                await addLogV2({ timestamp: Date.now(), level: 'error', message: `内容脚本：推送失败：${res.message || '未知错误'}，videoId=${videoId}，url=${url}` });
             }
         } catch (e: any) {
             result = { success: false, error: e?.message || '推送失败' };
             endStage('push-api', 'error', e?.message || 'push exception', e?.message || 'push exception');
-            await addLogV2({ timestamp: Date.now(), level: 'error', message: `内容脚本：推送异常：${e?.message || e || '未知异常'}，videoId=${videoId}，magnet=${magnetUrl}，page=${window.location.href}` });
+            await addLogV2({ timestamp: Date.now(), level: 'error', message: `内容脚本：推送异常：${e?.message || e || '未知异常'}，videoId=${videoId}，url=${url}，page=${window.location.href}` });
         }
 
         if (result.success) {

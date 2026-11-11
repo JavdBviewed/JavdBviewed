@@ -52,10 +52,23 @@ function mergeSourceLabels(existing: MagnetResult, incoming: MagnetResult): stri
   return Array.from(new Set([...getResultSources(existing), ...getResultSources(incoming)].filter(Boolean)));
 }
 
+/**
+ * 去重键：磁力条目按 btih 哈希；仅 ed2k 条目按 ed2k 链接；两者皆无返回空串（不参与合并）。
+ */
+export function getMagnetDedupeKey(result: MagnetResult): string {
+  const magnet = String(result.magnet || '').trim();
+  if (magnet) return `magnet:${extractMagnetHash(magnet)}`;
+  const ed2k = String(result.ed2k || '').trim();
+  if (ed2k) return `ed2k:${ed2k.toLowerCase()}`;
+  return '';
+}
+
 export function appendMagnetResults(target: MagnetResult[], results: MagnetResult[]): number {
   results.forEach((result) => {
-    const hash = extractMagnetHash(result.magnet);
-    const existingIndex = target.findIndex((item) => extractMagnetHash(item.magnet) === hash);
+    const key = getMagnetDedupeKey(result);
+    const existingIndex = key
+      ? target.findIndex(item => getMagnetDedupeKey(item) === key)
+      : -1;
     if (existingIndex >= 0) {
       const sources = mergeSourceLabels(target[existingIndex], result);
       target[existingIndex] = {

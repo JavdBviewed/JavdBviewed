@@ -76,4 +76,34 @@ describe('OpenList magnet push button', () => {
       urls: ['magnet:?xt=urn:btih:abc'],
     })));
   });
+
+  it('pushes the raw ed2k link for ed2k-only rows', async () => {
+    const ed2k = 'ed2k://|file|ABC-123.mp4|2147483648|0123456789ABCDEF0123456789ABCDEF|/';
+    document.body.innerHTML = `<div id="magnets-content"><div class="item"><a href="${ed2k}">ed2k</a><div class="buttons"></div></div></div>`;
+    getSettings.mockResolvedValue({ openlist: { baseUrl: 'http://nas.local', token: 'key', path: '/movies', tool: 'aria2' } });
+    addOfflineDownload.mockResolvedValue({ success: true, tasks: [] });
+    await initOpenListPush();
+    const button = document.querySelector<HTMLButtonElement>('.openlist-push-btn');
+    expect(button).not.toBeNull();
+    button?.click();
+    await vi.waitFor(() => expect(addOfflineDownload).toHaveBeenCalledWith(expect.objectContaining({ urls: [ed2k] })));
+  });
+
+  it('offers a separate ed2k push button for dual magnet+ed2k rows', async () => {
+    const ed2k = 'ed2k://|file|ABC-123.mp4|2147483648|0123456789ABCDEF0123456789ABCDEF|/';
+    document.body.innerHTML = `<div id="magnets-content"><div class="item">
+      <a href="magnet:?xt=urn:btih:abc">magnet</a>
+      <a href="${ed2k}">ed2k</a>
+      <div class="buttons"></div>
+    </div></div>`;
+    getSettings.mockResolvedValue({ openlist: { baseUrl: 'http://nas.local', token: 'key', path: '/movies', tool: 'aria2' } });
+    addOfflineDownload.mockResolvedValue({ success: true, tasks: [] });
+    await initOpenListPush();
+    expect(document.querySelectorAll('.openlist-push-btn')).toHaveLength(2);
+    document.querySelector<HTMLButtonElement>('.jdb-ed2k-openlist-btn')?.click();
+    await vi.waitFor(() => expect(addOfflineDownload).toHaveBeenCalledWith(expect.objectContaining({ urls: [ed2k] })));
+    // 重复初始化不应再加按钮
+    await initOpenListPush();
+    expect(document.querySelectorAll('.openlist-push-btn')).toHaveLength(2);
+  });
 });

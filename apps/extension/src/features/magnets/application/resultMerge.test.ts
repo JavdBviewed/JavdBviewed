@@ -48,4 +48,42 @@ describe('resultMerge', () => {
     expect(merged.sources).toEqual(['Sukebei', 'BTSOW']);
     expect(merged.source).toBe('Sukebei / BTSOW');
   });
+
+  it('dedupes ed2k-only results by ed2k link instead of empty magnet hash', () => {
+    const ED2K_1 = `ed2k://|file|AAA.mp4|100|${'a'.repeat(32)}|/`;
+    const ED2K_2 = `ed2k://|file|BBB.mp4|200|${'b'.repeat(32)}|/`;
+    const target: MagnetResult[] = [];
+
+    appendMagnetResults(target, [
+      makeResult({ magnet: '', ed2k: ED2K_1, source: 'JavDB' }),
+      makeResult({ magnet: '', ed2k: ED2K_2, source: 'JavDB' }),
+      makeResult({ magnet: '', ed2k: ED2K_1, source: 'Sukebei' }),
+    ]);
+
+    expect(target).toHaveLength(2);
+    const mergedFirst = target.find(item => item.ed2k === ED2K_1)!;
+    expect(mergedFirst.sources).toEqual(['JavDB', 'Sukebei']);
+
+    // 磁力条目不会与仅 ed2k 条目互相吞并
+    appendMagnetResults(target, [makeResult({ magnet: `magnet:?xt=urn:btih:${HASH_B}`, source: 'btdig' })]);
+    expect(target).toHaveLength(3);
+  });
+
+  it('keeps entries without any link independent', () => {
+    const target: MagnetResult[] = [];
+    appendMagnetResults(target, [
+      makeResult({ magnet: '', name: '无链接一' }),
+      makeResult({ magnet: '', name: '无链接二' }),
+    ]);
+    expect(target).toHaveLength(2);
+  });
+
+  it('merges dual magnet+ed2k entry into existing magnet entry by hash', () => {
+    const ED2K_1 = `ed2k://|file|AAA.mp4|100|${'a'.repeat(32)}|/`;
+    const target: MagnetResult[] = [makeResult({ magnet: `magnet:?xt=urn:btih:${HASH_A}`, source: 'btdig' })];
+    appendMagnetResults(target, [makeResult({ magnet: `magnet:?xt=urn:btih:${HASH_A}`, ed2k: ED2K_1, source: 'JavDB' })]);
+    expect(target).toHaveLength(1);
+    expect(target[0].ed2k).toBe(ED2K_1);
+    expect(target[0].sources).toEqual(['BTdig', 'JavDB']);
+  });
 });

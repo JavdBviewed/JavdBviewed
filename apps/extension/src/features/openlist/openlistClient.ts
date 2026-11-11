@@ -195,6 +195,9 @@ export async function addOfflineDownload(
   if (params.tool.trim().toLowerCase() === 'simplehttp' && params.urls.some(url => /^magnet:/i.test(url.trim()))) {
     return { success: false, message: 'SimpleHttp 不支持磁链，请在 OpenList 配置 aria2 等磁链下载器后再推送' };
   }
+  if (params.tool.trim().toLowerCase() === 'simplehttp' && params.urls.some(url => /^ed2k:\/\/\|file\|/i.test(url.trim()))) {
+    return { success: false, message: 'SimpleHttp 不支持 ed2k，请配置 aria2 等支持 ed2k 的下载器后再推送' };
+  }
   if (!fetchImpl) {
     const result = await tryBackground('openlist.add_offline_download', params, isAddResult);
     if (result) return result;
