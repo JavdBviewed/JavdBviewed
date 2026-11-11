@@ -7,7 +7,7 @@ import { Input } from '../../../../ui/primitives/Input/Input';
 import { requestLocalMovie } from '../../../../features/workMetadata/localMovieClient';
 import { createMovieListPicker } from '../../../../features/workMetadata/content/movieListPicker';
 import { createSharedMovieInfo } from '../../../../features/workMetadata/content/sharedMovieInfo';
-import { SITE_MOVIE_STATUSES, type SiteMovieCandidate, type SiteMovieView } from '../../../../shared/protocols/siteMovie';
+import { SITE_MOVIE_STATUSES, type SourceMovieCandidate, type SiteMovieCandidate, type SiteMovieView } from '../../../../shared/protocols/siteMovie';
 import type { SourceMovieHead } from '../../../../shared/protocols/sourceMovie';
 import type { VideoStatus } from '../../../../types';
 const STATUS_LABELS: Record<VideoStatus, string> = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' };
@@ -43,6 +43,10 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
   const [candidates, setCandidates] = useState<SiteMovieCandidate[]>([]);
   const [chosen, setChosen] = useState<SiteMovieCandidate>();
   const [searched, setSearched] = useState(false);
+  const [sourceCandidates, setSourceCandidates] = useState<SourceMovieCandidate[]>([]);
+  const [chosenSource, setChosenSource] = useState<SourceMovieCandidate>();
+  const [sourceSearched, setSourceSearched] = useState(false);
+  const [sourceQuery, setSourceQuery] = useState(typeof head.fields.code?.value === 'string' ? head.fields.code.value : '');
   const generation = useRef(0);
   const pending = useRef(false);
 
@@ -56,21 +60,25 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
       if (request.type === 'SITE_MOVIE:SEARCH') {
         if (!result.candidates) throw new Error('结果无效');
         setCandidates(result.candidates); setSearched(true); setChosen(undefined);
+      } else if (request.type === 'SITE_MOVIE:SEARCH_SOURCES') {
+        if (!result.sourceCandidates) throw new Error('结果无效');
+        setSourceCandidates(result.sourceCandidates); setSourceSearched(true); setChosenSource(undefined);
       } else {
+        setSourceCandidates([]); setChosenSource(undefined); setSourceSearched(false);
         if (!result.movie) throw new Error('结果无效');
-        setView(result.movie);if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:UNBIND') onBindingChanged?.(); setNeedsRead(false); setChosen(undefined); setCandidates([]); setSearched(false);
+        setView(result.movie);if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:BIND_SOURCE' || request.type === 'SITE_MOVIE:UNBIND') onBindingChanged?.(); setNeedsRead(false); setChosen(undefined); setCandidates([]); setSearched(false);
       }
     } catch (cause) {
       if (token !== generation.current) return;
       setError(cause instanceof Error ? cause.message : '操作失败，请重新读取状态');
-      if (request.type !== 'SITE_MOVIE:SEARCH') setNeedsRead(true);
+      if (request.type !== 'SITE_MOVIE:SEARCH' && request.type !== 'SITE_MOVIE:SEARCH_SOURCES') setNeedsRead(true);
     } finally {
       if (token === generation.current) { pending.current = false; setBusy(false); }
     }
   }
   useEffect(() => {
     generation.current += 1; pending.current = false;
-    setView(undefined); setChosen(undefined); setCandidates([]); setSearched(false);
+    setView(undefined); setSourceCandidates([]); setChosenSource(undefined); setSourceSearched(false); setChosen(undefined); setCandidates([]); setSearched(false);
     void run({ type: 'SITE_MOVIE:GET', ref: head.ref });
     return () => { generation.current += 1; pending.current = false; };
   }, [head]);
@@ -119,6 +127,21 @@ export function SourceMovieActions({ head, onBindingChanged }: { head: SourceMov
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => setChosen(undefined)}>取消</Button></div>
         </div>}
       </>}
+      <details className="mt-3" data-source-binding-picker>
+        <summary>关联到已保存的来源作品</summary>
+        <p className="text-xs">共用所选作品的状态；解除后可回到当前来源原来的状态。请先确认是同一作品。</p>
+        <form className="my-3 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); if (sourceQuery.trim()) void run({ type: 'SITE_MOVIE:SEARCH_SOURCES', ref: head.ref, query: sourceQuery.trim() }); }}>
+          <Input aria-label="查找来源作品" value={sourceQuery} disabled={disabled} maxLength={256} onChange={event => { setSourceQuery(event.currentTarget.value); setSourceCandidates([]); setChosenSource(undefined); setSourceSearched(false); }} />
+          <Button type="submit" size="sm" disabled={disabled || !sourceQuery.trim()}>查找已保存来源</Button>
+        </form>
+        {sourceSearched && !sourceCandidates.length && <p role="status" className="text-xs">没有可关联的独立来源作品</p>}
+        <div className="flex flex-col items-start gap-2">{sourceCandidates.map(candidate => <Button key={JSON.stringify(candidate.ref)} size="sm" variant="secondary" disabled={disabled} onClick={() => setChosenSource(candidate)}>{candidate.ref.siteId} · {candidate.ref.externalId} · {candidate.title}</Button>)}</div>
+        {chosenSource && <div className="mt-3 rounded border border-[var(--color-border)] p-3" role="group" aria-label="确认来源作品关联">
+          <p className="break-words">{chosenSource.ref.siteId} · {chosenSource.ref.externalId} · {chosenSource.title}</p>
+          <Button size="sm" disabled={disabled} onClick={() => void run({ type: 'SITE_MOVIE:BIND_SOURCE', ref: head.ref, targetRef: chosenSource.ref, expectedTargetBindingRevision: chosenSource.bindingRevision, expectedBindingRevision: view.bindingRevision, ...sourceWriteExpectation(view) })}>确认共用作品</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setChosenSource(undefined)}>取消选择</Button>
+        </div>}
+      </details>
     </>}
   </section>;
 }

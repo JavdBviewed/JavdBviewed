@@ -1,4 +1,4 @@
-import { readProvenSourceMembers } from '../../features/workMetadata/provenSourceMembers';
+import { readSourceWorkGroup } from '../../features/workMetadata/sourceWorkGroup';
 import { createSourceIdentityProfile } from '../shared/sourceIdentityProfile';
 import { resolveSourceIdentity } from '../../features/workMetadata/sourceIdentity';
 import { getSettings } from '../../utils/storage';
@@ -16,7 +16,7 @@ export async function handleSourceMovieRead(message: unknown, sender: chrome.run
     const request = parseSourceMovieRead(message);
     if (request.type === 'SOURCE_MOVIE:PROJECT') {
       const profile = createSourceIdentityProfile(createContentSiteRegistry(await getSettings()));
-      const group = await readSourceProjectionMembers(request.key, (head, reader) => readProvenSourceMembers(head, reader, profile));
+      const group = await readSourceProjectionMembers(request.key, (ref, reader) => readSourceWorkGroup(ref, reader, profile));
       return { success: true, projection: group ? { anchorKey: request.key, basis: group.basis, members: group.members, sourceCount: group.heads.length, fields: projectSourceFields(group.heads) } : null };
     }
     if (request.type === 'SOURCE_MOVIE:QUERY') return { success: true, page: await querySourceMovies(request) };

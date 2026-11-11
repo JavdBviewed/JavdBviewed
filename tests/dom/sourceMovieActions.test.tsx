@@ -88,3 +88,11 @@ it('explains automatic legacy reuse and retains proof and target conditions on u
  request.mockResolvedValueOnce({movie:shared});await click('已看');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({expectedGroupToken:group.token,expectedSourceRecordId:'old',status:'viewed'});
  request.mockResolvedValueOnce({movie:{...view,bindingRevision:1}});await click('不再自动关联此来源');expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:UNBIND',expectedGroupToken:group.token,expectedSourceRecordId:'old'});
 });
+it('requires confirmation of an exact saved source and its target revision',async()=>{
+ await mount();const picker=host.querySelector('[data-source-binding-picker]')!;
+ const target={ref:{siteId:'missav',kind:'movie' as const,externalId:'abc-001-variant'},title:'Target source',bindingRevision:3};
+ request.mockResolvedValueOnce({sourceCandidates:[target]});await act(async()=>picker.querySelector('form')?.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ await click('missav · abc-001-variant · Target source');expect(request.mock.calls.some(([q])=>q.type==='SITE_MOVIE:BIND_SOURCE')).toBe(false);
+ request.mockResolvedValueOnce({movie:{...view,bindingRevision:3}});await click('确认共用作品');
+ expect(request.mock.calls.at(-1)?.[0]).toMatchObject({type:'SITE_MOVIE:BIND_SOURCE',targetRef:target.ref,expectedTargetBindingRevision:3,expectedBindingRevision:2});
+});

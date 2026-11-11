@@ -5,12 +5,14 @@ import { canResolveExactSource } from './exactSourceReference';
  * @description 来源本地状态与用户明确关联的旧记录服务
  * @module features/workMetadata
  */
-import { isLocalMovieList, siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia } from '../../shared/protocols/siteMovie';
+import { isLocalMovieList, siteMovieKey, type SiteMovieRecord, type SiteMovieRef, type SiteMovieRequest, type SiteMovieSingleRequest, type SiteMovieResult, type SiteMovieView, type SiteMovieMedia, type SourceMovieCandidate } from '../../shared/protocols/siteMovie';
 import { legacyMovieView } from './legacyMovieView';
 import type { AutomaticMovieChange } from './automaticMovieService';
 import type { ListRecord, VideoRecord, VideoStatus } from '../../types';
 export type SourceLegacyMutation = Extract<SiteMovieSingleRequest, { type: 'SITE_MOVIE:SET_STATUS' | 'SITE_MOVIE:SET_FAVORITE' | 'SITE_MOVIE:SET_LIST' }>;
 interface Dependencies {
+  searchSourceTargets?(query: string, anchor: SiteMovieRef): Promise<SourceMovieCandidate[]>;
+  sourceExists?(ref: SiteMovieRef): Promise<boolean>;
   projectAutomatic?(views: SiteMovieView[], includeDetails: boolean): Promise<SiteMovieView[]>;
   changeAutomatic?(request: SiteMovieSingleRequest, current: SiteMovieRecord, includeDetails: boolean): Promise<AutomaticMovieChange>;
   withRelationWrite?<T>(work: () => Promise<T>): Promise<T>;
@@ -69,6 +71,7 @@ export function createLocalMovieService(deps: Dependencies) {
     return (await views([record], includeDetails, saved, resolved))[0];
   }
   async function executeOne(request: SiteMovieSingleRequest, includeDetails: boolean): Promise<SiteMovieResult> {
+    if (request.type === 'SITE_MOVIE:SEARCH_SOURCES') return { sourceCandidates: await deps.searchSourceTargets?.(request.query, request.ref) ?? [] };
     if (request.type === 'SITE_MOVIE:SEARCH') {
       const matches = await deps.searchLegacy(request.query);
       return { candidates: matches.filter(x => !x.deletedAt).slice(0, 20).map(x => ({ id: x.id, title: x.title, status: x.status, ...(x.videoCode ? { videoCode: x.videoCode } : {}) })) };
@@ -103,6 +106,11 @@ export function createLocalMovieService(deps: Dependencies) {
       const old = await deps.getLegacy(request.legacyRecordId);
       if (!old || old.deletedAt) throw new Error('关联记录已删除或不存在');
     }
+    if (request.type === 'SITE_MOVIE:BIND_SOURCE') {
+      const target = await deps.read(request.targetRef);
+      if (!target && !await deps.sourceExists?.(request.targetRef)) throw new Error('目标来源不存在，请重新选择');
+      if ((target?.bindingRevision ?? 0) !== request.expectedTargetBindingRevision || siteMovieKey(request.ref) !== siteMovieKey(request.targetRef) && (target?.legacyRecordId || target?.sourceTarget && siteMovieKey(target.sourceTarget) !== siteMovieKey(request.targetRef))) throw new Error('目标来源关联已变化，请重新选择');
+    }
     const saved = await deps.update(request.ref, previous => {
       const next = { ...(previous ?? initial(request.ref)) };
       assertBinding(next, request.expectedBindingRevision);
@@ -111,8 +119,9 @@ export function createLocalMovieService(deps: Dependencies) {
       } else {
         if (next.bindingRevision >= Number.MAX_SAFE_INTEGER) throw new Error('关联版本超出范围');
         next.bindingRevision += 1;
+        delete next.sourceTarget; delete next.legacyRecordId;
         if (request.type === 'SITE_MOVIE:BIND') next.legacyRecordId = request.legacyRecordId;
-        else delete next.legacyRecordId;
+        if (request.type === 'SITE_MOVIE:BIND_SOURCE') next.sourceTarget = structuredClone(request.targetRef);
       }
       next.updatedAt = Date.now(); return next;
     });

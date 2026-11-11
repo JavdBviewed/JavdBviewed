@@ -57,3 +57,8 @@ export async function readSourceMovieIdentityContext(key: string): Promise<{ hea
     return { head: head ?? null, heads };
   } catch (error) { await tx.done.catch(() => {});throw error; }
 }
+
+/** 只核准确引用是否存在，不按标题/番号推断目标身份。 */
+export async function hasSourceMovie(ref: import('../../shared/protocols/siteMovie').SiteMovieRef): Promise<boolean> {
+  return (await (await openMultisiteDatabase()).getKeyFromIndex('sourceHeads', 'by-ref', [ref.siteId, ref.kind, ref.externalId])) !== undefined;
+}

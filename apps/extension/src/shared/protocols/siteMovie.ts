@@ -19,6 +19,7 @@ export interface SiteMovieRecord {
   favoritedAt?: number;
   listIds?: string[];
   legacyRecordId?: string;
+  sourceTarget?: SiteMovieRef;
   title?: string;
 }
 export type SiteMovieMedia = ({ state: 'ready'; inLibrary: boolean; realWatched: boolean } | { state: 'unavailable' }) & {
@@ -41,11 +42,12 @@ export interface SiteMovieView {
   updatedAt: number;
   bindingRevision: number;
   identityConflict?: true;
-  group?: { token: string; count: number; conflicts: { status: boolean; favorite: boolean; lists: string[] } };
+  group?: { token: string; count: number; basis?: 'proven-identity' | 'explicit-source'; conflicts: { status: boolean; favorite: boolean; lists: string[] } };
   media?: SiteMovieMedia;
   shared?: SiteMovieSharedInfo;
   authority: { kind: 'local' } | { kind: 'legacy' | 'unavailable'; legacyRecordId: string; title?: string; via?: 'same-source' | 'proven-identity' };
 }
+export interface SourceMovieCandidate { ref: SiteMovieRef; title: string; bindingRevision: number }
 export interface SiteMovieCandidate { id: string; title: string; status: VideoStatus; videoCode?: string }
 type Base = { ref: SiteMovieRef; expectedSourceRecordId?: string; expectedGroupToken?: string };
 /** 所有写入口携带已展示的派生目标；人工关联仍由bindingRevision保护。 */
@@ -62,12 +64,14 @@ export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
+  | { type: 'SITE_MOVIE:SEARCH_SOURCES'; query: string }
+  | { type: 'SITE_MOVIE:BIND_SOURCE'; targetRef: SiteMovieRef; expectedTargetBindingRevision: number; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
 );
 export const SITE_MOVIE_BATCH_SIZE = 100;
 export type SiteMovieRequest = SiteMovieSingleRequest | { type: 'SITE_MOVIE:GET_MANY'; refs: SiteMovieRef[] };
-export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; lists?: Array<{ id: string; name: string }> };
+export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; sourceCandidates?: SourceMovieCandidate[]; lists?: Array<{ id: string; name: string }> };
 export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
@@ -95,7 +99,8 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   const fields: Record<string, string[]> = {
     'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
     'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title'],
-    'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
+    'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:SEARCH_SOURCES': ['query'],
+    'SITE_MOVIE:BIND_SOURCE': ['targetRef', 'expectedTargetBindingRevision', 'expectedBindingRevision'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
   };
   if (typeof input.type !== 'string' || !Object.hasOwn(fields, input.type)) throw new Error('影片操作无效');
@@ -109,8 +114,12 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   if (input.type === 'SITE_MOVIE:SET_LIST' && (!text(input.listId, 512) || typeof input.included !== 'boolean')) throw new Error('清单参数无效');
   if (input.type === 'SITE_MOVIE:SET_FAVORITE' && typeof input.isFavorite !== 'boolean') throw new Error('收藏状态无效');
   if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');
-  if (input.type === 'SITE_MOVIE:SEARCH' && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
+  if ((input.type === 'SITE_MOVIE:SEARCH' || input.type === 'SITE_MOVIE:SEARCH_SOURCES') && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
   if (input.type === 'SITE_MOVIE:BIND' && !text(input.legacyRecordId, 512)) throw new Error('关联记录无效');
+  if (input.type === 'SITE_MOVIE:BIND_SOURCE') {
+    validateRef(input.targetRef);
+    if (!Number.isSafeInteger(input.expectedTargetBindingRevision) || Number(input.expectedTargetBindingRevision) < 0) throw new Error('关联版本无效');
+  }
   return structuredClone(input) as SiteMovieRequest;
 }
 

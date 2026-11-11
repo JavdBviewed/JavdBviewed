@@ -4,4 +4,5 @@ import type { SourceMovieHead } from './sourceMovie';
 export interface AutomaticMovieSnapshot {
   members: Array<{ ref: SiteMovieRef; state: SiteMovieRecord | null }>;
   heads: SourceMovieHead[];
+  subjects?: Array<{ ref: SiteMovieRef; state: SiteMovieRecord | null }>;
 }

@@ -1,7 +1,7 @@
 /** 仅浏览器测试装配：注入合成profile，其他服务/IDB/旧库patch使用产品实现。 */
 import { createAutomaticMovieService } from '../../../apps/extension/src/features/workMetadata/automaticMovieService';
 import { createLocalMovieService } from '../../../apps/extension/src/features/workMetadata/localMovieService';
-import { readProvenSourceMembers } from '../../../apps/extension/src/features/workMetadata/provenSourceMembers';
+import { readSourceWorkGroup } from '../../../apps/extension/src/features/workMetadata/sourceWorkGroup';
 import { readAutomaticMovieSnapshots, writeAutomaticMovieSnapshot } from '../../../apps/extension/src/platform/storage/automaticMovieStateStore';
 import { withSourceMovieRelationWrite } from '../../../apps/extension/src/platform/storage/sourceMovieRelationLock';
 import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../../apps/extension/src/platform/storage/siteMovieStore';
@@ -13,7 +13,7 @@ import { advanceSourceMovie } from '../../../apps/extension/src/features/workMet
 import { initialLocalMovie } from '../../../apps/extension/src/features/workMetadata/automaticMovieState';
 import type { SourceMovieInput } from '../../../apps/extension/src/shared/protocols/sourceMovie';
 import type { SiteMovieRef } from '../../../apps/extension/src/shared/protocols/siteMovie';
-const resolve: Parameters<typeof readAutomaticMovieSnapshots>[1] = (head,reader) => readProvenSourceMembers(head,reader,row=>row.identity?.facts.find(f=>f.name==='fixture.edition')?.value);
+const resolve: Parameters<typeof readAutomaticMovieSnapshots>[1] = (ref,reader) => readSourceWorkGroup(ref,reader,row=>row.identity?.facts.find(f=>f.name==='fixture.edition')?.value);
 const automatic=createAutomaticMovieService({readSnapshots:refs=>readAutomaticMovieSnapshots(refs,resolve),writeSnapshot:(ref,mutate)=>writeAutomaticMovieSnapshot(ref,resolve,mutate),findLegacy:findSourceLegacy,patchLegacy:patchSourceLegacy,getLists:listsGetAll,readMedia:readSiteMovieMedia});
 export const service=createLocalMovieService({projectAutomatic:automatic.projectViews,changeAutomatic:automatic.change,withRelationWrite:withSourceMovieRelationWrite,
  findSourceLegacy,patchSourceLegacy,getLists:listsGetAll,readMedia:readSiteMovieMedia,read:readSiteMovie,readMany:readSiteMovies,update:updateSiteMovie,

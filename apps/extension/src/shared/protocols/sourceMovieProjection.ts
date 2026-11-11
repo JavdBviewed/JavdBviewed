@@ -13,7 +13,7 @@ export interface SourceProjectedField {
 export type SourceProjectedFields = Partial<Record<SourceFieldName, SourceProjectedField>>;
 export interface SourceMovieProjection {
   anchorKey: string;
-  basis: 'same-source' | 'explicit-legacy' | 'proven-identity';
+  basis: 'same-source' | 'explicit-legacy' | 'proven-identity' | 'explicit-source';
   members: SiteMovieRef[];
   sourceCount: number;
   fields: SourceProjectedFields;
@@ -27,3 +27,13 @@ export interface SourceIdentityReader {
   findCode(scheme: string, code: string): Promise<SourceMovieHead[]>;
 }
 export type SourceAutomaticMemberReader = (anchor: SourceMovieHead, reader: SourceIdentityReader) => Promise<{ members: SiteMovieRef[]; heads: SourceMovieHead[] }>;
+
+export interface SourceWorkGroupReader extends SourceIdentityReader {
+  findSourceTarget(ref: SiteMovieRef): Promise<SiteMovieRecord[]>;
+}
+export interface SourceWorkGroup {
+  roots: SiteMovieRef[];
+  subjects: SiteMovieRef[];
+  heads: SourceMovieHead[];
+}
+export type SourceWorkGroupResolver = (ref: SiteMovieRef, reader: SourceWorkGroupReader) => Promise<SourceWorkGroup>;

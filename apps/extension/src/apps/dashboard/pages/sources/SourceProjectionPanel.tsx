@@ -36,6 +36,7 @@ export function SourceProjectionPanel({ sourceKey, refreshKey }: { sourceKey: st
     {open && <>
       <p className="text-xs leading-6 text-[var(--color-fg-muted)]">比较同一来源的页面版本、按身份依据识别的来源，或您已关联到同一条记录的来源。这里仅供查看，各站原始资料和影片状态保留。</p>
       {error ? <p role="alert" className="text-xs">关联资料读取失败，可能已变化或超出本次比较范围，请刷新重试。</p> : projection === undefined ? <p role="status" className="text-xs">正在读取关联资料…</p> : projection === null ? <p role="status" className="text-xs">这份来源资料已不存在，请刷新详情。</p> : <>
+        {projection.basis === 'explicit-source' && <p className="text-xs">按明确选择的来源作品汇总</p>}
         {projection.basis === 'proven-identity' && <p className="text-xs">按来源身份依据自动识别</p>}
         <p className="text-xs">{projection.members.length} 个影片来源 · {projection.sourceCount} 份页面资料</p>
         <p className="text-xs leading-6 text-[var(--color-fg-muted)]">优先展示已保存的完整字段。同等完整度使用固定顺序显示；有差异的值仍可展开查看，显示顺序不代表某个站点更准确。</p>

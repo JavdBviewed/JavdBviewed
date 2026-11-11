@@ -15,5 +15,5 @@ export function exactLegacySourceRef(value: unknown, registry: ReturnType<typeof
 
 /** 已经解除或手动指向的关系不被派生规则重新接管。 */
 export function canResolveExactSource(record: SiteMovieRecord): boolean {
-  return record.ref.siteId === 'javdb' && record.bindingRevision === 0 && !record.legacyRecordId;
+  return record.ref.siteId === 'javdb' && record.bindingRevision === 0 && !record.legacyRecordId && !record.sourceTarget;
 }

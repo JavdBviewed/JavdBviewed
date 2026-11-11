@@ -7,7 +7,9 @@ import { SOURCE_IDENTITY_SUBJECT_LIMIT, SOURCE_IDENTITY_BUCKET_LIMIT, type Sourc
 export type SourceIdentityProfile = (head: SourceMovieHead) => string | undefined;
 interface Subject { heads: SourceMovieHead[]; state?: SiteMovieRecord }
 function hasDecision(subject: Subject): boolean {
-  return !!subject.state?.legacyRecordId || (subject.state?.bindingRevision ?? 0) > 0;
+  const state = subject.state;
+  if (!state) return false;
+  return !!state.legacyRecordId || (state.sourceTarget ? siteMovieKey(state.sourceTarget) !== state.key : state.bindingRevision > 0);
 }
 export async function readProvenSourceMembers(anchor: SourceMovieHead, reader: SourceIdentityReader, profile: SourceIdentityProfile) {
   const key = siteMovieKey(anchor.ref);

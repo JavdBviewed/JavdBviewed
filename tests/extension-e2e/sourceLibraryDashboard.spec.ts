@@ -73,7 +73,7 @@ test('source dashboard saves status and explicit association across a full brows
     expect((await send(page, {type: 'DB:VIEWED_GET', payload: {id: record.id}})).record).toMatchObject({status: 'want', notes: '保留已有备注', tags: ['合成标签']});
     await expect(library).not.toContainText('保留已有备注');
     const databases = await context.serviceWorkers()[0].evaluate(() => indexedDB.databases());
-    expect(databases).toContainEqual({name: 'javdb_multisite_v1', version: 5});
+    expect(databases).toContainEqual({name: 'javdb_multisite_v1', version: 6});
     expect(databases).toContainEqual({name: 'javdb_v1', version: 14});
   } finally { await context.close();await rm(info.outputPath('profile'),{recursive:true,force:true}); }
 });

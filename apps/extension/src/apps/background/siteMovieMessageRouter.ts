@@ -1,6 +1,7 @@
 import { projectAutomaticMovieViews, changeAutomaticMovie } from './automaticMovieState';
 import { withSourceMovieRelationWrite } from '../../platform/storage/sourceMovieRelationLock';
 import { findSourceLegacy, patchSourceLegacy } from './exactSourceLegacy';
+import { searchSourceTargets, sourceTargetExists } from './sourceTargetSearch';
 import { readSiteMovieMedia } from './siteMovieMediaReader';
 /**
  * @file siteMovieMessageRouter.ts
@@ -17,6 +18,7 @@ import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
+  searchSourceTargets, sourceExists: sourceTargetExists,
   projectAutomatic: projectAutomaticMovieViews, changeAutomatic: changeAutomaticMovie,
   findSourceLegacy, patchSourceLegacy, withRelationWrite: withSourceMovieRelationWrite,
   getLists: listsGetAll, setLegacyList: patchLocalLegacyList,
@@ -57,14 +59,14 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const includeShared = senderUrl.protocol === ownUrl.protocol && senderUrl.host === ownUrl.host
       || !('snapshot' in target) && target.adapter.classifyRoute(senderUrl)?.kind === 'detail';
     const result = await service.execute(request, { includeShared });
-    if (['SITE_MOVIE:SET_LIST', 'SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE', 'SITE_MOVIE:BIND', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
+    if (['SITE_MOVIE:SET_LIST', 'SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE', 'SITE_MOVIE:BIND', 'SITE_MOVIE:BIND_SOURCE', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。
       notifyOtherMovieTabs(sender);
     }
     return { success: true, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const publicErrors = ['影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
+    const publicErrors = ['目标来源不存在，请重新选择', '目标来源关联已变化，请重新选择', '影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
     return { success: false, error: publicErrors.includes(message) ? message : '影片状态读取或保存失败，请重试' };
   }
 }

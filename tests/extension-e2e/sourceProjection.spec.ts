@@ -46,7 +46,7 @@ test('upgrades v3 without data changes and compares only explicit members across
   const key=fixtures[0].sourceHeads[0].key;
   const result=await project(page,key);expect(result.success).toBe(true);expect(result.projection.members.map((v:any)=>v.siteId).sort()).toEqual(['future-fourth','javbus','javdb']);
   expect(result.projection.fields.title.hasDifferences).toBe(true);expect(result.projection.fields.title.candidates).toHaveLength(2);
-  const after=await snapshot(worker);expect(after.version).toBe(5);expect(after.rows).toEqual(before.rows);
+  const after=await snapshot(worker);expect(after.version).toBe(6);expect(after.rows).toEqual(before.rows);
   const sourcePage=page.locator('[data-source-library-page]');await sourcePage.getByRole('button').filter({hasText:'javbus'}).click();
   await page.getByRole('button',{name:'比较关联资料',exact:true}).click();const comparison=page.locator('[data-source-projection]');
   await expect(comparison).toContainText('3 个影片来源');await expect(comparison).toContainText('来源值不同');await comparison.locator('summary').click();await expect(comparison).toContainText('Different saved title');

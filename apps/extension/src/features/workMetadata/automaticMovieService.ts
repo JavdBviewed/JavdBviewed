@@ -16,7 +16,7 @@ interface Dependencies {
 }
 type Bridge = { kind: 'none' } | { kind: 'conflict' } | { kind: 'target'; ref: SiteMovieRef; record: VideoRecord };
 const changed = () => new Error('作品来源或状态已变化，请刷新后重新选择');
-const legacyRefs = (snapshot: AutomaticMovieSnapshot) => snapshot.members.filter(m => m.ref.siteId === 'javdb').map(m => m.ref);
+const legacyRefs = (snapshot: AutomaticMovieSnapshot) => snapshot.members.filter(m => m.ref.siteId === 'javdb' && !m.state?.legacyRecordId && (!m.state?.sourceTarget ? !m.state?.bindingRevision : siteMovieKey(m.state.sourceTarget) === siteMovieKey(m.ref))).map(m => m.ref);
 function bridge(snapshot: AutomaticMovieSnapshot, matches: Map<string, VideoRecord | null>): Bridge {
   let target: Extract<Bridge, { kind: 'target' }> | undefined;
   for (const ref of legacyRefs(snapshot)) {
@@ -28,7 +28,7 @@ function bridge(snapshot: AutomaticMovieSnapshot, matches: Map<string, VideoReco
 }
 const tokenInput = (snapshot: AutomaticMovieSnapshot, old: Bridge) => old.kind === 'target'
   ? { snapshot, legacy: { ref: old.ref, id: old.record.id } } : snapshot;
-const eligible = (view: SiteMovieView) => view.bindingRevision === 0 && (view.authority.kind === 'local' || view.authority.via !== undefined);
+const eligible = (view: SiteMovieView) => view.authority.kind === 'local' || view.authority.via !== undefined;
 export function createAutomaticMovieService(deps: Dependencies) {
   async function load(refs: SiteMovieRef[]) {
     const groups = await deps.readSnapshots(refs);
@@ -44,12 +44,12 @@ export function createAutomaticMovieService(deps: Dependencies) {
     const rows = snapshot.members.map(member => member.state ?? initialLocalMovie(member.ref));
     const { conflicts, ...state } = projectAutomaticMovieState(rows);
     return { ...state, updatedAt: Math.max(...rows.map(row => row.updatedAt)), group: {
-      token: await sourceStateToken(tokenInput(snapshot, old)), count: rows.length,
+      token: await sourceStateToken(tokenInput(snapshot, old)), count: snapshot.subjects?.length ?? rows.length, ...(snapshot.subjects?.some(subject => subject.state?.sourceTarget) ? { basis: snapshot.members.length > 1 ? 'proven-identity' as const : 'explicit-source' as const } : {}),
       conflicts: old.kind === 'target' ? { status: false, favorite: false, lists: [] } : conflicts,
     } };
   }
   function view(snapshot: AutomaticMovieSnapshot, ref: SiteMovieRef, old: Bridge, shared: Awaited<ReturnType<typeof summary>>, media: Map<string, SiteMovieMedia>, includeDetails: boolean): SiteMovieView {
-    const row = snapshot.members.find(member => siteMovieKey(member.ref) === siteMovieKey(ref))?.state ?? initialLocalMovie(ref);
+    const row = (snapshot.subjects ?? snapshot.members).find(member => siteMovieKey(member.ref) === siteMovieKey(ref))?.state ?? initialLocalMovie(ref);
     const base = { ref, bindingRevision: row.bindingRevision, updatedAt: row.updatedAt };
     if (old.kind === 'target') return { ...legacyMovieView(base, old.record.id, old.record, media.get(old.record.id), includeDetails, 'proven-identity'), group: shared.group };
     return { ...base, ...shared, authority: { kind: 'local' } };
@@ -63,6 +63,8 @@ export function createAutomaticMovieService(deps: Dependencies) {
     return Promise.all(values.map(async value => {
       const snapshot = groups.get(siteMovieKey(value.ref));
       if (!snapshot || !eligible(value)) return value;
+      const current = (snapshot.subjects ?? snapshot.members).find(member => siteMovieKey(member.ref) === siteMovieKey(value.ref));
+      if ((current?.state?.bindingRevision ?? 0) !== value.bindingRevision) return value;
       const old = bridge(snapshot, matches);
       if (old.kind === 'conflict') return { ...value, identityConflict: true as const };
       let shared = summaries.get(snapshot);
@@ -78,7 +80,7 @@ export function createAutomaticMovieService(deps: Dependencies) {
     const old = snapshot ? bridge(snapshot, matches) : { kind: 'none' as const };
     if (!snapshot || old.kind === 'conflict') { if (request.expectedGroupToken) throw changed(); return; }
     if (current.bindingRevision !== request.expectedBindingRevision || request.expectedSourceRecordId !== (old.kind === 'target' ? old.record.id : undefined) || await sourceStateToken(tokenInput(snapshot, old)) !== request.expectedGroupToken) throw changed();
-    if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:UNBIND') return 'relation-validated';
+    if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:BIND_SOURCE' || request.type === 'SITE_MOVIE:UNBIND') return 'relation-validated';
     if (old.kind === 'target') {
       if (old.record.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');
       const shared = await summary(snapshot, old);

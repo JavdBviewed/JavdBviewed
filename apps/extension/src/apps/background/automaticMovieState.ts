@@ -1,6 +1,6 @@
 /** 共享状态装配；身份事务内只运行已装配的纯解析，不等待设置或WebCrypto。 */
 import { readAutomaticMovieSnapshots, writeAutomaticMovieSnapshot } from '../../platform/storage/automaticMovieStateStore';
-import { readProvenSourceMembers } from '../../features/workMetadata/provenSourceMembers';
+import { readSourceWorkGroup } from '../../features/workMetadata/sourceWorkGroup';
 import { createAutomaticMovieService } from '../../features/workMetadata/automaticMovieService';
 import { createSourceIdentityProfile } from '../shared/sourceIdentityProfile';
 import { createContentSiteRegistry } from '../shared/siteRegistry';
@@ -8,13 +8,13 @@ import { getSettings } from '../../utils/storage';
 import { findSourceLegacy, patchSourceLegacy } from './exactSourceLegacy';
 import { readSiteMovieMedia } from './siteMovieMediaReader';
 import { listsGetAll } from '../../platform/storage/indexedDb';
-import type { SourceAutomaticMemberReader } from '../../shared/protocols/sourceMovieProjection';
+import type { SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieSingleRequest, type SiteMovieView } from '../../shared/protocols/siteMovie';
 function service() {
-  let resolvePromise: Promise<SourceAutomaticMemberReader> | undefined;
+  let resolvePromise: Promise<SourceWorkGroupResolver> | undefined;
   const resolver = () => resolvePromise ??= getSettings().then(settings => {
     const profile = createSourceIdentityProfile(createContentSiteRegistry(settings));
-    return (head: Parameters<typeof readProvenSourceMembers>[0], reader: Parameters<typeof readProvenSourceMembers>[1]) => readProvenSourceMembers(head, reader, profile);
+    return (ref: Parameters<typeof readSourceWorkGroup>[0], reader: Parameters<typeof readSourceWorkGroup>[1]) => readSourceWorkGroup(ref, reader, profile);
   });
   return createAutomaticMovieService({
     readSnapshots: async refs => readAutomaticMovieSnapshots(refs, await resolver()),

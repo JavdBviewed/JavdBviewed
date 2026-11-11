@@ -1,16 +1,16 @@
 /** 在同一快照中读取已确认成员及其当前资料；索引查候选，不扫描观察历史。 */
-import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceAutomaticMemberReader } from '../../shared/protocols/sourceMovieProjection';
+import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
 import { openMultisiteDatabase } from './multisiteDatabase';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
-export async function readSourceProjectionMembers(key: string, resolveAutomatic: SourceAutomaticMemberReader) {
+export async function readSourceProjectionMembers(key: string, resolveAutomatic: SourceWorkGroupResolver) {
   const tx = (await openMultisiteDatabase()).transaction(['sourceHeads', 'movieStates'], 'readonly');
   try {
     const head = await tx.objectStore('sourceHeads').get(key);
     if (!head) { await tx.done;return null; }
     const state = await tx.objectStore('movieStates').get(siteMovieKey(head.ref));
-    if (!state?.legacyRecordId && !(state?.bindingRevision ?? 0)) {
-      const group = await resolveAutomatic(head, {
+    if (!state?.legacyRecordId) {
+      const group = await resolveAutomatic(head.ref, {
         async readSubject(ref) {
           const [heads, current] = await Promise.all([
             tx.objectStore('sourceHeads').index('by-ref').getAll([ref.siteId, ref.kind, ref.externalId], 65),
@@ -18,10 +18,11 @@ export async function readSourceProjectionMembers(key: string, resolveAutomatic:
           ]);
           return { heads, state: current };
         },
+        findSourceTarget: ref => tx.objectStore('movieStates').index('by-source-target').getAll([ref.siteId, ref.kind, ref.externalId], 65),
         findCode: (scheme, code) => tx.objectStore('sourceHeads').index('by-identity-code').getAll([scheme, code], SOURCE_IDENTITY_BUCKET_LIMIT + 1),
       });
       await tx.done;
-      return { head, ...group, basis: group.members.length > 1 ? 'proven-identity' as const : 'same-source' as const };
+      return { head, members: group.subjects, heads: group.heads, basis: group.roots.length > 1 ? 'proven-identity' as const : group.subjects.length > 1 || state?.sourceTarget ? 'explicit-source' as const : 'same-source' as const };
     }
     const records = state?.legacyRecordId ? await tx.objectStore('movieStates').index('by-legacy').getAll(state.legacyRecordId, 65) : [];
     const members = new Map([[siteMovieKey(head.ref),head.ref]]);
