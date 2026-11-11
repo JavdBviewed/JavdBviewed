@@ -4,7 +4,7 @@ import { parseSiteMovieRequest, siteMovieKey } from './siteMovie';
 export const SOURCE_DISCOVERY_GROUP_LIMIT = 64;
 export interface SourceDiscoveryMember { key: string; bindingRevision: number; stateRevision: number | null }
 export interface SourceDiscoveryGroup {
-  key: string; basis: 'same-source' | 'explicit-legacy' | 'proven-identity';
+  key: string; basis: 'same-source' | 'explicit-legacy' | 'proven-identity' | 'explicit-source';
   token?: string;
   members: SourceDiscoveryMember[]; works: SourceDiscoveredWork[];
   isRead: boolean; isHidden: boolean; conflicts: { isRead: boolean; isHidden: boolean };

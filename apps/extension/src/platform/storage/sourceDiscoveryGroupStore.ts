@@ -4,7 +4,7 @@ import { openMultisiteDatabase, type MultisiteDatabase } from './multisiteDataba
 import { SOURCE_DISCOVERY_GROUP_LIMIT, type SourceDiscoveryGroup, type SourceDiscoveryGroupRequest } from '../../shared/protocols/sourceDiscoveryGroup';
 import { SourceSubscriptionError, type SourceDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
-import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceAutomaticMemberReader } from '../../shared/protocols/sourceMovieProjection';
+import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
 
 type GroupMembers = Omit<SourceDiscoveryGroup, 'isRead' | 'isHidden' | 'conflicts' | 'token'>;
@@ -13,7 +13,7 @@ type GroupTransaction<Mode extends 'readonly' | 'readwrite'> = IDBPTransaction<M
 interface IdentitySnapshot { heads: SourceMovieHead[]; members: Array<{ key: string; bindingRevision: number }> }
 interface GroupSnapshot { group: GroupMembers; identity: IdentitySnapshot | null }
 export interface DiscoveryAutomaticResolver {
-  resolve: SourceAutomaticMemberReader;
+  resolve: SourceWorkGroupResolver;
   canonical(value: unknown): string;
   token(value: unknown): Promise<string>;
 }
@@ -27,21 +27,24 @@ async function readGroup<Mode extends 'readonly' | 'readwrite'>(tx: GroupTransac
     ? await tx.objectStore('movieStates').index('by-legacy').getAll(state.legacyRecordId, SOURCE_DISCOVERY_GROUP_LIMIT + 1)
     : [{ key, bindingRevision: state?.bindingRevision ?? 0 }];
   let identity: IdentitySnapshot | null = null;
-  if (automatic && !state?.legacyRecordId && !(state?.bindingRevision ?? 0)) {
-    const readSubject: Parameters<SourceAutomaticMemberReader>[1]['readSubject'] = async ref => {
-      const [heads, current] = await Promise.all([
-        tx.objectStore('sourceHeads').index('by-ref').getAll([ref.siteId, ref.kind, ref.externalId], 65),
-        tx.objectStore('movieStates').get(siteMovieKey(ref)),
-      ]);
-      return { heads, state: current };
-    };
-    const first = await readSubject(anchor.movie.ref);
-    if (first.heads.length) {
-      const resolved = await automatic.resolve(first.heads[0], { readSubject, findCode: (scheme, code) => tx.objectStore('sourceHeads').index('by-identity-code').getAll([scheme, code], SOURCE_IDENTITY_BUCKET_LIMIT + 1) });
-      if (resolved.members.length > 1) {
-        states = await Promise.all(resolved.members.map(async ref => ({ key: siteMovieKey(ref), bindingRevision: (await readSubject(ref)).state?.bindingRevision ?? 0 })));
-        identity = { heads: [...resolved.heads].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0), members: states };
-      }
+  let provenRoots = 0;
+  const readSubject: Parameters<SourceWorkGroupResolver>[1]['readSubject'] = async ref => {
+    const [heads, current] = await Promise.all([
+      tx.objectStore('sourceHeads').index('by-ref').getAll([ref.siteId, ref.kind, ref.externalId], 65),
+      tx.objectStore('movieStates').get(siteMovieKey(ref)),
+    ]);
+    return { heads, state: current };
+  };
+  if (automatic && !state?.legacyRecordId) {
+    const resolved = await automatic.resolve(anchor.movie.ref, {
+      readSubject,
+      findCode: (scheme, code) => tx.objectStore('sourceHeads').index('by-identity-code').getAll([scheme, code], SOURCE_IDENTITY_BUCKET_LIMIT + 1),
+      findSourceTarget: ref => tx.objectStore('movieStates').index('by-source-target').getAll([ref.siteId, ref.kind, ref.externalId], 65),
+    });
+    if (resolved.subjects.length > 1) {
+      states = await Promise.all(resolved.subjects.map(async ref => ({ key: siteMovieKey(ref), bindingRevision: (await readSubject(ref)).state?.bindingRevision ?? 0 })));
+      identity = { heads: resolved.heads, members: states };
+      provenRoots = resolved.roots.length;
     }
   }
   if (states.length > SOURCE_DISCOVERY_GROUP_LIMIT) throw new SourceSubscriptionError('关联来源超过64个，请先在来源资料中调整关联');
@@ -50,7 +53,9 @@ async function readGroup<Mode extends 'readonly' | 'readwrite'>(tx: GroupTransac
   const works = rows.filter((row): row is SourceDiscoveredWork => Boolean(row));
   if (!works.some(row => row.key === key)) throw changed();
   return { identity, group: {
-    key: works[0].key, basis: identity ? 'proven-identity' : state?.legacyRecordId ? 'explicit-legacy' : 'same-source', works,
+    // 组以最小发现主键行做锚点展示；目标行自身不带sourceTarget，basis须锚点无关：
+    // 已解析出多成员且证明根唯一时，多成员只可能来自固定目标附件。
+    key: works[0].key, basis: provenRoots > 1 ? 'proven-identity' : identity ? 'explicit-source' : state?.legacyRecordId ? 'explicit-legacy' : 'same-source', works,
     members: states.map((member, i) => ({ key: member.key, bindingRevision: member.bindingRevision, stateRevision: rows[i]?.stateRevision ?? null })),
   } };
 }
