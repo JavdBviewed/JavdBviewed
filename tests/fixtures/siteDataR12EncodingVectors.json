@@ -1,0 +1,94 @@
+{
+  "status": "proposal-not-jointly-locked-not-implementation-test",
+  "revision": "r1.2",
+  "method": "Expected canonical text is written literally; SHA256 computed only over those literal UTF-8 bytes. json.loads checks syntax/value preservation only. json.dumps serializes this container, not JCS inputs. No Go/TS canonicalizer was exercised.",
+  "reference": "RFC 8785 sections 3.1-3.2.3; encoding vectors do not waive project field/number validation.",
+  "vectors": [
+    {
+      "id": "J01",
+      "note": "fixed-site-key",
+      "inputJson": "[ \"site\", 1, \"javbus\", \"movie\", \"EXAMPLE-001\" ]",
+      "expectedCanonicalUtf8": "[\"site\",1,\"javbus\",\"movie\",\"EXAMPLE-001\"]",
+      "expectedByteLength": 41,
+      "expectedSha256": "e9c2f16aa1e83bf18c29d2b0762f781aea5e83830044fb83301bb1f8cee9e8b1"
+    },
+    {
+      "id": "J02",
+      "note": "value-domain-object-order",
+      "inputJson": "[\"value\",1,{\"b\":2,\"a\":1}]",
+      "expectedCanonicalUtf8": "[\"value\",1,{\"a\":1,\"b\":2}]",
+      "expectedByteLength": 25,
+      "expectedSha256": "252bbcb19276537ccba2e2eca1cd0c07d3d23638671c21b8dc24e546b21629f0"
+    },
+    {
+      "id": "J03",
+      "note": "numbers-encoding-only",
+      "inputJson": "[-0,4.50,2e-3,0.0000001]",
+      "expectedCanonicalUtf8": "[0,4.5,0.002,1e-7]",
+      "expectedByteLength": 18,
+      "expectedSha256": "efacfd014dc32d33a64a448dcbc81ad8a55218980c6ce62ccfa7bf03ced911bc"
+    },
+    {
+      "id": "J04",
+      "note": "utf16-property-order",
+      "inputJson": "{\"\\ue000\":1,\"\\ud83d\\ude00\":2,\"a\":3}",
+      "expectedCanonicalUtf8": "{\"a\":3,\"😀\":2,\"\":1}",
+      "expectedByteLength": 24,
+      "expectedSha256": "84495633024b0992798250783e7ccb01ab2875649ab22f353f14c0d6a8389fc2"
+    },
+    {
+      "id": "J05a",
+      "note": "no-unicode-normalization-composed",
+      "inputJson": "[\"value\",1,\"\\u00e9\"]",
+      "expectedCanonicalUtf8": "[\"value\",1,\"é\"]",
+      "expectedByteLength": 16,
+      "expectedSha256": "2f39a75ef54cde271c9c2fa58d01bc8e70eeb26ee3ebbde719375a0a7658b66e"
+    },
+    {
+      "id": "J05b",
+      "note": "no-unicode-normalization-decomposed",
+      "inputJson": "[\"value\",1,\"e\\u0301\"]",
+      "expectedCanonicalUtf8": "[\"value\",1,\"é\"]",
+      "expectedByteLength": 17,
+      "expectedSha256": "dac43ccd5bde8ae4edf30c0e4948320e6e15e1d2753d32b053980e53149a94d1"
+    },
+    {
+      "id": "J06",
+      "note": "ordered-list-keeps-order",
+      "inputJson": "[\"value\",1,[\"B\",\"A\"]]",
+      "expectedCanonicalUtf8": "[\"value\",1,[\"B\",\"A\"]]",
+      "expectedByteLength": 21,
+      "expectedSha256": "ef88c13d619790392c379a62f3a3878c2a08ade007028d99ccc3720dc89e6231"
+    },
+    {
+      "id": "J07",
+      "note": "string-escapes",
+      "inputJson": "[\"value\",1,\"A\\u000aB\\u000f\\/\"]",
+      "expectedCanonicalUtf8": "[\"value\",1,\"A\\nB\\u000f/\"]",
+      "expectedByteLength": 25,
+      "expectedSha256": "88fe63e34e661548048e7e82d0b6467ebff9c5205053d7a2a1c7c5e3c9844104"
+    }
+  ],
+  "rejectVectors": [
+    {
+      "id": "J08",
+      "inputJson": "{\"a\":1,\"a\":2}",
+      "reason": "duplicate object property; reject before ordinary parser overwrites it"
+    },
+    {
+      "id": "J09",
+      "inputJson": "[\"value\",1,\"\\ud800\"]",
+      "reason": "lone surrogate"
+    },
+    {
+      "id": "J10",
+      "inputJson": "[\"value\",1,NaN]",
+      "reason": "invalid JSON/non-finite number"
+    },
+    {
+      "id": "J11",
+      "inputJson": "{\"baseRevision\":9007199254740992}",
+      "reason": "project safe-integer limit, even if a generic JCS encoder can serialize it"
+    }
+  ]
+}

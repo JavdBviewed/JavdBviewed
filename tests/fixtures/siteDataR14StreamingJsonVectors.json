@@ -1,0 +1,370 @@
+{
+  "revision": "r1.4",
+  "status": "proposal-not-jointly-locked-no-product-tests",
+  "limits": {
+    "maxDepth": 32,
+    "wireNodes": 65536,
+    "recordNodes": 8192,
+    "archiveNodesProposedPendingM4": 16777216
+  },
+  "method": "Literal byte chunks or generation recipes; checked artifact structure and selected byte concatenation only. No Go/TS strict decoder exercised. Counters include one per value and one per object member name.",
+  "vectors": [
+    {
+      "id": "S01",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "e6",
+        "b1",
+        "89",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "3-byte UTF-8 split across chunks; decoded value 汉; wait for final chunk",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S02",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "f0",
+        "9f98",
+        "80",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "4-byte UTF-8 split; decoded value 😀",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S03",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "f09f98"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "incomplete UTF-8 at final EOF; chunk boundary itself must not fail",
+      "productTestExecuted": false,
+      "finalEOF": true
+    },
+    {
+      "id": "S04",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "e6",
+        "41",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "invalid UTF-8 continuation",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S05",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "eda080",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "UTF-8 encoding of surrogate is forbidden; no U+FFFD replacement",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S06",
+      "byteChunksHex": [
+        "7b2276223a225c754438",
+        "33445c",
+        "754445",
+        "3030227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "escaped surrogate pair split across token/chunk boundaries",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S07",
+      "byteChunksHex": [
+        "7b2276223a225c7544383344",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "UTF-8-valid ASCII with escaped lone high surrogate",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S08",
+      "byteChunksHex": [
+        "7b2276223a225c75",
+        "44453030227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "escaped lone low surrogate",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S09",
+      "byteChunksHex": [
+        "7b2276223a225c7544383344",
+        "585c7544453030227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "high surrogate not immediately paired by low surrogate escape",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S10",
+      "byteChunksHex": [
+        "ef",
+        "bb",
+        "bf",
+        "7b2276223a317d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "initial UTF-8 BOM rejected by project policy even when split",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S11",
+      "byteChunksHex": [
+        "20",
+        "efbbbf",
+        "7b2276223a317d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "BOM outside string is not JSON whitespace",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S12",
+      "byteChunksHex": [
+        "7b2276223a22",
+        "ef",
+        "bbbf",
+        "227d"
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "U+FEFF inside JSON string is preserved",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S13",
+      "byteChunksHex": [
+        "fffe",
+        "7b002200760022003a0031007d00"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "no UTF-16 auto-detection/transcoding",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S14",
+      "byteChunksHex": [
+        "7b2276223a3165",
+        "3430307d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "lexically valid number becomes nonfinite; reject before hashing",
+      "productTestExecuted": false,
+      "layer": "finite-number validation"
+    },
+    {
+      "id": "S15",
+      "byteChunksHex": [
+        "7b227265766973696f6e223a393030373139393235343734303939",
+        "317d"
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "safe integer upper boundary only; not full wire/schema proof",
+      "productTestExecuted": false,
+      "layer": "revision field validation"
+    },
+    {
+      "id": "S16",
+      "byteChunksHex": [
+        "7b227265766973696f6e223a393030373139393235343734303939",
+        "327d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "integer exceeds safe bound",
+      "productTestExecuted": false,
+      "layer": "revision field validation"
+    },
+    {
+      "id": "S17",
+      "byteChunksHex": [
+        "7b2276223a312c",
+        "225c753030",
+        "3736223a327d"
+      ],
+      "expectedAcceptedAtRelevantLayer": false,
+      "reason": "duplicate decoded name across chunks",
+      "productTestExecuted": false
+    },
+    {
+      "id": "S18",
+      "byteChunksHex": [
+        "7b",
+        "",
+        "2276223a317d",
+        ""
+      ],
+      "expectedAcceptedAtRelevantLayer": true,
+      "reason": "empty chunk is not EOF; valid final document",
+      "productTestExecuted": false,
+      "finalEOF": true
+    },
+    {
+      "id": "DEPTH-31",
+      "generator": {
+        "kind": "nested-arrays-around-zero",
+        "depth": 31
+      },
+      "expectedDepth": 31,
+      "expectedNodes": 32,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "raw depth budget only",
+      "productTestExecuted": false
+    },
+    {
+      "id": "DEPTH-32",
+      "generator": {
+        "kind": "nested-arrays-around-zero",
+        "depth": 32
+      },
+      "expectedDepth": 32,
+      "expectedNodes": 33,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "raw depth budget only",
+      "productTestExecuted": false
+    },
+    {
+      "id": "DEPTH-33",
+      "generator": {
+        "kind": "nested-arrays-around-zero",
+        "depth": 33
+      },
+      "expectedDepth": 33,
+      "expectedNodes": 34,
+      "expectedAcceptedAtRelevantLayer": false,
+      "layer": "raw depth budget only",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-wire-65535",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 65534,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 65535,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "wire node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-wire-65536",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 65535,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 65536,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "wire node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-wire-65537",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 65536,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 65537,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": false,
+      "layer": "wire node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-record-8191",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 8190,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 8191,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "record node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-record-8192",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 8191,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 8192,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "record node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-record-8193",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 8192,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 8193,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": false,
+      "layer": "record node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-archive-16777215",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 16777214,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 16777215,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "archive node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-archive-16777216",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 16777215,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 16777216,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": true,
+      "layer": "archive node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    },
+    {
+      "id": "NODES-archive-16777217",
+      "generator": {
+        "kind": "array-of-null",
+        "count": 16777216,
+        "streamWithoutMaterializing": true
+      },
+      "expectedNodes": 16777217,
+      "expectedDepth": 1,
+      "expectedAcceptedAtRelevantLayer": false,
+      "layer": "archive node counter only; array is not a schema-valid record/backup",
+      "productTestExecuted": false
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "status": "DESIGN_ONLY_NOT_PRODUCT_TESTED",
+  "scope": "synthetic profile only; no real site registration",
+  "encodingNote": "Literal ASCII array/string/integer vector bytes only. Python serialization is not a JCS implementation or a Go/TypeScript interoperability test.",
+  "sourceSlot": [
+    "field",
+    1,
+    [
+      "site",
+      1,
+      "synthetic",
+      "movie",
+      "EXAMPLE-001"
+    ],
+    "code",
+    "und"
+  ],
+  "proofs": [
+    {
+      "label": "unknown",
+      "identityFacts": [],
+      "expectedCanonicalPreimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"synthetic\",\"movie\",\"EXAMPLE-001\"],\"code\",\"und\"],[]]",
+      "expectedSha256": "32ed571c5e3df5cde0257cf60afe508330da2b509c600db5ddc7309864caa0b6"
+    },
+    {
+      "label": "standard",
+      "identityFacts": [
+        [
+          "fixture-edition-marker",
+          "standard"
+        ]
+      ],
+      "expectedCanonicalPreimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"synthetic\",\"movie\",\"EXAMPLE-001\"],\"code\",\"und\"],[[\"fixture-edition-marker\",\"standard\"]]]",
+      "expectedSha256": "88594242f86bd691f560aa9132a3417aa86b1bc6bcb3f12bfcfca2ebcd78bdca"
+    },
+    {
+      "label": "variant",
+      "identityFacts": [
+        [
+          "fixture-edition-marker",
+          "variant"
+        ]
+      ],
+      "expectedCanonicalPreimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"synthetic\",\"movie\",\"EXAMPLE-001\"],\"code\",\"und\"],[[\"fixture-edition-marker\",\"variant\"]]]",
+      "expectedSha256": "dca17d964373120d93959bdab6925b5bf2ceda3161aca3b0bce08dad1e2cbebd"
+    }
+  ],
+  "u18ExpectedSteps": [
+    {
+      "sample": "unknown",
+      "eventSeq": 1,
+      "candidateCount": 1
+    },
+    {
+      "sample": "standard",
+      "eventSeq": 2,
+      "candidateCount": 1
+    },
+    {
+      "sample": "standard-repeat",
+      "eventSeq": null,
+      "headSeq": 2,
+      "candidateCount": 1
+    },
+    {
+      "sample": "variant",
+      "eventSeq": 3,
+      "candidateCount": 1
+    },
+    {
+      "sample": "standard",
+      "eventSeq": 4,
+      "candidateCount": 1
+    },
+    {
+      "sample": "standard-clock-or-validation-version-only",
+      "eventSeq": null,
+      "headSeq": 4,
+      "candidateCount": 1
+    }
+  ],
+  "rejects": [
+    {
+      "input": "same signature forced into next sequence",
+      "expected": "422 site-data-invalid-value; no new event/head"
+    },
+    {
+      "input": "proof hash differs from actual canonical facts",
+      "expected": "422 site-data-invalid-value"
+    },
+    {
+      "input": "unknown factId or directly claimed editionClass",
+      "expected": "422 site-data-invalid-value"
+    },
+    {
+      "input": "identityFacts on title or code partial",
+      "expected": "422 site-data-invalid-value"
+    },
+    {
+      "input": "duplicate factId, noncanonical order or >16 facts",
+      "expected": "422 site-data-invalid-value"
+    },
+    {
+      "input": "request exceeds accepted raw bytes/depth/nodes",
+      "expected": "413 by existing limits, before semantic validation"
+    },
+    {
+      "input": "parse failure converted to facts=[]",
+      "expected": "producer emits no observation; cannot claim a successful normal sample"
+    },
+    {
+      "input": "registered proof/profile capability missing",
+      "expected": "hold pending; negotiated capability race uses existing feature-not-supported, not invalid-value for unknown site"
+    }
+  ]
+}

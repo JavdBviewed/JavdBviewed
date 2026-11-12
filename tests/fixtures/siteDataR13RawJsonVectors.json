@@ -1,0 +1,124 @@
+{
+  "revision": "r1.3",
+  "status": "design-vectors-not-jointly-locked-no-implementation-test",
+  "scope": "Strict raw JSON layer only; raw acceptance does not establish schema or wire validity",
+  "method": "Literal inputs and expected outcomes. Artifact JSON syntax checked; no production strict parser or JCS implementation executed.",
+  "vectors": [
+    {
+      "id": "D01",
+      "inputJson": "{\"value\":1,\"value\":1}",
+      "expectedRawAccepted": false,
+      "reason": "duplicate-field: same value still rejected",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D02",
+      "inputJson": "{\"value\":1,\"value\":2}",
+      "expectedRawAccepted": false,
+      "reason": "duplicate-field: later value cannot overwrite",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D03",
+      "inputJson": "{\"operations\":[{\"candidate\":{\"value\":1,\"value\":2}}]}",
+      "expectedRawAccepted": false,
+      "reason": "duplicate-field at nested object",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D04",
+      "inputJson": "{\"value\":1,\"\\u0076alue\":2}",
+      "expectedRawAccepted": false,
+      "reason": "duplicate-field after member-name escape decoding",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D05",
+      "inputJson": "[{\"value\":1},{\"value\":2}]",
+      "expectedRawAccepted": true,
+      "reason": "separate object scopes; syntax-only acceptance, schema separate",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D06",
+      "inputJson": "{\"text\":\"quoted \\\"value\\\":1,\\\"value\\\":2\"}",
+      "expectedRawAccepted": true,
+      "reason": "member-like text inside string is not a member",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D07",
+      "inputJson": "{\"\\u00e9\":1,\"e\\u0301\":2}",
+      "expectedRawAccepted": true,
+      "reason": "no NFC/NFKC normalization; schema may reject both field names",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D08",
+      "inputJson": "{\"😀\":1,\"\\ud83d\\ude00\":2}",
+      "expectedRawAccepted": false,
+      "reason": "duplicate decoded supplementary character member name",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D09",
+      "inputJson": "{\"value\":1}{\"value\":2}",
+      "expectedRawAccepted": false,
+      "reason": "trailing second JSON value",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D10",
+      "inputJson": "{\"value\":\"\\ud800\"}",
+      "expectedRawAccepted": false,
+      "reason": "lone surrogate before replacement/object construction",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D11",
+      "inputJson": "{\"value\":\"\\x41\"}",
+      "expectedRawAccepted": false,
+      "reason": "invalid JSON escape",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D12",
+      "inputJson": "{\"value\":1,\"Value\":2}",
+      "expectedRawAccepted": true,
+      "reason": "distinct member names in raw layer; schema must reject unsupported Value, no case-insensitive alias",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D13",
+      "inputJson": " \n{\"value\":1}\t\r\n",
+      "expectedRawAccepted": true,
+      "reason": "one value plus surrounding allowed whitespace",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D14",
+      "inputJson": "{\"value\":\"\\ud83d\\ude00\"}",
+      "expectedRawAccepted": true,
+      "reason": "valid surrogate pair, syntax-only",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D15",
+      "inputHex": "7b2276616c7565223a22ff227d",
+      "expectedRawAccepted": false,
+      "reason": "invalid UTF-8 byte ff; reject before lossy text decode",
+      "productTestExecuted": false
+    },
+    {
+      "id": "D16",
+      "inputChunks": [
+        "{\"value\":1,",
+        "\"\\u0076",
+        "alue\":2}"
+      ],
+      "expectedRawAccepted": false,
+      "reason": "same object spans chunks; duplicate decoded member detected across chunk boundary",
+      "productTestExecuted": false
+    }
+  ]
+}

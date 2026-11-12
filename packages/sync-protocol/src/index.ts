@@ -51,6 +51,39 @@ export {
 } from './assetMatrix';
 
 export {
+  sha256,
+  bytesToHex,
+  sha256Hex,
+} from './siteData/sha256';
+
+export {
+  jcsEncodeString,
+  jcsFormatNumber,
+  jcsCompareCodeUnits,
+  jcsEncodeStringUtf8,
+  jcsCanonicalize,
+  jcsCanonicalBytes,
+  type JcsValue,
+} from './siteData/jcs';
+
+export {
+  StrictJsonDecoder,
+  StrictJsonError,
+  strictParse,
+  createStrictJsonDecoder,
+  type StrictJsonErrorCode,
+  type StrictJsonLimits,
+  type StrictJsonStats,
+  type StrictJsonValue,
+} from './siteData/strictJson';
+
+export {
+  valueFingerprint,
+  proofFingerprint,
+  isFingerprintLiteral,
+} from './siteData/fingerprints';
+
+export {
   compareRevisioned,
   mergeRecord,
   mergeRecordPreferSoftDelete,
