@@ -60,7 +60,7 @@ export function SourceBackup({ onImported }: { onImported: () => void }): ReactE
       if (!response?.success || !('summary' in response)) throw new Error('import');
       const summary = response.summary;
       setPreview(undefined);
-      setMessage(`导入完成：新增 ${summary.addedSources} 份来源资料、${summary.addedStates} 条状态；保留本机已有的 ${summary.keptSources} 份资料、${summary.keptStates} 条状态。新增 ${summary.addedSubscriptions ?? 0} 条订阅、${summary.addedWorks ?? 0} 条发现；保留本机已有订阅及已读、隐藏状态。`);
+      setMessage(`导入完成：新增 ${summary.addedSources} 份来源资料、${summary.addedStates} 条状态；保留本机已有的 ${summary.keptSources} 份资料、${summary.keptStates} 条状态。新增 ${summary.addedSubscriptions ?? 0} 条订阅、${summary.addedWorks ?? 0} 条发现；保留本机已有订阅及已读、隐藏状态。${summary.addedJournal !== undefined ? `新增 ${summary.addedJournal} 条原站写日志、保留 ${summary.keptJournal ?? 0} 条。` : ''}`);
       onImported();
     } catch { if (ticket.current === id) { setFailed(true); setMessage('资料导入失败，现有资料未被覆盖。可以重试。'); } }
     finally { finish(id); }

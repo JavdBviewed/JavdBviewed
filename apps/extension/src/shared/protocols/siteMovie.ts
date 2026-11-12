@@ -57,6 +57,47 @@ export function sourceWriteExpectation(view: SiteMovieView): { expectedSourceRec
     ...(view.authority.kind !== 'local' && view.authority.via ? { expectedSourceRecordId: view.authority.legacyRecordId } : {}),
   };
 }
+/** 原站写尝试的审计结果；unknown 表示结果未确认，重试前必须先对账，禁止盲目重发。 */
+export type NativeWriteResult = 'known-success' | 'known-fail' | 'unknown';
+/** 写原站前由页面侧能力探测得到的前置条件证据；后台不重复推导。 */
+export interface NativeWriteCapability {
+  siteId: string;
+  origin: string;
+  /** 当前页是否具备该站点的写前置（登录态渲染的写锚点、token 等）。 */
+  ready: boolean;
+  /** 探测失败或前提缺失的说明，供UI展示，不进入请求。 */
+  reason?: string;
+  probedAt: number;
+}
+/** 用户显式发起的原站写；与本地SITE_MOVIE:SET_FAVORITE分离，后台只转发不代改。 */
+export interface NativeWriteJournalEntry {
+  id: string;
+  siteId: string;
+  origin: string;
+  ref: SiteMovieRef;
+  /** 发起时页面侧探测到的目标标识（如写锚点value），防串片。 */
+  target: string;
+  intent: 'favorite';
+  at: number;
+  result: NativeWriteResult;
+  /** 失败或未确认的固定说明；不含响应体或token。 */
+  reason?: string;
+}
+export function parseNativeWriteJournalEntry(value: unknown): NativeWriteJournalEntry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('原站写记录无效');
+  const row = value as Record<string, unknown>;
+  const text = (key: string, max: number) => { const item = row[key]; if (typeof item !== 'string' || item.length === 0 || item.length > max) throw new Error('原站写记录无效'); return item; };
+  if (Object.keys(row).some(key => !['id', 'siteId', 'origin', 'ref', 'target', 'intent', 'at', 'result', 'reason'].includes(key))) throw new Error('原站写记录无效');
+  const id = text('id', 64); const siteId = text('siteId', 64); const origin = text('origin', 512);
+  if (!/^[a-f0-9-]{8,64}$/.test(id) || !/^[a-z][a-z0-9-]*$/.test(siteId)) throw new Error('原站写记录无效');
+  let parsed: URL; try { parsed = new URL(origin); } catch { throw new Error('原站写记录无效'); }
+  if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) throw new Error('原站写记录无效');
+  parseSiteMovieRequest({ type: 'SITE_MOVIE:GET', ref: row.ref });
+  if (row.intent !== 'favorite' || !['known-success', 'known-fail', 'unknown'].includes(String(row.result))) throw new Error('原站写记录无效');
+  if (!Number.isSafeInteger(row.at) || Number(row.at) < 0 || Number(row.at) > Number.MAX_SAFE_INTEGER) throw new Error('原站写记录无效');
+  const reason = row.reason; if (reason !== undefined && (typeof reason !== 'string' || reason.length > 128 || reason.length === 0)) throw new Error('原站写记录无效');
+  return { id, siteId, origin: origin, ref: row.ref as SiteMovieRef, target: text('target', 512), intent: 'favorite', at: Number(row.at), result: row.result as NativeWriteResult, ...(reason !== undefined ? { reason } : {}) };
+}
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:GET_LISTS' }
@@ -68,10 +109,12 @@ export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:BIND_SOURCE'; targetRef: SiteMovieRef; expectedTargetBindingRevision: number; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
+  | { type: 'SITE_MOVIE:WRITE_NATIVE_FAVORITE'; capability: NativeWriteCapability; journal: NativeWriteJournalEntry }
+  | { type: 'SITE_MOVIE:READ_NATIVE_JOURNAL' }
 );
 export const SITE_MOVIE_BATCH_SIZE = 100;
 export type SiteMovieRequest = SiteMovieSingleRequest | { type: 'SITE_MOVIE:GET_MANY'; refs: SiteMovieRef[] };
-export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; sourceCandidates?: SourceMovieCandidate[]; lists?: Array<{ id: string; name: string }> };
+export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; sourceCandidates?: SourceMovieCandidate[]; lists?: Array<{ id: string; name: string }>; nativeJournal?: NativeWriteJournalEntry[] };
 export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
@@ -102,8 +145,28 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:SEARCH_SOURCES': ['query'],
     'SITE_MOVIE:BIND_SOURCE': ['targetRef', 'expectedTargetBindingRevision', 'expectedBindingRevision'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
+    'SITE_MOVIE:WRITE_NATIVE_FAVORITE': ['capability', 'journal'],
+    'SITE_MOVIE:READ_NATIVE_JOURNAL': [],
   };
   if (typeof input.type !== 'string' || !Object.hasOwn(fields, input.type)) throw new Error('影片操作无效');
+  if (input.type === 'SITE_MOVIE:WRITE_NATIVE_FAVORITE') {
+    const ref = input.ref as SiteMovieRef;
+    const capability = input.capability as NativeWriteCapability | undefined;
+    if (!capability || typeof capability !== 'object' || Array.isArray(capability)
+      || Object.keys(capability).some(k => !['siteId', 'origin', 'ready', 'reason', 'probedAt'].includes(k))
+      || typeof capability.siteId !== 'string' || capability.siteId !== ref.siteId
+      || typeof capability.origin !== 'string' || capability.origin.length === 0 || capability.origin.length > 512
+      || !/^https?:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i.test(capability.origin)
+      || typeof capability.ready !== 'boolean'
+      || !Number.isSafeInteger(Number(capability.probedAt)) || Number(capability.probedAt) < 0
+      || (capability.reason !== undefined && (typeof capability.reason !== 'string' || capability.reason.length === 0 || capability.reason.length > 128))) throw new Error('原站写前置无效');
+    const journal = parseNativeWriteJournalEntry(input.journal);
+    if (journal.siteId !== ref.siteId || journal.ref.siteId !== ref.siteId
+      || journal.ref.kind !== 'movie' || journal.ref.externalId !== ref.externalId
+      || journal.target !== ref.externalId
+      || journal.origin !== capability.origin || journal.intent !== 'favorite') throw new Error('原站写目标无效');
+    return structuredClone(input) as SiteMovieRequest;
+  }
   const allowed = [...fields[input.type]];
   if (allowed.includes('expectedBindingRevision')) allowed.push('expectedSourceRecordId', 'expectedGroupToken');
   if ('expectedGroupToken' in input && (typeof input.expectedGroupToken !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedGroupToken))) throw new Error('作品来源版本无效');

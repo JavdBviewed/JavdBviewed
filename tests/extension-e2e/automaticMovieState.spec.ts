@@ -58,7 +58,7 @@ test('automatic status, favorites and lists use visible group actions and preser
     const picker = page.locator('[data-site-movie-lists]'); await picker.getByRole('button', { name: '本地清单', exact: true }).click();
     await picker.getByLabel('Synthetic one', { exact: true }).uncheck(); await expect(picker.getByLabel('Synthetic one', { exact: true })).not.toBeChecked();
     expect((await get(page, 1)).listIds).toEqual([]);
-    const saved = await exported(page); expect(saved.version).toBe(5);
+    const saved = await exported(page); expect(saved.version).toBe(6);
     for (const row of saved.movieStates) expect(row).toMatchObject({ status: 'want', statusChoice: 'want', isFavorite: false, listIds: [], listChoices: { one: false } });
     await page.getByRole('button', { name: '不再自动关联此来源', exact: true }).click();
     const detached = await get(page); expect(detached.group).toBeUndefined(); expect(detached.bindingRevision).toBe(1);

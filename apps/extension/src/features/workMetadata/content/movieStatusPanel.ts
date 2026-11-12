@@ -6,6 +6,7 @@ import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
  * @module features/workMetadata/content
  */
 import { createMovieListPicker } from './movieListPicker';
+import { createNativeFavoriteSection } from './nativeFavoriteSection';
 import { createSharedMovieInfo } from './sharedMovieInfo';
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
 import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
@@ -38,6 +39,9 @@ export function createMovieStatusController() {
     const favorite = document.createElement('button'); favorite.type = 'button'; favorite.textContent = '收藏到拓展'; favorite.dataset.favorite = ''; favorite.setAttribute('aria-label', '拓展收藏'); actions.append(favorite);
     const listPicker = createMovieListPicker({ ref, ...(movie.title?.value ? { title: movie.title.value } : {}), onSaved: next => { if (valid()) { readSerial += 1; render(next); feedback.textContent = '清单状态已更新'; } } });
     section.append(listPicker.host);
+    const nativeSection = createNativeFavoriteSection();
+    nativeSection.update(ref);
+    section.append(nativeSection.host);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
     const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = '关联已有记录'; details.append(summary);
@@ -140,7 +144,7 @@ export function createMovieStatusController() {
       }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })
         .finally(() => { if (valid()) setBusy(false); });
     });
-    mounted = { key, anchor, host, dispose: listPicker.dispose, refresh: () => { if (busy) refreshPending = true; else void load(); }, movie };
+    mounted = { key, anchor, host, dispose: () => { listPicker.dispose(); nativeSection.dispose(); }, refresh: () => { if (busy) refreshPending = true; else void load(); }, movie };
     void load();
   }
   return { update, refresh: () => mounted?.refresh(), dispose: clear };

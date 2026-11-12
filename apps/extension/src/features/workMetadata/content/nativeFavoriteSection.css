@@ -1,0 +1,9 @@
+:host { display: block; margin: 12px 0; color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+.native { padding: 12px 14px; border: 1px dashed #8999ae; border-radius: 8px; }
+.native header { font-weight: 650; margin-bottom: 6px; }
+.native p { margin: 6px 0; overflow-wrap: anywhere; }
+.native .status { min-height: 21px; opacity: .9; }
+.native button { font: inherit; border: 1px solid #8999ae; border-radius: 5px; padding: 6px 10px; background: light-dark(#fff, #293344); color: light-dark(#243044, #edf2fa); cursor: pointer; }
+.native button:disabled { cursor: not-allowed; opacity: .55; }
+.native button:focus-visible { outline: 2px solid #3d7fff; outline-offset: 2px; }
+[hidden] { display: none !important; }

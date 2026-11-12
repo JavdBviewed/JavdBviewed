@@ -1,6 +1,6 @@
 /** @file multisiteDatabase.ts @description 多站点本机通用库连接，旧javdb_v1不变 @module platform/storage */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import type { NativeWriteJournalEntry, SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import type { SourceMovieHead, SourceMovieObservation } from '../../shared/protocols/sourceMovie';
 import type { SourceSubscription, SourceDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 export interface MultisiteDatabase extends DBSchema {
@@ -9,11 +9,12 @@ export interface MultisiteDatabase extends DBSchema {
   movieStates: { key: string; value: SiteMovieRecord; indexes: { 'by-legacy': string; 'by-source-target': [string, string, string] } };
   sourceHeads: { key: string; value: SourceMovieHead; indexes: { 'by-ref': [string, string, string]; 'by-identity-code': [string, string] } };
   sourceObservations: { key: [string, number]; value: SourceMovieObservation; indexes: { 'by-head': string } };
+  nativeWriteJournal: { key: string; value: NativeWriteJournalEntry };
 }
 let database: Promise<IDBPDatabase<MultisiteDatabase>> | undefined;
 export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>> {
   if (!database) {
-    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 6, {
+    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 7, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) db.createObjectStore('movieStates', { keyPath: 'key' });
         if (oldVersion < 2) {
@@ -30,6 +31,7 @@ export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>
         }
         if (oldVersion < 5) tx.objectStore('sourceHeads').createIndex('by-identity-code', ['identity.scheme', 'identity.code']);
         if (oldVersion < 6) tx.objectStore('movieStates').createIndex('by-source-target', ['sourceTarget.siteId', 'sourceTarget.kind', 'sourceTarget.externalId']);
+        if (oldVersion < 7) db.createObjectStore('nativeWriteJournal', { keyPath: 'id' });
       },
       blocking() { void closeMultisiteDatabase(); },
       terminated() { database = undefined; },

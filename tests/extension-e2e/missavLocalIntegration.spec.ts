@@ -57,7 +57,7 @@ test('MissAV delayed lists and details share local services, exact variant ident
   expect(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const backup = await send(dash, { type: 'SOURCE_BACKUP:EXPORT' }); expect(backup.success).toBe(true);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
-  expect(await worker.evaluate(async () => (await indexedDB.databases()).find(d => d.name === 'javdb_multisite_v1')?.version)).toBe(6);
+  expect(await worker.evaluate(async () => (await indexedDB.databases()).find(d => d.name === 'javdb_multisite_v1')?.version)).toBe(7);
   const savedPage = await context.newPage(); await savedPage.goto(`${origin}/cn/saved`);
   expect(await savedPage.locator('[data-site-movie-card],[data-collection-favorite-import]').count()).toBe(0);
   expect(mutations).toEqual([]);

@@ -59,7 +59,7 @@ test('captures current-work evidence, tracks P→Q→P, preserves it across part
     await expect(dashboard.getByLabel('跨站识别依据')).toContainText('当前信息不足');
     await dashboard.setViewportSize({width:390,height:844});expect(await dashboard.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await dashboard.screenshot({path:info.outputPath('identity-mobile.png'),fullPage:true});
-    const backup=await exported(dashboard);expect(backup.version).toBe(5);expect(backup.sourceObservations).toHaveLength(7);expect(backup.sourceHeads[0].identity.facts).toEqual([]);
+    const backup=await exported(dashboard);expect(backup.version).toBe(6);expect(backup.sourceObservations).toHaveLength(7);expect(backup.sourceHeads[0].identity.facts).toEqual([]);
     await context.close();context=await launchExtensionContext(options(b),{headless:true,extraArgs:[`--proxy-server=${proxy.proxy}`]});await routes(context);await suppressReleaseAnnouncementForTest(context);dashboard=await panel(context);
     const imported=await send(dashboard,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(backup)});expect(imported.success,imported.error).toBe(true);
     expect((await read(dashboard)).identity.status).toBe('unknown');const restored=await exported(dashboard);expect(restored.sourceHeads).toEqual(backup.sourceHeads);expect(restored.sourceObservations).toEqual(backup.sourceObservations);

@@ -11,6 +11,7 @@ import { readSiteMovieMedia } from './siteMovieMediaReader';
 import { handleSiteListMessage, patchLocalLegacyList } from './siteListMessageHandler';
 import { refreshSiteListLayout } from './siteListLayoutHandler';
 import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
+import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWriteHandler';
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
@@ -53,6 +54,10 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const tab = typeof sender.tab?.id === 'number' ? await chrome.tabs.get(sender.tab.id) : undefined;
     const refs = request.type === 'SITE_MOVIE:GET_MANY' ? request.refs : [request.ref];
     if (!refs.every(ref => isSiteMovieSenderAllowed(sender, ref, settings, tab?.url))) return { success: false, error: '当前页面与影片不匹配，请刷新后重试' };
+    // 原站写与日志：请求由content按用户显式点击发出；后台只落日志，不代发、不自动重试。
+    if (request.type === 'SITE_MOVIE:WRITE_NATIVE_FAVORITE' || request.type === 'SITE_MOVIE:READ_NATIVE_JOURNAL') {
+      return await handleNativeWriteRequest(request, sender, tab?.url);
+    }
     const senderUrl = new URL(sender.url!);
     const ownUrl = new URL(chrome.runtime.getURL('/'));
     const target = createContentSiteRegistry(settings).resolve(senderUrl.href);
@@ -66,7 +71,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     return { success: true, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const publicErrors = ['目标来源不存在，请重新选择', '目标来源关联已变化，请重新选择', '影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围'];
+    const publicErrors = ['目标来源不存在，请重新选择', '目标来源关联已变化，请重新选择', '影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围', ...NATIVE_WRITE_PUBLIC_ERRORS];
     return { success: false, error: publicErrors.includes(message) ? message : '影片状态读取或保存失败，请重试' };
   }
 }

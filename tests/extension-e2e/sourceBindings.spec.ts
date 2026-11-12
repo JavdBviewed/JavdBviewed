@@ -29,7 +29,7 @@ test('binds a source through explicit UI, shares the target core, and restores o
   const staleWrite=await send(page,{type:'SITE_MOVIE:SET_STATUS',ref:refs[0],status:'want',expectedBindingRevision:0,...sourceWriteExpectation(stale)});expect(staleWrite.success).toBe(false);
   await page.getByRole('button',{name:'想看',exact:true}).click();await expect(page.getByRole('button',{name:'想看',exact:true})).toHaveAttribute('aria-pressed','true');
   expect((await get(page,0)).status).toBe('want');expect((await get(page,1)).status).toBe('want');
-  const saved=await exported(page);expect(saved.version).toBe(5);expect(saved.movieStates.find((row:any)=>row.key===siteMovieKey(refs[2]))).toMatchObject({status:'viewed',isFavorite:true,sourceTarget:refs[0],bindingRevision:1});
+  const saved=await exported(page);expect(saved.version).toBe(6);expect(saved.movieStates.find((row:any)=>row.key===siteMovieKey(refs[2]))).toMatchObject({status:'viewed',isFavorite:true,sourceTarget:refs[0],bindingRevision:1});
   await context.close();context=await launchExtensionContext(options(profile),{headless:true});page=await open(context);expect((await get(page,2)).status).toBe('want');
   const current=await get(page,2);expect((await send(page,{type:'SITE_MOVIE:UNBIND',ref:refs[2],expectedBindingRevision:current.bindingRevision,...sourceWriteExpectation(current)})).success).toBe(true);
   expect(await get(page,2)).toMatchObject({status:'viewed',isFavorite:true,bindingRevision:2});expect((await get(page,2)).group).toBeUndefined();expect((await get(page,0)).group.count).toBe(2);
@@ -87,7 +87,7 @@ test('upgrades an existing version5 database by adding the reverse source index 
    const tx=db.transaction(['sourceHeads','sourceObservations','movieStates'],'readwrite');for(const row of input.sourceHeads)tx.objectStore('sourceHeads').put(row);for(const row of input.sourceObservations)tx.objectStore('sourceObservations').put(row);for(const row of input.movieStates)tx.objectStore('movieStates').put(row);await new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();
   },input);
   const page=await open(context);const after=await exported(page);expect(after.sourceHeads).toEqual(input.sourceHeads.sort((a,b)=>a.key<b.key?-1:1));expect(after.sourceObservations).toHaveLength(input.sourceObservations.length);expect(after.movieStates).toEqual(input.movieStates.sort((a,b)=>a.key<b.key?-1:1));
-  const schema=await worker.evaluate(async()=>{const db=await new Promise<IDBDatabase>(resolve=>{const request=indexedDB.open('javdb_multisite_v1');request.onsuccess=()=>resolve(request.result);});const result={version:db.version,indexes:[...db.transaction('movieStates','readonly').objectStore('movieStates').indexNames]};db.close();return result;});expect(schema).toEqual({version:6,indexes:['by-legacy','by-source-target']});
+  const schema=await worker.evaluate(async()=>{const db=await new Promise<IDBDatabase>(resolve=>{const request=indexedDB.open('javdb_multisite_v1');request.onsuccess=()=>resolve(request.result);});const result={version:db.version,indexes:[...db.transaction('movieStates','readonly').objectStore('movieStates').indexNames]};db.close();return result;});expect(schema).toEqual({version:7,indexes:['by-legacy','by-source-target']});
   await writeFile(info.outputPath('safe-result.json'),JSON.stringify({v5To6:true,existingRowsPreserved:true,newGenericIndex:true},null,2));
  }finally{await context.close();await rm(profile,{recursive:true,force:true});}
 });

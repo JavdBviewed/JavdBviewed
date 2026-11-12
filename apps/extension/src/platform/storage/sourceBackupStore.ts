@@ -2,16 +2,16 @@ import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
 import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
-const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks'] as const;
+const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
   try {
-    const [movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks] = await Promise.all([
+    const [movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks, nativeWriteJournal] = await Promise.all([
       tx.objectStore('movieStates').getAll(), tx.objectStore('sourceHeads').getAll(), tx.objectStore('sourceObservations').getAll(),
-      tx.objectStore('sourceSubscriptions').getAll(), tx.objectStore('sourceWorks').getAll(),
+      tx.objectStore('sourceSubscriptions').getAll(), tx.objectStore('sourceWorks').getAll(), tx.objectStore('nativeWriteJournal').getAll(),
     ]);
     await tx.done;
-    return { format: 'javdb-source-library', version: 5, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks };
+    return { format: 'javdb-source-library', version: 6, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks, nativeWriteJournal };
   } catch (error) { await tx.done.catch(() => {}); throw error; }
 }
 /** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */
@@ -21,7 +21,7 @@ export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Pr
 
 async function importMissingSources(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
-  const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 };
+  const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0, addedJournal: 0, keptJournal: 0 };
   try {
     for (const row of backup.movieStates) {
       if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
@@ -42,6 +42,10 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
     for (const row of backup.sourceWorks ?? []) {
       if (await tx.objectStore('sourceWorks').getKey(row.key) !== undefined) summary.keptWorks++;
       else { await tx.objectStore('sourceWorks').add(row);summary.addedWorks++; }
+    }
+    for (const row of backup.nativeWriteJournal ?? []) {
+      if (await tx.objectStore('nativeWriteJournal').getKey(row.id) !== undefined) summary.keptJournal = (summary.keptJournal ?? 0) + 1;
+      else { await tx.objectStore('nativeWriteJournal').add(row); summary.addedJournal = (summary.addedJournal ?? 0) + 1; }
     }
     await tx.done; return summary;
   } catch (error) {

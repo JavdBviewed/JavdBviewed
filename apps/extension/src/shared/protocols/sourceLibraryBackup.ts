@@ -1,6 +1,6 @@
 /** @file sourceLibraryBackup.ts @description 来源资料本地文件及Dashboard消息，非Cloud协议 @module shared/protocols */
 import type { SourceSubscription, SourceDiscoveredWork } from './sourceSubscription';
-import type { SiteMovieRecord } from './siteMovie';
+import type { NativeWriteJournalEntry, SiteMovieRecord } from './siteMovie';
 import type { SourceMovieHead, SourceMovieObservation } from './sourceMovie';
 export const SOURCE_BACKUP_MAX_BYTES = 32 * 1024 * 1024;
 interface SourceLibraryBackupBase {
@@ -11,8 +11,9 @@ interface SourceLibraryBackupBase {
   sourceObservations: SourceMovieObservation[];
 }
 export type SourceLibraryBackup = SourceLibraryBackupBase & (
-  { version: 1; sourceSubscriptions?: never; sourceWorks?: never } |
-  { version: 2 | 3 | 4 | 5; sourceSubscriptions: SourceSubscription[]; sourceWorks: SourceDiscoveredWork[] }
+  { version: 1; sourceSubscriptions?: never; sourceWorks?: never; nativeWriteJournal?: never } |
+  { version: 2 | 3 | 4 | 5; sourceSubscriptions: SourceSubscription[]; sourceWorks: SourceDiscoveredWork[]; nativeWriteJournal?: never } |
+  { version: 6; sourceSubscriptions: SourceSubscription[]; sourceWorks: SourceDiscoveredWork[]; nativeWriteJournal: NativeWriteJournalEntry[] }
 );
 export interface SourceBackupImportSummary {
   addedSubscriptions: number;
@@ -24,6 +25,8 @@ export interface SourceBackupImportSummary {
   addedSources: number;
   keptSources: number;
   addedObservations: number;
+  addedJournal?: number;
+  keptJournal?: number;
 }
 export type SourceBackupRequest = { type: 'SOURCE_BACKUP:EXPORT' } | { type: 'SOURCE_BACKUP:IMPORT'; text: string };
 export type SourceBackupResponse = { success: true; text: string } | { success: true; summary: SourceBackupImportSummary } | { success: false; error: string };

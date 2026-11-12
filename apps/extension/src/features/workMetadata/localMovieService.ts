@@ -76,6 +76,8 @@ export function createLocalMovieService(deps: Dependencies) {
       const matches = await deps.searchLegacy(request.query);
       return { candidates: matches.filter(x => !x.deletedAt).slice(0, 20).map(x => ({ id: x.id, title: x.title, status: x.status, ...(x.videoCode ? { videoCode: x.videoCode } : {}) })) };
     }
+    // 原站写与日志由路由在后台单独处理，不进入本地状态写路径。
+    if (request.type === 'SITE_MOVIE:WRITE_NATIVE_FAVORITE' || request.type === 'SITE_MOVIE:READ_NATIVE_JOURNAL') return {};
     const current = (await deps.read(request.ref)) ?? initial(request.ref);
     if (request.type === 'SITE_MOVIE:GET_LISTS') return { movie: await view(current, undefined, includeDetails), lists: (await deps.getLists()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };

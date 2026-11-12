@@ -1,7 +1,7 @@
 import { parseSourceIdentity } from '../../shared/protocols/sourceIdentity';
 import { validateSubscription, validateDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 /** @file sourceLibraryBackup.ts @description 来源资料备份完整验证和历史重放 @module features/workMetadata */
-import { validateSiteMovieListIds, parseSiteMovieRequest, siteMovieKey } from '../../shared/protocols/siteMovie';
+import { validateSiteMovieListIds, parseSiteMovieRequest, siteMovieKey, parseNativeWriteJournalEntry } from '../../shared/protocols/siteMovie';
 import { parseSourceMovieCapture, sourceMovieKey, type SourceMovieHead, type SourceMovieInput, type SourceMovieObservation } from '../../shared/protocols/sourceMovie';
 import type { SourceLibraryBackup } from '../../shared/protocols/sourceLibraryBackup';
 import { advanceSourceMovie } from './sourceMovieModel';
@@ -25,9 +25,9 @@ function input(value: unknown): SourceMovieInput { return parseSourceMovieCaptur
 export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup {
   try {
     const version = value && typeof value === 'object' && 'version' in value ? value.version : undefined;
-    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...((version === 2 || version === 3 || version === 4 || version === 5) ? ['sourceSubscriptions', 'sourceWorks'] : [])];
+    const sections = ['movieStates', 'sourceHeads', 'sourceObservations', ...((version === 2 || version === 3 || version === 4 || version === 5 || version === 6) ? ['sourceSubscriptions', 'sourceWorks'] : []), ...(version === 6 ? ['nativeWriteJournal'] : [])];
     const backup = object(value, ['format', 'version', 'exportedAt', ...sections]);
-    if (backup.format !== 'javdb-source-library' || ![1, 2, 3, 4, 5].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
+    if (backup.format !== 'javdb-source-library' || ![1, 2, 3, 4, 5, 6].includes(Number(backup.version)) || typeof backup.version !== 'number') invalid();
     integer(backup.exportedAt);
     for (const name of sections) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
@@ -60,7 +60,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       unique(states, String(row.key));
     }
     for (const raw of backup.sourceHeads as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature'], (version === 3 || version === 4 || version === 5) ? ['identity'] : []);
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'sourceUrl', 'localeHint', 'fields', 'revision', 'observedAt', 'signature'], (version === 3 || version === 4 || version === 5 || version === 6) ? ['identity'] : []);
       if (Object.hasOwn(row, 'identity')) parseSourceIdentity(row.identity);
       const parsed = input({ ref: row.ref, sourceUrl: row.sourceUrl, localeHint: row.localeHint, fields: row.fields });
       const key = sourceMovieKey(parsed);
@@ -72,7 +72,7 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
     const keys = new Set<string>();
     for (const raw of backup.sourceObservations as unknown[]) {
       const row = object(raw, ['key', 'headKey', 'revision', 'observedAt', 'input']);
-      if (version !== 3 && version !== 4 && version !== 5 && row.input && typeof row.input === 'object' && Object.hasOwn(row.input, 'identity')) invalid();
+      if (version !== 3 && version !== 4 && version !== 5 && version !== 6 && row.input && typeof row.input === 'object' && Object.hasOwn(row.input, 'identity')) invalid();
       const parsed = input(row.input); const key = sourceMovieKey(parsed);
       integer(row.revision, 1); integer(row.observedAt);
       if (row.headKey !== key || !heads.has(key) || !Array.isArray(row.key) || row.key.length !== 2 || row.key[0] !== key || row.key[1] !== row.revision) invalid();
@@ -92,7 +92,11 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       }
       if (canonical(current) !== canonical(head)) invalid();
     }
-    if ((version === 2 || version === 3 || version === 4 || version === 5)) {
+    if (version === 6) {
+      const journal = new Set<string>();
+      for (const row of backup.nativeWriteJournal as unknown[]) { const entry = parseNativeWriteJournalEntry(row); unique(journal, entry.id); }
+    }
+    if ((version === 2 || version === 3 || version === 4 || version === 5 || version === 6)) {
       const subscriptions = new Set<string>();const works = new Set<string>();
       for (const row of backup.sourceSubscriptions as unknown[]) { validateSubscription(row);unique(subscriptions, row.key); }
       for (const row of backup.sourceWorks as unknown[]) {
