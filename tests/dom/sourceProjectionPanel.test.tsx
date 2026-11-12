@@ -22,7 +22,12 @@ describe('source projection comparison',()=>{
   await click('刷新比较');expect(host.textContent).toContain('2 个影片来源');await render('one',1);expect(send).toHaveBeenCalledTimes(3);
   expect(send.mock.calls.every(([request])=>request.type==='SOURCE_MOVIE:PROJECT')).toBe(true);
  });
- it('ignores a result from a previous source after the selected source changes',async()=>{
+ it('shows excluded conflicting association candidates without changing member count',async()=>{
+  send.mockResolvedValue({success:true,projection:{...projection(),basis:'proven-identity',conflicts:[{key:'a',reason:'edition'},{key:'b',reason:'code'}]}});await render();await click('比较关联资料');
+  expect(host.textContent).toContain('有 2 个候选来源番号或分类不一致，未自动对应，各自保留。');
+  expect(host.textContent).toContain('2 个影片来源');
+ });
+  it('ignores a result from a previous source after the selected source changes',async()=>{
   let resolve:(value:unknown)=>void=()=>{};send.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));await render();await click('比较关联资料');
   send.mockResolvedValue({success:true,projection:projection('two')});await render('two');await act(async()=>resolve({success:true,projection:{...projection(),sourceCount:99}}));
   expect(host.textContent).not.toContain('99');expect(send.mock.calls.at(-1)?.[0].key).toBe('two');

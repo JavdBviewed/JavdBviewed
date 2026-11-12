@@ -17,7 +17,7 @@ export async function handleSourceMovieRead(message: unknown, sender: chrome.run
     if (request.type === 'SOURCE_MOVIE:PROJECT') {
       const profile = createSourceIdentityProfile(createContentSiteRegistry(await getSettings()));
       const group = await readSourceProjectionMembers(request.key, (ref, reader) => readSourceWorkGroup(ref, reader, profile));
-      return { success: true, projection: group ? { anchorKey: request.key, basis: group.basis, members: group.members, sourceCount: group.heads.length, fields: projectSourceFields(group.heads) } : null };
+      return { success: true, projection: group ? { anchorKey: request.key, basis: group.basis, members: group.members, sourceCount: group.heads.length, fields: projectSourceFields(group.heads), conflicts: group.conflicts?.length ? group.conflicts : undefined } : null };
     }
     if (request.type === 'SOURCE_MOVIE:QUERY') return { success: true, page: await querySourceMovies(request) };
     const { head, heads } = await readSourceMovieIdentityContext(request.key);

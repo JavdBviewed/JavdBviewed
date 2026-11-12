@@ -1,5 +1,5 @@
 /** 在同一快照中读取已确认成员及其当前资料；索引查候选，不扫描观察历史。 */
-import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
+import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroup, type SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
 import { openMultisiteDatabase } from './multisiteDatabase';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
@@ -22,7 +22,7 @@ export async function readSourceProjectionMembers(key: string, resolveAutomatic:
         findCode: (scheme, code) => tx.objectStore('sourceHeads').index('by-identity-code').getAll([scheme, code], SOURCE_IDENTITY_BUCKET_LIMIT + 1),
       });
       await tx.done;
-      return { head, members: group.subjects, heads: group.heads, basis: group.roots.length > 1 ? 'proven-identity' as const : group.subjects.length > 1 || state?.sourceTarget ? 'explicit-source' as const : 'same-source' as const };
+      return { head, members: group.subjects, heads: group.heads, conflicts: group.conflicts, basis: group.roots.length > 1 ? 'proven-identity' as const : group.subjects.length > 1 || state?.sourceTarget ? 'explicit-source' as const : 'same-source' as const };
     }
     const records = state?.legacyRecordId ? await tx.objectStore('movieStates').index('by-legacy').getAll(state.legacyRecordId, 65) : [];
     const members = new Map([[siteMovieKey(head.ref),head.ref]]);
@@ -35,6 +35,6 @@ export async function readSourceProjectionMembers(key: string, resolveAutomatic:
       if (heads.length > 256) throw new Error('关联资料过多，请按单个来源查看');
     }
     await tx.done;
-    return { head, members: [...members.values()], heads, basis: state?.legacyRecordId ? 'explicit-legacy' as const : 'same-source' as const };
+    return { head, members: [...members.values()], heads, conflicts: [] as SourceWorkGroup['conflicts'], basis: state?.legacyRecordId ? 'explicit-legacy' as const : 'same-source' as const };
   } catch (error) { await tx.done.catch(() => {});throw error; }
 }

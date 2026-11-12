@@ -79,7 +79,10 @@ export function createAutomaticMovieService(deps: Dependencies) {
     const snapshot = groups.get(siteMovieKey(request.ref));
     const old = snapshot ? bridge(snapshot, matches) : { kind: 'none' as const };
     if (!snapshot || old.kind === 'conflict') { if (request.expectedGroupToken) throw changed(); return; }
-    if (current.bindingRevision !== request.expectedBindingRevision || request.expectedSourceRecordId !== (old.kind === 'target' ? old.record.id : undefined) || await sourceStateToken(tokenInput(snapshot, old)) !== request.expectedGroupToken) throw changed();
+    // 旧记录桥接写入必须带展示的proof组token核对；纯来源侧写入无token时仍受bindingRevision与写时活组快照核对保护。
+    const token = await sourceStateToken(tokenInput(snapshot, old));
+    const tokenOk = old.kind === 'target' ? request.expectedGroupToken === token : request.expectedGroupToken === undefined || request.expectedGroupToken === token;
+    if (current.bindingRevision !== request.expectedBindingRevision || request.expectedSourceRecordId !== (old.kind === 'target' ? old.record.id : undefined) || !tokenOk) throw changed();
     if (request.type === 'SITE_MOVIE:BIND' || request.type === 'SITE_MOVIE:BIND_SOURCE' || request.type === 'SITE_MOVIE:UNBIND') return 'relation-validated';
     if (old.kind === 'target') {
       if (old.record.deletedAt) throw new Error('关联记录已删除或不存在，请先解除关联');

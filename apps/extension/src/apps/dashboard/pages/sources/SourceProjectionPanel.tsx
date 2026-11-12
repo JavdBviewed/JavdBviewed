@@ -38,6 +38,7 @@ export function SourceProjectionPanel({ sourceKey, refreshKey }: { sourceKey: st
       {error ? <p role="alert" className="text-xs">关联资料读取失败，可能已变化或超出本次比较范围，请刷新重试。</p> : projection === undefined ? <p role="status" className="text-xs">正在读取关联资料…</p> : projection === null ? <p role="status" className="text-xs">这份来源资料已不存在，请刷新详情。</p> : <>
         {projection.basis === 'explicit-source' && <p className="text-xs">按明确选择的来源作品汇总</p>}
         {projection.basis === 'proven-identity' && <p className="text-xs">按来源身份依据自动识别</p>}
+        {projection.conflicts && projection.conflicts.length > 0 && <p className="text-xs">有 {projection.conflicts.length} 个候选来源番号或分类不一致，未自动对应，各自保留。</p>}
         <p className="text-xs">{projection.members.length} 个影片来源 · {projection.sourceCount} 份页面资料</p>
         <p className="text-xs leading-6 text-[var(--color-fg-muted)]">优先展示已保存的完整字段。同等完整度使用固定顺序显示；有差异的值仍可展开查看，显示顺序不代表某个站点更准确。</p>
         <dl className="m-0 grid gap-3 text-sm">{SOURCE_FIELD_NAMES.map(name=>{

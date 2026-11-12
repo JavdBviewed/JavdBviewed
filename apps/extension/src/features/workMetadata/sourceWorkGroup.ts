@@ -7,7 +7,10 @@ export async function readSourceWorkGroup(anchor: SiteMovieRef, reader: SourceWo
   const first = await reader.readSubject(anchor);
   const target = first.state?.sourceTarget ?? anchor;
   const subject = await reader.readSubject(target);
-  const roots = subject.heads.length ? (await readProvenSourceMembers(subject.heads[0], reader, profile)).members : [target];
+  // 自动组（无固定目标）与固定目标组都从 target 的强证据出发；矛盾主体由 proven 解析显式带出。
+  const proven = subject.heads.length ? await readProvenSourceMembers(subject.heads[0], reader, profile) : { members: [target] as SiteMovieRef[], heads: subject.heads, conflicts: [] as SourceWorkGroup['conflicts'] };
+  const roots = proven.members;
+  const conflicts = proven.conflicts;
   const subjects = new Map<string, SiteMovieRef>();
   const heads = new Map<string, SourceWorkGroup['heads'][number]>();
   for (const root of roots) {
@@ -28,5 +31,5 @@ export async function readSourceWorkGroup(anchor: SiteMovieRef, reader: SourceWo
     if (heads.size > 256) throw new Error('关联资料超出本次核对范围');
   }
   const sorted = (refs: SiteMovieRef[]) => refs.sort((a,b) => compareSourceKeys(siteMovieKey(a),siteMovieKey(b)));
-  return { roots: sorted(roots), subjects: sorted([...subjects.values()]), heads: [...heads.values()].sort((a,b) => compareSourceKeys(a.key,b.key)) };
+  return { roots: sorted(roots), subjects: sorted([...subjects.values()]), heads: [...heads.values()].sort((a,b) => compareSourceKeys(a.key,b.key)), conflicts: conflicts.sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0) };
 }

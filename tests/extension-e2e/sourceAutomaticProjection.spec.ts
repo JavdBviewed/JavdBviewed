@@ -4,12 +4,13 @@ import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
 import { options, send } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
+import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceMovieInput } from '../../apps/extension/src/shared/protocols/sourceMovie';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks'];
-function input(siteId: string, externalId: string, localeHint = 'und', code = 'ABC-001'): SourceMovieInput {
+function input(siteId: string, externalId: string, localeHint = 'und', code = 'ABC-001', uc = '0'): SourceMovieInput {
   return { ref: { siteId, kind: 'movie', externalId }, sourceUrl: `https://${siteId === 'javbus' ? 'www.javbus.com' : `${siteId}.example`}/${externalId}`, localeHint,
     fields: { code: { value: code, coverage: 'complete' }, title: { value: `${siteId} ${externalId} synthetic title`, coverage: 'complete' } },
-    identity: { scheme: 'av-catalog', code, facts: [{ name: 'javbus.uc', value: '0' }] } };
+    identity: { scheme: 'av-catalog', code, facts: [{ name: 'javbus.uc', value: uc }] } };
 }
 function pair(value: SourceMovieInput) {
   const head = advanceSourceMovie(undefined, value, 1)!;
@@ -90,11 +91,22 @@ test('v4 upgrades without row changes and automatic comparison respects independ
     expect((await project(rows[0].head.key)).projection.members).toHaveLength(1);
     await save(worker, [pair(input('javbus', 'abc-001', 'ja'))]);
     expect((await project(rows[0].head.key)).projection.members).toHaveLength(2);
+    // 版本矛盾：同号候选证明了不同影片分类时不静默选一个，冲突显式暴露且各自保留。
+    await save(worker, [pair(input('javbus', 'abc-001', 'en', 'ABC-001', '1'))]);
+    const editionCounter = await project(rows[0].head.key);
+    expect(editionCounter.projection.members).toHaveLength(1);
+    expect(editionCounter.projection.conflicts).toEqual([{ key: siteMovieKey(rows[1].head.ref), reason: 'edition' }]);
+    await panel.getByRole('button', { name: '刷新比较' }).click();
+    await expect(panel).toContainText('未自动对应');
+    await save(worker, [pair(input('javbus', 'abc-001', 'en'))]);
+    expect((await project(rows[0].head.key)).projection.members).toHaveLength(2);
+    await panel.getByRole('button', { name: '刷新比较' }).click();
+    await expect(panel).not.toContainText('未自动对应');
     const unlink = await send(page, { type: 'SITE_MOVIE:UNBIND', ref: rows[1].head.ref, expectedBindingRevision: 0 }); expect(unlink.success, unlink.error).toBe(true);
     await panel.getByRole('button', { name: '刷新比较' }).click(); await expect(panel).toContainText('1 个影片来源');
     expect((await project(rows[1].head.key)).projection.members).toHaveLength(1);
     const final = await snapshot(worker); expect(final.rows.movieStates).toHaveLength(1);
     expect((final.rows.movieStates[0] as any).bindingRevision).toBe(1);
-    await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ synthetic: true, realProviderAcceptance: false, migration: '4-to-5', preservedAllRowsOnUpgrade: true, genericIndexBuilt: true, symmetricAutomaticMembers: 2, unknownSiteExcluded: true, differentCodeCounterevidenceExcluded: true, explicitUnlinkPreserved: true, projectionWrites: 0, concurrentReadSnapshotPreserved: true }, null, 2));
+    await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ synthetic: true, realProviderAcceptance: false, migration: '4-to-5', preservedAllRowsOnUpgrade: true, genericIndexBuilt: true, symmetricAutomaticMembers: 2, unknownSiteExcluded: true, differentCodeCounterevidenceExcluded: true, differentEditionConflictExposed: true, explicitUnlinkPreserved: true, projectionWrites: 0, concurrentReadSnapshotPreserved: true }, null, 2));
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 });

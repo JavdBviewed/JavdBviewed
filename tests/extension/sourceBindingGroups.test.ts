@@ -73,3 +73,57 @@ describe('discovery resolver wiring',()=>{
   expect(keys(lone.subjects)).toEqual(['y']);expect(lone.basis).toBe('same-source');
  });
 });
+describe('automatic cross-site identity groups',()=>{
+  const profile=(h:SourceMovieHead)=>h.identity?.facts[0]?.value;
+  it('groups two sites with independently proven equal scheme and code without conflict marks',async()=>{
+   const f=setup();
+   for(const anchor of refs.slice(0,3)){const g=await f.get(anchor);expect(keys(g.roots)).toEqual(['b','j']);expect(keys(g.subjects)).toEqual(['b','j','x']);expect(g.conflicts).toEqual([]);}
+   const y=await f.get(refs[3]);expect(keys(y.roots)).toEqual(['y']);expect(keys(y.subjects)).toEqual(['y']);expect(y.conflicts).toEqual([]);
+  });
+  it('exposes a self-contradictory candidate while silently skipping a number gap without marking it',async()=>{
+   const f=setup();
+   // 同一主体保存了两份不同code：矛盾号不进组并显式暴露
+   const extra=head(refs[1],'XYZ-001');extra.key=siteMovieKey(refs[1])+'#en';extra.localeHint='en';f.heads.push(extra);
+   let g=await f.get(refs[0]);
+   expect(keys(g.roots)).toEqual(['j']);
+   expect(g.conflicts).toEqual([{key:siteMovieKey(refs[1]),reason:'code'}]);
+   // 同一主体多一个缺号（code:null）记录：缺号不强行合并且不标记
+   f.heads.length=3;f.heads[1]=head(refs[1]);
+   const gap=head(refs[1],null);gap.key=siteMovieKey(refs[1])+'#en';gap.localeHint='en';f.heads.push(gap);
+   g=await f.get(refs[0]);
+   expect(keys(g.roots)).toEqual(['j']);
+   expect(g.conflicts).toEqual([]);
+  });
+  it('exposes per-subject and cross-subject edition contradictions and never merges a subset',async()=>{
+   const f=setup();
+   const extra=head(refs[1],'ABC-001','premium');extra.key=siteMovieKey(refs[1])+'#en';extra.localeHint='en';f.heads.push(extra);
+   let g=await f.get(refs[0]); // 同主体两条同号不同版本记录：该主体矛盾
+   expect(keys(g.roots)).toEqual(['j']);
+   expect(g.conflicts).toEqual([{key:siteMovieKey(refs[1]),reason:'edition'}]);
+   f.heads.length=3;f.heads[1]=head(refs[1],'ABC-001','premium'); // 不同主体证明不同版本：不静默选一个
+   g=await f.get(refs[0]);
+   expect(keys(g.roots)).toEqual(['j']);
+   expect(g.conflicts).toEqual([{key:siteMovieKey(refs[1]),reason:'edition'}]);
+  });
+  it('keeps a single subject when the anchor lacks proof and marks nothing',async()=>{
+   const f=setup();
+   const bare:SourceMovieHead={...f.heads[0]};delete bare.identity;f.heads[0]=bare;
+   const g=await f.get(refs[0]);
+   expect(keys(g.roots)).toEqual(['j']);expect(g.conflicts).toEqual([]);
+   const b=await f.get(refs[1]); // 缺证据主体被静默跳过，不误标
+   expect(keys(b.roots)).toEqual(['b']);expect(b.conflicts).toEqual([]);
+  });
+  it('rejects bucket, candidate and member fanout over the existing limits',async()=>{
+   const f=setup();
+   const flood=Array.from({length:4097},()=>f.heads[0]);
+   const reader={...f.reader,findCode:async()=>flood};
+   await expect(readSourceWorkGroup(refs[0],reader,profile)).rejects.toThrow('同号来源超过本次识别范围');
+   const many=[f.heads[0],...Array.from({length:64},(_,i)=>head(ref(`flood-${i}`)))];
+   const wide={readSubject:async(ref:SiteMovieRef)=>({heads:many.filter(h=>siteMovieKey(h.ref)===siteMovieKey(ref))}),findCode:async()=>many,findSourceTarget:async()=>[]};
+   await expect(readSourceWorkGroup(refs[0],wide,profile)).rejects.toThrow('同号来源超过本次识别范围');
+   const denseHead=(ref:SiteMovieRef,locale:string):SourceMovieHead=>advanceSourceMovie(undefined,{ref,sourceUrl:`https://${ref.siteId}.example/item`,localeHint:locale,fields:{code:{value:'ABC-001',coverage:'complete'}},identity:{scheme:'av-catalog',code:'ABC-001',facts:[{name:'fixture.edition',value:'normal'}]}},1)!;
+   const dense=Array.from({length:40},(_,s)=>Array.from({length:7},(_,l)=>denseHead(ref(`dense-${s}`),`x-${l}`))).flat();
+   const denseReader={readSubject:async(ref:SiteMovieRef)=>({heads:dense.filter(h=>siteMovieKey(h.ref)===siteMovieKey(ref))}),findCode:async()=>dense,findSourceTarget:async()=>[]};
+   await expect(readSourceWorkGroup(dense[0].ref,denseReader,profile)).rejects.toThrow('关联资料超过本次比较范围');
+  });
+});

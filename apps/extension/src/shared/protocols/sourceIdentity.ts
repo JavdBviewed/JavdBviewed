@@ -5,6 +5,8 @@ export type SourceIdentityResolution =
   | { status: 'proven'; scheme: string; code: string; edition: string; observations: number }
   | { status: 'unknown'; reason: 'missing' | 'code' | 'proof'; observations: number }
   | { status: 'conflict'; reason: 'code' | 'edition'; observations: number };
+/** 自动成组中被排除的矛盾主体；key 为来源主体键，供上层显式展示，不静默丢弃。 */
+export interface SourceIdentityConflict { key: string; reason: 'code' | 'edition' }
 const invalid = (): never => { throw new Error('来源身份依据无效'); };
 const validText = (text: unknown, max: number): text is string => typeof text === 'string' && text.length > 0 && text.length <= max
   && !/[\u0000-\u001f\u007f]/.test(text) && Array.from(text).every(char => { const code = char.codePointAt(0)!;return code < 0xd800 || code > 0xdfff; });
