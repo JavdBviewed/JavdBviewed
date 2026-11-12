@@ -1,0 +1,461 @@
+/**
+ * @file siteDataDatabase.ts
+ * @description 3.0 新域独立本地库（javdb_sitedata_v1）：与旧 javdb_multisite_v1 / javdb_v1 零共享（D12，母本§3.2/§9.2）。
+ * 分区 = 规范 Cloud 地址 + instanceId + accountId + schemaVersion + datasetEpoch（4a §2.4）；
+ * epoch 变化开新分区，旧分区完整保留不删除；本地 outbox 容量按同一 endpoint（跨 epoch 含隔离队列）合计（母本§7.4）。
+ */
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { jcsCanonicalBytes, type JcsValue } from '@javdb/sync-protocol';
+import {
+  SITE_DATA_OUTBOX_CONTROL_MAX_ACTIONS,
+  SITE_DATA_OUTBOX_CONTROL_MAX_BYTES,
+  SITE_DATA_OUTBOX_NORMAL_MAX_ACTIONS,
+  SITE_DATA_OUTBOX_NORMAL_MAX_BYTES,
+  SiteDataPartitionError,
+  bytesToHex,
+  siteDataEndpointKey,
+  siteDataPartitionId,
+  validateSiteDataRecordBudget,
+  type SiteDataCloudEndpoint,
+  type SiteDataLogicalKey,
+  type SiteDataOpaqueRecord,
+  type SiteDataRecord,
+} from '../../shared/protocols/siteDataPartition';
+
+/** 本地 outbox 限额（母本§7.4 建议值，4a §8-3 待实测；各取先达到者）。 */
+export {
+  SITE_DATA_OUTBOX_NORMAL_MAX_BYTES,
+  SITE_DATA_OUTBOX_NORMAL_MAX_ACTIONS,
+  SITE_DATA_OUTBOX_CONTROL_MAX_BYTES,
+  SITE_DATA_OUTBOX_CONTROL_MAX_ACTIONS,
+} from '../../shared/protocols/siteDataPartition';
+
+const DATABASE_NAME = 'javdb_sitedata_v1';
+const DATABASE_VERSION = 1;
+
+export interface SiteDataEndpointRow {
+  endpointKey: string;
+  canonicalCloudUrl: string;
+  instanceId: string;
+  accountId: string;
+  deviceId: string;
+  schemaVersion: 1;
+  currentPartitionId: string;
+  currentDatasetEpoch: string;
+  /** outbox 计数（同一 endpoint 跨 epoch 合计，含隔离队列，换 epoch 不重置，母本§7.4）。 */
+  actionSeq: number;
+  normalBytes: number;
+  normalActions: number;
+  controlBytes: number;
+  controlActions: number;
+  updatedAt: number;
+}
+
+export interface SiteDataPartitionRow {
+  partitionId: string;
+  endpointKey: string;
+  canonicalCloudUrl: string;
+  instanceId: string;
+  accountId: string;
+  schemaVersion: 1;
+  datasetEpoch: string;
+  deviceId: string;
+  /** active=当前；isolated=epoch 已换、隔离待对账（不清空、不自动贴新 epoch，4a §2.4/§9.4）。 */
+  status: 'active' | 'isolated';
+  createdAt: number;
+}
+
+export interface SiteDataRecordRow {
+  /** [partitionId, keyHex]：分区 + 逻辑键规范字节 hex。 */
+  key: [string, string];
+  partitionId: string;
+  record: SiteDataRecord;
+}
+
+export interface SiteDataOpaqueRecordRow {
+  /** [partitionId, siteId, keyHex]：未知站点完整规范记录（4a §6.1 第 1 行）。 */
+  key: [string, string, string];
+  partitionId: string;
+  record: SiteDataOpaqueRecord;
+}
+
+export type SiteDataActionKind = 'normal' | 'control';
+export type SiteDataActionStatus = 'pending' | 'isolated';
+
+export interface SiteDataOutboxActionRow {
+  /** [endpointKey, actionSeq]：FIFO 队列，跨分区；行内 partitionId 标归属。 */
+  key: [string, number];
+  endpointKey: string;
+  partitionId: string;
+  actionId: string;
+  kind: SiteDataActionKind;
+  sizeBytes: number;
+  /** 规范请求正文（JCS 文本），幂等 hash 与重发用。 */
+  requestJson: string;
+  status: SiteDataActionStatus;
+  createdAt: number;
+}
+
+export interface SiteDataCursorRow {
+  /** [partitionId, name]：transport/bootstrap/consumer:{siteId} 等。 */
+  key: [string, string];
+  partitionId: string;
+  name: string;
+  /** 不透明字符串（cursor token 或 JSON 标记，如 bootstrap 完成标记）。 */
+  value: string;
+  updatedAt: number;
+}
+
+export interface SiteDataReceiptRow {
+  /** [partitionId, actionId]。 */
+  key: [string, string];
+  partitionId: string;
+  actionId: string;
+  /** 服务端回执（完整规范应答对象）。 */
+  receipt: unknown;
+  storedAt: number;
+}
+
+export interface SiteDataDatabase extends DBSchema {
+  endpoints: { key: string; value: SiteDataEndpointRow };
+  partitions: { key: string; value: SiteDataPartitionRow };
+  records: { key: [string, string]; value: SiteDataRecordRow; indexes: { 'by-partition': string } };
+  opaque: { key: [string, string, string]; value: SiteDataOpaqueRecordRow; indexes: { 'by-partition': string } };
+  outbox: { key: [string, number]; value: SiteDataOutboxActionRow; indexes: { 'by-partition': string } };
+  cursors: { key: [string, string]; value: SiteDataCursorRow };
+  receipts: { key: [string, string]; value: SiteDataReceiptRow };
+}
+
+let database: Promise<IDBPDatabase<SiteDataDatabase>> | undefined;
+
+export function openSiteDataDatabase(): Promise<IDBPDatabase<SiteDataDatabase>> {
+  if (!database) {
+    database = openDB<SiteDataDatabase>(DATABASE_NAME, DATABASE_VERSION, {
+      upgrade(db) {
+        db.createObjectStore('endpoints', { keyPath: 'endpointKey' });
+        db.createObjectStore('partitions', { keyPath: 'partitionId' });
+        db.createObjectStore('records', { keyPath: 'key' }).createIndex('by-partition', 'partitionId');
+        db.createObjectStore('opaque', { keyPath: 'key' }).createIndex('by-partition', 'partitionId');
+        db.createObjectStore('outbox', { keyPath: 'key' }).createIndex('by-partition', 'partitionId');
+        db.createObjectStore('cursors', { keyPath: 'key' });
+        db.createObjectStore('receipts', { keyPath: 'key' });
+      },
+      blocking() { void closeSiteDataDatabase(); },
+      terminated() { database = undefined; },
+    }).catch(error => { database = undefined; throw error; });
+  }
+  return database;
+}
+
+export async function closeSiteDataDatabase(): Promise<void> {
+  const existing = database;
+  database = undefined;
+  (await existing)?.close();
+}
+
+// ---------------------------------------------------------------------------
+// 分区与 endpoint 绑定
+// ---------------------------------------------------------------------------
+
+/**
+ * 确保 endpoint 与当前分区行存在；epoch 变化时开新分区并把旧分区标为 isolated（不清空、不删除，4a §2.4/§9.4）。
+ * 返回当前分区 id。
+ */
+export async function ensureSiteDataPartition(endpoint: SiteDataCloudEndpoint): Promise<string> {
+  const db = await openSiteDataDatabase();
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const partitionId = siteDataPartitionId(endpoint);
+  const tx = db.transaction(['endpoints', 'partitions'], 'readwrite');
+  const existing = await tx.objectStore('endpoints').get(endpointKey);
+  if (!existing) {
+    await tx.objectStore('endpoints').put({
+      endpointKey,
+      canonicalCloudUrl: endpoint.canonicalCloudUrl,
+      instanceId: endpoint.instanceId,
+      accountId: endpoint.accountId,
+      deviceId: endpoint.deviceId,
+      schemaVersion: 1,
+      currentPartitionId: partitionId,
+      currentDatasetEpoch: endpoint.datasetEpoch,
+      actionSeq: 0,
+      normalBytes: 0,
+      normalActions: 0,
+      controlBytes: 0,
+      controlActions: 0,
+      updatedAt: Date.now(),
+    });
+  } else if (existing.currentPartitionId !== partitionId) {
+    // epoch 变化：旧分区隔离，新分区激活；旧分区记录/cursor/回执原样保留。
+    const old = await tx.objectStore('partitions').get(existing.currentPartitionId);
+    if (old && old.status === 'active') old.status = 'isolated';
+    if (old) await tx.objectStore('partitions').put(old);
+    existing.currentPartitionId = partitionId;
+    existing.currentDatasetEpoch = endpoint.datasetEpoch;
+    existing.updatedAt = Date.now();
+    await tx.objectStore('endpoints').put(existing);
+  }
+  const partition = await tx.objectStore('partitions').get(partitionId);
+  if (!partition) {
+    await tx.objectStore('partitions').put({
+      partitionId,
+      endpointKey,
+      canonicalCloudUrl: endpoint.canonicalCloudUrl,
+      instanceId: endpoint.instanceId,
+      accountId: endpoint.accountId,
+      schemaVersion: 1,
+      datasetEpoch: endpoint.datasetEpoch,
+      deviceId: endpoint.deviceId,
+      status: 'active',
+      createdAt: Date.now(),
+    });
+  }
+  await tx.done;
+  return partitionId;
+}
+
+/** 批量操作同一分区的原子入口（调用方决定跨 store 写）。 */
+export async function withSiteDataPartition<T>(endpoint: SiteDataCloudEndpoint, fn: (db: IDBPDatabase<SiteDataDatabase>, partitionId: string) => Promise<T>): Promise<T> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  return fn(await openSiteDataDatabase(), partitionId);
+}
+
+export async function listSiteDataEndpoints(): Promise<SiteDataEndpointRow[]> {
+  const db = await openSiteDataDatabase();
+  return db.transaction('endpoints', 'readonly').store.getAll();
+}
+
+export async function listSiteDataPartitions(endpoint: SiteDataCloudEndpoint): Promise<SiteDataPartitionRow[]> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('partitions', 'readonly');
+  return (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey);
+}
+
+// ---------------------------------------------------------------------------
+// 规范记录读写（分区 + 逻辑键规范字节 唯一）
+// ---------------------------------------------------------------------------
+
+export async function putSiteDataRecord(endpoint: SiteDataCloudEndpoint, record: SiteDataRecord): Promise<void> {
+  validateSiteDataRecordBudget(record);
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('records', 'readwrite');
+  await tx.store.put({
+    key: [partitionId, record.key.keyHex],
+    partitionId,
+    record: { ...record, updatedAt: Date.now() },
+  });
+  await tx.done;
+}
+
+/** 只读当前分区（4a §2.4：旧 epoch 分区记录不在新 epoch 受理；旧分区经 listSiteDataRecords includeIsolatedPartitions 显式读）。 */
+export async function getSiteDataRecord(endpoint: SiteDataCloudEndpoint, key: SiteDataLogicalKey): Promise<SiteDataRecord | undefined> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('records', 'readonly');
+  const row = await tx.store.get([partitionId, key.keyHex]);
+  return row?.record;
+}
+
+export async function listSiteDataRecords(endpoint: SiteDataCloudEndpoint, opts: { includeIsolatedPartitions?: boolean } = {}): Promise<SiteDataRecordRow[]> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('records', 'readonly');
+  if (!opts.includeIsolatedPartitions) {
+    return tx.store.index('by-partition').getAll(partitionId);
+  }
+  const partitions = await listSiteDataPartitions(endpoint);
+  const rows: SiteDataRecordRow[] = [];
+  for (const partition of partitions) rows.push(...await tx.store.index('by-partition').getAll(partition.partitionId));
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// opaque 区：未适配站点完整规范记录（4a §6.1 第 1 行，母本§6.1）
+// ---------------------------------------------------------------------------
+
+export async function upsertSiteDataOpaque(endpoint: SiteDataCloudEndpoint, opaque: Omit<SiteDataOpaqueRecord, 'schemaVersion' | 'committedAt'> & { committedAt?: number }): Promise<void> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('opaque', 'readwrite');
+  const keyHex = opaqueKeyHex(opaque.record);
+  await tx.store.put({
+    key: [partitionId, opaque.siteId, keyHex],
+    partitionId,
+    record: { schemaVersion: 1, siteId: opaque.siteId, record: opaque.record, cursor: opaque.cursor, committedAt: opaque.committedAt ?? Date.now() },
+  });
+  await tx.done;
+}
+
+export async function listSiteDataOpaque(endpoint: SiteDataCloudEndpoint, opts: { includeIsolatedPartitions?: boolean } = {}): Promise<SiteDataOpaqueRecordRow[]> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('opaque', 'readonly');
+  if (!opts.includeIsolatedPartitions) return tx.store.index('by-partition').getAll(partitionId);
+  const partitions = await listSiteDataPartitions(endpoint);
+  const rows: SiteDataOpaqueRecordRow[] = [];
+  for (const partition of partitions) rows.push(...await tx.store.index('by-partition').getAll(partition.partitionId));
+  return rows;
+}
+
+/** 记录信封键数组的规范 UTF-8 字节 hex（4a §6.1：依赖引用与定位用；与 records 区 keyHex 同口径）。 */
+function opaqueKeyHex(record: SiteDataOpaqueRecord['record']): string {
+  try {
+    const key = record && typeof record === 'object' && !Array.isArray(record) ? (record as { key?: unknown }).key : undefined;
+    if (Array.isArray(key)) return bytesToHex(jcsCanonicalBytes(key as JcsValue));
+  } catch {
+    // fallthrough
+  }
+  return 'unknown';
+}
+
+// ---------------------------------------------------------------------------
+// outbox：本地待发（同一 endpoint 跨 epoch 容量合计，母本§7.4）
+// ---------------------------------------------------------------------------
+
+export interface SiteDataActionInput {
+  actionId: string;
+  kind: SiteDataActionKind;
+  requestJson: string;
+  sizeBytes: number;
+}
+
+/** 入队：容量预检与写入同事务；超限明确拒绝且零半写（4a §8-3）。 */
+export async function enqueueSiteDataAction(endpoint: SiteDataCloudEndpoint, action: SiteDataActionInput): Promise<number> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['endpoints', 'outbox'], 'readwrite');
+  const row = (await tx.objectStore('endpoints').get(endpointKey))!;
+  const isNormal = action.kind === 'normal';
+  const bytes = isNormal ? row.normalBytes : row.controlBytes;
+  const count = isNormal ? row.normalActions : row.controlActions;
+  const maxBytes = isNormal ? SITE_DATA_OUTBOX_NORMAL_MAX_BYTES : SITE_DATA_OUTBOX_CONTROL_MAX_BYTES;
+  const maxActions = isNormal ? SITE_DATA_OUTBOX_NORMAL_MAX_ACTIONS : SITE_DATA_OUTBOX_CONTROL_MAX_ACTIONS;
+  if (bytes + action.sizeBytes > maxBytes || count + 1 > maxActions) {
+    throw new SiteDataPartitionError('outbox-capacity', `${action.kind} outbox over budget (bytes ${bytes}+${action.sizeBytes}/${maxBytes}, actions ${count}+1/${maxActions})`);
+  }
+  const seq = row.actionSeq + 1;
+  await tx.objectStore('outbox').put({
+    key: [endpointKey, seq],
+    endpointKey,
+    partitionId,
+    actionId: action.actionId,
+    kind: action.kind,
+    sizeBytes: action.sizeBytes,
+    requestJson: action.requestJson,
+    status: 'pending',
+    createdAt: Date.now(),
+  });
+  row.actionSeq = seq;
+  if (isNormal) row.normalBytes += action.sizeBytes; else row.controlBytes += action.sizeBytes;
+  if (isNormal) row.normalActions += 1; else row.controlActions += 1;
+  row.updatedAt = Date.now();
+  await tx.objectStore('endpoints').put(row);
+  await tx.done;
+  return seq;
+}
+
+export interface SiteDataActionListOptions {
+  /** 只取指定分区；缺省=当前分区。 */
+  partitionId?: string;
+  /** 含隔离队列（旧 epoch 分区归属），缺省 false。 */
+  includeIsolated?: boolean;
+}
+
+export async function listSiteDataActions(endpoint: SiteDataCloudEndpoint, opts: SiteDataActionListOptions = {}): Promise<SiteDataOutboxActionRow[]> {
+  const currentPartitionId = siteDataPartitionId(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const target = opts.partitionId ?? currentPartitionId;
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('outbox', 'readonly');
+  const rows = (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey);
+  return rows.filter(row => row.partitionId === target)
+    .filter(row => (opts.includeIsolated ? true : row.status === 'pending'))
+    .sort((a, b) => a.key[1] - b.key[1]);
+}
+
+/** epoch 已确认变化时调用：把旧分区归属的待发标为 isolated（原记录改归属状态，不复制、不删除，4a §2.4/母本§7.4）。 */
+export async function isolateSiteDataActions(endpoint: SiteDataCloudEndpoint): Promise<number> {
+  const currentPartitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('outbox', 'readwrite');
+  const rows = (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey && row.partitionId !== currentPartitionId && row.status === 'pending');
+  for (const row of rows) {
+    row.status = 'isolated';
+    await tx.store.put(row);
+  }
+  await tx.done;
+  return rows.length;
+}
+
+/** ACK 后移除已确认 action 并回补容量计数（单事务）。 */
+export async function removeSiteDataAction(endpoint: SiteDataCloudEndpoint, actionId: string): Promise<void> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['endpoints', 'outbox'], 'readwrite');
+  const rows = (await tx.objectStore('outbox').getAll()).filter(row => row.endpointKey === endpointKey);
+  const row = rows.find(candidate => candidate.actionId === actionId);
+  if (!row) return;
+  await tx.objectStore('outbox').delete(row.key);
+  const endpointRow = await tx.objectStore('endpoints').get(endpointKey);
+  if (endpointRow) {
+    if (row.kind === 'normal') {
+      endpointRow.normalBytes = Math.max(0, endpointRow.normalBytes - row.sizeBytes);
+      endpointRow.normalActions = Math.max(0, endpointRow.normalActions - 1);
+    } else {
+      endpointRow.controlBytes = Math.max(0, endpointRow.controlBytes - row.sizeBytes);
+      endpointRow.controlActions = Math.max(0, endpointRow.controlActions - 1);
+    }
+    endpointRow.updatedAt = Date.now();
+    await tx.objectStore('endpoints').put(endpointRow);
+  }
+  await tx.done;
+}
+
+// ---------------------------------------------------------------------------
+// 游标（transport / bootstrap 完成标记 / 站点 consumer 标记，4a §4.5）
+// ---------------------------------------------------------------------------
+
+export async function setSiteDataCursor(endpoint: SiteDataCloudEndpoint, name: string, value: string): Promise<void> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readwrite');
+  await tx.store.put({ key: [partitionId, name], partitionId, name, value, updatedAt: Date.now() });
+  await tx.done;
+}
+
+/** 只读当前分区（4a §2.4：旧 cursor 不在新 epoch 受理；cursor 断裂走受控 bootstrap 修复，不自动取旧分区值）。 */
+export async function getSiteDataCursor(endpoint: SiteDataCloudEndpoint, name: string): Promise<string | undefined> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readonly');
+  const row = await tx.store.get([partitionId, name]);
+  return row?.value;
+}
+
+// ---------------------------------------------------------------------------
+// 回执（action 回执持久化，4a §3.3；本地容量计费 4b-TBD）
+// ---------------------------------------------------------------------------
+
+export async function storeSiteDataReceipt(endpoint: SiteDataCloudEndpoint, actionId: string, receipt: unknown): Promise<void> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('receipts', 'readwrite');
+  await tx.store.put({ key: [partitionId, actionId], partitionId, actionId, receipt, storedAt: Date.now() });
+  await tx.done;
+}
+
+export async function getSiteDataReceipt(endpoint: SiteDataCloudEndpoint, actionId: string): Promise<SiteDataReceiptRow | undefined> {
+  const db = await openSiteDataDatabase();
+  const partitions = await listSiteDataPartitions(endpoint);
+  const tx = db.transaction('receipts', 'readonly');
+  for (const partition of partitions) {
+    const row = await tx.store.get([partition.partitionId, actionId]);
+    if (row) return row;
+  }
+  return undefined;
+}
+
+
