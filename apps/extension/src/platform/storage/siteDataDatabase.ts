@@ -21,6 +21,15 @@ import {
   type SiteDataOpaqueRecord,
   type SiteDataRecord,
 } from '../../shared/protocols/siteDataPartition';
+import {
+  appendLocalObservation,
+  newObservationSlotState,
+  updateLocalParticipation,
+  validateObservationSlotState,
+  type SiteDataObservationInput,
+  type SiteDataObservationResult,
+  type SiteDataObservationSlotState,
+} from '../../shared/protocols/siteDataObservation';
 
 /** 本地 outbox 限额（母本§7.4 建议值，4a §8-3 待实测；各取先达到者）。 */
 export {
@@ -116,6 +125,29 @@ export interface SiteDataReceiptRow {
   storedAt: number;
 }
 
+/** 生产流注册（streamId 客户端 128bit 随机，注册后绑定 account+device+epoch，4a §1.1）。 */
+export interface SiteDataProducerStreamRow {
+  /** [endpointKey, streamId]：流归属 endpoint（含 deviceId）。 */
+  key: [string, string];
+  endpointKey: string;
+  partitionId: string;
+  streamId: string;
+  registeredAt: number;
+}
+
+/** 每 (streamId, sourceSlot) 的观察槽本地态（母本§4.1/§4.3/§4.5）。 */
+export interface SiteDataObservationSlotRow {
+  /** [endpointKey, streamId, slotHex]：slotHex = SourceSlot 逻辑键规范字节 hex。 */
+  key: [string, string, string];
+  endpointKey: string;
+  partitionId: string;
+  streamId: string;
+  /** 源槽 JCS 文本（["field",1,...]）。 */
+  sourceSlotJson: string;
+  state: SiteDataObservationSlotState;
+  updatedAt: number;
+}
+
 export interface SiteDataDatabase extends DBSchema {
   endpoints: { key: string; value: SiteDataEndpointRow };
   partitions: { key: string; value: SiteDataPartitionRow };
@@ -124,6 +156,8 @@ export interface SiteDataDatabase extends DBSchema {
   outbox: { key: [string, number]; value: SiteDataOutboxActionRow; indexes: { 'by-partition': string } };
   cursors: { key: [string, string]; value: SiteDataCursorRow };
   receipts: { key: [string, string]; value: SiteDataReceiptRow };
+  producerStreams: { key: [string, string]; value: SiteDataProducerStreamRow };
+  observationSlots: { key: [string, string, string]; value: SiteDataObservationSlotRow };
 }
 
 let database: Promise<IDBPDatabase<SiteDataDatabase>> | undefined;
@@ -139,6 +173,8 @@ export function openSiteDataDatabase(): Promise<IDBPDatabase<SiteDataDatabase>> 
         db.createObjectStore('outbox', { keyPath: 'key' }).createIndex('by-partition', 'partitionId');
         db.createObjectStore('cursors', { keyPath: 'key' });
         db.createObjectStore('receipts', { keyPath: 'key' });
+        db.createObjectStore('producerStreams', { keyPath: 'key' });
+        db.createObjectStore('observationSlots', { keyPath: 'key' });
       },
       blocking() { void closeSiteDataDatabase(); },
       terminated() { database = undefined; },
@@ -456,6 +492,112 @@ export async function getSiteDataReceipt(endpoint: SiteDataCloudEndpoint, action
     if (row) return row;
   }
   return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// 观察链本地态（母本§4.1/§4.3/§4.5，4a §1.2.2/§1.2.3/§1.2.4）
+// ---------------------------------------------------------------------------
+
+/** 注册生产流（streamId 128bit 随机，注册后绑定 account+device+epoch；幂等）。 */
+export async function registerSiteDataProducerStream(endpoint: SiteDataCloudEndpoint, streamId: string): Promise<void> {
+  if (!/^[0-9a-f]{32}$/i.test(streamId)) {
+    throw new SiteDataPartitionError('stream-id', `streamId must be 128bit hex (64-hex), got ${streamId}`);
+  }
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('producerStreams', 'readwrite');
+  const existing = await tx.store.get([endpointKey, streamId]);
+  if (!existing) {
+    await tx.store.put({ key: [endpointKey, streamId], endpointKey, partitionId, streamId, registeredAt: Date.now() });
+  }
+  await tx.done;
+}
+
+/** SourceSlot 逻辑键数组 → 规范字节 hex（主键位）；非 field 槽拒绝。 */
+function slotHexFor(sourceSlot: readonly JcsValue[]): string {
+  const [label, ...rest] = sourceSlot as readonly JcsValue[];
+  if (label !== 'field' || rest.length !== 3) {
+    throw new SiteDataPartitionError('source-slot', 'sourceSlot must be a SourceSlot logical key array');
+  }
+  return bytesToHex(jcsCanonicalBytes(sourceSlot as JcsValue));
+}
+
+/** 读观察槽本地态（只读当前 endpoint；无记录=未建立）。 */
+export async function getSiteDataObservationSlot(endpoint: SiteDataCloudEndpoint, streamId: string, sourceSlot: readonly JcsValue[]): Promise<SiteDataObservationSlotState | undefined> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const slotHex = slotHexFor(sourceSlot);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('observationSlots', 'readonly');
+  const row = await tx.store.get([endpointKey, streamId, slotHex]);
+  if (!row) return undefined;
+  validateObservationSlotState(row.state);
+  return row.state;
+}
+
+/** 列出某流在本 endpoint 的全部槽（streamId 下）。 */
+export async function listSiteDataObservationSlots(endpoint: SiteDataCloudEndpoint, streamId: string): Promise<SiteDataObservationSlotState[]> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('observationSlots', 'readonly');
+  const rows = (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey && row.streamId === streamId);
+  rows.sort((a, b) => (a.key[2] < b.key[2] ? -1 : 1));
+  for (const row of rows) validateObservationSlotState(row.state);
+  return rows.map(row => row.state);
+}
+
+/**
+ * 本地追加一条观察（单写者原子：读槽 → 状态机 → 写回，同事务）。
+ * 返回与纯函数同形状的结果；noop 不写库。
+ */
+export async function appendSiteDataObservation(endpoint: SiteDataCloudEndpoint, streamId: string, sourceSlot: readonly JcsValue[], input: SiteDataObservationInput): Promise<SiteDataObservationResult> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const slotHex = slotHexFor(sourceSlot);
+  const slotArray = sourceSlot as JcsValue[];
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('observationSlots', 'readwrite');
+  const existing = await tx.store.get([endpointKey, streamId, slotHex]);
+  const state = existing ? existing.state : newObservationSlotState(streamId, slotArray);
+  const result = appendLocalObservation(state, input);
+  if (result.status === 'appended') {
+    await tx.store.put({
+      key: [endpointKey, streamId, slotHex],
+      endpointKey,
+      partitionId,
+      streamId,
+      sourceSlotJson: JSON.stringify(slotArray),
+      state,
+      updatedAt: Date.now(),
+    });
+  }
+  await tx.done;
+  return result;
+}
+
+/** 本地更新参与模式（mode 变化/首次建立时记录服务端 revision；不变则原样）。 */
+export async function updateSiteDataParticipation(endpoint: SiteDataCloudEndpoint, streamId: string, sourceSlot: readonly JcsValue[], mode: 'active' | 'retired', revision: number): Promise<boolean> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const slotHex = slotHexFor(sourceSlot);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('observationSlots', 'readwrite');
+  const existing = await tx.store.get([endpointKey, streamId, slotHex]);
+  const state = existing?.state ?? newObservationSlotState(streamId, sourceSlot as JcsValue[]);
+  const changed = updateLocalParticipation(state, mode, revision);
+  if (changed) {
+    await tx.store.put({
+      key: [endpointKey, streamId, slotHex],
+      endpointKey,
+      partitionId,
+      streamId,
+      sourceSlotJson: JSON.stringify(sourceSlot as JcsValue[]),
+      state,
+      updatedAt: Date.now(),
+    });
+  }
+  await tx.done;
+  return changed;
 }
 
 
