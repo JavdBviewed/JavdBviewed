@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readProvenSourceMembers } from '../../apps/extension/src/features/workMetadata/provenSourceMembers';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
+import { createSourceIdentityProfile } from '../../apps/extension/src/apps/shared/sourceIdentityProfile';
+import { createContentSiteRegistry } from '../../apps/extension/src/apps/shared/siteRegistry';
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceMovieHead, SourceMovieInput } from '../../apps/extension/src/shared/protocols/sourceMovie';
 function head(siteId: string, options: { code?: string | null; edition?: string; locale?: string; id?: string } = {}): SourceMovieHead {
@@ -72,4 +74,29 @@ it('keeps exactly 256 returned heads and rejects 257 without dropping another so
  const rows = Array.from({ length: 4 }, (_, s) => Array.from({ length: 64 }, (_, l) => head(`site-${s}`, { locale: `x-${l}` }))).flat();
  expect((await fixture(rows).get()).heads).toHaveLength(256);
  await expect(fixture([...rows, head('site-extra')]).get()).rejects.toThrow('范围');
+});
+
+describe('real registered cross-site automatic membership', () => {
+ // W1 收口遗留「真实跨站 proven 待 MissAV identityClass（W2 一并）」：用真实注册适配器（JavBus + MissAV）
+ // 经 createSourceIdentityProfile 的 identityClass 证明同作品，而非合成 fixture profile。
+ const realProfile = createSourceIdentityProfile(createContentSiteRegistry({}));
+ const realHead = (siteId: 'javbus' | 'missav', externalId: string, sourceUrl: string, facts: { name: string; value: string }[]): SourceMovieHead =>
+  advanceSourceMovie(undefined, { ref: { siteId, kind: 'movie', externalId }, sourceUrl, localeHint: 'und', fields: { code: { value: 'ABC-001', coverage: 'complete' } }, identity: { scheme: 'av-catalog', code: 'ABC-001', facts } }, 1)!;
+ function realFixture(rows: SourceMovieHead[]) {
+  const reader = {
+   async readSubject(ref: SiteMovieRef) { return { heads: rows.filter(h => siteMovieKey(h.ref) === siteMovieKey(ref)) }; },
+   async findCode(scheme: string, code: string) { return rows.filter(h => h.identity?.scheme === scheme && h.identity?.code === code); },
+  };
+  return (anchor = rows[0]) => readProvenSourceMembers(anchor, reader, realProfile);
+ }
+ it('groups a JavBus uncensored source and a MissAV uncensored-leak variant automatically via registered identityClass', async () => {
+  const javbus = realHead('javbus', 'ABC-001', 'https://www.javbus.com/ABC-001', [{ name: 'javbus.uc', value: '1' }]);
+  const missav = realHead('missav', 'abc-001-uncensored-leak', 'https://missav.ws/cn/abc-001-uncensored-leak', [{ name: 'missav.edition', value: 'uncensored' }]);
+  for (const anchor of [javbus, missav]) expect((await realFixture([javbus, missav])(anchor)).members.map(r => r.siteId)).toEqual(['javbus', 'missav']);
+ });
+ it('does not auto-merge a censored JavBus source with an uncensored MissAV variant', async () => {
+  const javbus = realHead('javbus', 'ABC-001', 'https://www.javbus.com/ABC-001', [{ name: 'javbus.uc', value: '0' }]);
+  const missav = realHead('missav', 'abc-001-uncensored-leak', 'https://missav.ws/cn/abc-001-uncensored-leak', [{ name: 'missav.edition', value: 'uncensored' }]);
+  for (const anchor of [javbus, missav]) expect((await realFixture([javbus, missav])(anchor)).members).toHaveLength(1);
+ });
 });

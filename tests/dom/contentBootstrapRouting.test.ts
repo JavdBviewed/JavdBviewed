@@ -68,6 +68,9 @@ it('routes actual MissAV cards through the shared runtime but rejects unrelated 
  if (result.kind === 'site') expect(result.page.bindings.movies[0].ref).toEqual({ siteId: 'missav', kind: 'movie', externalId: 'abc-001' });
  expect(select('https://missav.ws.evil.test/cn').kind).toBe('unsupported');
  expect(select('https://not-registered.missav.ws/cn').kind).toBe('unsupported');
+ // /cn/saved 现为收藏路由：有卡片时是合法 collection（site）；空收藏页仍被拒（missing-content）。
+ expect(select('https://missav.ws/cn/saved').kind).toBe('site');
+ document.body.innerHTML = '<main><div class="grid grid-cols-2"></div></main>';
  expect(select('https://missav.ws/cn/saved').kind).toBe('unsupported');
  const collision = { ...settings, routes: { ...settings.routes, javdb: { primary: 'https://missav.ws', alternatives: [] } } };
  expect(select('https://missav.ws/cn', collision)).toMatchObject({ kind: 'unsupported', reason: 'ambiguous-origin' });
