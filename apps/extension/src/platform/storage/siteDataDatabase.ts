@@ -547,6 +547,43 @@ export async function listSiteDataObservationSlots(endpoint: SiteDataCloudEndpoi
   return rows.map(row => row.state);
 }
 
+// ---------------------------------------------------------------------------
+// 分区级只读列表（本机镜像备份导出/恢复用；按 partitionId 显式圈定，不跨分区）
+// ---------------------------------------------------------------------------
+
+/** 列出指定分区的生产流注册（备份导出用；分区行已含归属，这里只读流）。 */
+export async function listSiteDataProducerStreamsByPartition(endpoint: SiteDataCloudEndpoint, partitionId: string): Promise<SiteDataProducerStreamRow[]> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('producerStreams', 'readonly');
+  return (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey && row.partitionId === partitionId);
+}
+
+/** 列出指定分区的观察槽（备份导出用；含状态校验，坏态抛错不导出）。 */
+export async function listSiteDataObservationSlotsByPartition(endpoint: SiteDataCloudEndpoint, partitionId: string): Promise<SiteDataObservationSlotRow[]> {
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('observationSlots', 'readonly');
+  const rows = (await tx.store.getAll()).filter(row => row.endpointKey === endpointKey && row.partitionId === partitionId);
+  rows.sort((a, b) => (a.key[2] < b.key[2] ? -1 : 1));
+  for (const row of rows) validateObservationSlotState(row.state);
+  return rows;
+}
+
+/** 列出指定分区的全部游标行（transport / bootstrap 完成标记 / consumer 标记；备份导出用）。 */
+export async function listSiteDataCursorsByPartition(endpoint: SiteDataCloudEndpoint, partitionId: string): Promise<SiteDataCursorRow[]> {
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readonly');
+  return (await tx.store.getAll()).filter(row => row.partitionId === partitionId);
+}
+
+/** 列出指定分区的全部回执行（备份导出用）。 */
+export async function listSiteDataReceiptsByPartition(endpoint: SiteDataCloudEndpoint, partitionId: string): Promise<SiteDataReceiptRow[]> {
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('receipts', 'readonly');
+  return (await tx.store.getAll()).filter(row => row.partitionId === partitionId);
+}
+
 /**
  * 本地追加一条观察（单写者原子：读槽 → 状态机 → 写回，同事务）。
  * 返回与纯函数同形状的结果；noop 不写库。
