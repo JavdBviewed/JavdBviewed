@@ -852,6 +852,180 @@ function receiveOpaqueKeyHex(record: JcsValue): string {
   return 'unknown';
 }
 
+// ---------------------------------------------------------------------------
+// bootstrap/changes 接收页原子提交（4a §1.6/§3.2/§4.5，母本§9.1）
+// ---------------------------------------------------------------------------
+
+export interface SiteDataBootstrapSession {
+  bootstrapId: string;
+  epoch: string;
+  /** H=一致快照水位（POST 应答 watermark）。 */
+  watermark: string;
+  committedAt: number;
+}
+
+/**
+ * bootstrap 会话原子落盘（POST /v1/site-data/bootstrap 成功应答后立即调用）：
+ * cursor 名 'bootstrap' = {bootstrapId, epoch, watermark} JSON 标记。
+ * 只写 cursors 区，不触碰 records/opaque/outbox（staging 不覆盖 outbox，母本§9.1）。
+ */
+export async function commitSiteDataBootstrapSession(endpoint: SiteDataCloudEndpoint, session: Omit<SiteDataBootstrapSession, 'committedAt'> & { committedAt?: number }): Promise<void> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readwrite');
+  await tx.store.put({
+    key: [partitionId, 'bootstrap'],
+    partitionId,
+    name: 'bootstrap',
+    value: JSON.stringify({ bootstrapId: session.bootstrapId, epoch: session.epoch, watermark: session.watermark, committedAt: session.committedAt ?? Date.now() }),
+    updatedAt: Date.now(),
+  });
+  await tx.done;
+}
+
+export async function readSiteDataBootstrapSession(endpoint: SiteDataCloudEndpoint): Promise<SiteDataBootstrapSession | undefined> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readonly');
+  const row = await tx.store.get([partitionId, 'bootstrap']);
+  if (!row) return undefined;
+  try {
+    const parsed = JSON.parse(row.value) as Partial<SiteDataBootstrapSession>;
+    if (typeof parsed.bootstrapId !== 'string' || typeof parsed.epoch !== 'string' || typeof parsed.watermark !== 'string') return undefined;
+    return { bootstrapId: parsed.bootstrapId, epoch: parsed.epoch, watermark: parsed.watermark, committedAt: typeof parsed.committedAt === 'number' ? parsed.committedAt : 0 };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 丢弃 bootstrap 会话（410 过期 / 404 not-found / 受控重拉起点）：只删本分区 'bootstrap' cursor 行，
+ * 不清 records/opaque（「丢本轮临时页，重新 bootstrap；不清旧库」，4a §4.3 410 行）。
+ */
+export async function clearSiteDataBootstrapSession(endpoint: SiteDataCloudEndpoint): Promise<void> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readwrite');
+  const row = await tx.store.get([partitionId, 'bootstrap']);
+  if (row) await tx.store.delete([partitionId, 'bootstrap']);
+  await tx.done;
+}
+
+export interface SiteDataPullPageCommitInput {
+  /** 已通过五规则判定的处置（与 records 同序；判定失败不得进入本函数）。 */
+  dispositions: { status: 'save' | 'idempotent' | 'skipped-lower'; record?: SiteDataRecord }[];
+  /** 未适配 site 的 opaque 记录（完整信封 + siteId + 本页 cursor），同事务持久化后才算「可推进游标」（4a §6.1 第 1 行）。 */
+  opaque?: { siteId: string; record: JcsValue; cursor: string }[];
+  /** 本页确认的 participation 模式更新（应用到已有观察槽；槽不存在不创建）。 */
+  participationUpdates?: { streamId: string; sourceSlot: JcsValue[]; mode: 'active' | 'retired'; revision: number }[];
+  /**
+   * transport cursor 推进值（changes 页 = nextCursor；bootstrap 末页 = changesCursor=H）。
+   * 缺省 = 不推进（页提交失败/页内不完整时游标保持原值，重拉从原 token 开始，母本§9.1 同页重试幂等）。
+   */
+  cursor?: string;
+  /** bootstrap 完成标记（末页置位：epoch + H）；与 cursor 推进同事务（「切换后…完成标记」母本§9.2）。 */
+  bootstrapCompletion?: { epoch: string; watermark: string };
+  now?: number;
+}
+
+export interface SiteDataPullPageCommitResult {
+  savedCount: number;
+  idempotentCount: number;
+  skippedLower: number;
+  opaqueCount: number;
+  cursorAdvanced: boolean;
+  bootstrapCompleted: boolean;
+}
+
+/**
+ * bootstrap/changes 接收页的单事务原子提交：records + opaque + observationSlots + cursors。
+ * 任一失败整体回滚（IDB 事务语义）→ 零半写、游标不动，重拉同页（服务端同页重试内容相同，4a §1.6）。
+ * 与 receiveSiteDataResponseRecords（mutation ACK）的区别：无回执/outbox（拉取无 actionId），
+ * 游标推进与记录写入同事务（「同事务持久化原始记录和 transport cursor 后可推进游标」4a §6.1）。
+ */
+export async function commitSiteDataPullPage(endpoint: SiteDataCloudEndpoint, input: SiteDataPullPageCommitInput): Promise<SiteDataPullPageCommitResult> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['records', 'opaque', 'observationSlots', 'cursors'], 'readwrite');
+  const now = input.now ?? Date.now();
+
+  let savedCount = 0;
+  let idempotentCount = 0;
+  let skippedLower = 0;
+  for (const disposition of input.dispositions) {
+    if (disposition.status === 'save' && disposition.record) {
+      await tx.objectStore('records').put({
+        key: [partitionId, disposition.record.key.keyHex],
+        partitionId,
+        record: { ...disposition.record, updatedAt: now },
+      });
+      savedCount += 1;
+    } else if (disposition.status === 'idempotent') {
+      idempotentCount += 1;
+    } else {
+      skippedLower += 1;
+    }
+  }
+
+  let opaqueCount = 0;
+  for (const item of input.opaque ?? []) {
+    const keyHex = receiveOpaqueKeyHex(item.record);
+    await tx.objectStore('opaque').put({
+      key: [partitionId, item.siteId, keyHex],
+      partitionId,
+      record: { schemaVersion: 1, siteId: item.siteId, record: item.record, cursor: item.cursor, committedAt: now },
+    });
+    opaqueCount += 1;
+  }
+
+  for (const update of input.participationUpdates ?? []) {
+    const slotHex = slotHexFor(update.sourceSlot as JcsValue[]);
+    const existing = await tx.objectStore('observationSlots').get([endpointKey, update.streamId, slotHex]);
+    if (!existing) continue; // 槽不存在不创建（槽由 observe 出站建立）。
+    const changed = updateLocalParticipation(existing.state, update.mode, update.revision);
+    if (changed) {
+      await tx.objectStore('observationSlots').put({ ...existing, state: existing.state, updatedAt: now });
+    }
+  }
+
+  let cursorAdvanced = false;
+  if (input.cursor !== undefined) {
+    await tx.objectStore('cursors').put({ key: [partitionId, 'transport'], partitionId, name: 'transport', value: input.cursor, updatedAt: now });
+    cursorAdvanced = true;
+  }
+  let bootstrapCompleted = false;
+  if (input.bootstrapCompletion) {
+    await tx.objectStore('cursors').put({
+      key: [partitionId, 'bootstrap-completed'],
+      partitionId,
+      name: 'bootstrap-completed',
+      value: JSON.stringify({ epoch: input.bootstrapCompletion.epoch, watermark: input.bootstrapCompletion.watermark, completedAt: now }),
+      updatedAt: now,
+    });
+    bootstrapCompleted = true;
+  }
+
+  await tx.done;
+  return { savedCount, idempotentCount, skippedLower, opaqueCount, cursorAdvanced, bootstrapCompleted };
+}
+
+/** bootstrap 完成标记（4a §4.5 第3列「bootstrap 完成标记」；cursor 名 'bootstrap-completed'）。 */
+export async function readSiteDataBootstrapCompletion(endpoint: SiteDataCloudEndpoint): Promise<{ epoch: string; watermark: string; completedAt: number } | undefined> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction('cursors', 'readonly');
+  const row = await tx.store.get([partitionId, 'bootstrap-completed']);
+  if (!row) return undefined;
+  try {
+    const parsed = JSON.parse(row.value) as { epoch?: unknown; watermark?: unknown; completedAt?: unknown };
+    if (typeof parsed.epoch !== 'string' || typeof parsed.watermark !== 'string') return undefined;
+    return { epoch: parsed.epoch, watermark: parsed.watermark, completedAt: typeof parsed.completedAt === 'number' ? parsed.completedAt : 0 };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 当前分区 pending 控制 action 数（母本§7.2.1 首次 ACK 围栏「无 pending 控制 action」检查）。
  */
