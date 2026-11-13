@@ -954,18 +954,31 @@ export function classifySiteDataActionKind(operations: readonly Record<string, u
 // ---------------------------------------------------------------------------
 
 const LOGICAL_KEY_LABELS = new Set([
-  'site', 'legacy', 'work', 'field', 'source-participation', 'candidate',
+  'site', 'legacy', 'work', 'field', 'source-head', 'source-participation', 'candidate',
   'subscription', 'discovery', 'discovery-state', 'decision', 'suggestion',
 ]);
 
-/** 应答记录结构/预算校验（不核对逻辑键族→kind 归属，那是 slice 5 接收层职责）。 */
+/** source-observation 记录键 = observationId 64-hex 字符串（4a §1.2.2）。 */
+const OBSERVATION_ID_KEY_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * 应答记录结构/预算校验（不核对逻辑键族→kind 归属，那是 slice 5 接收层职责）。
+ * 键形式二选一：逻辑键数组 ["label",1,...]；source-observation 为 observationId 字符串。
+ */
 export function validateSiteDataResponseRecord(rec: unknown): void {
   if (!isPlainObject(rec)) throw new SiteDataMutationError('response-shape', 'response record must be an object');
   if (typeof rec['kind'] !== 'string' || !(SITE_DATA_RECORD_KINDS as readonly string[]).includes(rec['kind'])) {
     throw new SiteDataMutationError('response-shape', `unknown record kind in response: ${String(rec['kind'])}`);
   }
   const key = rec['key'];
-  if (!Array.isArray(key) || key.length < 3 || typeof key[0] !== 'string' || key[1] !== 1 || !LOGICAL_KEY_LABELS.has(key[0])) {
+  const isObservation = rec['kind'] === 'source-observation';
+  if (isObservation) {
+    if (typeof key !== 'string' || !OBSERVATION_ID_KEY_RE.test(key)) {
+      throw new SiteDataMutationError('response-shape', 'source-observation key must be an observationId (64-hex string)');
+    }
+  } else if (typeof key === 'string') {
+    throw new SiteDataMutationError('response-shape', `${String(rec['kind'])} key must be ["label",1,...] array`);
+  } else if (!Array.isArray(key) || key.length < 3 || typeof key[0] !== 'string' || key[1] !== 1 || !LOGICAL_KEY_LABELS.has(key[0])) {
     throw new SiteDataMutationError('response-shape', 'response record key must be ["label",1,...]');
   }
   if (!isSafeInt(rec['revision']) || (rec['revision'] as number) < 1) {

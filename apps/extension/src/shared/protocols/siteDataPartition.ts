@@ -126,6 +126,7 @@ const LOGICAL_KEY_SPECS: Record<string, LogicalKeySpec> = {
   legacy: { memberCount: 2, literals: [{ index: 0, values: ['video'] }] },
   work: { memberCount: 1 },
   field: { memberCount: 3 },
+  'source-head': { memberCount: 2 },
   'source-participation': { memberCount: 2 },
   candidate: { memberCount: 3, literals: [{ index: 1, values: ['complete', 'partial'] }] },
   subscription: { memberCount: 2, literals: [{ index: 1, values: ['new-works'] }] },
@@ -181,6 +182,31 @@ export function bytesToHex(bytes: Uint8Array): string {
   return out;
 }
 
+/**
+ * source-observation 记录键 = observationId 字符串本身（4a §1.2.2「记录键用 observationId（字符串）」）。
+ * 非逻辑键数组：本地唯一键位取其 UTF-8 规范字节 hex；前缀 'o:' 与逻辑键数组的规范字节 hex
+ * （JCS 数组恒以 '['=0x5b 起始，keyHex 必以 '5b' 开头）显式区分，保持一一对应。
+ */
+export function observationIdKeyHex(observationId: string): string {
+  return `o:${bytesToHex(new TextEncoder().encode(observationId))}`;
+}
+
+/** 构造 source-observation 本地键（observationId 必须 64-hex；wire 键即该字符串）。 */
+export function makeSiteDataObservationKey(observationId: string): SiteDataLogicalKey {
+  if (!/^[0-9a-f]{64}$/.test(observationId)) {
+    throw new SiteDataPartitionError('observation-id', `observationId must be 64-hex, got ${observationId}`);
+  }
+  const keyBytes = new TextEncoder().encode(observationId);
+  return {
+    label: 'observation-id',
+    members: [observationId],
+    keyJson: observationId,
+    keyBytes,
+    keyHex: observationIdKeyHex(observationId),
+    sizeBytes: keyBytes.length,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 记录信封与预算（4a §1.2，r1.8-frozen）
 // ---------------------------------------------------------------------------
@@ -198,11 +224,13 @@ export interface SiteDataRecord {
   updatedAt: number;
 }
 
-/** 记录信封 = 传输形状 {kind,key,revision,deleted,payload}（母本§6）。 */
+/** 记录信封 = 传输形状 {kind,key,revision,deleted,payload}（母本§6）；source-observation 的键为 observationId 字符串。 */
 export function siteDataRecordEnvelope(record: SiteDataRecord): JcsValue {
   return {
     kind: record.kind,
-    key: [record.key.label, 1, ...record.key.members],
+    key: record.kind === 'source-observation'
+      ? (record.key.members[0] as string)
+      : [record.key.label, 1, ...record.key.members],
     revision: record.revision,
     deleted: record.deleted,
     payload: record.payload ?? null,

@@ -147,6 +147,12 @@ export interface SiteDataMutationOptions {
   sleep?: (ms: number) => Promise<void>;
   /** 最大退避毫秒。 */
   maxBackoffMs?: number;
+  /**
+   * ACK 确认钩子（slice 5 接收层）：acked/terminal 确认时按母本§7.2.1 提交范围
+   * （记录更新 + 回执 + outbox 移除 单事务）执行；缺省 = 独立持久化回执 + 移除待发（旧行为）。
+   * 钩子抛错 → 该 action 保留待发（零半写语义），按 retryable 退避继续。
+   */
+  onAcked?: (actionId: string, requestJson: string, outcome: SiteDataSendOutcome) => Promise<void>;
 }
 
 export class SiteDataMutationSender {
@@ -225,13 +231,9 @@ export class SiteDataMutationSender {
       const outcome = await this.sendOnce(row.requestJson, row.actionId);
       results.push({ actionId: row.actionId, outcome });
       if (outcome.status === 'acked') {
-        await db.storeSiteDataReceipt(this.endpoint, row.actionId, outcome.receipt);
-        await db.removeSiteDataAction(this.endpoint, row.actionId);
-        this.consecutiveFailures = 0;
+        await this.confirmOutcome(row, outcome);
       } else if (outcome.status === 'terminal') {
-        await db.storeSiteDataReceipt(this.endpoint, row.actionId, outcome);
-        await db.removeSiteDataAction(this.endpoint, row.actionId);
-        this.consecutiveFailures = 0;
+        await this.confirmOutcome(row, outcome);
       } else if (outcome.status === 'retryable') {
         // 首次失败 n=0 → 500ms；指数退避 500*2^n，封顶 maxBackoffMs（4a §4.3）
         await this.sleep(this.nextBackoffMs());
@@ -244,6 +246,29 @@ export class SiteDataMutationSender {
       }
     }
     return results;
+  }
+
+  /**
+   * ACK/terminal 确认（母本§7.2.1 提交范围）：
+   * - 有 onAcked（slice 5 接收层）→ 单事务提交 记录更新 + 回执 + outbox 移除；
+   *   钩子抛错 = 持久化失败 → 原 action 保留待发（不换 ID 重试），按失败退避；
+   * - 无钩子 → 独立持久化回执 + 移除待发（slice 4 行为）。
+   */
+  private async confirmOutcome(row: { actionId: string; requestJson: string }, outcome: SiteDataSendOutcome): Promise<void> {
+    if (this.options.onAcked) {
+      try {
+        await this.options.onAcked(row.actionId, row.requestJson, outcome);
+      } catch {
+        // 持久化失败：零半写，原 action 留在待发供只读诊断与回执复查（不换 actionId 重试）。
+        await this.sleep(this.nextBackoffMs());
+        this.consecutiveFailures += 1;
+        return;
+      }
+    } else {
+      await db.storeSiteDataReceipt(this.endpoint, row.actionId, outcome.status === 'acked' ? outcome.receipt : outcome);
+      await db.removeSiteDataAction(this.endpoint, row.actionId);
+    }
+    this.consecutiveFailures = 0;
   }
 
   private async sendOnce(requestJson: string, actionId: string): Promise<SiteDataSendOutcome> {

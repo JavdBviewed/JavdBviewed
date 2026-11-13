@@ -5,7 +5,7 @@
  * epoch 变化开新分区，旧分区完整保留不删除；本地 outbox 容量按同一 endpoint（跨 epoch 含隔离队列）合计（母本§7.4）。
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { jcsCanonicalBytes, type JcsValue } from '@javdb/sync-protocol';
+import { jcsCanonicalBytes, jcsCanonicalize, type JcsValue } from '@javdb/sync-protocol';
 import {
   SITE_DATA_OUTBOX_CONTROL_MAX_ACTIONS,
   SITE_DATA_OUTBOX_CONTROL_MAX_BYTES,
@@ -688,6 +688,207 @@ export async function updateSiteDataParticipation(endpoint: SiteDataCloudEndpoin
   }
   await tx.done;
   return changed;
+}
+
+// ---------------------------------------------------------------------------
+// 接收层原子提交（母本§7.2.1 提交范围：记录更新 + 回执 + outbox 状态 单事务）
+// ---------------------------------------------------------------------------
+
+export interface SiteDataReceiveWireRecord {
+  kind: string;
+  key: unknown;
+  revision: number;
+  deleted: boolean;
+  payload: unknown;
+}
+
+export interface SiteDataReceiveCommitInput {
+  /** 已通过严格 JSON/schema/预算校验的完整记录（母本§7.2.1 前置校验）。 */
+  records: SiteDataReceiveWireRecord[];
+  /**
+   * 本事务提交前读到的本地确认记录（调用方在**同一事务**内以 keyHex 读取；
+   * 不能在网络应答到达时刻读旧版本、网络返回后直接覆盖 rev2）。
+   * 缺失 = 本地未建立。
+   */
+  locals: Map<string, SiteDataRecord>;
+  /** 五规则判定结果（features/siteData/siteDataReceive 产出；判定失败不得进入本函数）。 */
+  dispositions: { status: 'save' | 'idempotent' | 'skipped-lower'; record?: SiteDataRecord }[];
+  /** 本事务确认的 participation 模式更新（应用 observationSlots；槽不存在则不创建）。 */
+  participationUpdates?: { streamId: string; sourceSlot: readonly JcsValue[]; mode: 'active' | 'retired'; revision: number }[];
+  /** 回执（完整规范应答对象）：写入 receipts 区。 */
+  receipt: unknown;
+  actionId: string;
+  /** 确认后移除的待发 action（通常 = actionId；回执确认与原 action 移除同事务）。 */
+  removeActionId?: string;
+  /** 未知 site 的 opaque 记录（完整信封 + siteId + cursor），与记录更新同事务。 */
+  opaque?: { siteId: string; record: JcsValue; cursor: string }[];
+  /** 首次 ACK 围栏触发（元数据记录用；隔离语义由调用方对事件链执行，不在此伪造事件变更）。 */
+  firstAckFenced?: boolean;
+  now?: number;
+}
+
+export interface SiteDataReceiveCommitResult {
+  savedCount: number;
+  idempotentCount: number;
+  skippedLower: number;
+  opaqueCount: number;
+  actionRemoved: boolean;
+  firstAckFenced: boolean;
+}
+
+/**
+ * 单事务原子提交：records + opaque + receipts + outbox + endpoints + observationSlots。
+ * 写入顺序（全部预检由调用方判定完成，本函数只按判定结果落盘）：
+ *  1. 按 keyHex 逐条核对 dispositions 与 locals 一致（防调用方传错索引）；
+ *  2. save 记录写入 records 区；opaque 写入 opaque 区；
+ *  3. participation 更新应用到已有观察槽（updateLocalParticipation 幂等语义）；
+ *  4. 回执写入 receipts 区；
+ *  5. removeActionId 从 outbox 移除并回补 endpoint 容量计数。
+ * 任一异常 → 未 commit，IDB 整体回滚（零半写）；pending 原 action 保留供只读诊断与回执复查，
+ * 不得换 actionId 重试。游标不在此推进（ACK 的提交水位只证明该 action，母本§7.2.1 游标规则）。
+ */
+export async function receiveSiteDataResponseRecords(endpoint: SiteDataCloudEndpoint, input: SiteDataReceiveCommitInput): Promise<SiteDataReceiveCommitResult> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['records', 'opaque', 'receipts', 'outbox', 'endpoints', 'observationSlots'], 'readwrite');
+  const now = input.now ?? Date.now();
+
+  if (input.records.length !== input.dispositions.length) {
+    throw new SiteDataPartitionError('receive-shape', 'records/dispositions length mismatch');
+  }
+  let savedCount = 0;
+  let idempotentCount = 0;
+  let skippedLower = 0;
+  for (let i = 0; i < input.dispositions.length; i++) {
+    const disposition = input.dispositions[i];
+    if (!disposition) throw new SiteDataPartitionError('receive-shape', `missing disposition at index ${i}`);
+    if (disposition.status === 'save' && disposition.record) {
+      const keyHex = disposition.record.key.keyHex;
+      const local = input.locals.get(keyHex);
+      // 预检复核：与调用方同事务读到的本地版本一致性（本地无，或 revision 比较方向与判定一致）。
+      if (local && local.revision === disposition.record.revision) {
+        throw new SiteDataPartitionError('receive-shape', `save disposition conflicts with local revision ${local.revision} at ${keyHex}`);
+      }
+      await tx.objectStore('records').put({
+        key: [partitionId, keyHex],
+        partitionId,
+        record: { ...disposition.record, updatedAt: now },
+      });
+      savedCount += 1;
+    } else if (disposition.status === 'idempotent') {
+      idempotentCount += 1;
+    } else {
+      skippedLower += 1;
+    }
+  }
+
+  let opaqueCount = 0;
+  for (const item of input.opaque ?? []) {
+    const keyHex = receiveOpaqueKeyHex(item.record);
+    await tx.objectStore('opaque').put({
+      key: [partitionId, item.siteId, keyHex],
+      partitionId,
+      record: { schemaVersion: 1, siteId: item.siteId, record: item.record, cursor: item.cursor, committedAt: now },
+    });
+    opaqueCount += 1;
+  }
+
+  for (const update of input.participationUpdates ?? []) {
+    const slotHex = slotHexFor(update.sourceSlot as JcsValue[]);
+    const existing = await tx.objectStore('observationSlots').get([endpointKey, update.streamId, slotHex]);
+    if (!existing) continue; // 槽不存在不创建（槽由 observe 出站建立；围栏记录仍在 records 区）。
+    const changed = updateLocalParticipation(existing.state, update.mode, update.revision);
+    if (changed) {
+      await tx.objectStore('observationSlots').put({ ...existing, state: existing.state, updatedAt: now });
+    }
+  }
+
+  // 回执确认（跨分区可读；只证明该 action 的提交，不推进任何连续游标/完成标记）。
+  await tx.objectStore('receipts').put({ key: [partitionId, input.actionId], partitionId, actionId: input.actionId, receipt: input.receipt, storedAt: now });
+
+  // outbox 移除 + 容量回补（同一事务；回执确认与原 action 移除原子）。
+  let actionRemoved = false;
+  const removeId = input.removeActionId ?? input.actionId;
+  const endpointRow = await tx.objectStore('endpoints').get(endpointKey);
+  if (endpointRow) {
+    const all = await tx.objectStore('outbox').getAll();
+    const row = all.find(candidate => candidate.endpointKey === endpointKey && candidate.actionId === removeId);
+    if (row) {
+      await tx.objectStore('outbox').delete(row.key);
+      if (row.kind === 'normal') {
+        endpointRow.normalBytes = Math.max(0, endpointRow.normalBytes - row.sizeBytes);
+        endpointRow.normalActions = Math.max(0, endpointRow.normalActions - 1);
+      } else {
+        endpointRow.controlBytes = Math.max(0, endpointRow.controlBytes - row.sizeBytes);
+        endpointRow.controlActions = Math.max(0, endpointRow.controlActions - 1);
+      }
+      endpointRow.updatedAt = now;
+      await tx.objectStore('endpoints').put(endpointRow);
+      actionRemoved = true;
+    }
+  }
+
+  await tx.done;
+  return {
+    savedCount,
+    idempotentCount,
+    skippedLower,
+    opaqueCount,
+    actionRemoved,
+    firstAckFenced: input.firstAckFenced === true,
+  };
+}
+
+/** opaque 记录键 hex（与 records 区 keyHex 同口径；不可解析时 'unknown'）。 */
+function receiveOpaqueKeyHex(record: JcsValue): string {
+  try {
+    const key = record && typeof record === 'object' && !Array.isArray(record) ? (record as { key?: unknown }).key : undefined;
+    if (Array.isArray(key)) return bytesToHex(jcsCanonicalBytes(key as JcsValue));
+    if (typeof key === 'string') return `o:${bytesToHex(new TextEncoder().encode(key))}`;
+  } catch {
+    // fallthrough
+  }
+  return 'unknown';
+}
+
+/**
+ * 当前分区 pending 控制 action 数（母本§7.2.1 首次 ACK 围栏「无 pending 控制 action」检查）。
+ */
+export async function countSiteDataPendingControlActions(endpoint: SiteDataCloudEndpoint): Promise<number> {
+  const rows = await listSiteDataActions(endpoint, { includeIsolated: false });
+  return rows.filter(row => row.kind === 'control').length;
+}
+
+/**
+ * 读取接收判定所需的全部本地态（单事务一致读；母本§7.2.1「不能在网络应答到达时读旧版本」）。
+ * 注意：返回的是判定输入，提交必须走 receiveSiteDataResponseRecords（与判定结果同形）。
+ */
+export async function readSiteDataReceiveSnapshot(endpoint: SiteDataCloudEndpoint, keysHex: readonly string[]): Promise<{
+  locals: Map<string, SiteDataRecord>;
+  slots: Map<string, SiteDataObservationSlotState>;
+}> {
+  const partitionId = siteDataPartitionId(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['records', 'observationSlots'], 'readonly');
+  const locals = new Map<string, SiteDataRecord>();
+  for (const keyHex of keysHex) {
+    const row = await tx.objectStore('records').get([partitionId, keyHex]);
+    if (row) locals.set(keyHex, row.record);
+  }
+  const slots = new Map<string, SiteDataObservationSlotState>();
+  const slotRows = (await tx.objectStore('observationSlots').getAll()).filter(row => row.endpointKey === endpointKey);
+  for (const row of slotRows) {
+    validateObservationSlotState(row.state);
+    slots.set(siteDataSlotMapKey(row.streamId, row.state.sourceSlot), row.state);
+  }
+  return { locals, slots };
+}
+
+/** 观察槽索引键（"streamId\u0000slotJcs"，与 features/siteData/siteDataReceive 一致）。 */
+function siteDataSlotMapKey(streamId: string, sourceSlot: readonly JcsValue[]): string {
+  return `${streamId}\u0000${jcsCanonicalize(sourceSlot as JcsValue)}`;
 }
 
 
