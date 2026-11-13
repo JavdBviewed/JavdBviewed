@@ -517,7 +517,8 @@ export async function registerSiteDataProducerStream(endpoint: SiteDataCloudEndp
 /** SourceSlot 逻辑键数组 → 规范字节 hex（主键位）；非 field 槽拒绝。 */
 function slotHexFor(sourceSlot: readonly JcsValue[]): string {
   const [label, ...rest] = sourceSlot as readonly JcsValue[];
-  if (label !== 'field' || rest.length !== 3) {
+  // SourceSlot = ["field",1,siteRef,field,locale]：剥离 label 后剩 4 成员
+  if (label !== 'field' || rest.length !== 4) {
     throw new SiteDataPartitionError('source-slot', 'sourceSlot must be a SourceSlot logical key array');
   }
   return bytesToHex(jcsCanonicalBytes(sourceSlot as JcsValue));
@@ -573,6 +574,95 @@ export async function appendSiteDataObservation(endpoint: SiteDataCloudEndpoint,
   }
   await tx.done;
   return result;
+}
+
+export interface SiteDataObserveEnqueueInput {
+  streamId: string;
+  /** SourceSlot 逻辑键数组（["field",1,...]）。 */
+  sourceSlot: readonly JcsValue[];
+  coverage: 'complete' | 'partial';
+  valueFingerprint: string;
+  proofFingerprint?: string | null;
+  /** 事务信封（4a §1.4；requestJson 取 JCS 规范文本由调用方传入）。 */
+  envelope: { actionId: string; requestJson: string };
+}
+
+export type SiteDataObserveEnqueueOutcome =
+  | { status: 'enqueued'; seq: number; actionId: string; sampleSeq: number; observationId: string }
+  | { status: 'deduped'; actionId: string; sampleSeq: number; observationId: string };
+
+/**
+ * 观察事件原子落盘（母本§4.4「队尾去重/seq 与 outbox 原子落盘」）：
+ * 单事务内完成 槽状态推进 + outbox 入队。
+ * - 与**持久 outbox 队尾（含未 ACK）**同 observationSignature → 不分配 seq、不生成待发项（noop 不入队）；
+ * - outbox 超容量则整事务抛 'outbox-capacity'（事务未 commit，槽状态不持久化，零半写）；
+ * - 同 actionId 重入（已 pending）→ 不重复入队。
+ */
+export async function enqueueSiteDataObserve(
+  endpoint: SiteDataCloudEndpoint,
+  input: SiteDataObserveEnqueueInput,
+): Promise<SiteDataObserveEnqueueOutcome> {
+  const partitionId = await ensureSiteDataPartition(endpoint);
+  const endpointKey = siteDataEndpointKey(endpoint);
+  const slotHex = slotHexFor(input.sourceSlot as JcsValue[]);
+  const sizeBytes = new TextEncoder().encode(input.envelope.requestJson).length;
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(['observationSlots', 'outbox', 'endpoints'], 'readwrite');
+  const existing = await tx.objectStore('observationSlots').get([endpointKey, input.streamId, slotHex]);
+  const state = existing?.state ?? newObservationSlotState(input.streamId, input.sourceSlot as JcsValue[]);
+  const applied = appendLocalObservation(state, {
+    coverage: input.coverage,
+    valueFingerprint: input.valueFingerprint,
+    proofFingerprint: input.proofFingerprint ?? null,
+  });
+  if (applied.status === 'noop') {
+    // 队尾同 signature 连续重复：槽不变、不入队（母本§4.1.1/§4.4）。
+    await tx.done;
+    return { status: 'deduped', actionId: input.envelope.actionId, sampleSeq: state.headSampleSeq, observationId: state.headObservationId ?? '' };
+  }
+  // 同 actionId 重入（已 pending，含未 ACK）→ 不重复入队（幂等，母本§7.2）。
+  const existingActions = (await tx.objectStore('outbox').getAll()).filter(row => row.endpointKey === endpointKey);
+  const alreadyQueued = existingActions.some(row => row.actionId === input.envelope.actionId && row.status === 'pending');
+  // 全部前置检查通过后才写（容量检查先于任何写入；真实 IDB 未 commit 即整体回滚，零半写）。
+  const row = await tx.objectStore('endpoints').get(endpointKey);
+  if (!row) {
+    throw new SiteDataPartitionError('endpoint-missing', 'endpoint row not found for observe enqueue');
+  }
+  if (row.normalBytes + sizeBytes > SITE_DATA_OUTBOX_NORMAL_MAX_BYTES || row.normalActions + 1 > SITE_DATA_OUTBOX_NORMAL_MAX_ACTIONS) {
+    throw new SiteDataPartitionError('outbox-capacity', `observe enqueue over budget (bytes ${row.normalBytes}+${sizeBytes}/${SITE_DATA_OUTBOX_NORMAL_MAX_BYTES}, actions ${row.normalActions}+1/${SITE_DATA_OUTBOX_NORMAL_MAX_ACTIONS})`);
+  }
+  await tx.objectStore('observationSlots').put({
+    key: [endpointKey, input.streamId, slotHex],
+    endpointKey,
+    partitionId,
+    streamId: input.streamId,
+    sourceSlotJson: JSON.stringify(input.sourceSlot as JcsValue[]),
+    state,
+    updatedAt: Date.now(),
+  });
+  if (alreadyQueued) {
+    await tx.done;
+    return { status: 'deduped', actionId: input.envelope.actionId, sampleSeq: applied.sampleSeq, observationId: applied.observationId };
+  }
+  const seq = row.actionSeq + 1;
+  await tx.objectStore('outbox').put({
+    key: [endpointKey, seq],
+    endpointKey,
+    partitionId,
+    actionId: input.envelope.actionId,
+    kind: 'normal',
+    sizeBytes,
+    requestJson: input.envelope.requestJson,
+    status: 'pending',
+    createdAt: Date.now(),
+  });
+  row.actionSeq = seq;
+  row.normalBytes += sizeBytes;
+  row.normalActions += 1;
+  row.updatedAt = Date.now();
+  await tx.objectStore('endpoints').put(row);
+  await tx.done;
+  return { status: 'enqueued', seq, actionId: input.envelope.actionId, sampleSeq: applied.sampleSeq, observationId: applied.observationId };
 }
 
 /** 本地更新参与模式（mode 变化/首次建立时记录服务端 revision；不变则原样）。 */
