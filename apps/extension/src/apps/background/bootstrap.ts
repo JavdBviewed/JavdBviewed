@@ -33,6 +33,7 @@ import { registerDbMessageRouter } from './dbMessageRouter';
 import { registerSiteMovieMessageRouter } from './siteMovieMessageRouter';
 import { registerSourceSubscriptionMessageRouter } from './sourceSubscriptionMessageRouter';
 import { registerSourceMovieMessageRouter } from './sourceMovieMessageRouter';
+import { registerSiteDataMessageRouter } from './siteDataMessageRouter';
 import {
   registerDynamicContentScripts,
   registerEmbyDynamicContentScriptsOnStartup,
@@ -123,6 +124,7 @@ if (shouldRunBootstrapStep('route-auto-update')) initializeRouteAutoUpdate();
 
 if (shouldRunBootstrapStep('webdav-router')) registerWebDAVRouter();
 if (shouldRunBootstrapStep('db-router')) { registerDbMessageRouter(); registerSiteMovieMessageRouter(); registerSourceMovieMessageRouter(); registerSourceSubscriptionMessageRouter(); }
+if (shouldRunBootstrapStep('site-data-router')) registerSiteDataMessageRouter();
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 

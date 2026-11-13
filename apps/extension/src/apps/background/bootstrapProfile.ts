@@ -10,6 +10,7 @@ export const BACKGROUND_BOOTSTRAP_STEPS = [
   'route-auto-update',
   'webdav-router',
   'db-router',
+  'site-data-router',
   'misc-router',
   'net-proxy-router',
   'covers-referer-dnr',
