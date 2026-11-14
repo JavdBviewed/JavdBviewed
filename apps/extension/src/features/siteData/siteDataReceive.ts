@@ -358,7 +358,8 @@ export interface SiteDataAckReceiveContext {
 }
 
 /**
- * mutation ACK 接收判定。noop 应答无 records → 空处置（幂等确认原 action）。
+ * mutation ACK 接收判定。noop 应答 records 可为空，也可携带完整规范记录（4a §1.4 L191）：
+ * 携带时逐条走五规则处置（同 revision 正文一致 → 幂等，规则 3），空 records → 空处置（幂等确认原 action）。
  * 首次 ACK = 请求含 observe 且 participationRevision=0（母本§4.5 首次建立参与标记），
  * 且响应 records 含同 stream/slot 的 participation 记录。
  */

@@ -170,6 +170,15 @@ describe('classifySiteDataResponse（4a §4.3 客户端行为）', () => {
     const outcome = classifySiteDataResponse(jsonResponse(successBody(actionId, 'noop')), actionId);
     expect(outcome).toEqual({ status: 'acked', changeSeq: 7, noop: true, receipt: expect.objectContaining({ status: 'noop', records: [] }) });
   });
+  it('2xx noop 携带完整规范记录 → acked noop=true（4a §1.4 L191，合法对账回执）', () => {
+    const rec = { kind: 'subscription', key: ['subscription', 1, ['site', 1, 'javdb', 'movie', 'X-1']], revision: 1, deleted: false, payload: { enabled: true } };
+    const outcome = classifySiteDataResponse(jsonResponse(successBody(actionId, 'noop', [rec])), actionId);
+    expect(outcome.status).toBe('acked');
+    if (outcome.status === 'acked') {
+      expect(outcome.noop).toBe(true);
+      expect(outcome.receipt).toEqual(expect.objectContaining({ status: 'noop', records: [rec] }));
+    }
+  });
   it('应答 actionId 不符 → terminal site-data-action-id-reused（不换 ID 重放）', () => {
     const outcome = classifySiteDataResponse(jsonResponse(successBody('3'.repeat(64))), actionId);
     expect(outcome).toMatchObject({ status: 'terminal', code: 'site-data-action-id-reused' });

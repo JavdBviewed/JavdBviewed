@@ -322,7 +322,7 @@ describe('应答校验（4a §1.4 r1.8-frozen）', () => {
   const actionId = '2'.repeat(64);
   const liveRecord = { kind: 'subscription', key: SUB_KEY, revision: 1, deleted: false, payload: { enabled: true } };
   const tombRecord = { kind: 'subscription', key: SUB_KEY, revision: 2, deleted: true, payload: null };
-  it('accepts accepted/noop success shapes', () => {
+  it('accepts accepted/noop success shapes（含 noop 携带完整规范记录，4a §1.4 L191）', () => {
     const accepted = validateSiteDataSuccessResponse({
       schemaVersion: 1, datasetEpoch: 'epoch-1', actionId, status: 'accepted', changeSeq: 9, records: [liveRecord, tombRecord],
     }, actionId);
@@ -332,15 +332,23 @@ describe('应答校验（4a §1.4 r1.8-frozen）', () => {
       schemaVersion: 1, datasetEpoch: 'epoch-1', actionId, status: 'noop', changeSeq: 9, records: [],
     }, actionId);
     expect(noop.status).toBe('noop');
+    // 4a §1.4 L191：成功应答键集恒含 records:[完整规范记录]；「纯 noop 不推进 revision/seq」
+    // 未禁止 noop 携带 records（供客户端对账/补齐），合法且逐条结构校验。
+    const noopWithRecords = validateSiteDataSuccessResponse({
+      schemaVersion: 1, datasetEpoch: 'epoch-1', actionId, status: 'noop', changeSeq: 0, records: [liveRecord, tombRecord],
+    }, actionId);
+    expect(noopWithRecords.status).toBe('noop');
+    expect(noopWithRecords.records).toHaveLength(2);
   });
-  it('rejects actionId mismatch, noop with records, bad record shapes', () => {
+  it('rejects actionId mismatch, bad record shapes（noop 携带坏结构 record 同样拒绝）', () => {
     const base = { schemaVersion: 1, datasetEpoch: 'epoch-1', status: 'accepted', changeSeq: 9, records: [liveRecord] };
     expect(() => validateSiteDataSuccessResponse({ ...base, actionId: '3'.repeat(64) }, actionId)).toThrow('action-id-mismatch');
-    expect(() => validateSiteDataSuccessResponse({ ...base, actionId, status: 'noop' }, actionId)).toThrow('pure noop must not carry records');
+    // noop 携带坏结构 record：逐条校验不区分 status，坏 record 必拒
+    expect(() => validateSiteDataSuccessResponse({ ...base, actionId, status: 'noop', records: [{ ...liveRecord, kind: 'bogus' }] }, actionId)).toThrow('unknown record kind');
+    expect(() => validateSiteDataSuccessResponse({ ...base, actionId, status: 'noop', records: [{ ...liveRecord, revision: 0 }] }, actionId)).toThrow('positive safe integer');
     expect(() => validateSiteDataSuccessResponse({ ...base, actionId, records: [{ ...tombRecord, payload: { x: 1 } }] }, actionId)).toThrow('tombstone payload must be null');
     expect(() => validateSiteDataSuccessResponse({ ...base, actionId, records: [{ ...liveRecord, payload: null }] }, actionId)).toThrow('object payload');
     expect(() => validateSiteDataSuccessResponse({ ...base, actionId, records: [{ ...liveRecord, kind: 'bogus' }] }, actionId)).toThrow('unknown record kind');
-    expect(() => validateSiteDataSuccessResponse({ ...base, actionId, records: [{ ...liveRecord, revision: 0 }] }, actionId)).toThrow('positive safe integer');
     expect(() => validateSiteDataSuccessResponse({ ...base, actionId, schemaVersion: 2 }, actionId)).toThrow('schemaVersion must be 1');
   });
   it('validates the error response detail whitelist', () => {

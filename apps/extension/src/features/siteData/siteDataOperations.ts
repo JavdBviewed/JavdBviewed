@@ -1015,7 +1015,12 @@ export interface SiteDataValidatedResponse {
   records: Record<string, unknown>[];
 }
 
-/** 成功应答形状校验（r1.8-frozen 键名；records 逐条结构/预算校验）。 */
+/**
+ * 成功应答形状校验（r1.8-frozen 键名；records 逐条结构/预算校验）。
+ * noop 应答同样允许携带完整规范记录（4a §1.4 L191：成功应答键集恒含 records:[完整规范记录]；
+ * 「纯 noop 不推进 revision/seq」仅约束 revision/seq 不推进，未禁止 noop 携带 records）——
+ * 供客户端对账/补齐本地记录，接收层按五规则处理（同 revision 正文一致 → 幂等，见 siteDataReceive 规则 3）。
+ */
 export function validateSiteDataSuccessResponse(body: unknown, expectedActionId: string): SiteDataValidatedResponse {
   if (!isPlainObject(body)) throw new SiteDataMutationError('response-shape', 'response must be an object');
   if (body['schemaVersion'] !== 1) throw new SiteDataMutationError('response-shape', 'response schemaVersion must be 1');
@@ -1025,10 +1030,8 @@ export function validateSiteDataSuccessResponse(body: unknown, expectedActionId:
   if (!isNonNegSafeInt(body['changeSeq'])) throw new SiteDataMutationError('response-shape', 'response changeSeq must be a non-negative safe integer');
   if (!Array.isArray(body['records'])) throw new SiteDataMutationError('response-shape', 'response records must be an array');
   const records = body['records'] as Record<string, unknown>[];
+  // accepted/noop 一视同仁：records 存在时逐条结构/预算校验（不校验长度）。
   for (const rec of records) validateSiteDataResponseRecord(rec);
-  if (body['status'] === 'noop' && records.length > 0) {
-    throw new SiteDataMutationError('response-shape', 'pure noop must not carry records（不推进 revision/seq）');
-  }
   return {
     schemaVersion: body['schemaVersion'] as number,
     datasetEpoch: body['datasetEpoch'] as string,
