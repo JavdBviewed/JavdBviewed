@@ -253,7 +253,7 @@ describe('SITE_DATA:CONTROL_OP', () => {
     registerSiteDataMessageRouter();
     const res = await dispatch({
       type: 'SITE_DATA:CONTROL_OP',
-      payload: { endpoint, op: { op: 'observe', streamId: 'ab'.repeat(32), sourceSlot: ['field', 1, [...MOVIE], 'code', 'und'], candidate: { coverage: 'complete', value: { type: 'text', text: 'x' }, valueFingerprint: 'c'.repeat(64), validationVersion: 1, evidence: { kind: 'screenshot', profile: 'v1' } }, observedAt: NOW } },
+      payload: { endpoint, op: { op: 'observe', streamId: 'ab'.repeat(16), sourceSlot: ['field', 1, [...MOVIE], 'code', 'und'], candidate: { coverage: 'complete', value: { type: 'text', text: 'x' }, valueFingerprint: 'c'.repeat(64), validationVersion: 1, evidence: { kind: 'screenshot', profile: 'v1' } }, observedAt: NOW } },
     });
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/control operation/);

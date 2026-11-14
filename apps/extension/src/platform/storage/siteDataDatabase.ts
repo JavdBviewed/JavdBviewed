@@ -501,7 +501,7 @@ export async function getSiteDataReceipt(endpoint: SiteDataCloudEndpoint, action
 /** 注册生产流（streamId 128bit 随机，注册后绑定 account+device+epoch；幂等）。 */
 export async function registerSiteDataProducerStream(endpoint: SiteDataCloudEndpoint, streamId: string): Promise<void> {
   if (!/^[0-9a-f]{32}$/i.test(streamId)) {
-    throw new SiteDataPartitionError('stream-id', `streamId must be 128bit hex (64-hex), got ${streamId}`);
+    throw new SiteDataPartitionError('stream-id', `streamId must be 128bit hex (32-hex), got ${streamId}`);
   }
   const partitionId = await ensureSiteDataPartition(endpoint);
   const endpointKey = siteDataEndpointKey(endpoint);

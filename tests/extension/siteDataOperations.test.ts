@@ -31,7 +31,7 @@ const SLOT_FAV = ['field', 1, [...MOVIE], 'favorite', 'zh-Hans'] as unknown as J
 const SUB_KEY = ['subscription', 1, [...ACTOR], 'new-works'] as unknown as JcsValue[];
 const DISC_KEY = ['discovery', 1, [...MOVIE], SUB_KEY] as unknown as JcsValue[];
 const CAND_KEY = ['candidate', 1, SLOT_CODE, 'complete', 'a'.repeat(64)] as unknown as JcsValue[];
-const STREAM = 'ab'.repeat(32);
+const STREAM = 'ab'.repeat(16);
 const CAP = [CAPABILITY_IDENTITY_PROOF_FACTS];
 const FACTS: [string, string | boolean][] = [['region', true], ['src', 'javbus']];
 

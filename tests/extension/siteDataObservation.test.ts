@@ -18,7 +18,7 @@ import { SiteDataPartitionError } from '../../apps/extension/src/shared/protocol
 
 const siteRef: (string | number)[] = ['site', 1, 'javbus', 'movie', 'ABC-001'];
 const sourceSlot: (string | number)[] = ['field', 1, siteRef, 'favorite', 'zh-Hans'];
-const streamId = 'a'.repeat(32);
+const streamId = 'a'.repeat(16);
 const fp1 = 'b'.repeat(64);
 const fp2 = 'c'.repeat(64);
 const proof = 'd'.repeat(64);

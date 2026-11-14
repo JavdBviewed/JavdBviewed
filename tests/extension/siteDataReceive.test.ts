@@ -481,7 +481,7 @@ describe('decideSiteDataAckReceive', () => {
     expect(result.firstAckFenced).toBe(false);
   });
   it('应答 participation 属其他 stream → 不启用围栏', () => {
-    const other = { ...participationRec, key: ['source-participation', 1, 'f'.repeat(32), [...SLOT]] };
+    const other = { ...participationRec, key: ['source-participation', 1, 'f'.repeat(16), [...SLOT]] };
     const result = decideSiteDataAckReceive({
       response: { schemaVersion: 1, datasetEpoch: 'epoch-1', actionId, status: 'accepted', changeSeq: 9, records: [other] },
       operations: [observeOp],

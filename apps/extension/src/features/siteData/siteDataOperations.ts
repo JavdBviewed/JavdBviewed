@@ -93,6 +93,12 @@ export function isHex64(v: unknown): v is string {
   return typeof v === 'string' && HEX64_RE.test(v);
 }
 
+const HEX32_RE = /^[0-9a-f]{32}$/;
+/** streamId wire 形态：128bit 随机 = 32 位小写十六进制（4a §1.1/§1.2.1/§4.2；Cloud sitedataHex32 同规）。 */
+export function isHex32(v: unknown): v is string {
+  return typeof v === 'string' && HEX32_RE.test(v);
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -341,8 +347,8 @@ function validateObserve(opBody: Record<string, unknown>, index: number, capabil
     'candidate', 'observedAt', 'sourceUpdatedAt', ...OBSERVE_FILLED_FIELDS,
   ];
   checkUnknown(opBody, allowed, op, index);
-  if (!isHex64(requireField(opBody, 'streamId', op, index))) {
-    throw new SiteDataMutationError('invalid-value', 'streamId must be 128bit random (64-hex)', { operationIndex: index, field: 'streamId' });
+  if (!isHex32(requireField(opBody, 'streamId', op, index))) {
+    throw new SiteDataMutationError('invalid-value', 'streamId must be 128bit random (32-hex)', { operationIndex: index, field: 'streamId' });
   }
   const sourceSlot = requireField(opBody, 'sourceSlot', op, index);
   validateSourceSlot(sourceSlot, op, index);
@@ -602,8 +608,8 @@ function validateCancelSubscription(opBody: Record<string, unknown>, index: numb
 function validateSetSourceParticipation(opBody: Record<string, unknown>, index: number): void {
   const op = 'set-source-participation';
   checkUnknown(opBody, ['streamId', 'sourceSlot', 'mode', 'baseRevision', 'headBaseRevision'], op, index);
-  if (!isHex64(requireField(opBody, 'streamId', op, index))) {
-    throw new SiteDataMutationError('invalid-value', 'streamId must be 64-hex', { operationIndex: index, field: 'streamId' });
+  if (!isHex32(requireField(opBody, 'streamId', op, index))) {
+    throw new SiteDataMutationError('invalid-value', 'streamId must be 32-hex', { operationIndex: index, field: 'streamId' });
   }
   validateSourceSlot(requireField(opBody, 'sourceSlot', op, index), op, index);
   const mode = requireField(opBody, 'mode', op, index);

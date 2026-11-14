@@ -102,7 +102,7 @@ const endpoint: SiteDataCloudEndpoint = {
 
 const MOVIE = ['site', 1, 'javbus', 'movie', 'M-1'] as const;
 const SLOT = ['field', 1, [...MOVIE], 'favorite', 'zh-Hans'] as unknown as JcsValue[];
-const STREAM = 'ab'.repeat(32);
+const STREAM = 'ab'.repeat(16);
 const CAP = ['identity-proof-facts/1'];
 
 function textBytes(s: string): Uint8Array {
