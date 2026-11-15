@@ -140,15 +140,15 @@ export function EnhancementFeatureCard({
           <div className="enhancement-feature-card__master">{masterToggle}</div>
         </div>
       </div>
-      {meta.effect || description ? (
+      {meta.effect || description || meta.usage || meta.sites ? (
         <p className="input-description enhancement-feature-card__description">
-          <strong>效果：</strong>{meta.effect ?? description}
+          {meta.effect || description ? (
+            <>
+              <strong>效果：</strong>{meta.effect ?? description}
+            </>
+          ) : null}
           {meta.usage ? <><br /><strong>使用：</strong>{meta.usage}</> : null}
-        </p>
-      ) : null}
-      {meta.sites ? (
-        <p className="input-description enhancement-feature-card__sites">
-          <strong>适用站点：</strong>{meta.sites}
+          {meta.sites ? <><br /><strong>适用站点：</strong>{meta.sites}</> : null}
         </p>
       ) : null}
       {meta.riskNotice ? (

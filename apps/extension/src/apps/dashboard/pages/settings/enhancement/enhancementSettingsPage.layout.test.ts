@@ -514,14 +514,15 @@ describe('list 子页卡片调度优先级徽章（10-25-enhancement-priority-ba
 describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
   const sharedSource = readFileSync(join(here, '_shared.tsx'), 'utf8');
 
-  it('卡壳在效果行之后条件渲染 sites 行', () => {
+  it('sites 行并入效果段（同容器同缩进），位于使用行之后', () => {
     expect(cardSource).toContain('sites?: string');
-    expect(cardSource).toContain('enhancement-feature-card__sites');
-    expect(cardSource).toContain('适用站点：');
-    const effectIdx = cardSource.indexOf('enhancement-feature-card__description');
-    const sitesIdx = cardSource.indexOf('enhancement-feature-card__sites');
-    expect(effectIdx).toBeGreaterThanOrEqual(0);
-    expect(sitesIdx).toBeGreaterThan(effectIdx);
+    expect(cardSource).toContain('<strong>适用站点：</strong>');
+    // 修复对齐缺陷：不得再用独立段落类挂卡片根下（该 class 无横向内边距会贴卡片左缘）
+    expect(cardSource).not.toContain('enhancement-feature-card__sites');
+    const usageIdx = cardSource.indexOf('<strong>使用：</strong>');
+    const sitesIdx = cardSource.indexOf('<strong>适用站点：</strong>');
+    expect(usageIdx).toBeGreaterThanOrEqual(0);
+    expect(sitesIdx).toBeGreaterThan(usageIdx);
   });
 
   it('ENHANCEMENT_FEATURE_META 每个条目都带 sites（与条目数一致）', () => {

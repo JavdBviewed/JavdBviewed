@@ -160,25 +160,27 @@ describe('EnhancementFeatureCard 调度优先级徽章（10-25-enhancement-prior
   });
 });
 
-describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注）', () => {
-  it('meta.sites 存在：渲染「适用站点：」行，且位于效果行之后', () => {
+describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐修复版）', () => {
+  it('meta.sites 存在：与效果同段渲染（同一 description 容器），位于使用行之后', () => {
     const html = renderToStaticMarkup(
       createElement(
         EnhancementFeatureCard,
         {
           title: '快捷操作',
-          meta: { icon: '⚡', status: '可用', tone: 'available', effect: '测试效果', sites: 'JavDB + JavBus + MissAV' },
+          meta: { icon: '⚡', status: '可用', tone: 'available', effect: '测试效果', usage: '测试用法', sites: 'JavDB + JavBus + MissAV' },
         },
         createElement('button', { type: 'button' }, '开关'),
       ),
     );
-    expect(html).toContain('enhancement-feature-card__sites');
     expect(html).toContain('适用站点：');
     expect(html).toContain('JavDB + JavBus + MissAV');
-    const effectIdx = html.indexOf('enhancement-feature-card__description');
-    const sitesIdx = html.indexOf('enhancement-feature-card__sites');
-    expect(effectIdx).toBeGreaterThanOrEqual(0);
-    expect(sitesIdx).toBeGreaterThan(effectIdx);
+    // 三段合并在同一个 __description 段落内，不再有独立 sites 段落
+    expect(html).not.toContain('enhancement-feature-card__sites');
+    expect((html.match(/enhancement-feature-card__description/g) || [])).toHaveLength(1);
+    const usageIdx = html.indexOf('<strong>使用：</strong>');
+    const sitesIdx = html.indexOf('<strong>适用站点：</strong>');
+    expect(usageIdx).toBeGreaterThanOrEqual(0);
+    expect(sitesIdx).toBeGreaterThan(usageIdx);
   });
 
   it('无 effect 仅有 sites 也渲染（去除原站广告卡口径）；缺省不渲染该行', () => {
@@ -192,7 +194,7 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注）', () =>
         createElement('button', { type: 'button' }, '开关'),
       ),
     );
-    expect(withSites).toContain('enhancement-feature-card__sites');
+    expect(withSites).toContain('适用站点：');
     expect(withSites).toContain('JavDB + JavBus');
 
     const withoutSites = renderToStaticMarkup(
@@ -205,7 +207,6 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注）', () =>
         createElement('button', { type: 'button' }, '开关'),
       ),
     );
-    expect(withoutSites).not.toContain('enhancement-feature-card__sites');
     expect(withoutSites).not.toContain('适用站点');
   });
 });
