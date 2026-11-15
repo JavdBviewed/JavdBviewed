@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   backfillSiteAdRemovalSettings,
+  buildJavbusSiteAdRemovalCss,
   buildSiteAdRemovalCss,
   normalizeSiteAdRemovalSettings,
 } from './index';
@@ -119,5 +120,36 @@ describe('buildSiteAdRemovalCss', () => {
     // 推广按钮子开关关：不出现
     expect(css).not.toContain('app.javdb');
     expect(css).toContain('.moj-content');
+  });
+});
+
+describe('buildJavbusSiteAdRemovalCss', () => {
+  it('主开关关 → 空串（不产生任何样式）', () => {
+    expect(
+      buildJavbusSiteAdRemovalCss({ enabled: false, removePromoButtons: true, removeExtraAds: true }),
+    ).toBe('');
+  });
+
+  it('主开关开 → 覆盖用户 DOM 证据全清单（.ad-box/ins 横幅/轮播/广告图/外链父链）', () => {
+    const css = buildJavbusSiteAdRemovalCss({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+    expect(css).toContain('div.ad-box');
+    expect(css).toContain('ins[id="1024549"]');
+    expect(css).toContain('ins[id="1024550"]');
+    expect(css).toContain('#ayx .csslider1');
+    expect(css).toContain('#kok .csslider1');
+    expect(css).toContain('img[src*="/forum/data/attachment/forum/ads/"]');
+    expect(css).toContain('a[href*="res4jv.vip"]');
+    expect(css).toContain('a[href*="zoty2531.com"]');
+    expect(css).toContain('display: none !important');
+  });
+
+  it('子开关保持 JavDB 专属：JavBus CSS 不随 removePromoButtons/removeExtraAds 变化', () => {
+    const a = buildJavbusSiteAdRemovalCss({ enabled: true, removePromoButtons: true, removeExtraAds: true });
+    const b = buildJavbusSiteAdRemovalCss({ enabled: true, removePromoButtons: false, removeExtraAds: false });
+    expect(a).toBe(b);
+    // 不掺入 JavDB 专属选择器
+    expect(a).not.toContain('.moj-content');
+    expect(a).not.toContain('.sub-header');
+    expect(a).not.toContain('app.javdb');
   });
 });

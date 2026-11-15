@@ -112,6 +112,123 @@ export function removePromoButtons(): void {
   }
 }
 
+const JAVBUS_STYLE_ID = 'x-javbus-site-ad-removal';
+
+/** JavBus 论坛页广告节点选择器（唯一依据：用户提供的真实 DOM 证据，勿凭猜测扩充）。 */
+const JAVBUS_AD_SELECTORS: string[] = [
+  'script[src*="jads.co"]',
+  'ins[id="1024549"]',
+  'ins[id="1024550"]',
+  'div.ad-box',
+  '#ayx .csslider1',
+  '#kok .csslider1',
+  'img[src*="/forum/data/attachment/forum/ads/"]',
+  'a[href*="res4jv.vip"]',
+  'a[href*="zoty2531.com"]',
+];
+
+/**
+ * 生成 JavBus 去广告 CSS。仅挂 siteAdRemoval.enabled 总开关（子开关保持 JavDB 专属）。
+ * - div.ad-box：论坛页广告容器（含顶部变体 .ad-box.all-top，父选择器已覆盖），内含 .ad-item；
+ * - ins[id="1024549"] / ins[id="1024550"]：jads.co 驱动的两个 728x90 横幅（属性选择器写法规避纯数字 id）；
+ * - #ayx .csslider1 / #kok .csslider1：广告容器内 autoplay 轮播；
+ * - img[src*="/forum/data/attachment/forum/ads/"]：轮播广告图；
+ * - a[href*="res4jv.vip"] / a[href*="zoty2531.com"]：轮播父链外链（:9081 / :35559 端口由前缀匹配覆盖）。
+ */
+export function buildJavbusSiteAdRemovalCss(s: SiteAdRemovalSettings): string {
+  if (!s.enabled) return '';
+  return `
+    div.ad-box {
+      display: none !important;
+    }
+    ins[id="1024549"],
+    ins[id="1024550"] {
+      display: none !important;
+    }
+    #ayx .csslider1,
+    #kok .csslider1 {
+      display: none !important;
+    }
+    img[src*="/forum/data/attachment/forum/ads/"] {
+      display: none !important;
+    }
+    a[href*="res4jv.vip"],
+    a[href*="zoty2531.com"] {
+      display: none !important;
+    }`;
+}
+
+/**
+ * 移除 scope 内（含 scope 自身）的 JavBus 广告节点：jads.co 脚本、横幅 ins、.ad-box 容器、
+ * 轮播、广告图与外链。与注入 CSS 配合：CSS 为底，JS 移除当前已存在节点为辅。
+ */
+export function removeJavbusAdNodes(scope: Document | Element = document): void {
+  try {
+    for (const selector of JAVBUS_AD_SELECTORS) {
+      if (scope instanceof Element && scope.matches(selector)) {
+        scope.remove();
+        continue;
+      }
+      scope.querySelectorAll(selector).forEach(node => node.remove());
+    }
+  } catch (error) {
+    log('Error removing JavBus ad nodes:', error);
+  }
+}
+
+/**
+ * 应用 JavBus 去广告：幂等注入命名空间样式 + 初始 JS 移除 + MutationObserver 兜底
+ * （轮播 autoplay 与懒加载插入的节点，命中即删）。返回 dispose（关样式、断观察）。
+ * 与 JavDB 版共用 siteAdRemoval.enabled 总开关；主开关关闭时不做任何 DOM 变更。
+ */
+export function applyJavbusSiteAdRemoval(settings?: Partial<SiteAdRemovalSettings> | null): () => void {
+  try {
+    const s = normalizeSiteAdRemovalSettings(settings);
+    if (!s.enabled) {
+      return () => {};
+    }
+    const css = buildJavbusSiteAdRemovalCss(s);
+    const existing = document.getElementById(JAVBUS_STYLE_ID);
+    if (existing) {
+      existing.remove();
+    }
+    if (css) {
+      const style = document.createElement('style');
+      style.id = JAVBUS_STYLE_ID;
+      style.textContent = css;
+      document.head.appendChild(style);
+    }
+    removeJavbusAdNodes();
+    let observer: MutationObserver | undefined;
+    try {
+      observer = new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+              removeJavbusAdNodes(node as Element);
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (error) {
+      log('Error observing JavBus ad insertions:', error);
+    }
+    log('JavBus site ad removal applied');
+    return () => {
+      try {
+        observer?.disconnect();
+        document.getElementById(JAVBUS_STYLE_ID)?.remove();
+      } catch (error) {
+        log('Error disposing JavBus site ad removal:', error);
+      }
+    };
+  } catch (error) {
+    log('Error applying JavBus site ad removal:', error);
+    return () => {};
+  }
+}
+
 /**
  * 应用去除原站广告：幂等注入单条命名空间样式 + 按子开关移除推广按钮。
  * 主开关关闭时不做任何 DOM 变更。页面加载期调用一次，设置变更下次加载生效（与历史行为一致）。

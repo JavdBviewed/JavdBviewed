@@ -5,6 +5,7 @@ import { createActorSubscriptionController, captureSourceActorPage } from '../..
  * @module apps/content
  */
 import { createNativeMagnetController } from '../../features/magnets/ui/nativeMagnetController';
+import { applyJavbusSiteAdRemoval } from '../../features/siteAdRemoval';
 import { normalizeMagnetSortMode } from '../../features/magnets/application/resultSort';
 import type { ExtensionSettings } from '../../types';
 import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController, createCollectionFavoriteController } from '../../features/workMetadata';
@@ -27,6 +28,8 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     const actorSubscriptions = createActorSubscriptionController();
     const sourceMovies = createSourceMovieCaptureController();
     const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
+    // JavBus 去广告与 JavDB 共用 siteAdRemoval.enabled 总开关；其余站点零 DOM 变更。
+    let adRemovalDispose: (() => void) | undefined = siteId === 'javbus' ? applyJavbusSiteAdRemoval(settings.siteAdRemoval) : undefined;
     let collectionRegistry = createContentSiteRegistry(settings);
     const collectionFavorites = createCollectionFavoriteController(refreshStatuses, {
         resolve: url => collectionRegistry.resolve(url),
@@ -121,6 +124,9 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             collectionFavorites.dispose();
             movieCards.configure(next.listEnhancement, next.display);
             nativeMagnets.configure({ enabled: options.stateControls !== false && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
+            // 设置变更后重建 JavBus 去广告（总开关关闭时 dispose 撤样式并断观察）。
+            adRemovalDispose?.();
+            adRemovalDispose = siteId === 'javbus' ? applyJavbusSiteAdRemoval(next.siteAdRemoval) : undefined;
             session = createSession(next);
             lastUrl = '';
             refresh();
@@ -138,6 +144,8 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         movieCards.dispose();
         sourceMovies.dispose();
         nativeMagnets.dispose();
+        adRemovalDispose?.();
+        adRemovalDispose = undefined;
         collectionFavorites.dispose();
         actorSubscriptions.dispose();
         window.removeEventListener('beforeunload', dispose);

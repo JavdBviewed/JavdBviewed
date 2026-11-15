@@ -1,11 +1,15 @@
 /**
  * @file siteAdRemoval.test.ts
- * @description 去除原站广告：DOM 行为（开关两态）+ 磁力解耦回归
+ * @description 去除原站广告：DOM 行为（开关两态）+ 磁力解耦回归 + JavBus 去广告（CSS 为底 + JS 移除 + observer 兜底）
  * @module tests/dom
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { applySiteAdRemoval, removePromoButtons } from '../../apps/extension/src/features/siteAdRemoval';
+import {
+  applyJavbusSiteAdRemoval,
+  buildJavbusSiteAdRemovalCss,
+} from '../../apps/extension/src/features/siteAdRemoval';
 import {
   injectMagnetSourceTagStyles,
   injectUnifiedMagnetListStyles,
@@ -119,5 +123,170 @@ describe('磁力功能退出去广告职责（解耦回归）', () => {
     const manager = new MagnetSearchManager() as any;
     expect(manager.config).toBeDefined();
     expect(manager.config).not.toHaveProperty('blockMojContent');
+  });
+});
+
+const JAVBUS_STYLE_ID = 'x-javbus-site-ad-removal';
+
+/**
+ * JavBus 论坛页 fixture —— 节点形态严格来自用户提供的真实 DOM 证据：
+ * div.ad-box（含 all-top 顶部变体）× .ad-item、jads.co script、ins#1024549/#1024550（728x90, data-ad-client）、
+ * #ayx/#kok 内 .csslider1 autoplay 轮播（ads 路径 img + res4jv.vip:9081 / zoty2531.com:35559 外链），
+ * 外加一段正常内容用于负锁。
+ */
+function seedJavbusForumPage() {
+  document.body.innerHTML = `
+    <div class="ad-box all-top">
+      <div class="ad-item">顶部广告一</div>
+      <div class="ad-item">顶部广告二</div>
+    </div>
+    <script src="https://www.jads.co/js/jads.js"></script>
+    <div class="row">
+      <ins id="1024549" data-ad-client="ca-pub-0123456789" style="width: 728px; height: 90px"></ins>
+      <ins id="1024550" data-ad-client="ca-pub-0123456789" style="width: 728px; height: 90px"></ins>
+    </div>
+    <div id="ayx">
+      <div class="csslider1 autoplay">
+        <ul>
+          <li>
+            <a href="http://res4jv.vip:9081/thread-9999-1-1.html"><img src="/forum/data/attachment/forum/ads/ayx1.jpg" alt="广告图"></a>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div id="kok">
+      <div class="csslider1 autoplay">
+        <ul>
+          <li>
+            <a href="http://zoty2531.com:35559/forum.php?mod=viewthread"><img src="/forum/data/attachment/forum/ads/kok2.jpg" alt="广告图"></a>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div id="normcontent">
+      <a href="/forum-2-1.html">正常板块</a>
+      <a href="/thread-12345-1-1.html">正常帖子</a>
+      <img src="/forum/data/attachment/forum/cover/normal.jpg" alt="正常封面">
+    </div>
+  `;
+}
+
+describe('siteAdRemoval JavBus DOM 行为', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    document.head.innerHTML = '';
+  });
+
+  it('主开关开：注入命名空间样式，证据清单内广告节点全部被 JS 移除，正常内容不误伤', () => {
+    seedJavbusForumPage();
+    const dispose = applyJavbusSiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+
+    const style = document.getElementById(JAVBUS_STYLE_ID) as HTMLStyleElement | null;
+    expect(style).toBeTruthy();
+    expect(style!.textContent).toContain('div.ad-box');
+    expect(style!.textContent).toContain('display: none !important');
+
+    expect(document.querySelector('script[src*="jads.co"]')).toBeNull();
+    expect(document.getElementById('1024549')).toBeNull();
+    expect(document.getElementById('1024550')).toBeNull();
+    expect(document.querySelectorAll('div.ad-box').length).toBe(0);
+    expect(document.querySelectorAll('#ayx .csslider1').length).toBe(0);
+    expect(document.querySelectorAll('#kok .csslider1').length).toBe(0);
+    expect(document.querySelectorAll('img[src*="/forum/data/attachment/forum/ads/"]').length).toBe(0);
+    expect(document.querySelectorAll('a[href*="res4jv.vip"]').length).toBe(0);
+    expect(document.querySelectorAll('a[href*="zoty2531.com"]').length).toBe(0);
+
+    expect(document.querySelector('a[href="/forum-2-1.html"]')).toBeTruthy();
+    expect(document.querySelector('a[href="/thread-12345-1-1.html"]')).toBeTruthy();
+    expect(document.querySelector('img[src="/forum/data/attachment/forum/cover/normal.jpg"]')).toBeTruthy();
+
+    dispose();
+    expect(document.getElementById(JAVBUS_STYLE_ID)).toBeNull();
+  });
+
+  it('CSS 为底：仅注入生成样式（不跑 JS 移除）时广告计算样式 display:none，正常内容不受影响', () => {
+    seedJavbusForumPage();
+    const style = document.createElement('style');
+    style.id = JAVBUS_STYLE_ID;
+    style.textContent = buildJavbusSiteAdRemovalCss({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+    document.head.appendChild(style);
+
+    expect(getComputedStyle(document.querySelector<HTMLElement>('.ad-box.all-top')!).display).toBe('none');
+    expect(getComputedStyle(document.getElementById('1024549')!).display).toBe('none');
+    expect(getComputedStyle(document.getElementById('1024550')!).display).toBe('none');
+    expect(getComputedStyle(document.querySelector<HTMLElement>('#ayx .csslider1')!).display).toBe('none');
+    expect(getComputedStyle(document.querySelector<HTMLElement>('#kok .csslider1')!).display).toBe('none');
+    expect(
+      getComputedStyle(document.querySelector<HTMLElement>('img[src*="/forum/data/attachment/forum/ads/"]')!).display,
+    ).toBe('none');
+    expect(getComputedStyle(document.querySelector<HTMLElement>('a[href*="res4jv.vip"]')!).display).toBe('none');
+    expect(getComputedStyle(document.querySelector<HTMLElement>('a[href*="zoty2531.com"]')!).display).toBe('none');
+    // .ad-item 在 .ad-box 内随容器整体隐藏
+    expect(document.querySelectorAll('.ad-box .ad-item').length).toBe(2);
+    // 负锁：正常封面与链接不隐藏
+    expect(
+      getComputedStyle(document.querySelector<HTMLElement>('img[src="/forum/data/attachment/forum/cover/normal.jpg"]')!).display,
+    ).not.toBe('none');
+    expect(getComputedStyle(document.querySelector<HTMLElement>('a[href="/thread-12345-1-1.html"]')!).display).not.toBe('none');
+  });
+
+  it('主开关关：不注入样式、不移除任何节点', () => {
+    seedJavbusForumPage();
+    const dispose = applyJavbusSiteAdRemoval({ enabled: false, removePromoButtons: true, removeExtraAds: true });
+
+    expect(document.getElementById(JAVBUS_STYLE_ID)).toBeNull();
+    expect(document.querySelector('div.ad-box')).toBeTruthy();
+    expect(document.getElementById('1024549')).toBeTruthy();
+    expect(document.querySelector('#ayx .csslider1')).toBeTruthy();
+    expect(document.querySelector('script[src*="jads.co"]')).toBeTruthy();
+    dispose();
+    expect(document.querySelector('div.ad-box')).toBeTruthy();
+  });
+
+  it('重复调用幂等：只存在一条 JavBus 命名空间样式', () => {
+    seedJavbusForumPage();
+    const dispose1 = applyJavbusSiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+    const dispose2 = applyJavbusSiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+
+    expect(document.querySelectorAll(`style#${JAVBUS_STYLE_ID}`).length).toBe(1);
+    dispose1();
+    dispose2();
+  });
+
+  it('MutationObserver 兜底：动态插入的广告节点（含懒加载嵌套形态）被重扫移除，dispose 后不再响应', async () => {
+    seedJavbusForumPage();
+    const dispose = applyJavbusSiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+
+    // 轮播 autoplay / 懒加载形态：整块插入（外层 wrapper 非广告，内部命中选择器）
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = `
+      <div class="ad-box"><div class="ad-item">动态广告框</div></div>
+      <ins id="1024549" data-ad-client="ca-pub-0123456789"></ins>
+      <div id="ayx"><div class="csslider1"><img src="/forum/data/attachment/forum/ads/lazy.jpg"></div></div>
+    `;
+    document.body.appendChild(wrapper);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(document.querySelectorAll('div.ad-box').length).toBe(0);
+    expect(document.getElementById('1024549')).toBeNull();
+    expect(document.querySelector('#ayx .csslider1')).toBeNull();
+    expect(wrapper.isConnected).toBe(true); // 非广告外层保留
+
+    // 自身即广告节点的插入（scope.matches 分支）
+    const box = document.createElement('div');
+    box.className = 'ad-box all-top';
+    document.body.appendChild(box);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(document.querySelector('div.ad-box.all-top')).toBeNull();
+
+    dispose();
+
+    const afterDispose = document.createElement('div');
+    afterDispose.className = 'ad-box';
+    document.body.appendChild(afterDispose);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(document.querySelector('div.ad-box')).toBeTruthy();
+    expect(document.getElementById(JAVBUS_STYLE_ID)).toBeNull();
+    afterDispose.remove();
   });
 });

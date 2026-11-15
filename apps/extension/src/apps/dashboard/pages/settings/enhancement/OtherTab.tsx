@@ -243,11 +243,11 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
 
       </SettingSection>
 
-      <SettingSection title="去除原站广告" description="隐藏原站推广位与推广按钮，与磁力功能互不影响">
+      <SettingSection title="去除原站广告" description="隐藏 JavDB 与 JavBus 原站推广位与推广按钮，与磁力功能互不影响">
         <SettingToggleRow
           id="siteAdRemovalEnabled"
           label="去除原站广告"
-          description="隐藏原站推广位（.moj-content）与官方App、Telegram 推广按钮"
+          description="JavDB：隐藏 .moj-content 推广位与官方App、Telegram 推广按钮；JavBus：隐藏论坛广告框（.ad-box）、jads.co 横幅与轮播广告"
           checked={form.siteAdRemovalEnabled}
           onChange={(v) => setToggle('siteAdRemovalEnabled', v)}
         />
@@ -256,14 +256,14 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
             <SettingToggleRow
               id="siteAdRemovalRemovePromoButtons"
               label="移除推广按钮"
-              description="官方App 下载与 JavDB公告 Telegram 入口"
+              description="仅 JavDB：官方App 下载与 JavDB公告 Telegram 入口"
               checked={form.siteAdRemovalRemovePromoButtons}
               onChange={(v) => setToggle('siteAdRemovalRemovePromoButtons', v)}
             />
             <SettingToggleRow
               id="siteAdRemovalRemoveExtraAds"
               label="额外广告位"
-              description="隐藏 .sub-header 与 .app-desktop-banner 广告位"
+              description="仅 JavDB：隐藏 .sub-header 与 .app-desktop-banner 广告位"
               checked={form.siteAdRemovalRemoveExtraAds}
               onChange={(v) => setToggle('siteAdRemovalRemoveExtraAds', v)}
             />

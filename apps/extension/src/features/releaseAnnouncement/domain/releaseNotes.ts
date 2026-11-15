@@ -35,6 +35,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'MissAV 收藏页只读接入，详情页支持无码变体版别事实。',
       '多站点数据采用独立存储域，支持本地备份与恢复，既有数据不受影响。',
       '原站资料信息独立保存在详情页展示，Dashboard 提供来源说明。',
+      'JavBus 纳入去原站广告：论坛广告框、jads.co 横幅与轮播广告随 JavDB 同一开关隐藏。',
     ],
   },
   {
