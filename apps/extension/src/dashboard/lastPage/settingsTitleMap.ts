@@ -22,7 +22,7 @@ export const SETTINGS_SUBPATH_TITLES: Readonly<Record<string, string>> = {
   'log-settings': '日志设置',
   'logging-settings': '日志设置',
   'advanced-settings': '高级配置',
-  'network-test-settings': '网络测试',
+  'network-test-settings': '线路管理',
   'update-settings': '版本与关于',
   'about-settings': '版本与关于',
   'ai-settings': 'AI设置',

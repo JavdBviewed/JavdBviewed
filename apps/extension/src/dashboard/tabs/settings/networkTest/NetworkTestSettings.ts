@@ -1,5 +1,5 @@
 /**
- * 网络配置设置面板
+ * 线路管理设置面板
  * 配置网络加速和测试网络连通性，帮助诊断连接问题
  */
 
@@ -19,7 +19,7 @@ import {
 } from '../../../../features/networkTest';
 
 /**
- * 网络配置设置面板类
+ * 线路管理设置面板类
  * 基于原始network.ts的简化实现，新增网络加速配置
  */
 export class NetworkTestSettings extends BaseSettingsPanel {
@@ -61,7 +61,7 @@ export class NetworkTestSettings extends BaseSettingsPanel {
     constructor() {
         super({
             panelId: 'network-test-settings',
-            panelName: '网络配置设置',
+            panelName: '线路管理设置',
             autoSave: true, // 改为自动保存
             requireValidation: false
         });

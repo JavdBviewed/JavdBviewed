@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file settingsNavModel.ts
  * @description 设置中心导航目录（纯数据，供 React 入口页与搜索索引对齐）
  * @module apps/dashboard/pages/settings
@@ -102,8 +102,8 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
   },
   {
     id: 'network-test-settings',
-    title: '网络配置',
-    description: '线路管理与连通性测试',
+    title: '线路管理',
+    description: '站点线路、适配配置与连通性测试',
     icon: 'fa-network-wired',
   },
   {
