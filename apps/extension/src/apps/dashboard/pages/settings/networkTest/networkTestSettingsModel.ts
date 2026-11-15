@@ -1,10 +1,13 @@
 /**
  * @file networkTestSettingsModel.ts
- * @description 网络配置设置纯数据模型：默认值、映射、线路 CRUD、校验
+ * @description 线路管理设置纯数据模型：站点类型线路默认值、映射、线路 CRUD、适配旗标、校验
  * @module apps/dashboard/pages/settings/networkTest
  */
 import type { ExtensionSettings } from '../../../../../types';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../../shared/javdbRouteSync';
+import { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
+
+export { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
 
 /** GitHub 加速代理服务 */
 export type GithubProxyService =
@@ -17,12 +20,16 @@ export type GithubProxyService =
 export type RouteAlternative = {
   url: string;
   enabled: boolean;
+  /** 是否需要扩展适配该线路；undefined 视为已适配（自动判定），显式 false 为用户覆盖 */
+  adapted?: boolean;
   description: string;
   addedAt: number;
 };
 
 export type ServiceRoutesConfig = {
   primary: string;
+  /** 主线路适配开关；undefined 视为已适配 */
+  primaryAdapted?: boolean;
   preferredUrl?: string;
   alternatives: RouteAlternative[];
   updatedAt?: number;
@@ -31,12 +38,16 @@ export type ServiceRoutesConfig = {
 export type RoutesConfig = {
   javdb: ServiceRoutesConfig;
   javbus: ServiceRoutesConfig;
+  missav: ServiceRoutesConfig;
 };
 
 /** 线路展示行（主线路 + 备用） */
 export type RouteListItem = {
   url: string;
+  siteType: SiteLineType;
   enabled: boolean;
+  /** 已归一的适配状态（缺省=true） */
+  adapted: boolean;
   description: string;
   isPrimary: boolean;
   addedAt: number;
@@ -66,6 +77,7 @@ export const PROXY_URL_MAP: Record<Exclude<GithubProxyService, 'custom'>, string
 
 export const DEFAULT_JAVDB_PRIMARY = 'https://javdb.com';
 export const DEFAULT_JAVBUS_PRIMARY = 'https://www.javbus.com';
+export const DEFAULT_MISSAV_PRIMARY = 'https://missav.ws';
 
 export const DEFAULT_ROUTES: RoutesConfig = {
   javdb: {
@@ -95,6 +107,10 @@ export const DEFAULT_ROUTES: RoutesConfig = {
     primary: DEFAULT_JAVBUS_PRIMARY,
     alternatives: [],
   },
+  missav: {
+    primary: DEFAULT_MISSAV_PRIMARY,
+    alternatives: [],
+  },
 };
 
 /** 遗留「恢复默认」线路（与 NetworkTestSettings.handleResetDefaultRoutes 对齐） */
@@ -120,6 +136,10 @@ export const RESET_DEFAULT_ROUTES: RoutesConfig = {
     primary: DEFAULT_JAVBUS_PRIMARY,
     alternatives: [],
   },
+  missav: {
+    primary: DEFAULT_MISSAV_PRIMARY,
+    alternatives: [],
+  },
 };
 
 export const DEFAULT_NETWORK_TEST_FORM: NetworkTestSettingsFormState = {
@@ -139,6 +159,7 @@ function normalizeAlternative(raw: any): RouteAlternative {
   return {
     url: String(raw?.url || ''),
     enabled: raw?.enabled !== false,
+    ...(typeof raw?.adapted === 'boolean' ? { adapted: raw.adapted } : {}),
     description: String(raw?.description || ''),
     addedAt: typeof raw?.addedAt === 'number' ? raw.addedAt : 0,
   };
@@ -158,6 +179,7 @@ function normalizeServiceRoutes(
       : undefined;
   return {
     primary,
+    ...(typeof raw?.primaryAdapted === 'boolean' ? { primaryAdapted: raw.primaryAdapted } : {}),
     ...(preferredUrl ? { preferredUrl } : {}),
     alternatives,
     ...(Number.isSafeInteger(raw?.updatedAt) && raw.updatedAt > 0 ? { updatedAt: raw.updatedAt } : {}),
@@ -198,6 +220,7 @@ export function mapSettingsToNetworkTestForm(
     routes: {
       javdb: normalizeServiceRoutes(routesRaw?.javdb, DEFAULT_ROUTES.javdb),
       javbus: normalizeServiceRoutes(routesRaw?.javbus, DEFAULT_ROUTES.javbus),
+      missav: normalizeServiceRoutes(routesRaw?.missav, DEFAULT_ROUTES.missav),
     },
   };
 }
@@ -224,23 +247,28 @@ export function applyNetworkTestFormToSettings(
 }
 
 /**
- * 合并主线路与备用线路，首选排前
+ * 合并主线路与备用线路，首选排前；行内带站点类型与归一后的适配状态
  */
 export function buildRouteListItems(
   serviceRoutes: ServiceRoutesConfig,
+  siteType: SiteLineType = 'javdb',
 ): RouteListItem[] {
   const preferred = serviceRoutes.preferredUrl || serviceRoutes.primary;
   const items: RouteListItem[] = [
     {
       url: serviceRoutes.primary,
+      siteType,
       enabled: true,
+      adapted: serviceRoutes.primaryAdapted !== false,
       description: '主线路',
       isPrimary: true,
       addedAt: 0,
     },
     ...serviceRoutes.alternatives.map((r) => ({
       url: r.url,
+      siteType,
       enabled: r.enabled,
+      adapted: r.adapted !== false,
       description: r.description,
       isPrimary: false,
       addedAt: r.addedAt,
@@ -264,10 +292,11 @@ export type AddRouteResult =
   | { ok: false; error: string };
 
 /**
- * 添加 JavDB 备用线路
+ * 添加指定站点类型的备用线路
  */
-export function addJavdbRoute(
+export function addRoute(
   routes: RoutesConfig,
+  siteType: SiteLineType,
   urlRaw: string,
   description: string,
 ): AddRouteResult {
@@ -283,14 +312,15 @@ export function addJavdbRoute(
   }
 
   const next = cloneRoutes(routes);
-  if (url === next.javdb.primary) {
+  const block = next[siteType];
+  if (url === block.primary) {
     return { ok: false, error: '该线路已存在（主线路）' };
   }
-  if (next.javdb.alternatives.some((r) => r.url === url)) {
+  if (block.alternatives.some((r) => r.url === url)) {
     return { ok: false, error: '该线路已存在' };
   }
 
-  next.javdb.alternatives.push({
+  block.alternatives.push({
     url,
     enabled: true,
     description: description.trim(),
@@ -302,40 +332,62 @@ export function addJavdbRoute(
 /**
  * 切换备用线路启用状态
  */
-export function toggleJavdbRoute(
+export function toggleRoute(
   routes: RoutesConfig,
+  siteType: SiteLineType,
   url: string,
   enabled: boolean,
 ): RoutesConfig | null {
   const next = cloneRoutes(routes);
-  const route = next.javdb.alternatives.find((r) => r.url === url);
+  const route = next[siteType].alternatives.find((r) => r.url === url);
   if (!route) return null;
   route.enabled = enabled;
   return next;
 }
 
 /**
+ * 设置线路是否需要适配（主线路写 primaryAdapted，备用线路写 adapted）
+ */
+export function setRouteAdapted(
+  routes: RoutesConfig,
+  siteType: SiteLineType,
+  url: string,
+  adapted: boolean,
+): RoutesConfig | null {
+  const next = cloneRoutes(routes);
+  const block = next[siteType];
+  if (url === block.primary) {
+    block.primaryAdapted = adapted;
+    return next;
+  }
+  const route = block.alternatives.find((r) => r.url === url);
+  if (!route) return null;
+  route.adapted = adapted;
+  return next;
+}
+
+/**
  * 设为首选线路
  */
-export function setPreferredJavdbRoute(routes: RoutesConfig, url: string): RoutesConfig {
+export function setPreferredRoute(routes: RoutesConfig, siteType: SiteLineType, url: string): RoutesConfig {
   const next = cloneRoutes(routes);
-  next.javdb.preferredUrl = url;
+  next[siteType].preferredUrl = url;
   return next;
 }
 
 /**
  * 删除备用线路
  */
-export function deleteJavdbRoute(routes: RoutesConfig, url: string): RoutesConfig | null {
+export function deleteRoute(routes: RoutesConfig, siteType: SiteLineType, url: string): RoutesConfig | null {
   const next = cloneRoutes(routes);
-  const index = next.javdb.alternatives.findIndex((r) => r.url === url);
+  const index = next[siteType].alternatives.findIndex((r) => r.url === url);
   if (index < 0) return null;
-  next.javdb.alternatives.splice(index, 1);
+  next[siteType].alternatives.splice(index, 1);
   return next;
 }
 
 /**
- * 恢复默认线路
+ * 恢复全部站点类型的默认线路
  */
 export function resetDefaultRoutes(): RoutesConfig {
   const routes = cloneRoutes(RESET_DEFAULT_ROUTES);
@@ -344,6 +396,19 @@ export function resetDefaultRoutes(): RoutesConfig {
     addedAt: Date.now(),
   }));
   return routes;
+}
+
+/**
+ * 仅恢复指定站点类型的默认线路，其他站点段保持不变
+ */
+export function resetServiceRoutesToDefault(routes: RoutesConfig, siteType: SiteLineType): RoutesConfig {
+  const next = cloneRoutes(routes);
+  const fresh = cloneRoutes(RESET_DEFAULT_ROUTES)[siteType];
+  if (siteType === 'javdb') {
+    fresh.alternatives = fresh.alternatives.map((r) => ({ ...r, addedAt: Date.now() }));
+  }
+  next[siteType] = fresh;
+  return next;
 }
 
 /**

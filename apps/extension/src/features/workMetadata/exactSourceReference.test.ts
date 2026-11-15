@@ -17,4 +17,21 @@ describe('exact legacy source references', () => {
     expect(exactLegacySourceRef('https://catalog.example/v/AbC123', configured)).toMatchObject({ externalId: 'AbC123' });
     expect(exactLegacySourceRef('https://catalog.example/v/AbC123', registry)).toBeUndefined();
   });
+  it('excludes user lines that are disabled or marked unadapted', () => {
+    const configured = createContentSiteRegistry({
+      routes: { javdb: {
+        primary: 'https://off.example',
+        primaryAdapted: false,
+        alternatives: [
+          { url: 'https://gone.example', enabled: false },
+          { url: 'https://na.example', enabled: true, adapted: false },
+          { url: 'https://ok.example', enabled: true },
+        ],
+      } },
+    });
+    expect(exactLegacySourceRef('https://off.example/v/AbC123', configured)).toBeUndefined();
+    expect(exactLegacySourceRef('https://gone.example/v/AbC123', configured)).toBeUndefined();
+    expect(exactLegacySourceRef('https://na.example/v/AbC123', configured)).toBeUndefined();
+    expect(exactLegacySourceRef('https://ok.example/v/AbC123', configured)).toMatchObject({ externalId: 'AbC123' });
+  });
 });

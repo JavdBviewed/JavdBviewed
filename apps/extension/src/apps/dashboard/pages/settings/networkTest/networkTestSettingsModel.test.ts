@@ -1,16 +1,16 @@
 /**
  * @file networkTestSettingsModel.test.ts
- * @description 网络配置设置模型测试
+ * @description 线路管理设置模型测试
  * @module apps/dashboard/pages/settings/networkTest
  */
 import { describe, expect, it } from 'vitest';
 import {
-  addJavdbRoute,
+  addRoute,
   applyNetworkTestFormToSettings,
   buildRouteListItems,
   DEFAULT_NETWORK_TEST_FORM,
   DEFAULT_ROUTES,
-  deleteJavdbRoute,
+  deleteRoute,
   formatLastTestTime,
   formatLatencyLabel,
   getLatencyLevel,
@@ -19,19 +19,24 @@ import {
   getProxyBaseUrl,
   mapSettingsToNetworkTestForm,
   resetDefaultRoutes,
+  resetServiceRoutesToDefault,
+  setPreferredRoute,
+  setRouteAdapted,
   stampEditedJavdbRoutes,
-  setPreferredJavdbRoute,
-  toggleJavdbRoute,
+  toggleRoute,
   validateNetworkTestForm,
 } from './networkTestSettingsModel';
 
 describe('networkTestSettingsModel', () => {
-  it('defaults match legacy NetworkTestSettings', () => {
+  it('defaults match legacy NetworkTestSettings and cover all site types', () => {
     expect(DEFAULT_NETWORK_TEST_FORM.githubEnabled).toBe(true);
     expect(DEFAULT_NETWORK_TEST_FORM.proxyService).toBe('ghproxy');
     expect(DEFAULT_NETWORK_TEST_FORM.routes.javdb.primary).toBe('https://javdb.com');
     expect(DEFAULT_ROUTES.javdb.alternatives.length).toBeGreaterThanOrEqual(1);
     expect(DEFAULT_ROUTES.javdb.alternatives.some((r) => r.url === 'https://javdb575.com')).toBe(true);
+    expect(DEFAULT_ROUTES.javbus.primary).toBe('https://www.javbus.com');
+    expect(DEFAULT_ROUTES.missav.primary).toBe('https://missav.ws');
+    expect(DEFAULT_ROUTES.missav.alternatives).toEqual([]);
   });
 
   it('maps empty settings to defaults', () => {
@@ -39,6 +44,9 @@ describe('networkTestSettingsModel', () => {
     expect(form.githubEnabled).toBe(true);
     expect(form.proxyService).toBe('ghproxy');
     expect(form.routes.javdb.primary).toBe('https://javdb.com');
+    expect(form.routes.missav.primary).toBe('https://missav.ws');
+    expect(form.routes.missav.alternatives).toEqual([]);
+    expect(form.routes.javdb.primaryAdapted).toBeUndefined();
   });
 
   it('maps stored networkAcceleration and routes', () => {
@@ -53,12 +61,14 @@ describe('networkTestSettingsModel', () => {
       routes: {
         javdb: {
           primary: 'https://javdb.com',
+          primaryAdapted: false,
           preferredUrl: 'https://javdb570.com',
           updatedAt: 1234,
           alternatives: [
             {
               url: 'https://javdb570.com',
               enabled: true,
+              adapted: 'yes',
               description: '备用',
               addedAt: 1,
             },
@@ -67,6 +77,12 @@ describe('networkTestSettingsModel', () => {
         javbus: {
           primary: 'https://www.javbus.com',
           alternatives: [],
+        },
+        missav: {
+          primary: 'https://missav.ws',
+          alternatives: [
+            { url: 'https://missav123.com', enabled: true, adapted: false, description: '镜像', addedAt: 9 },
+          ],
         },
       },
     } as any);
@@ -77,7 +93,20 @@ describe('networkTestSettingsModel', () => {
     expect(form.routes.javdb.preferredUrl).toBe('https://javdb570.com');
     expect(form.routes.javdb.updatedAt).toBe(1234);
     expect(form.routes.javdb.alternatives).toHaveLength(1);
+    // 适配旗标：boolean 透传；非 boolean 脏值视为未显式设置（undefined → 自动判定为已适配）
+    expect(form.routes.javdb.primaryAdapted).toBe(false);
+    expect(form.routes.javdb.alternatives[0].adapted).toBeUndefined();
+    expect(form.routes.missav.alternatives[0].adapted).toBe(false);
     expect((applyNetworkTestFormToSettings({} as any, form) as any).routes.javdb.updatedAt).toBe(1234);
+    expect((applyNetworkTestFormToSettings({} as any, form) as any).routes.missav.alternatives[0].adapted).toBe(false);
+  });
+
+  it('legacy stored routes without missav segment normalize to defaults', () => {
+    const form = mapSettingsToNetworkTestForm({
+      routes: { javdb: { primary: 'https://javdb.com', alternatives: [] }, javbus: { primary: 'https://www.javbus.com', alternatives: [] } },
+    } as any);
+    expect(form.routes.missav.primary).toBe('https://missav.ws');
+    expect(form.routes.missav.alternatives).toEqual([]);
   });
 
   it('timestamps real JavDB edits monotonically and leaves JavBus unchanged', () => {
@@ -128,7 +157,7 @@ describe('networkTestSettingsModel', () => {
 
   it('adds / toggles / prefers / deletes routes', () => {
     let routes = DEFAULT_ROUTES;
-    const added = addJavdbRoute(routes, 'https://new-route.example', '新线路');
+    const added = addRoute(routes, 'javdb', 'https://new-route.example', '新线路');
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     routes = added.routes;
@@ -136,24 +165,61 @@ describe('networkTestSettingsModel', () => {
       true,
     );
 
-    const dup = addJavdbRoute(routes, 'https://javdb.com', '');
+    const dup = addRoute(routes, 'javdb', 'https://javdb.com', '');
     expect(dup.ok).toBe(false);
 
-    const invalid = addJavdbRoute(routes, 'not-a-url', '');
+    const invalid = addRoute(routes, 'javdb', 'not-a-url', '');
     expect(invalid.ok).toBe(false);
 
-    const toggled = toggleJavdbRoute(routes, 'https://new-route.example', false);
+    const toggled = toggleRoute(routes, 'javdb', 'https://new-route.example', false);
     expect(toggled?.javdb.alternatives.find((r) => r.url === 'https://new-route.example')?.enabled).toBe(
       false,
     );
 
-    const preferred = setPreferredJavdbRoute(routes, 'https://new-route.example');
+    const preferred = setPreferredRoute(routes, 'javdb', 'https://new-route.example');
     expect(preferred.javdb.preferredUrl).toBe('https://new-route.example');
 
-    const deleted = deleteJavdbRoute(preferred, 'https://new-route.example');
+    const deleted = deleteRoute(preferred, 'javdb', 'https://new-route.example');
     expect(
       deleted?.javdb.alternatives.some((r) => r.url === 'https://new-route.example'),
     ).toBe(false);
+  });
+
+  it('routes CRUD is site-type scoped (javbus/missav do not touch javdb)', () => {
+    const added = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav123.com', 'MissAV 备用');
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.routes.missav.alternatives.some((r) => r.url === 'https://missav123.com')).toBe(true);
+    expect(added.routes.javdb.alternatives).toHaveLength(DEFAULT_ROUTES.javdb.alternatives.length);
+
+    const preferred = setPreferredRoute(DEFAULT_ROUTES, 'javbus', 'https://www.javbus.com');
+    expect(preferred.javbus.preferredUrl).toBe('https://www.javbus.com');
+    expect(preferred.javdb.preferredUrl).toBeUndefined();
+  });
+
+  it('setRouteAdapted writes primary flag and alternative flag', () => {
+    const primaryOff = setRouteAdapted(DEFAULT_ROUTES, 'javdb', DEFAULT_ROUTES.javdb.primary, false);
+    expect(primaryOff?.javdb.primaryAdapted).toBe(false);
+    expect(primaryOff?.javdb.alternatives.every((r) => r.adapted === undefined)).toBe(true);
+
+    const alt = DEFAULT_ROUTES.javdb.alternatives[0].url;
+    const altOff = setRouteAdapted(DEFAULT_ROUTES, 'javdb', alt, false);
+    expect(altOff?.javdb.primaryAdapted).toBeUndefined();
+    expect(altOff?.javdb.alternatives.find((r) => r.url === alt)?.adapted).toBe(false);
+
+    expect(setRouteAdapted(DEFAULT_ROUTES, 'javdb', 'https://ghost.example', false)).toBeNull();
+  });
+
+  it('buildRouteListItems reports adapted=true by default and false when flagged', () => {
+    const items = buildRouteListItems(DEFAULT_ROUTES.javdb, 'javdb');
+    expect(items.every((r) => r.adapted === true)).toBe(true);
+    expect(items[0].siteType).toBe('javdb');
+    expect(items[0].isPrimary).toBe(true);
+
+    const flagged = setRouteAdapted(DEFAULT_ROUTES, 'javdb', DEFAULT_ROUTES.javdb.primary, false);
+    if (!flagged) return;
+    const items2 = buildRouteListItems(flagged.javdb, 'javdb');
+    expect(items2.find((r) => r.isPrimary)?.adapted).toBe(false);
   });
 
   it('resets default routes', () => {
@@ -162,6 +228,16 @@ describe('networkTestSettingsModel', () => {
     expect(reset.javdb.alternatives).toHaveLength(2);
     expect(reset.javdb.alternatives[0].url).toBe('https://javdb570.com');
     expect(reset.javdb.alternatives[1].url).toBe('https://javdb575.com');
+    expect(reset.missav.primary).toBe('https://missav.ws');
+  });
+
+  it('resetServiceRoutesToDefault only replaces the given site type', () => {
+    const customized = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav123.com', '自定义');
+    if (!customized.ok) return;
+    const reset = resetServiceRoutesToDefault(customized.routes, 'javdb');
+    expect(reset.missav.alternatives.some((r) => r.url === 'https://missav123.com')).toBe(true);
+    expect(reset.javdb.alternatives).toHaveLength(2);
+    expect(reset.javdb.alternatives[0].addedAt).toBeGreaterThan(0);
   });
 
   it('latency helpers', () => {

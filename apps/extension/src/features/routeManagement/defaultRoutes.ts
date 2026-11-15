@@ -55,5 +55,9 @@ export function createDefaultRouteSettings(now = Date.now()): RouteSettings {
         },
       ],
     },
+    missav: {
+      primary: 'https://missav.ws',
+      alternatives: [],
+    },
   };
 }

@@ -9,9 +9,11 @@ import type { ExtensionSettings } from '../../types';
 import { buildServerApiUrl, verifyJsonChecksum } from '../../platform/network/serverEndpointResolver';
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { reconcileBackgroundJavdbRoute } from '../../shared/javdbRouteSync';
+import type { SiteLineType } from '../../shared/siteLines';
 import type { RouteSettings } from './defaultRoutes';
 
-export type ServiceType = 'javdb' | 'javbus';
+/** 线路服务类型 = 站点类型（shared/siteLines 单一事实源，可扩展） */
+export type ServiceType = SiteLineType;
 
 const DEFAULT_ROUTES = createDefaultRouteSettings();
 
@@ -485,15 +487,19 @@ export class RouteManager {
                 !javdbRemote.alternatives.some(remote => remote.url === alt.url)
             );
 
-            // 合并线路：远程线路 + 用户自定义线路
+            // 合并线路：远程线路 + 用户自定义线路（保留用户对同 URL 的适配覆盖与 addedAt）
             const javdbMergedAlternatives = [
-                ...javdbRemote.alternatives.map(remote => ({
-                    url: remote.url,
-                    enabled: true,
-                    description: remote.description,
-                    addedAt: javdbCurrent.alternatives.find((route: RouteAlternative) => route.url === remote.url)?.addedAt
-                        ?? (Date.parse(remote.addedAt) || Date.now())
-                })),
+                ...javdbRemote.alternatives.map(remote => {
+                    const existing = javdbCurrent.alternatives.find((route: RouteAlternative) => route.url === remote.url);
+                    return {
+                        url: remote.url,
+                        enabled: true,
+                        ...(typeof existing?.adapted === 'boolean' ? { adapted: existing.adapted } : {}),
+                        description: remote.description,
+                        addedAt: existing?.addedAt
+                            ?? (Date.parse(remote.addedAt) || Date.now())
+                    };
+                }),
                 ...javdbCustomRoutes
             ];
 
@@ -506,25 +512,32 @@ export class RouteManager {
             );
 
             const javbusMergedAlternatives = [
-                ...javbusRemote.alternatives.map(remote => ({
-                    url: remote.url,
-                    enabled: true,
-                    description: remote.description,
-                    addedAt: Date.parse(remote.addedAt) || Date.now()
-                })),
+                ...javbusRemote.alternatives.map(remote => {
+                    const existing = javbusCurrent.alternatives.find((route: RouteAlternative) => route.url === remote.url);
+                    return {
+                        url: remote.url,
+                        enabled: true,
+                        ...(typeof existing?.adapted === 'boolean' ? { adapted: existing.adapted } : {}),
+                        description: remote.description,
+                        addedAt: existing?.addedAt ?? (Date.parse(remote.addedAt) || Date.now())
+                    };
+                }),
                 ...javbusCustomRoutes
             ];
 
-            // 返回合并后的 routes（保留用户的 preferredUrl）
+            // 返回合并后的 routes（保留用户的 preferredUrl 与其它站点段，如 missav）
             return {
+                ...currentRoutes,
                 javdb: {
                     primary: javdbRemote.primary,
+                    ...(typeof javdbCurrent.primaryAdapted === 'boolean' ? { primaryAdapted: javdbCurrent.primaryAdapted } : {}),
                     preferredUrl: javdbCurrent.preferredUrl,
                     alternatives: javdbMergedAlternatives,
                     updatedAt: javdbCurrent.updatedAt
                 },
                 javbus: {
                     primary: javbusRemote.primary,
+                    ...(typeof javbusCurrent.primaryAdapted === 'boolean' ? { primaryAdapted: javbusCurrent.primaryAdapted } : {}),
                     preferredUrl: javbusCurrent.preferredUrl,
                     alternatives: javbusMergedAlternatives
                 }
