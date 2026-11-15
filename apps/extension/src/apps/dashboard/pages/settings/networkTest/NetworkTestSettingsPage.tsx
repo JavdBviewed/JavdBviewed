@@ -1,6 +1,6 @@
 /**
  * @file NetworkTestSettingsPage.tsx
- * @description 网络配置 React 全页：加速代理、线路管理、手动/批量连通性测试
+ * @description 线路管理 React 全页：站点类型线路与适配配置、加速代理、手动/批量连通性测试
  * @module apps/dashboard/pages/settings/networkTest
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,26 +41,32 @@ import {
   type ProxyTestResult,
 } from './networkTestSettingsActions';
 import {
-  addJavdbRoute,
+  addRoute,
   applyNetworkTestFormToSettings,
   buildRouteListItems,
   DEFAULT_NETWORK_TEST_FORM,
-  deleteJavdbRoute,
+  deleteRoute,
   formatLatencyLabel,
   getLatencyLevel,
   getPreferredUrl,
   getPriorityText,
   GITHUB_PROXY_OPTIONS,
   mapSettingsToNetworkTestForm,
-  resetDefaultRoutes,
-  setPreferredJavdbRoute,
+  resetServiceRoutesToDefault,
+  setPreferredRoute,
+  setRouteAdapted,
   stampEditedJavdbRoutes,
-  toggleJavdbRoute,
+  toggleRoute,
   validateNetworkTestForm,
   type GithubProxyService,
   type NetworkTestSettingsFormState,
   type RoutesConfig,
 } from './networkTestSettingsModel';
+import {
+  SITE_LINE_TYPES,
+  SITE_LINE_TYPE_META,
+  type SiteLineType,
+} from '../../../../../shared/siteLines';
 import './networkTestSettingsPage.css';
 
 const AUTO_SAVE_MS = 500;
@@ -82,7 +88,7 @@ function latencyBadgeClass(level: ReturnType<typeof getLatencyLevel>): string {
 }
 
 /**
- * 网络配置完整页面
+ * 线路管理完整页面
  */
 export function NetworkTestSettingsPage() {
   const [form, setForm] = useState<NetworkTestSettingsFormState>(DEFAULT_NETWORK_TEST_FORM);
@@ -90,6 +96,7 @@ export function NetworkTestSettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // 线路输入
+  const [siteType, setSiteType] = useState<SiteLineType>('javdb');
   const [newRouteUrl, setNewRouteUrl] = useState('');
   const [newRouteDesc, setNewRouteDesc] = useState('');
   const [routeLatencyMap, setRouteLatencyMap] = useState<Record<string, number>>({});
@@ -143,10 +150,12 @@ export function NetworkTestSettingsPage() {
 
   const hydrateLatencies = useCallback((routes: RoutesConfig) => {
     const map: Record<string, number> = {};
-    const items = buildRouteListItems(routes.javdb);
-    for (const item of items) {
-      const lat = getRouteLatency(item.url);
-      if (lat !== null) map[item.url] = lat;
+    for (const type of SITE_LINE_TYPES) {
+      const items = buildRouteListItems(routes[type], type);
+      for (const item of items) {
+        const lat = getRouteLatency(item.url);
+        if (lat !== null) map[item.url] = lat;
+      }
     }
     setRouteLatencyMap(map);
   }, []);
@@ -206,12 +215,12 @@ export function NetworkTestSettingsPage() {
   );
 
   const routeItems = useMemo(
-    () => buildRouteListItems(form.routes.javdb),
-    [form.routes.javdb],
+    () => buildRouteListItems(form.routes[siteType], siteType),
+    [form.routes, siteType],
   );
   const preferredUrl = useMemo(
-    () => getPreferredUrl(form.routes.javdb),
-    [form.routes.javdb],
+    () => getPreferredUrl(form.routes[siteType]),
+    [form.routes, siteType],
   );
 
   const domainCategories = useMemo(() => {
@@ -240,7 +249,7 @@ export function NetworkTestSettingsPage() {
   };
 
   const onAddRoute = async () => {
-    const result = addJavdbRoute(form.routes, newRouteUrl, newRouteDesc);
+    const result = addRoute(form.routes, siteType, newRouteUrl, newRouteDesc);
     if (!result.ok) {
       await toast(result.error, result.error.includes('格式') ? 'error' : 'warning');
       return;
@@ -252,16 +261,23 @@ export function NetworkTestSettingsPage() {
   };
 
   const onToggleRoute = async (url: string, enabled: boolean) => {
-    const next = toggleJavdbRoute(form.routes, url, enabled);
+    const next = toggleRoute(form.routes, siteType, url, enabled);
     if (!next) return;
     await commitRoutes(next, { immediate: true });
     await toast(enabled ? `已启用 ${url}` : `已禁用 ${url}`, 'success');
   };
 
-  const onSetPreferred = async (url: string) => {
-    const next = setPreferredJavdbRoute(form.routes, url);
+  const onSetAdapted = async (url: string, adapted: boolean) => {
+    const next = setRouteAdapted(form.routes, siteType, url, adapted);
+    if (!next) return;
     await commitRoutes(next, { immediate: true });
-    await clearRouteManagerCache('javdb');
+    await toast(adapted ? `已标记 ${url} 为需要适配` : `已标记 ${url} 为无需适配`, 'success');
+  };
+
+  const onSetPreferred = async (url: string) => {
+    const next = setPreferredRoute(form.routes, siteType, url);
+    await commitRoutes(next, { immediate: true });
+    await clearRouteManagerCache(siteType);
     await toast(`已将 ${url} 设为首选线路`, 'success');
   };
 
@@ -273,7 +289,7 @@ export function NetworkTestSettingsPage() {
       confirmText: '删除',
     });
     if (!confirmed) return;
-    const next = deleteJavdbRoute(form.routes, url);
+    const next = deleteRoute(form.routes, siteType, url);
     if (!next) return;
     await commitRoutes(next, { immediate: true });
     await toast('线路已删除', 'success');
@@ -300,7 +316,7 @@ export function NetworkTestSettingsPage() {
   const onTestAllRoutes = async () => {
     setTestingAllRoutes(true);
     try {
-      const urls = buildRouteListItems(form.routes.javdb).map((r) => r.url);
+      const urls = buildRouteListItems(form.routes[siteType], siteType).map((r) => r.url);
       await toast(`开始测试 ${urls.length} 条线路...`, 'info');
       const results = await testAllRoutes(urls);
       const map: Record<string, number> = {};
@@ -339,16 +355,17 @@ export function NetworkTestSettingsPage() {
   };
 
   const onResetRoutes = async () => {
+    const siteLabel = SITE_LINE_TYPE_META[siteType].label;
     const confirmed = await showConfirm({
       title: '恢复默认线路',
-      message: '确定要恢复默认线路配置吗？这将清除所有自定义线路。',
+      message: `确定要恢复 ${siteLabel} 的默认线路配置吗？这将清除该站点类型下的所有自定义线路，其它站点类型不受影响。`,
       type: 'warning',
       confirmText: '恢复默认',
     });
     if (!confirmed) return;
-    const routes = resetDefaultRoutes();
+    const routes = resetServiceRoutesToDefault(form.routes, siteType);
     await commitRoutes(routes, { immediate: true });
-    await toast('已恢复默认线路配置', 'success');
+    await toast(`已恢复 ${siteLabel} 默认线路配置`, 'success');
   };
 
   const onPing = async () => {
@@ -449,8 +466,8 @@ export function NetworkTestSettingsPage() {
   return (
     <SettingsPageFrame
       className="network-test-settings-react"
-      title="网络配置"
-      description="配置网络加速和测试拓展涉及的所有外部服务的网络连通性。"
+      title="线路管理"
+      description="按站点类型（JavDB/JavBus/MissAV）管理访问线路、适配配置与网络加速，并可测试线路连通性。"
       rootDataAttrs={{ 'data-network-test-settings-react': '1' }}
       pageId="network-test-settings"
     >
@@ -575,14 +592,32 @@ export function NetworkTestSettingsPage() {
             className="network-test-section"
             title="线路管理"
             icon={<i className="fas fa-route" />}
-            description="管理 JavDB 的访问线路，支持添加自定义域名并设置首选线路"
+            description="按站点类型管理访问线路与适配配置；标记「未适配」的线路不启用扩展功能，popup 站点支持状态跟随此配置"
           >
-            <div className="network-test-route-warning mx-2 mb-3 rounded-[var(--radius-2)] border border-[var(--color-warning,#d97706)]/40 bg-[var(--color-warning,#d97706)]/10 px-3 py-2 text-[12.5px] text-[var(--color-fg)]">
-              <i className="fas fa-exclamation-triangle" aria-hidden="true" />
-              <strong>重要提示：</strong>
-              备用域名通常为国内访问的域名。不使用 VPN 可能无法体验完整的扩展增强功能（如磁力、翻译等）。建议使用主域名
-              javdb.com 以获得最佳体验。
+            <div
+              className="network-test-site-type-tabs mx-2 mb-3 flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="站点类型"
+            >
+              {SITE_LINE_TYPES.map((type) => (
+                <Button
+                  key={type}
+                  size="sm"
+                  variant={type === siteType ? 'primary' : 'secondary'}
+                  onClick={() => setSiteType(type)}
+                >
+                  {SITE_LINE_TYPE_META[type].label}
+                </Button>
+              ))}
             </div>
+            {siteType === 'javdb' ? (
+              <div className="network-test-route-warning mx-2 mb-3 rounded-[var(--radius-2)] border border-[var(--color-warning,#d97706)]/40 bg-[var(--color-warning,#d97706)]/10 px-3 py-2 text-[12.5px] text-[var(--color-fg)]">
+                <i className="fas fa-exclamation-triangle" aria-hidden="true" />
+                <strong>重要提示：</strong>
+                备用域名通常为国内访问的域名。不使用 VPN 可能无法体验完整的扩展增强功能（如磁力、翻译等）。建议使用主域名
+                javdb.com 以获得最佳体验。
+              </div>
+            ) : null}
 
             <div className="network-test-routes-list flex flex-col gap-2 px-2" id="javdb-routes-list">
               {routeItems.length === 0 ? (
@@ -614,6 +649,11 @@ export function NetworkTestSettingsPage() {
                               已禁用
                             </span>
                           ) : null}
+                          {!route.adapted ? (
+                            <span className="network-test-route-unadapted-badge rounded bg-[var(--color-warning,#d97706)]/15 px-1.5 py-0.5 text-[11px] text-[var(--color-warning,#d97706)]">
+                              未适配
+                            </span>
+                          ) : null}
                           {typeof latency === 'number' ? (
                             <span
                               className={`network-test-route-latency-badge latency-${getLatencyLevel(latency)} text-[11px] ${latencyBadgeClass(getLatencyLevel(latency))}`}
@@ -629,6 +669,17 @@ export function NetworkTestSettingsPage() {
                         ) : null}
                       </div>
                       <div className="network-test-route-actions flex flex-wrap gap-1.5">
+                        <label
+                          className="network-test-route-adapted-checkbox flex items-center gap-1.5 text-[12px] text-[var(--color-fg-muted)]"
+                          title="扩展是否在此线路适配生效；影响 popup 的站点支持状态"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={route.adapted}
+                            onChange={(e) => void onSetAdapted(route.url, e.currentTarget.checked)}
+                          />
+                          已适配
+                        </label>
                         {!isPreferred ? (
                           <Button
                             size="sm"
@@ -674,12 +725,12 @@ export function NetworkTestSettingsPage() {
             </div>
 
             <div className="network-test-route-add-row mt-3 flex flex-col gap-2 px-2 sm:flex-row sm:items-end">
-              <SettingField id="javdb-new-route-url" label="新线路 URL" className="flex-1">
+              <SettingField id="javdb-new-route-url" label={`${SITE_LINE_TYPE_META[siteType].label} 新线路 URL`} className="flex-1">
                 <Input
                   className="network-test-route-url-input"
                   id="javdb-new-route-url"
                   type="text"
-                  placeholder="输入新的线路 URL，如 https://javdb570.com"
+                  placeholder={`输入新的 ${SITE_LINE_TYPE_META[siteType].label} 线路 URL`}
                   value={newRouteUrl}
                   onChange={(e) => setNewRouteUrl(e.currentTarget.value)}
                 />
@@ -760,7 +811,7 @@ export function NetworkTestSettingsPage() {
                 </h4>
                 <div id="ping-results" className="flex flex-col gap-1.5 text-[13px]">
                   {pingItems.length === 0 ? (
-                    <p className="m-0 text-[var(--color-fg-muted)]">点击上方按钮开始网络测试</p>
+                    <p className="m-0 text-[var(--color-fg-muted)]">点击上方按钮开始连通性测试</p>
                   ) : (
                     pingItems.map((item) => {
                       if (item.kind === 'separator') {

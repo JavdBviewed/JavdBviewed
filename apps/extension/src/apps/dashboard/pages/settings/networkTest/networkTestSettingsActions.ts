@@ -18,6 +18,7 @@ import {
   getProxyBaseUrl,
   type GithubProxyService,
 } from './networkTestSettingsModel';
+import type { SiteLineType } from '../../../../../shared/siteLines';
 
 export type ToastType = 'success' | 'info' | 'error' | 'warning' | 'warn';
 
@@ -214,7 +215,7 @@ export async function updateRoutesFromGithub(): Promise<{
 /**
  * 清除路由管理器缓存（设首选后）
  */
-export async function clearRouteManagerCache(service: 'javdb' | 'javbus' = 'javdb'): Promise<void> {
+export async function clearRouteManagerCache(service: SiteLineType = 'javdb'): Promise<void> {
   try {
     const { getRouteManager } = await import('../../../../../features/routeManagement');
     getRouteManager().clearCache(service);
