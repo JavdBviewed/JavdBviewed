@@ -125,6 +125,7 @@ describe('release announcement state', () => {
 
   it('ships user-facing release notes for recent versions', () => {
     expect(RELEASE_NOTES.map(note => note.version)).toEqual([
+      '3.0.0',
       '2.1.5',
       '2.1.4',
       '2.1.3',
@@ -147,6 +148,13 @@ describe('release announcement state', () => {
     expect(highlightsFor('2.1.5')).toHaveLength(7);
     expect(highlightsFor('2.1.5')).toContain('媒体影片资料支持批次确认补全，跳过的历史批次可重新同步。');
     expect(highlightsFor('2.1.5')?.every(item => item.length >= 12 && item.length <= 42)).toBe(true);
+    // 3.0.0 多站点首发：7 条用户可见摘要（数据锁随数据先例，与 2.1.5 同一提交模式对齐）
+    expect(highlightsFor('3.0.0')).toHaveLength(7);
+    expect(highlightsFor('3.0.0')).toEqual(expect.arrayContaining([
+      '支持多站并行：JavBus 与 MissAV 可以和 JavDB 一起使用，已看、收藏、隐藏状态跨站共享。',
+      '跨站身份：同一作品证据充分才跨站自动归组，矛盾显式暴露，不凭同号误合并。',
+      '多站点数据采用独立存储域，支持本地备份与恢复，既有数据不受影响。',
+    ]));
     expect(highlightsFor('2.1.4')).toHaveLength(7);
     expect(highlightsFor('2.1.4')).toEqual(expect.arrayContaining([
       '跨线路登录支持提示与手动同步，无需退出后重新登录。',
