@@ -52,6 +52,17 @@ export function registerDbMessageRouter(): void {
           .catch((e) => sendResponse({ success: false, error: e?.message || 'idb getAll failed' }));
         return true; // async
       }
+      if (message.type === 'DB:VIEWED_CODE_INDEX') {
+        // W5b-WP1 只读消息型：番号库站点记录合并用的番号索引投影（{id,videoCode,status}），排除软删与空番号。
+        idbViewedGetAll().then((records) => sendResponse({
+          success: true,
+          entries: (records || [])
+            .filter((record: any) => record && !record.deletedAt && typeof record.videoCode === 'string' && record.videoCode.trim())
+            .map((record: any) => ({ id: record.id, videoCode: String(record.videoCode).trim(), status: record.status })),
+        }))
+          .catch((e) => sendResponse({ success: false, error: e?.message || 'idb code index failed' }));
+        return true; // async
+      }
       if (message.type === 'DB:VIEWED_GET') {
         const id = message?.payload?.id;
         idbViewedGet(id).then((record) => sendResponse({ success: true, record }))

@@ -11,11 +11,12 @@ import { readSiteMovieMedia } from './siteMovieMediaReader';
 import { handleSiteListMessage, patchLocalLegacyList } from './siteListMessageHandler';
 import { refreshSiteListLayout } from './siteListLayoutHandler';
 import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
+import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
 import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWriteHandler';
 import { createLocalMovieService } from '../../features/workMetadata';
-import { readSiteMovie, readSiteMovies, updateSiteMovie } from '../../platform/storage/siteMovieStore';
+import { readSiteMovie, readSiteMovies, updateSiteMovie, scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
-import { parseSiteMovieRequest, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
+import { parseSiteMovieRequest, type SiteMovieRecord, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
@@ -46,6 +47,28 @@ export function notifyOtherMovieTabs(sender: chrome.runtime.MessageSender): void
   void chrome.tabs.query({}).then(tabs => {
     for (const tab of tabs) if (typeof tab.id === 'number' && tab.id !== sender.tab?.id) void chrome.tabs.sendMessage(tab.id, { type: 'SITE_MOVIE:CHANGED' }).catch(() => {});
   }).catch(() => {});
+}
+/**
+ * W5b-WP1 读侧消息型：番号库合并展示用，游标循环全量扫描 movieStates 原始行。
+ * 仅 dashboard 顶层可查（与收藏汇总同口径）；封顶 20000 行，超出置 truncated 由 UI 提示。
+ */
+const SITE_MOVIE_SCAN_LIMIT = 20000;
+export async function handleSiteMovieScan(sender: chrome.runtime.MessageSender): Promise<{ success: boolean; records?: SiteMovieRecord[]; truncated?: boolean; error?: string }> {
+  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的番号库查看站点记录' };
+  try {
+    const records: SiteMovieRecord[] = [];
+    let truncated = false;
+    let after: string | undefined;
+    for (;;) {
+      const page = await scanSiteMovieRecords(after);
+      records.push(...page.records);
+      if (!page.hasMore) break;
+      if (records.length >= SITE_MOVIE_SCAN_LIMIT) { truncated = true; break; }
+      after = page.records[page.records.length - 1]?.key;
+      if (!after) break;
+    }
+    return { success: true, records, truncated };
+  } catch { return { success: false, error: '站点记录读取失败，请重试' }; }
 }
 async function handle(message: unknown, sender: chrome.runtime.MessageSender): Promise<SiteMovieResponse> {
   try {
@@ -81,6 +104,7 @@ export function registerSiteMovieMessageRouter(): void {
     if (message && typeof message === 'object' && 'type' in message && typeof message.type === 'string' && message.type.startsWith('SITE_LIST:')) { void handleSiteListMessage(message, sender).then(response => { if (response.success && message.type === 'SITE_LIST:REMOVE_LEGACY') notifyOtherMovieTabs(sender);sendResponse(response); }); return true; }
     if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
     if (message.type === 'SITE_MOVIE:QUERY_FAVORITES') { void handleSiteMovieFavorites(message, sender).then(sendResponse); return true; }
+    if (message.type === 'SITE_MOVIE:SCAN') { void handleSiteMovieScan(sender).then(sendResponse); return true; }
     void handle(message, sender).then(sendResponse); return true;
   });
 }
