@@ -6,6 +6,7 @@
 import { getSettings, saveSettings } from '../../utils/storage';
 import type { ExtensionSettings } from '../../types';
 import { getDisplayVersionInfo } from '../../shared/utils/versionInfo';
+import { resolveSiteLine } from '../../shared/siteLines';
 import { openOrFocusDashboardTab } from './dashboardTab';
 
 const DOCS_URL = 'https://docs.we-together.club/';
@@ -205,10 +206,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             const url = currentTab.url;
-            
-            // 检查是否是 JavDB 网站
-            if (!url.includes('javdb')) {
+
+            // 站点是否支持：按线路管理配置判定（内置域名或用户配置的已启用、已适配线路）
+            const settingsForLines = await getSettingsSafely();
+            const lineMatch = resolveSiteLine(url, (settingsForLines as ExtensionSettings | null)?.routes);
+            if (!lineMatch.matched) {
                 siteStatusTag.style.display = 'none';
+                return;
+            }
+            if (!lineMatch.effective) {
+                // 用户在线路管理把该线路禁用或标记为未适配 → 直接显示不支持，跳过网络探测
+                siteStatusTag.style.display = 'inline-flex';
+                siteStatusTag.className = 'site-status-tag unknown';
+                siteStatusTag.querySelector('.status-text')!.textContent =
+                    lineMatch.reason === 'disabled' ? '当前线路未启用' : '当前站点未适配';
+                siteStatusTag.title = lineMatch.reason === 'disabled'
+                    ? `线路 ${lineMatch.origin} 已禁用，扩展功能未启用；可在仪表盘「线路管理」中启用`
+                    : `线路 ${lineMatch.origin} 已标记为无需适配，扩展功能未启用；可在仪表盘「线路管理」勾选「已适配」`;
                 return;
             }
 
