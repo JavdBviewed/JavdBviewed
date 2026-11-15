@@ -21,6 +21,8 @@ export interface CreateRecordsItemElementOptions {
   imageTooltipElement: HTMLDivElement | null;
   /** 10-24 state-dict：媒体库状态命中（视图层只收参数，不读 storage）。 */
   mediaStateHit?: MediaStateHit | null;
+  /** W5b-WP1：站点记录来源徽标 HTML（未注入=空串）。 */
+  siteBadgeHtml?: string;
   coverObserver: Pick<IntersectionObserver, 'observe'> | null | undefined;
   escapeHtml?: (value: string) => string;
   bindImageTooltip?: (options: BindRecordsImageTooltipOptions) => void;
@@ -126,6 +128,7 @@ export function createRecordsItemElement(options: CreateRecordsItemElementOption
   row.innerHTML = buildRecordsItemBaseHtml(record, {
     viewMode: options.viewMode,
     mediaStateHit: options.mediaStateHit,
+    siteBadgeHtml: options.siteBadgeHtml || '',
     selectedTags: options.selectedTags,
     selectedListIds: options.selectedListIds,
     listNameById: options.listNameById,

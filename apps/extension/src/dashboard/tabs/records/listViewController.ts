@@ -47,6 +47,8 @@ export interface CreateRecordsListViewControllerOptions {
   bindImageTooltip?: (options: BindRecordsImageTooltipOptions) => void;
   /** 10-24 state-dict：per-record 媒体库状态命中（未注入=不渲染派生 chip）。 */
   getMediaStateHit?: (record: VideoRecord) => MediaStateHit | null;
+  /** W5b-WP1：per-record 站点来源徽标（未注入=旧库 DOM 逐字节不变）。 */
+  getSiteBadgeHtml?: (record: VideoRecord) => string;
   onToggleRecordSelection: (recordId: string, selected: boolean) => void;
   onFilterChanged: () => void;
   refreshTags: () => void;
@@ -106,6 +108,7 @@ export function createRecordsListViewController(
         escapeHtml: options.escapeHtml,
         bindImageTooltip: bindTooltip,
         mediaStateHit: options.getMediaStateHit?.(record) ?? null,
+        siteBadgeHtml: options.getSiteBadgeHtml?.(record) ?? '',
         onToggleRecordSelection: options.onToggleRecordSelection,
         onToggleTagFilter: (tag) => {
           toggleSetValue(options.selectedTags, tag);

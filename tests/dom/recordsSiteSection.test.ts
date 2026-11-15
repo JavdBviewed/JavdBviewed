@@ -1,0 +1,178 @@
+/**
+ * @file recordsSiteSection.test.ts
+ * @description W5b-WP1 番号库站点记录独立段：合并分段、行内 SITE_MOVIE 写路由、徽标透传与降级提示 @module tests/dom
+ */
+import { describe, expect, it, vi } from 'vitest';
+import type { SiteMovieRecord } from '../../apps/extension/src/shared/protocols/siteMovie';
+
+const clientMock = vi.hoisted(() => ({
+  fetchSiteMovieRecords: vi.fn(),
+  fetchLegacyCodeEntries: vi.fn(),
+  setSiteMovieStatus: vi.fn(),
+  setSiteMovieFavorite: vi.fn(),
+}));
+
+vi.mock('../../apps/extension/src/dashboard/tabs/records/siteRecordsClient', () => clientMock);
+
+import {
+  createSiteRecordsSectionController,
+  type SiteMergeFilterState,
+} from '../../apps/extension/src/dashboard/tabs/records/siteRecordsSection';
+
+function siteRecord(siteId: string, externalId: string, extra: Partial<SiteMovieRecord> = {}): SiteMovieRecord {
+  return {
+    key: JSON.stringify(['site', 1, siteId, 'movie', externalId]),
+    schemaVersion: 1,
+    ref: { siteId, kind: 'movie', externalId },
+    status: 'browsed',
+    updatedAt: Date.UTC(2026, 0, 2),
+    bindingRevision: 3,
+    ...extra,
+  } as SiteMovieRecord;
+}
+
+function defaultState(overrides: Partial<SiteMergeFilterState> = {}): SiteMergeFilterState {
+  return { supported: true, reason: '', searchText: '', status: 'all', favoritesActive: false, ...overrides };
+}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function createHarness(standaloneRows: SiteMovieRecord[], legacyEntries: any[] = []) {
+  document.body.innerHTML = '<div class="records-page"><div class="pagination-controls"><div class="pagination"></div></div></div>';
+  const mountParent = document.querySelector('.records-page') as HTMLElement;
+  const mountAfter = document.querySelector('.pagination') as HTMLElement;
+  const showMessage = vi.fn();
+  let state = defaultState();
+  const controller = createSiteRecordsSectionController({
+    mountParent,
+    mountAfter,
+    showMessage,
+    getMergeFilterState: () => state,
+    getRecordsPerPage: () => 20,
+    refreshLegacy: vi.fn(),
+  });
+  clientMock.fetchSiteMovieRecords.mockResolvedValue({ success: true, records: standaloneRows, truncated: false });
+  clientMock.fetchLegacyCodeEntries.mockResolvedValue(legacyEntries);
+  return { controller, mountParent, setState: (next: Partial<SiteMergeFilterState>) => { state = defaultState(next); } };
+}
+
+describe('site records section', () => {
+  it('mounts after the legacy pagination and renders only standalone rows', async () => {
+    const rows = [
+      siteRecord('javbus', 'BBTU-999', { title: 'Gamma' }),
+      siteRecord('missav', 'ssis-001', { title: 'Beta', updatedAt: Date.UTC(2026, 0, 3) }),
+    ];
+    const { controller, mountParent } = createHarness(rows);
+    await controller.load();
+    const section = mountParent.querySelector('.site-records-section') as HTMLElement;
+    expect(section).toBeTruthy();
+    expect(section.previousElementSibling?.className).toBe('pagination-controls');
+    const listItems = section.querySelectorAll('.site-record-row');
+    expect(listItems).toHaveLength(2);
+    // updatedAt desc：missav 在前，站点显示名 MissAV
+    expect(listItems[0].querySelector('strong')?.textContent).toBe('ssis-001');
+    expect(listItems[0].querySelector('.site-source-badge')?.textContent).toBe('MissAV');
+    expect(section.querySelector('.site-records-total')?.textContent).toContain('2');
+    controller.dispose();
+    expect(mountParent.querySelector('.site-records-section')).toBeNull();
+  });
+
+  it('badge for legacy rows reflects merged site records; unrelated legacy rows stay clean', async () => {
+    const merged = siteRecord('javbus', 'BBTU-123', { status: 'browsed' });
+    const { controller } = createHarness([merged], [{ id: 'v1', videoCode: 'BBTU-123', status: 'viewed' }]);
+    await controller.load();
+    const badge = controller.getBadgeHtml({ id: 'v1', videoCode: 'BBTU-123', status: 'viewed' });
+    expect(badge).toContain('JavBus');
+    expect(badge).toContain('已浏览');
+    expect(controller.getBadgeHtml({ id: 'v2', videoCode: 'ZZZ-1', status: 'viewed' })).toBe('');
+  });
+
+  it('routes status change through SITE_MOVIE:SET_STATUS and updates the row in place', async () => {
+    const row = siteRecord('javbus', 'BBTU-999');
+    const { controller, mountParent } = createHarness([row]);
+    clientMock.setSiteMovieStatus.mockResolvedValue({ status: 'viewed', bindingRevision: 4, updatedAt: Date.UTC(2026, 0, 5) });
+    await controller.load();
+    const select = mountParent.querySelector('.site-record-status') as HTMLSelectElement;
+    select.value = 'viewed';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(clientMock.setSiteMovieStatus).toHaveBeenCalledWith({ siteId: 'javbus', kind: 'movie', externalId: 'BBTU-999' }, 'viewed', 3);
+    const reread = mountParent.querySelector('.site-record-status') as HTMLSelectElement;
+    expect(reread.value).toBe('viewed');
+    // bindingRevision 已推进：后续收藏用新 revision
+    clientMock.setSiteMovieFavorite.mockResolvedValue({ isFavorite: true, bindingRevision: 5 });
+    (mountParent.querySelector('.site-record-favorite') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(clientMock.setSiteMovieFavorite).toHaveBeenCalledWith(expect.objectContaining({ externalId: 'BBTU-999' }), true, 4);
+    expect(mountParent.querySelector('.site-record-favorite')?.textContent).toBe('★');
+  });
+
+  it('write failure surfaces a toast and keeps the section usable', async () => {
+    const { controller, mountParent, setState } = createHarness([siteRecord('javbus', 'BBTU-999')]);
+    clientMock.setSiteMovieStatus.mockRejectedValue(new Error('版本冲突'));
+    await controller.load();
+    const select = mountParent.querySelector('.site-record-status') as HTMLSelectElement;
+    select.value = 'want';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(mountParent.querySelectorAll('.site-record-row')).toHaveLength(1);
+    setState({ searchText: 'nope' });
+    controller.refreshFilterState();
+    expect(mountParent.querySelector('.site-records-empty')?.textContent).toContain('没有匹配');
+  });
+
+  it('hides the list with a hint when an unsupported legacy-only filter is active', async () => {
+    const { controller, mountParent, setState } = createHarness([siteRecord('javbus', 'BBTU-999')]);
+    await controller.load();
+    setState({ supported: false, reason: '已启用标签筛选，站点记录暂不合并显示。' });
+    controller.refreshFilterState();
+    expect(mountParent.querySelector('.site-records-note')?.textContent).toContain('暂不合并显示');
+    expect(mountParent.querySelector('.site-records-list')).toBeNull();
+  });
+
+  it('paginates standalone rows independently from the legacy table', async () => {
+    const rows = [siteRecord('javbus', 'AA-1'), siteRecord('javbus', 'AA-2')];
+    document.body.innerHTML = '<div class="records-page"><div class="pagination-controls"><div class="pagination"></div></div></div>';
+    const mountParent = document.querySelector('.records-page') as HTMLElement;
+    const mountAfter = document.querySelector('.pagination') as HTMLElement;
+    const controller = createSiteRecordsSectionController({
+      mountParent,
+      mountAfter,
+      showMessage: vi.fn(),
+      getMergeFilterState: () => defaultState(),
+      getRecordsPerPage: () => 1,
+      refreshLegacy: vi.fn(),
+    });
+    clientMock.fetchSiteMovieRecords.mockResolvedValue({ success: true, records: rows, truncated: false });
+    clientMock.fetchLegacyCodeEntries.mockResolvedValue([]);
+    await controller.load();
+    expect(mountParent.querySelector('.site-records-page-next')).toBeTruthy();
+    expect(mountParent.querySelector('.site-record-row strong')?.textContent).toBe('AA-1');
+    (mountParent.querySelector('.site-records-page-next') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(mountParent.querySelector('.site-record-row strong')?.textContent).toBe('AA-2');
+    expect((mountParent.querySelector('.site-records-page-next') as HTMLButtonElement).disabled).toBe(true);
+    expect((mountParent.querySelector('.site-records-page-prev') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows an error note with retry when the scan fails', async () => {
+    document.body.innerHTML = '<div class="records-page"><div class="pagination-controls"><div class="pagination"></div></div></div>';
+    const mountParent = document.querySelector('.records-page') as HTMLElement;
+    const controller = createSiteRecordsSectionController({
+      mountParent,
+      mountAfter: document.querySelector('.pagination') as HTMLElement,
+      showMessage: vi.fn(),
+      getMergeFilterState: () => defaultState(),
+      getRecordsPerPage: () => 20,
+      refreshLegacy: vi.fn(),
+    });
+    clientMock.fetchSiteMovieRecords.mockRejectedValue(new Error('请在拓展的番号库查看站点记录'));
+    clientMock.fetchLegacyCodeEntries.mockResolvedValue([]);
+    await controller.load();
+    expect(controller.getBadgeHtml({ id: 'v1', videoCode: 'BBTU-123' })).toBe('');
+    const note = mountParent.querySelector('.site-records-note');
+    expect(note?.textContent).toContain('站点记录读取失败');
+    expect(note?.querySelector('.site-records-reload')).toBeTruthy();
+  });
+});

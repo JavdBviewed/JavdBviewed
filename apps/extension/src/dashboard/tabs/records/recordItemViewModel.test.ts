@@ -153,4 +153,15 @@ describe('records item status badge chinese label + derived chip (10-24 state-di
     expect(cardHtml).not.toContain('media-state-chip');
     expect(cardHtml).not.toContain('video-status');
   });
+
+  it('W5b-WP1: injects site badge html when provided and omits it otherwise', () => {
+    const badge = '<span class="site-source-badge">JavBus·已浏览</span>';
+    const listHtml = buildRecordsItemBaseHtml(record, { viewMode: 'list', ...baseOptions, siteBadgeHtml: badge });
+    expect(listHtml).toContain('site-source-badge');
+    expect(listHtml).toContain('JavBus·已浏览');
+    expect(buildRecordsItemBaseHtml(record, { viewMode: 'list', ...baseOptions })).not.toContain('site-source-badge');
+    const cardHtml = buildRecordsItemBaseHtml(record, { viewMode: 'card', ...baseOptions, siteBadgeHtml: badge });
+    expect(cardHtml).toContain('site-source-badge');
+    expect(buildRecordsItemBaseHtml(record, { viewMode: 'card', ...baseOptions })).not.toContain('site-source-badge');
+  });
 });

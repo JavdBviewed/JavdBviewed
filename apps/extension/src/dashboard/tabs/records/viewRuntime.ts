@@ -44,6 +44,8 @@ export interface CreateRecordsViewRuntimeOptions {
   onToggleRecordSelection: (recordId: string, selected: boolean) => void;
   /** 10-24 state-dict：per-record 媒体库状态命中（未注入=不渲染派生 chip）。 */
   getMediaStateHit?: (record: VideoRecord) => MediaStateHit | null;
+  /** W5b-WP1：per-record 站点来源徽标（未注入=旧库 DOM 逐字节不变）。 */
+  getSiteBadgeHtml?: (record: VideoRecord) => string;
   onFilterChanged: () => void;
   refreshTags: () => void;
   refreshLists: () => void;
@@ -99,6 +101,7 @@ export function createRecordsViewRuntime(options: CreateRecordsViewRuntimeOption
     escapeHtml: options.escapeHtml,
     onToggleRecordSelection: options.onToggleRecordSelection,
     getMediaStateHit: options.getMediaStateHit,
+    getSiteBadgeHtml: options.getSiteBadgeHtml,
     onFilterChanged: options.onFilterChanged,
     refreshTags: options.refreshTags,
     refreshLists: options.refreshLists,

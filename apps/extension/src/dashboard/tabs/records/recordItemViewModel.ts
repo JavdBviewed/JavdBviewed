@@ -17,6 +17,8 @@ export interface RecordsItemBaseHtmlOptions {
   escapeHtml?: (value: string) => string;
   /** 10-24 state-dict：媒体库状态命中（视图层只收参数，不读 storage）。 */
   mediaStateHit?: MediaStateHit | null;
+  /** W5b-WP1：站点记录来源徽标 HTML（未注入=空串，旧库 DOM 逐字节不变）。 */
+  siteBadgeHtml?: string;
 }
 
 export interface RecordsItemListBadgesOptions {
@@ -163,6 +165,7 @@ export function buildRecordsItemBaseHtml(record: VideoRecord, options: RecordsIt
         <div class="video-id-container">
           ${videoIdHtml}
           ${starsHtml}
+          ${options.siteBadgeHtml || ''}
         </div>
         ${tagsHtml}
         ${userTagsHtml}
@@ -189,6 +192,6 @@ export function buildRecordsItemBaseHtml(record: VideoRecord, options: RecordsIt
       ${titleHtml}
     </div>
     <span class="video-date" title="${escapeHtml(timeDisplay.titleText)}">${timeDisplay.visibleDateText}</span>
-    <span class="video-status status-${escapeHtml(String(record.status))}">${escapeHtml(labelOf(String(record.status)))}</span>${mediaStateChipHtml}
+    <span class="video-status status-${escapeHtml(String(record.status))}">${escapeHtml(labelOf(String(record.status)))}</span>${mediaStateChipHtml}${options.siteBadgeHtml || ''}
   `;
 }

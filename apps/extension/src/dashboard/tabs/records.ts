@@ -42,6 +42,7 @@ import { createRecordsItemActionsRuntime } from './records/itemActionsRuntime';
 import { createRecordsBatchOperationsRuntime, type RecordsBatchOperationsRuntime } from './records/batchOperationsRuntime';
 import { createRecordsFilterRuntime, type RecordsFilterRuntime } from './records/filterRuntime';
 import { createRecordsViewRuntime, type RecordsViewRuntime } from './records/viewRuntime';
+import { createSiteRecordsSectionController, type SiteRecordsSectionController } from './records/siteRecordsSection';
 import { createRecordsLifecycleRuntime } from './records/lifecycleRuntime';
 import { shouldRenderRecordsOnRestore } from './records/restorePolicy';
 import { type RecordsAdvancedCondition as AdvCondition } from './records/advancedConditionModel';
@@ -249,6 +250,7 @@ export function initRecordsTab(): void {
     let hasRenderedRecordsPage = false;
     let recordsRenderStale = true;
     let viewRuntime: RecordsViewRuntime;
+    let siteRecordsController: SiteRecordsSectionController | null = null;
     let queryRuntime: RecordsQueryRuntime;
     let stateRefreshController: RecordsStateRefreshController;
     let filterRuntime: RecordsFilterRuntime;
@@ -545,6 +547,8 @@ export function initRecordsTab(): void {
             recordsRenderStale = true;
             return;
         }
+        // W5b-WP1：站点记录段落跟随当前筛选一起刷新
+        siteRecordsController?.refreshFilterState();
         recordsRenderStale = true;
         renderCoordinator.render();
     }
@@ -881,6 +885,8 @@ export function initRecordsTab(): void {
             const key = getMediaStateRecordKey(record);
             return key ? (hits.get(key) ?? null) : null;
         },
+        // W5b-WP1：站点记录来源徽标注入旧库行（数据未就绪/无关联时为空串，旧库 DOM 不变）。
+        getSiteBadgeHtml: (record) => siteRecordsController ? siteRecordsController.getBadgeHtml(record) : '',
         onFilterChanged: handleFilterSelectionChanged,
         refreshTags: () => tagsFilterController.refresh(),
         refreshLists: () => listsFilterController.refresh(),
@@ -913,6 +919,34 @@ export function initRecordsTab(): void {
             render();
         },
     });
+
+    // W5b-WP1 番号库多站点合并展示（审计推荐路线乙最小版）：
+    // 读侧合并旧库(viewedRecords)与站点新域(movieStates via SITE_MOVIE:SCAN + DB:VIEWED_CODE_INDEX)，
+    // 写路径维持现状——旧库行仍走 DB:VIEWED_*，站点行仅走 SITE_MOVIE:SET_STATUS/SET_FAVORITE，不跨域伪造。
+    // 注意：「历史」tab 仍只读旧库 logs（DB:LOGS_QUERY），站点记录不在本包范围。
+    siteRecordsController = createSiteRecordsSectionController({
+        mountParent: (videoList.closest('.records-page') as HTMLElement | null) || paginationContainer,
+        mountAfter: paginationContainer.parentElement,
+        showMessage,
+        getRecordsPerPage: () => recordsPerPage,
+        refreshLegacy: () => { render(); },
+        getMergeFilterState: () => {
+            const parsed = parseMediaStateSelectValue(filterSelect?.value);
+            let reason = '';
+            if (parsed.inLibraryFilterActive || parsed.realWatchedFilterActive) reason = '已启用媒体库状态筛选，站点记录暂不合并显示。';
+            else if (advConditions.length > 0) reason = '已启用高级筛选条件，站点记录暂不合并显示。';
+            else if (selectedTags.size > 0 || selectedListIds.size > 0) reason = '已启用标签/清单筛选，站点记录暂不合并显示。';
+            else if (selectedSeriesIds.size > 0 || selectedLabelIds.size > 0 || selectedMakerIds.size > 0 || selectedDirectorIds.size > 0) reason = '已启用剧集/标签/制作商/导演筛选，站点记录暂不合并显示。';
+            return {
+                supported: !reason,
+                reason,
+                searchText: (searchInput?.value || '').trim(),
+                status: parsed.status,
+                favoritesActive: favoritesFilterActive,
+            };
+        },
+    });
+    void siteRecordsController.load();
     // 已移除：精确查询事件监听器
 
     // Advanced search 切换使用文档级事件委托（见前文注入），此处不再重复绑定
@@ -1024,6 +1058,8 @@ export function initRecordsTab(): void {
             queryRuntime.invalidate();
             mediaStateFilterRuntime?.dispose();
             coverRuntimeController.teardownObserver();
+            siteRecordsController?.dispose();
+            siteRecordsController = null;
             recordsLifecycleUnregister?.();
             recordsLifecycleUnregister = null;
         },
