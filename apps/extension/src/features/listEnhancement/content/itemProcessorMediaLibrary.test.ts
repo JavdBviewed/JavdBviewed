@@ -100,6 +100,9 @@ describe('processListItems 媒体库隐藏来源（09-30-media-library-hide-filt
     return Array.from(document.querySelectorAll<HTMLElement>('.movie-list .item'));
   };
 
+  // 本文件首个用例承担 loadFreshModules 冷编译（vi.resetModules 后动态 import 完整
+  // itemProcessor 模块图，实测 ~6s），默认 5000ms testTimeout 会误报超时；
+  // 且首个用例在冷 import 途中被 kill 会连带污染下一个用例的同步标记断言（11-15 排障记录）。
   it('双开关开：A 真实已看 / B 仅入库 / C 在看 均被 mediaLibrary 命中隐藏（C 不在 realWatched 源）', async () => {
     const { processListItems, STATE } = await loadFreshModules();
     STATE.settings = {
@@ -126,7 +129,7 @@ describe('processListItems 媒体库隐藏来源（09-30-media-library-hide-filt
       if (index === 0) expect(reason).toContain('REAL_WATCHED');
       else expect(reason).not.toContain('REAL_WATCHED');
     });
-  });
+  }, 20000);
 
   it('仅 hideRealWatched 开：A 隐、B/C 显（真实已看是独立来源）', async () => {
     const { processListItems, STATE } = await loadFreshModules();
