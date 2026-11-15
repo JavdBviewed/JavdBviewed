@@ -11,6 +11,8 @@ export type EnhancementFeatureMeta = {
   status: string;
   tone: 'available' | 'beta' | 'neutral';
   effect?: string;
+  /** 适用站点：由内容接线证据得出，不填则不渲染该行。 */
+  sites?: string;
   usage?: string;
   usageHelp?: string[];
   riskNotice?: string;
@@ -142,6 +144,11 @@ export function EnhancementFeatureCard({
         <p className="input-description enhancement-feature-card__description">
           <strong>效果：</strong>{meta.effect ?? description}
           {meta.usage ? <><br /><strong>使用：</strong>{meta.usage}</> : null}
+        </p>
+      ) : null}
+      {meta.sites ? (
+        <p className="input-description enhancement-feature-card__sites">
+          <strong>适用站点：</strong>{meta.sites}
         </p>
       ) : null}
       {meta.riskNotice ? (

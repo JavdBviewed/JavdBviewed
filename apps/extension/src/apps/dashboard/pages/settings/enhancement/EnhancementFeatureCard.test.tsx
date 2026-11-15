@@ -159,3 +159,53 @@ describe('EnhancementFeatureCard 调度优先级徽章（10-25-enhancement-prior
     expect(html).not.toContain('enhancement-feature-priority');
   });
 });
+
+describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注）', () => {
+  it('meta.sites 存在：渲染「适用站点：」行，且位于效果行之后', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '快捷操作',
+          meta: { icon: '⚡', status: '可用', tone: 'available', effect: '测试效果', sites: 'JavDB + JavBus + MissAV' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect(html).toContain('enhancement-feature-card__sites');
+    expect(html).toContain('适用站点：');
+    expect(html).toContain('JavDB + JavBus + MissAV');
+    const effectIdx = html.indexOf('enhancement-feature-card__description');
+    const sitesIdx = html.indexOf('enhancement-feature-card__sites');
+    expect(effectIdx).toBeGreaterThanOrEqual(0);
+    expect(sitesIdx).toBeGreaterThan(effectIdx);
+  });
+
+  it('无 effect 仅有 sites 也渲染（去除原站广告卡口径）；缺省不渲染该行', () => {
+    const withSites = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '去除原站广告',
+          meta: { icon: '🚫', status: '可用', tone: 'available', sites: 'JavDB + JavBus' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect(withSites).toContain('enhancement-feature-card__sites');
+    expect(withSites).toContain('JavDB + JavBus');
+
+    const withoutSites = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '测试卡片',
+          meta: { icon: '✨', status: '可用', tone: 'available', effect: '测试效果' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect(withoutSites).not.toContain('enhancement-feature-card__sites');
+    expect(withoutSites).not.toContain('适用站点');
+  });
+});

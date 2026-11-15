@@ -510,3 +510,34 @@ describe('list 子页卡片调度优先级徽章（10-25-enhancement-priority-ba
     expect(pageStyleSource).toContain('var(--priority-idle-bg)');
   });
 });
+
+describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
+  const sharedSource = readFileSync(join(here, '_shared.tsx'), 'utf8');
+
+  it('卡壳在效果行之后条件渲染 sites 行', () => {
+    expect(cardSource).toContain('sites?: string');
+    expect(cardSource).toContain('enhancement-feature-card__sites');
+    expect(cardSource).toContain('适用站点：');
+    const effectIdx = cardSource.indexOf('enhancement-feature-card__description');
+    const sitesIdx = cardSource.indexOf('enhancement-feature-card__sites');
+    expect(effectIdx).toBeGreaterThanOrEqual(0);
+    expect(sitesIdx).toBeGreaterThan(effectIdx);
+  });
+
+  it('ENHANCEMENT_FEATURE_META 每个条目都带 sites（与条目数一致）', () => {
+    // 条目键行（两空格缩进 `'xxx': {`）计数，避开 fallback 对象与多行条目形态
+    const entryCount = (sharedSource.match(/^  '[^']+': \{/gm) || []).length;
+    const sitesCount = (sharedSource.match(/sites: '/g) || []).length;
+    expect(entryCount).toBe(38);
+    expect(sitesCount).toBe(entryCount);
+  });
+
+  it('多站点与特殊口径逐字锁定（依据接线核实表）', () => {
+    expect(sharedSource).toContain("'去除原站广告': {");
+    expect(sharedSource).toContain("sites: 'JavDB + JavBus'");
+    expect(sharedSource).toContain("sites: 'JavDB + JavBus + MissAV'");
+    expect(sharedSource).toContain("sites: 'JavDB + JavBus（详情页原生磁链工具）'");
+    expect(sharedSource).toContain("sites: '不适用（已弃用）'");
+    expect(sharedSource).toContain("sites: 'JavDB（各镜像线路）'");
+  });
+});
