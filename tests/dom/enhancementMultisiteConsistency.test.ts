@@ -119,7 +119,7 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
         expect(ENHANCEMENT_FEATURE_META['快捷操作'].sites).toBe('JavDB + JavBus + MissAV');
         expect(ENHANCEMENT_FEATURE_META['外部入口面板'].sites).toBe('JavDB + JavBus + MissAV');
         expect(ENHANCEMENT_FEATURE_META['磁力资源搜索'].sites).toBe('JavDB + JavBus（详情页原生磁链工具）');
-        expect(ENHANCEMENT_FEATURE_META['去除原站广告'].sites).toBe('JavDB + JavBus');
+        expect(ENHANCEMENT_FEATURE_META['去除原站广告'].sites).toBe('JavDB + JavBus + MissAV');
         const movieCards = ENHANCEMENT_INSTALLERS.find(i => i.id === 'movieCards')!;
         expect(movieCards.features.map(f => f.feature)).toEqual(['快捷操作', '内容过滤']);
         for (const f of movieCards.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);

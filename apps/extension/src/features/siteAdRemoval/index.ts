@@ -229,6 +229,164 @@ export function applyJavbusSiteAdRemoval(settings?: Partial<SiteAdRemovalSetting
   }
 }
 
+// ============================================================================
+// MissAV：SSR widget iframe + 广告网络 SDK 脚本清理（域名清单可配置）。
+// 域级网络拦截在后台侧 apps/background/adDomainDnr.ts，与本清单共用
+// resolveMissavAdDomains 口径；此处 DOM 清理为底，DNR 阻断为上游闸门。
+// ============================================================================
+
+const MISSAV_STYLE_ID = 'x-missav-site-ad-removal';
+
+/**
+ * MissAV 内置默认拦截域名清单（唯一依据：2026-11-16 增强考证 §5，10-30 快照真实 DOM 证据）。
+ * mavrtracktor/snaptrckr/myavlive/mayzaent/fozekikikiminu 属换皮域名生态，轮换频繁——
+ * 清单必须可通过 siteAdRemoval.missavAdDomains 覆盖，勿在覆盖口径上追加默认域。
+ */
+export const MISSAV_AD_DOMAIN_DEFAULTS: readonly string[] = [
+  'mavrtracktor.com',
+  'snaptrckr.fun',
+  'myavlive.com',
+  'mayzaent.com',
+  'fozekikikiminu.com',
+  'tsyndicate.com',
+];
+
+/** 合法拦截域名形态：两段以上点分标签，仅字母数字与连字符，标签不得以连字符开头/结尾。 */
+const MISSAV_DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+/**
+ * 消毒用户提交的域名清单：容忍 URL 形态（scheme/前导 //、路径、端口）、大小写与空白；
+ * 非法项静默丢弃、按序去重。非数组输入返回 undefined（与显式空数组区分：后者=关闭域拦截）。
+ */
+export function sanitizeMissavAdDomains(input: unknown): string[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  const out: string[] = [];
+  for (const item of input) {
+    if (typeof item !== 'string') continue;
+    const host = String(item)
+      .trim()
+      .toLowerCase()
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+      .replace(/^\/\//, '')
+      .replace(/[:/].*$/, '');
+    if (!MISSAV_DOMAIN_PATTERN.test(host)) continue;
+    if (!out.includes(host)) out.push(host);
+  }
+  return out;
+}
+
+/**
+ * 解析生效域名清单：配置优先，缺省回落内置默认。
+ * missavAdDomains 显式提供（哪怕消毒后为空）→ 以配置为准，绝不回落默认；
+ * 未提供 → 默认清单的可变态副本（防止外部篡改污染常量）。
+ */
+export function resolveMissavAdDomains(settings?: Partial<SiteAdRemovalSettings> | null): string[] {
+  const custom = sanitizeMissavAdDomains(settings?.missavAdDomains);
+  return custom ?? [...MISSAV_AD_DOMAIN_DEFAULTS];
+}
+
+/**
+ * 生成 MissAV 去广告 CSS。主开关关返回空串；子开关保持 JavDB 专属不掺入。
+ * - 结构性底线 iframe[src*="/widgets/"]：快照中 SSR 的 new_side_player 与 Vue 运行期注入的
+ *   under_player 均走广告网络 /widgets/ 路径，换皮新域只要沿用 widget 形态即仍被压制；
+ * - 逐域 iframe[src*="{domain}"]：覆盖非 widget 形态（snaptrckr /s1/、mayzaent banner 等）。
+ */
+export function buildMissavSiteAdRemovalCss(s: Partial<SiteAdRemovalSettings>): string {
+  if (s.enabled === false) return '';
+  const domains = resolveMissavAdDomains(s);
+  const selectors: string[] = ['iframe[src*="/widgets/"]'];
+  for (const domain of domains) {
+    selectors.push(`iframe[src*="${domain}"]`);
+  }
+  return `${selectors.join(',\n')} {
+      display: none !important;
+    }`;
+}
+
+/**
+ * 结构性 widget 底线 + 域名清单派生的 JS 移除选择器：iframe 删壳，
+ * SDK script（tsyndicate ms.js / smartpop / fozekikikiminu 散列包）一并移除，
+ * 与 DNR 域阻断形成双保险（DNR 生效前已入页的脚本节点在此清掉）。
+ */
+function buildMissavAdSelectors(domains: readonly string[]): string[] {
+  const selectors: string[] = ['iframe[src*="/widgets/"]'];
+  for (const domain of domains) {
+    selectors.push(`iframe[src*="${domain}"]`, `script[src*="${domain}"]`);
+  }
+  return selectors;
+}
+
+/** 移除 scope 内（含 scope 自身）的 MissAV 广告节点：widget/清单域 iframe 与域 SDK 脚本。 */
+export function removeMissavAdNodes(scope: Document | Element = document, domains?: readonly string[]): void {
+  try {
+    const list = domains ?? resolveMissavAdDomains();
+    for (const selector of buildMissavAdSelectors(list)) {
+      if (scope instanceof Element && scope.matches(selector)) {
+        scope.remove();
+        continue;
+      }
+      scope.querySelectorAll(selector).forEach(node => node.remove());
+    }
+  } catch (error) {
+    log('Error removing MissAV ad nodes:', error);
+  }
+}
+
+/**
+ * 应用 MissAV 去广告：幂等注入命名空间样式 + 初始 JS 移除 + MutationObserver 兜底
+ * （快照实锤 Vue 运行期还会注入 under_player widget iframe，静态清一次不够）。
+ * 返回 dispose（撤样式、断观察）。仅挂 siteAdRemoval.enabled 总开关，站点闸由 installer
+ * assembleOn 决定；域名清单按 resolveMissavAdDomains 现读现用（设置变更热更新走 reconfigure）。
+ */
+export function applyMissavSiteAdRemoval(settings?: Partial<SiteAdRemovalSettings> | null): () => void {
+  try {
+    const s = normalizeSiteAdRemovalSettings(settings);
+    if (!s.enabled) {
+      return () => {};
+    }
+    const domains = resolveMissavAdDomains(settings);
+    const css = buildMissavSiteAdRemovalCss({ ...s, missavAdDomains: domains });
+    const existing = document.getElementById(MISSAV_STYLE_ID);
+    if (existing) {
+      existing.remove();
+    }
+    if (css) {
+      const style = document.createElement('style');
+      style.id = MISSAV_STYLE_ID;
+      style.textContent = css;
+      document.head.appendChild(style);
+    }
+    removeMissavAdNodes(document, domains);
+    let observer: MutationObserver | undefined;
+    try {
+      observer = new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+              removeMissavAdNodes(node as Element, domains);
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (error) {
+      log('Error observing MissAV ad insertions:', error);
+    }
+    log('MissAV site ad removal applied', { domains });
+    return () => {
+      try {
+        observer?.disconnect();
+        document.getElementById(MISSAV_STYLE_ID)?.remove();
+      } catch (error) {
+        log('Error disposing MissAV site ad removal:', error);
+      }
+    };
+  } catch (error) {
+    log('Error applying MissAV site ad removal:', error);
+    return () => {};
+  }
+}
+
 /**
  * 应用去除原站广告：幂等注入单条命名空间样式 + 按子开关移除推广按钮。
  * 主开关关闭时不做任何 DOM 变更。页面加载期调用一次，设置变更下次加载生效（与历史行为一致）。

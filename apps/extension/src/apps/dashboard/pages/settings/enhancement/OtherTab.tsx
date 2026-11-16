@@ -243,11 +243,11 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
 
       </SettingSection>
 
-      <SettingSection title="去除原站广告" description="隐藏 JavDB 与 JavBus 原站推广位与推广按钮，与磁力功能互不影响">
+      <SettingSection title="去除原站广告" description="隐藏 JavDB、JavBus 与 MissAV 原站推广位与推广按钮，与磁力功能互不影响">
         <SettingToggleRow
           id="siteAdRemovalEnabled"
           label="去除原站广告"
-          description="JavDB：隐藏 .moj-content 推广位与官方App、Telegram 推广按钮；JavBus：隐藏论坛广告框（.ad-box）、jads.co 横幅与轮播广告"
+          description="JavDB：隐藏 .moj-content 推广位与官方App、Telegram 推广按钮；JavBus：隐藏论坛广告框（.ad-box）、jads.co 横幅与轮播广告；MissAV：隐藏广告网络 widget iframe 与 SDK 脚本（并联动后台域名拦截清单）"
           checked={form.siteAdRemovalEnabled}
           onChange={(v) => setToggle('siteAdRemovalEnabled', v)}
         />
@@ -267,6 +267,20 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
               checked={form.siteAdRemovalRemoveExtraAds}
               onChange={(v) => setToggle('siteAdRemovalRemoveExtraAds', v)}
             />
+            <SettingField
+              id="siteAdRemovalMissavAdDomains"
+              label="MissAV 广告域名清单"
+              description="每行一个域名（逗号分隔亦可），同时用于页面清理与后台网络拦截；换皮域名轮换时在此增删即可。留空使用内置默认清单，删除全部输入=恢复默认（显式配置为空数组可关闭域拦截）"
+            >
+              <textarea
+                id="siteAdRemovalMissavAdDomains"
+                rows={4}
+                spellCheck={false}
+                value={form.siteAdRemovalMissavAdDomains}
+                onChange={(event) => patchForm({ siteAdRemovalMissavAdDomains: event.target.value })}
+                placeholder="mavrtracktor.com&#10;snaptrckr.fun"
+              />
+            </SettingField>
           </div>
         ) : null}
       </SettingSection>

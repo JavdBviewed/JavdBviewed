@@ -534,8 +534,7 @@ describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
   });
 
   it('多站点与特殊口径逐字锁定（依据接线核实表）', () => {
-    expect(sharedSource).toContain("'去除原站广告': {");
-    expect(sharedSource).toContain("sites: 'JavDB + JavBus'");
+    expect(sharedSource).toContain("'去除原站广告': { icon: '🚫', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV' },");
     expect(sharedSource).toContain("sites: 'JavDB + JavBus + MissAV'");
     expect(sharedSource).toContain("sites: 'JavDB + JavBus（详情页原生磁链工具）'");
     expect(sharedSource).toContain("sites: '不适用（已弃用）'");

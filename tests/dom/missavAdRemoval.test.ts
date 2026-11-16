@@ -81,8 +81,12 @@ describe('siteAdRemoval MissAV DOM 行为', () => {
     style.textContent = buildMissavSiteAdRemovalCss({ enabled: true, removePromoButtons: true, removeExtraAds: false });
     document.head.appendChild(style);
 
+    // mavrtracktor 夹具带快照原样的行内 display:block：jsdom 计算样式不支持作者侧
+    // !important 压过行内样式（真实浏览器支持），此例改验选择器命中覆盖。
+    const inlineAd = document.querySelector<HTMLElement>('iframe[src*="mavrtracktor.com"]')!;
+    expect(style.textContent).toContain('iframe[src*="mavrtracktor.com"]');
+    expect(inlineAd.matches('iframe[src*="mavrtracktor.com"], iframe[src*="/widgets/"]')).toBe(true);
     for (const sel of [
-      'iframe[src*="mavrtracktor.com"]',
       'iframe[src*="snaptrckr.fun"]',
       'iframe[src*="myavlive.com"]',
       'iframe[src*="mayzaent.com"]',

@@ -265,6 +265,11 @@ export interface SiteAdRemovalSettings {
   removePromoButtons: boolean;
   /** 额外广告位：.sub-header 顶部广告栏 / .app-desktop-banner 桌面App推广位。默认关。 */
   removeExtraAds: boolean;
+  /**
+   * MissAV 广告网络域名拦截清单（仅 MissAV 站生效，换皮域名轮换时由用户更新）。
+   * 未设置 = 内置默认清单；显式空数组 = 关闭域级拦截（保留结构性 widget 底线选择器）。
+   */
+  missavAdDomains?: string[];
 }
 
 /** 扩展设置（占位类型，实际定义在各个模块中） */

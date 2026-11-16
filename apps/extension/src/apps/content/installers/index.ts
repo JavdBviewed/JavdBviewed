@@ -11,7 +11,7 @@ import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
-import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
+import { applyJavbusSiteAdRemoval, applyMissavSiteAdRemoval } from '../../../features/siteAdRemoval';
 import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
 import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
@@ -260,6 +260,27 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                     }
                 },
                 dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'missavAdRemoval',
+        features: [
+            { feature: '去除原站广告', sites: ['missav'], note: 'MissAV widget iframe 清理 + 可配置域名清单（域级 DNR 拦截在后台侧）；JavDB 遗留/JavBus 清单各自独立' },
+        ],
+        gatedByStateControls: false,
+        assembleOn: ['missav'],
+        create(ctx, settings) {
+            void ctx;
+            let disposeRemoval = applyMissavSiteAdRemoval(settings.siteAdRemoval);
+            return {
+                update: (_page: SitePage) => {},
+                reconfigure: (next: ExtensionSettings) => {
+                    // 设置（含域名清单）变更后重建；总开关关闭时 dispose 撤样式并断观察。
+                    disposeRemoval();
+                    disposeRemoval = applyMissavSiteAdRemoval(next.siteAdRemoval);
+                },
+                dispose: () => { disposeRemoval(); },
             };
         },
     },

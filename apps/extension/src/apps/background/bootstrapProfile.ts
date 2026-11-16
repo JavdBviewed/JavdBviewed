@@ -14,6 +14,7 @@ export const BACKGROUND_BOOTSTRAP_STEPS = [
   'misc-router',
   'net-proxy-router',
   'covers-referer-dnr',
+  'ad-domain-dnr',
   'drive115-alarm',
   'alarm-wiring',
   'error-handlers',

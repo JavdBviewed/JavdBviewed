@@ -40,6 +40,7 @@ import {
 } from './dynamicContentScripts';
 import { syncDrive115DailyAlarmFromSettings } from './drive115UserRefresh';
 import { installCoversRefererDNR } from './dnrRules';
+import { installAdBlockDnr } from './adDomainDnr';
 import { registerBackgroundErrorHandlers } from './errorHandlers';
 import { registerReleaseAnnouncementEvents } from './releaseAnnouncementEvents';
 import { initializeRouteAutoUpdate } from './routeAutoUpdate';
@@ -129,6 +130,7 @@ if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 
 if (shouldRunBootstrapStep('covers-referer-dnr')) installCoversRefererDNR();
+if (shouldRunBootstrapStep('ad-domain-dnr')) installAdBlockDnr();
 if (shouldRunBootstrapStep('drive115-alarm')) syncDrive115DailyAlarmFromSettings().catch(() => {});
 if (shouldRunBootstrapStep('alarm-wiring')) initializeBackgroundAlarmWiring();
 if (shouldRunBootstrapStep('error-handlers')) registerBackgroundErrorHandlers();

@@ -10,6 +10,16 @@ import {
   normalizeActorDefaultTags,
 } from '../../../../../features/actorEnhancement/defaultTagsSelection';
 import { normalizeMagnetSortMode } from '../../../../../features/magnets/application/resultSort';
+import { sanitizeMissavAdDomains } from '../../../../../features/siteAdRemoval';
+
+/**
+ * MissAV 域名清单表单文本 → settings 补丁：换行/逗号分隔消毒；
+ * 留空（或全非法）时省略键位=回落内置默认清单，避免把「未配置」写成「空拦截」。
+ */
+function buildMissavAdDomainsPatch(raw: string): { missavAdDomains?: string[] } {
+  const list = sanitizeMissavAdDomains(String(raw ?? '').split(/[\n,]+/));
+  return list && list.length > 0 ? { missavAdDomains: list } : {};
+}
 import type { MagnetSortMode } from '../../../../../features/magnets/domain/types';
 import { DEFAULT_ONLINE_AVAILABILITY_SITES } from '../../../../../features/onlineAvailability';
 import {
@@ -145,6 +155,8 @@ export type EnhancementSettingsFormState = {
   siteAdRemovalEnabled: boolean;
   siteAdRemovalRemovePromoButtons: boolean;
   siteAdRemovalRemoveExtraAds: boolean;
+  /** MissAV 广告域名清单（换行/逗号分隔文本；留空=内置默认清单）。 */
+  siteAdRemovalMissavAdDomains: string;
   magnetAutoSearch: boolean;
   magnetSortMode: MagnetSortMode;
   magnetPageMaxConcurrentRequests: number;
@@ -384,6 +396,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   siteAdRemovalEnabled: true,
   siteAdRemovalRemovePromoButtons: true,
   siteAdRemovalRemoveExtraAds: false,
+  siteAdRemovalMissavAdDomains: '',
   magnetAutoSearch: false,
   magnetSortMode: 'default',
   magnetPageMaxConcurrentRequests: 2,
@@ -695,6 +708,7 @@ export function mapSettingsToEnhancementForm(
     siteAdRemovalEnabled: sa.enabled !== false,
     siteAdRemovalRemovePromoButtons: sa.removePromoButtons !== false,
     siteAdRemovalRemoveExtraAds: sa.removeExtraAds === true,
+    siteAdRemovalMissavAdDomains: Array.isArray(sa.missavAdDomains) ? sa.missavAdDomains.join('\n') : '',
     magnetAutoSearch: ms.autoSearch === true,
     magnetSortMode: normalizeMagnetSortMode(ms.sortMode),
     magnetPageMaxConcurrentRequests: parseIntSafe(
@@ -821,6 +835,7 @@ export function applyEnhancementFormToSettings(
       enabled: form.siteAdRemovalEnabled,
       removePromoButtons: form.siteAdRemovalRemovePromoButtons,
       removeExtraAds: form.siteAdRemovalRemoveExtraAds,
+      ...buildMissavAdDomainsPatch(form.siteAdRemovalMissavAdDomains),
     },
     dataEnhancement: {
       ...((current as any).dataEnhancement || {}),
