@@ -41,7 +41,7 @@ export const ACTOR_CATEGORY_DIMENSIONS: ActorCategoryDimension[] = (() => {
 export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = {
   '内容过滤': { icon: '🎯', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在列表页按关键词、状态与演员过滤/隐藏影片卡片：关键词规则可隐藏、高亮或标记匹配内容（隐藏可整体或按规则单独关闭）；状态行可隐藏已看过、已浏览、VR 或想看的影片；演员行可隐藏黑名单、未收藏或无法识别演员的作品；影片类别过滤可勾选要隐藏的影片类别（命中=隐藏，依赖演员穿透）。JavBus 列表页支持关键词规则（标题/番号字段），类别、演员、发行日期在 JavBus 列表卡无数据源、相应规则不生效。', usage: '各开关相互独立，互不影响。' },
   '点击增强': { icon: '🖱️', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '统一卡片和标题的点击行为，减少不必要的页面跳转。', usage: '适用于列表页和影片页相关作品区域。' },
-  '视频预览': { icon: '🎬', status: '可用', tone: 'available', sites: 'JavDB', effect: '悬停列表封面时播放预览片段。', usage: '需要所选预览源支持。' },
+  '视频预览': { icon: '🎬', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '悬停列表封面时播放预览片段。', usage: '需要所选预览源支持。' },
   '高清封面': { icon: '🖼️', status: '已弃用', tone: 'neutral', sites: '不适用（已弃用）', effect: 'JavDB 已默认使用高质量封面，保留该项仅为兼容旧设置。' },
   '演员水印': { icon: '🖍️', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片封面角落显示演员订阅或黑名单状态。' },
   '演员穿透': { icon: '🎭', status: '可用', tone: 'available', sites: 'JavDB', effect: '在列表卡片标题下方常显前 3 位女性演员，更多可点击展开。', usage: '为可见卡片发起详情页请求并缓存 7 天，会增加网络与 CPU 开销。' },

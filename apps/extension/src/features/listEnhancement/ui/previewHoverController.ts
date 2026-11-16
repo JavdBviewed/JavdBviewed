@@ -46,7 +46,8 @@ export function createPreviewHoverController(options: PreviewHoverControllerOpti
       return null;
     }
 
-    const cover = target.closest<HTMLElement>('.cover.x-preview');
+    // x-preview 由 attach() 独占打标，不依赖 JavDB 的 .cover 结构类（WP-A：新站宿主复用本控制器）。
+    const cover = target.closest<HTMLElement>('.x-preview');
     if (!cover || !coverVideoInfo.has(cover)) {
       return null;
     }

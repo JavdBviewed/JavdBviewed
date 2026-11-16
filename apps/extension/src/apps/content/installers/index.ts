@@ -13,6 +13,7 @@ import { normalizeMagnetSortMode } from '../../../features/magnets/application/r
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
+import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
 import { showToast } from '../../../platform/browser/toast';
 import {
     createCollectionFavoriteController,
@@ -193,6 +194,27 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                 sendRuntimeMessage: message => chrome.runtime.sendMessage(message),
                 openWindow: url => { window.open(url, '_blank'); },
                 showToast,
+            });
+            controller.reconfigure(settings.listEnhancement);
+            return {
+                update: page => controller.update(page),
+                reconfigure: (next: ExtensionSettings) => controller.reconfigure(next.listEnhancement),
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'listPreview',
+        features: [
+            { feature: '视频预览', sites: ['javbus'], note: '悬停站点封面宿主按番号解析第三方可见源；播放中音量联动仍 JavDB 独有，MissAV 用原生预览不做' },
+        ],
+        assembleOn: ['javbus'],
+        create(ctx, settings) {
+            void ctx;
+            const controller = createListPreviewBehaviorController({
+                document: window.document,
+                window,
+                runtimeSendMessage: message => chrome.runtime.sendMessage(message) as Promise<any>,
             });
             controller.reconfigure(settings.listEnhancement);
             return {
