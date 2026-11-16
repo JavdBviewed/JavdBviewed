@@ -28,6 +28,7 @@ import {
   type CloudSyncNowResult,
 } from './runCloudSyncNow';
 import { pushJavdbSessionVaultIfEnabled } from './javdbSessionVault';
+import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 
 export type CloudFacadeState = {
   settings: CloudConnectionSettings;
@@ -352,6 +353,9 @@ export function createExtensionCloudFacade(
       return run.then((result) => {
         // 手动同步成功 → 随推一次 javdb 会话 vault（10-19 线 2：未开启零动作，失败仅 warn）
         void pushJavdbSessionVaultIfEnabled('manual-sync');
+        // site-cookie-sync：javbus/missav 会话 vault 随推 + 三站下行恢复（同一开关门控，失败仅 warn）
+        void pushSiteSessionsIfEnabled('manual-sync');
+        void restoreSiteSessionsIfEnabled('manual-sync');
         return result;
       });
     },
