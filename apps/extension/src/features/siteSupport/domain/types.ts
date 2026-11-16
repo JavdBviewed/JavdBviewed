@@ -25,6 +25,8 @@ export interface SiteContext {
   locale: string;
   pageInstanceId: string;
   route: SiteRoute;
+  /** 由注册表按适配器能力位注入：详情页进入即自动录入已浏览。 */
+  autoRecordViewedOnDetail?: boolean;
 }
 export interface PageField<T> {
   value: T;
@@ -84,6 +86,8 @@ export interface SitePage {
 }
 export interface SiteAdapter {
   readonly siteId: SiteId;
+  /** 声明式能力位：进入作品详情页即自动录入「已浏览」；缺省关闭，仅显式声明的站点生效。 */
+  readonly autoRecordViewedOnDetail?: boolean;
   /** Only registered, independently validated facts may produce an edition class. */
   identityClass?(identity: SourceIdentityEvidence, subject: SiteEntityRef): string | undefined;
   /** 经后台验证后可序列化执行的原生布局入口；必须自包含且复核URL。 */

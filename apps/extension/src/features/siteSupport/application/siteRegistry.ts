@@ -57,6 +57,7 @@ export function createSiteRegistry(registrations: readonly SiteRegistration[]) {
         locale: pageLocale(input.document),
         pageInstanceId: input.pageInstanceId,
         route,
+        autoRecordViewedOnDetail: adapter.autoRecordViewedOnDetail === true,
       };
       return adapter.parse(context, input.document);
     },

@@ -134,6 +134,8 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
+  // JavBus 作品页与 JavDB 老链路同语义：进入详情即视为已浏览，由详情页状态控件自动录入。
+  autoRecordViewedOnDetail: true,
   identityClass: javbusIdentityClass,
   collectionIdentity: javbusCollectionIdentity,
   refreshListLayout: refreshJavbusListLayout,
