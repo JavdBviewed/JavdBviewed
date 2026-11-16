@@ -42,7 +42,9 @@ import {
   setupCloudAutoSyncAlarm,
 } from '../../features/cloudSync/backgroundCloudSync';
 import { initJavdbSessionCookieWatcher } from '../../features/cloudSync/javdbSessionVault';
+import { initSiteSessionCookieWatcher } from '../../features/cloudSync/siteSessionVault';
 import { initJavdbCrosslineCookieBridge } from '../../features/routeManagement/crosslineCookieBridge';
+import { initSiteCookieReuseBridge } from '../../features/routeManagement/siteCookieReuse';
 
 // re-export for message handlers / tests
 export { ALARM_DIAGNOSTICS_STORAGE_KEY, readAlarmDiagnostics, recordAlarmFire };
@@ -68,6 +70,8 @@ export function initializeBackgroundAlarmWiring(): void {
     setupCloudAutoSyncAlarm().catch(() => {});
     initJavdbSessionCookieWatcher(); // javdb 会话 cookie 变更 watcher（幂等；10-19 线 2）
     initJavdbCrosslineCookieBridge();
+    initSiteSessionCookieWatcher(); // site-cookie-sync：javbus/missav 会话 vault watcher（幂等）
+    initSiteCookieReuseBridge(); // site-cookie-sync：javbus/missav 镜像站会话复用桥（幂等）
   } catch {}
   // 冷启动也 ensure 新作品 alarm（onStartup 之外）
   newWorksScheduler.initialize().catch((e: any) => {

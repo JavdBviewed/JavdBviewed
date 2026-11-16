@@ -12,6 +12,7 @@ import {
 } from './enqueueLocalChange';
 import { shouldSuppressCloudStorageChange } from './storageChangeGate';
 import { runCloudSyncNow } from './runCloudSyncNow';
+import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 import { shouldSyncStorageItemKey } from './storageItemPolicy';
 
 export const CLOUD_AUTO_SYNC_ALARM = 'cloud-auto-sync';
@@ -81,6 +82,9 @@ export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
     const auto = await loadCloudAutoSyncSettings();
     if (!auto.enabled) return true;
     await runCloudSyncExclusive();
+    // site-cookie-sync：定时链路随既有自动同步做会话 vault 的随推与下行恢复（门控内零动作，失败仅 warn）
+    void pushSiteSessionsIfEnabled('auto-sync');
+    void restoreSiteSessionsIfEnabled('auto-sync');
   } catch (e) {
     console.warn('[CloudSync] auto sync failed', e);
   }
