@@ -12,6 +12,8 @@ import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
+import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
+import { showToast } from '../../../platform/browser/toast';
 import {
     createCollectionFavoriteController,
     createMovieCardStatusController,
@@ -177,6 +179,30 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         },
     },
     detailEntryPanelInstaller,
+    {
+        id: 'listClickBehavior',
+        features: [
+            { feature: '点击增强', sites: ['javbus', 'missav'], note: '列表卡链接左键统一跳转+右键后台打开（受右键开关约束）；FC2 弹窗语义保留 JavDB 遗留链路' },
+        ],
+        assembleOn: ['javbus', 'missav'],
+        create(ctx, settings) {
+            void ctx;
+            const controller = createListClickBehaviorController({
+                document: window.document,
+                navigateTo: url => { window.location.href = url; },
+                sendRuntimeMessage: message => chrome.runtime.sendMessage(message),
+                openWindow: url => { window.open(url, '_blank'); },
+                showToast,
+            });
+            controller.reconfigure(settings.listEnhancement);
+            return {
+                update: page => controller.update(page),
+                reconfigure: (next: ExtensionSettings) => controller.reconfigure(next.listEnhancement),
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */
