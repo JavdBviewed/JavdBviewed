@@ -12,9 +12,12 @@ import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
+import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
 import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
+import { log } from '../../../features/contentState';
 import { showToast } from '../../../platform/browser/toast';
+import { createContentSiteRegistry } from '../../shared/siteRegistry';
 import {
     createCollectionFavoriteController,
     createMovieCardStatusController,
@@ -224,7 +227,42 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             };
         },
     },
-
+    {
+        id: 'listScrollPaging',
+        features: [
+            { feature: '启用滚动翻页', sites: ['javbus'], note: 'spike：消费 a#next 绑定抓取下一页去重追加，重排经 SITE_LIST:REFLOW 走站点原生 masonry；不改地址栏、无加载指示器' },
+        ],
+        assembleOn: ['javbus'],
+        create(ctx, settings) {
+            let currentSettings = settings;
+            let current = settings.listEnhancement.enableScrollPaging;
+            const controller = createScrollPagingConsumer({
+                document: window.document,
+                window,
+                fetchText: async url => {
+                    const response = await fetch(url);
+                    return { html: await response.text(), status: response.status };
+                },
+                parseDocument: (url, documentRef) =>
+                    createContentSiteRegistry(currentSettings).parse({ url, document: documentRef, pageInstanceId: `${ctx.pageInstanceId}-scroll` }),
+                sendRuntimeMessage: message => chrome.runtime.sendMessage(message),
+                logger: (...args) => log(...args),
+            });
+            controller.setActive(current);
+            return {
+                update: page => controller.update(page),
+                reconfigure: (next: ExtensionSettings) => {
+                    currentSettings = next;
+                    const enabled = next.listEnhancement.enableScrollPaging;
+                    if (enabled !== current) {
+                        current = enabled;
+                        controller.setActive(enabled);
+                    }
+                },
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */

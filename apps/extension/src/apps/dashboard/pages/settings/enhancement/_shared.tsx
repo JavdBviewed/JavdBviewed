@@ -82,7 +82,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   'JavDB 页面外观包': { icon: '🎨', status: '测试中', tone: 'beta', sites: 'JavDB', effect: '仅增强页面阅读层次，不改变原有业务交互。' },
   '排序增强': { icon: '↕️', status: '可用', tone: 'available', sites: 'JavDB', effect: '提供列表排序控制和追加结果时的排序策略。' },
   '影片热度特效': { icon: '📈', status: '可用', tone: 'available', sites: 'JavDB', effect: '按评分和评价数突出列表中的热门影片。' },
-  '启用滚动翻页': { icon: '📜', status: '可用', tone: 'available', sites: 'JavDB', effect: '滚动到页面底部时自动加载下一页列表。', riskNotice: '连续加载会增加站点请求次数，遇到限速时请暂停或关闭。' },
+  '启用滚动翻页': { icon: '📜', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '滚动到页面底部时自动加载下一页列表。', riskNotice: '连续加载会增加站点请求次数，遇到限速时请暂停或关闭。' },
   '超级排行榜': { icon: '🏆', status: '可用', tone: 'available', sites: 'JavDB', effect: '将 JavDB 排行榜入口替换为增强排行榜。' },
   '显示加载指示器': { icon: '⌛', status: '可用', tone: 'available', sites: 'JavDB', effect: '在增强任务执行期间显示加载和处理中状态。' },
   '跨线路登录态': { icon: '🔑', status: '可用', tone: 'available', sites: 'JavDB（各镜像线路）', usage: '移入卡片查看各线路状态，也可手动选择来源同步。' },
