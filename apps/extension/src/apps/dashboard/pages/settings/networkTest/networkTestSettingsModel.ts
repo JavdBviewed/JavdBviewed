@@ -6,6 +6,7 @@
 import type { ExtensionSettings } from '../../../../../types';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../../shared/javdbRouteSync';
 import { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
+import { judgeLineLatency, type LineLatencyLevel } from '../../../../../shared/lineLatency';
 
 export { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
 
@@ -412,16 +413,13 @@ export function resetServiceRoutesToDefault(routes: RoutesConfig, siteType: Site
 }
 
 /**
- * 延迟徽章等级
+ * 延迟徽章等级：唯一口径在 shared/lineLatency.judgeLineLatency
+ * （≤450 ok / 450~1000 slow 仍算可用 / >1000 或探测失败 down 不可用）
  */
-export type LatencyLevel = 'excellent' | 'good' | 'medium' | 'poor' | 'error';
+export type LatencyLevel = LineLatencyLevel;
 
 export function getLatencyLevel(latency: number): LatencyLevel {
-  if (latency < 0) return 'error';
-  if (latency < 200) return 'excellent';
-  if (latency < 500) return 'good';
-  if (latency < 1000) return 'medium';
-  return 'poor';
+  return judgeLineLatency({ latencyMs: latency }).level;
 }
 
 export function formatLatencyLabel(latency: number): string {

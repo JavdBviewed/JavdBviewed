@@ -67,20 +67,22 @@ import {
   SITE_LINE_TYPE_META,
   type SiteLineType,
 } from '../../../../../shared/siteLines';
+import {
+  judgeLineLatency,
+  lineLatencyBadgeClass,
+  lineLatencyToastTone,
+} from '../../../../../shared/lineLatency';
 import './networkTestSettingsPage.css';
 
 const AUTO_SAVE_MS = 500;
 
 function latencyBadgeClass(level: ReturnType<typeof getLatencyLevel>): string {
   switch (level) {
-    case 'excellent':
+    case 'ok':
       return 'text-[var(--color-success,#1e8e3e)]';
-    case 'good':
-      return 'text-[var(--color-primary,#2563eb)]';
-    case 'medium':
+    case 'slow':
       return 'text-[var(--color-warning,#d97706)]';
-    case 'poor':
-    case 'error':
+    case 'down':
       return 'text-[var(--color-danger,#c0392b)]';
     default:
       return 'text-[var(--color-fg-muted)]';
@@ -299,15 +301,12 @@ export function NetworkTestSettingsPage() {
     setTestingRouteUrl(url);
     try {
       const result = await testSingleRoute(url);
+      const judgement = judgeLineLatency({ latencyMs: result.latency, failed: !result.success });
       setRouteLatencyMap((prev) => ({
         ...prev,
         [url]: result.success ? result.latency : -1,
       }));
-      if (result.success) {
-        await toast(`线路可用，延迟 ${result.latency}ms`, 'success');
-      } else {
-        await toast(`线路不可用，耗时 ${result.latency}ms`, 'error');
-      }
+      await toast(judgement.label, lineLatencyToastTone(judgement.level));
     } finally {
       setTestingRouteUrl(null);
     }
@@ -324,7 +323,14 @@ export function NetworkTestSettingsPage() {
         map[r.url] = r.success ? r.latency : -1;
       }
       setRouteLatencyMap((prev) => ({ ...prev, ...map }));
-      await toast('线路测试完成', 'success');
+      const judged = results.map((r) =>
+        judgeLineLatency({ latencyMs: r.latency, failed: !r.success }),
+      );
+      const okCount = judged.filter((j) => j.level === 'ok').length;
+      const slowCount = judged.filter((j) => j.level === 'slow').length;
+      const downCount = judged.filter((j) => !j.available).length;
+      const summary = `线路测试完成：可用 ${okCount + slowCount}（其中延迟较高 ${slowCount}）· 不可用 ${downCount}`;
+      await toast(summary, downCount === judged.length ? 'error' : downCount > 0 ? 'warning' : 'success');
     } finally {
       setTestingAllRoutes(false);
     }
@@ -656,7 +662,7 @@ export function NetworkTestSettingsPage() {
                           ) : null}
                           {typeof latency === 'number' ? (
                             <span
-                              className={`network-test-route-latency-badge latency-${getLatencyLevel(latency)} text-[11px] ${latencyBadgeClass(getLatencyLevel(latency))}`}
+                              className={`network-test-route-latency-badge ${lineLatencyBadgeClass(getLatencyLevel(latency))} text-[11px] ${latencyBadgeClass(getLatencyLevel(latency))}`}
                             >
                               {formatLatencyLabel(latency)}
                             </span>

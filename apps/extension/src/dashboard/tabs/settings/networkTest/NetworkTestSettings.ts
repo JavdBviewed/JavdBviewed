@@ -5,6 +5,11 @@
 
 import { getRepoRawUrl } from '../../../../shared/repoIdentity';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../shared/javdbRouteSync';
+import {
+    judgeLineLatency,
+    lineLatencyBadgeClass,
+    lineLatencyToastTone,
+} from '../../../../shared/lineLatency';
 import { BaseSettingsPanel } from '../base/BaseSettingsPanel';
 import { showMessage } from '../../../ui/toast';
 import type { ExtensionSettings } from '../../../../types';
@@ -656,31 +661,22 @@ export class NetworkTestSettings extends BaseSettingsPanel {
     }
 
     /**
-     * 渲染延迟徽章
+     * 渲染延迟徽章（分级口径统一走 shared/lineLatency.judgeLineLatency）
      */
     private renderLatencyBadge(latency: number): string {
-        let className = 'latency-excellent';
-        let icon = 'fa-bolt';
+        const judgement = judgeLineLatency({ latencyMs: latency });
+        const badgeClass = lineLatencyBadgeClass(judgement.level);
 
-        if (latency < 0) {
-            className = 'latency-error';
-            icon = 'fa-times-circle';
-            return `<span class="route-latency-badge ${className}"><i class="fas ${icon}"></i> 失败</span>`;
-        } else if (latency < 200) {
-            className = 'latency-excellent';
-            icon = 'fa-bolt';
-        } else if (latency < 500) {
-            className = 'latency-good';
-            icon = 'fa-check-circle';
-        } else if (latency < 1000) {
-            className = 'latency-medium';
-            icon = 'fa-exclamation-circle';
-        } else {
-            className = 'latency-poor';
-            icon = 'fa-exclamation-triangle';
+        if (judgement.level === 'down' && latency < 0) {
+            return `<span class="route-latency-badge ${badgeClass}"><i class="fas fa-times-circle"></i> 失败</span>`;
         }
 
-        return `<span class="route-latency-badge ${className}"><i class="fas ${icon}"></i> ${latency}ms</span>`;
+        const icon = judgement.level === 'ok'
+            ? 'fa-bolt'
+            : judgement.level === 'slow'
+                ? 'fa-exclamation-circle'
+                : 'fa-exclamation-triangle';
+        return `<span class="route-latency-badge ${badgeClass}"><i class="fas ${icon}"></i> ${latency}ms</span>`;
     }
 
     /**
@@ -907,7 +903,8 @@ export class NetworkTestSettings extends BaseSettingsPanel {
                 urlDiv.appendChild(latencyBadge);
             }
 
-            showMessage(`线路可用，延迟 ${latency}ms`, 'success');
+            const judgement = judgeLineLatency({ latencyMs: latency });
+            showMessage(judgement.label, lineLatencyToastTone(judgement.level));
         } catch {
             const latency = Date.now() - startTime;
 
@@ -929,7 +926,8 @@ export class NetworkTestSettings extends BaseSettingsPanel {
                 urlDiv.appendChild(latencyBadge);
             }
 
-            showMessage(`线路不可用，耗时 ${latency}ms`, 'error');
+            const judgement = judgeLineLatency({ latencyMs: latency, failed: true });
+            showMessage(judgement.label, lineLatencyToastTone(judgement.level));
         } finally {
             testBtn.disabled = false;
             testBtn.innerHTML = originalText;
@@ -966,15 +964,24 @@ export class NetworkTestSettings extends BaseSettingsPanel {
 
         showMessage(`开始测试 ${allRoutes.length} 条线路...`, 'info');
 
-        // 逐个测试线路
+        // 逐个测试线路（判定口径统一走 judgeLineLatency：≤450 ok / 450~1000 slow 可用 / >1000 或失败不可用）
+        let okCount = 0;
+        let slowCount = 0;
+        let downCount = 0;
         for (const route of allRoutes) {
             const startTime = Date.now();
             try {
                 await fetch(route.url, { method: 'HEAD', mode: 'no-cors', cache: 'no-cache' });
                 const latency = Date.now() - startTime;
                 this.saveRouteLatency(route.url, latency);
+                const judgement = judgeLineLatency({ latencyMs: latency });
+                if (judgement.level === 'ok') okCount += 1;
+                else if (judgement.level === 'slow') slowCount += 1;
+                else downCount += 1;
             } catch {
+                // 探测抛错 → judgeLineLatency 口径判不可用
                 this.saveRouteLatency(route.url, -1);
+                downCount += 1;
             }
         }
 
@@ -985,7 +992,10 @@ export class NetworkTestSettings extends BaseSettingsPanel {
         if (buttonText) buttonText.textContent = '测试所有线路';
         if (spinner) spinner.classList.add('hidden');
 
-        showMessage('线路测试完成', 'success');
+        showMessage(
+            `线路测试完成：可用 ${okCount + slowCount}（其中延迟较高 ${slowCount}）· 不可用 ${downCount}`,
+            downCount === allRoutes.length ? 'error' : downCount > 0 ? 'warning' : 'success',
+        );
     }
 
     /**
