@@ -144,6 +144,7 @@ function seedJavbusForumPage() {
     <div class="row">
       <ins id="1024549" data-ad-client="ca-pub-0123456789" style="width: 728px; height: 90px"></ins>
       <ins id="1024550" data-ad-client="ca-pub-0123456789" style="width: 728px; height: 90px"></ins>
+      <ins id="1024551" data-ad-client="ca-pub-0123456789" style="width: 728px; height: 90px"></ins>
     </div>
     <div id="ayx">
       <div class="csslider1 autoplay">
@@ -189,6 +190,8 @@ describe('siteAdRemoval JavBus DOM 行为', () => {
     expect(document.querySelector('script[src*="jads.co"]')).toBeNull();
     expect(document.getElementById('1024549')).toBeNull();
     expect(document.getElementById('1024550')).toBeNull();
+    // 考证附注：id=1024551 同族横幅不在旧清单，前缀匹配修正后必须一并移除
+    expect(document.getElementById('1024551')).toBeNull();
     expect(document.querySelectorAll('div.ad-box').length).toBe(0);
     expect(document.querySelectorAll('#ayx .csslider1').length).toBe(0);
     expect(document.querySelectorAll('#kok .csslider1').length).toBe(0);
@@ -214,6 +217,7 @@ describe('siteAdRemoval JavBus DOM 行为', () => {
     expect(getComputedStyle(document.querySelector<HTMLElement>('.ad-box.all-top')!).display).toBe('none');
     expect(getComputedStyle(document.getElementById('1024549')!).display).toBe('none');
     expect(getComputedStyle(document.getElementById('1024550')!).display).toBe('none');
+    expect(getComputedStyle(document.getElementById('1024551')!).display).toBe('none');
     expect(getComputedStyle(document.querySelector<HTMLElement>('#ayx .csslider1')!).display).toBe('none');
     expect(getComputedStyle(document.querySelector<HTMLElement>('#kok .csslider1')!).display).toBe('none');
     expect(

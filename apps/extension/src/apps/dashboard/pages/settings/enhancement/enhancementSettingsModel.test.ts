@@ -123,6 +123,33 @@ describe('enhancementSettingsModel', () => {
     });
   });
 
+  it('MissAV 域名清单往返：留空省略键（默认清单），填写后消毒入库并原样读回', () => {
+    // 留空 → 序列化不写 missavAdDomains 键（回落内置默认清单）
+    const blank = applyEnhancementFormToSettings({} as any, {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      siteAdRemovalMissavAdDomains: '   ',
+    });
+    expect(blank.siteAdRemoval).not.toHaveProperty('missavAdDomains');
+
+    const custom = applyEnhancementFormToSettings({} as any, {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      siteAdRemovalMissavAdDomains: 'https://evil-rotated.xyz/banner\nnot_a_domain!!\nmavrtracktor.com',
+    });
+    expect(custom.siteAdRemoval).toMatchObject({
+      missavAdDomains: ['evil-rotated.xyz', 'mavrtracktor.com'],
+    });
+
+    // 读回：数组按行展开
+    expect(mapSettingsToEnhancementForm(custom)).toMatchObject({
+      siteAdRemovalMissavAdDomains: 'evil-rotated.xyz\nmavrtracktor.com',
+    });
+
+    // 存量数据无该键 → 空串（= 默认清单口径）
+    expect(mapSettingsToEnhancementForm({ siteAdRemoval: { enabled: true } } as any)).toMatchObject({
+      siteAdRemovalMissavAdDomains: '',
+    });
+  });
+
   it('maps nested listEnhancement / videoEnhancement / magnetSearch', () => {
     const form = mapSettingsToEnhancementForm({
       userExperience: {

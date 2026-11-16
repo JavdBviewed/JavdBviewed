@@ -133,8 +133,10 @@ describe('buildJavbusSiteAdRemovalCss', () => {
   it('主开关开 → 覆盖用户 DOM 证据全清单（.ad-box/ins 横幅/轮播/广告图/外链父链）', () => {
     const css = buildJavbusSiteAdRemovalCss({ enabled: true, removePromoButtons: true, removeExtraAds: false });
     expect(css).toContain('div.ad-box');
-    expect(css).toContain('ins[id="1024549"]');
-    expect(css).toContain('ins[id="1024550"]');
+    // 考证附注修正：jads.co 横幅 zone id 随页面轮换（1024549/1024550/1024551…），改前缀匹配族
+    expect(css).toContain('ins[id^="10245"]');
+    expect(css).not.toContain('ins[id="1024549"]');
+    expect(css).not.toContain('ins[id="1024550"]');
     expect(css).toContain('#ayx .csslider1');
     expect(css).toContain('#kok .csslider1');
     expect(css).toContain('img[src*="/forum/data/attachment/forum/ads/"]');
