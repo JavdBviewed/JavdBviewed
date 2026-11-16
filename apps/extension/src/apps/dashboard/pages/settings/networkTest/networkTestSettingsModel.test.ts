@@ -241,11 +241,16 @@ describe('networkTestSettingsModel', () => {
   });
 
   it('latency helpers', () => {
-    expect(getLatencyLevel(-1)).toBe('error');
-    expect(getLatencyLevel(100)).toBe('excellent');
-    expect(getLatencyLevel(300)).toBe('good');
-    expect(getLatencyLevel(800)).toBe('medium');
-    expect(getLatencyLevel(1500)).toBe('poor');
+    // 2026-11-16 分级口径：≤450 ok / 450~1000 slow（仍可用）/ >1000 或失败哨兵 down
+    expect(getLatencyLevel(-1)).toBe('down');
+    expect(getLatencyLevel(100)).toBe('ok');
+    expect(getLatencyLevel(450)).toBe('ok');
+    expect(getLatencyLevel(451)).toBe('slow');
+    expect(getLatencyLevel(472)).toBe('slow');
+    expect(getLatencyLevel(800)).toBe('slow');
+    expect(getLatencyLevel(1000)).toBe('slow');
+    expect(getLatencyLevel(1001)).toBe('down');
+    expect(getLatencyLevel(1500)).toBe('down');
     expect(formatLatencyLabel(-1)).toBe('失败');
     expect(formatLatencyLabel(42)).toBe('42ms');
     expect(getPriorityText('high')).toBe('高');
