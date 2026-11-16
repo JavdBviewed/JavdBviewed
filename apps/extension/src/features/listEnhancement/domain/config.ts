@@ -123,7 +123,7 @@ export function createDefaultListEnhancementConfig(): ListEnhancementConfig {
       enableContainerExpansion: false,
     },
     showStatusBadge: true,
-    enableStatusQuickAction: false,
+    enableStatusQuickAction: true, // 用户拍板 2026-11-16 翻默认：列表卡状态快捷按钮默认开启
     enableListFavoriteQuickAction: false,
     resourceTags: false,
     popularityEffects: {

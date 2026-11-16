@@ -64,7 +64,7 @@ describe('getSettings listEnhancement regression', () => {
     expect(settings.listEnhancement.listDisplayControl.columnCount).toBe(6);
     expect(settings.listEnhancement.listDisplayControl.containerWidth).toBe(100);
     expect(settings.listEnhancement.enableVideoPreview).toBe(true);
-    expect(settings.listEnhancement.enableStatusQuickAction).toBe(false);
+    expect(settings.listEnhancement.enableStatusQuickAction).toBe(true); // 用户拍板 2026-11-16 翻默认
     expect(settings.listEnhancement.enableListFavoriteQuickAction).toBe(false);
     expect(settings.listEnhancement.sorting).toEqual({
       enabled: false,

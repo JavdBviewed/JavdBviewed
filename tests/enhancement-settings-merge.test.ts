@@ -40,7 +40,8 @@ describe('mergeEnhancementSettingsForSave', () => {
     expect(merged.listEnhancement?.listDisplayControl?.containerWidth).toBe(120);
   });
 
-  it('persists the list status quick action toggle with a default off value', () => {
+  // 用户拍板 2026-11-16 翻默认：enableStatusQuickAction 默认开启，缺省输入落 true。
+  it('persists the list status quick action toggle with a default-on value', () => {
     const current = structuredClone(DEFAULT_SETTINGS);
 
     const defaultMerged = mergeEnhancementSettingsForSave(current, {} as any);
@@ -48,7 +49,7 @@ describe('mergeEnhancementSettingsForSave', () => {
       enableStatusQuickAction: { checked: true },
     } as any);
 
-    expect(defaultMerged.listEnhancement?.enableStatusQuickAction).toBe(false);
+    expect(defaultMerged.listEnhancement?.enableStatusQuickAction).toBe(true);
     expect(enabledMerged.listEnhancement?.enableStatusQuickAction).toBe(true);
   });
 
