@@ -28,7 +28,9 @@ it('captures parsed source data once and shows it without changing a watching st
   const calls = vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SOURCE_MOVIE:CAPTURE');
   expect(calls).toHaveLength(1); expect(calls[0][0].movies[0]).toMatchObject({ ref: { siteId: 'javbus', externalId: 'ABC-001' }, localeHint: 'und', fields: { title: { value: 'Complete title', coverage: 'complete' }, code: { value: 'ABC-001' } } });
   expect(panel()?.textContent).toContain('Complete title'); expect(panel()?.textContent).toContain('已保存');
-  expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.some(([m]) => m.type === 'SITE_MOVIE:SET_STATUS')).toBe(false);
+  // 3.0 起 JavBus 详情声明进入即录入：来源捕获本身不写状态，面板按能力位自动写一次「已浏览」。
+  const statusCalls = vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SITE_MOVIE:SET_STATUS');
+  expect(statusCalls).toHaveLength(1); expect(statusCalls[0][0]).toMatchObject({ status: 'browsed' });
   document.querySelector('.info')?.append(' extra'); await tick();
   expect(vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SOURCE_MOVIE:CAPTURE')).toHaveLength(1);
 });
