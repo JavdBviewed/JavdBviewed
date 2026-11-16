@@ -168,7 +168,7 @@ describe('ContentFilterManager 隐藏动作（action=hide 由规则启用状态�
     manager.destroy();
   });
 
-  it('运行中关掉规则「启用」即时恢复卡片；重新启用需 rescan 才重判已处理卡片', async () => {
+  it('运行中关掉规则「启用」即时恢复卡片；重新启用无需 rescan（11-16 起规则变更自带清标+全量重评）', async () => {
     const card = setupCard('HIDEME-001');
     STATE.settings = {
       contentFilter: { keywordRules: [hideRule] },
@@ -182,12 +182,12 @@ describe('ContentFilterManager 隐藏动作（action=hide 由规则启用状态�
     manager.updateKeywordRules([{ ...hideRule, enabled: false }]);
     await waitForDisplay(card, false);
 
-    // 已处理卡片不会被 applyFilters 重判（09-30 起唯一残留的重判入口是 rescan）：
-    // 重新打开「启用」后需 rescan 清除 data-filter-processed 才会再次隐藏。
+    // 11-16 调度收敛：updateKeywordRules = clearAllFilters + 全量重扫（含文档级清 processed），
+    // 已处理卡片也会被重评——重新打开「启用」即恢复隐藏，不再依赖 rescan。
     manager.updateKeywordRules([hideRule]);
-    await waitForFilterDebounce();
-    expect(card.style.display).not.toBe('none');
+    await waitForDisplay(card, true);
 
+    // rescan 保持幂等：再扫一遍结果不变
     manager.rescan();
     await waitForDisplay(card, true);
     manager.destroy();

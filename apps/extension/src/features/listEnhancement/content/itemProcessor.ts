@@ -91,9 +91,12 @@ export function processListItems(items: readonly HTMLElement[], options: ListPro
 
     if (options.force === true) {
         // 只有状态/配置显式刷新时才失效全量标记；普通增量更新不能重置内容筛选状态。
+        // 11-16 调度收敛：data-filter-processed 所有权归关键字过滤引擎（contentFilterManager），
+        // 本模块 force 只清自己的 data-processed。旧写法让 EMBY 广播等 force 路径把卡片打成
+        // 「引擎未检」却无引擎跟进重扫 → 关键字过滤「时好时坏」；规则变更的重评现在由引擎
+        // updateKeywordRules/rescan 自带「清标+全量」完成，不再依赖这里越权清标。
         scopedItems.forEach(item => {
             item.removeAttribute('data-processed');
-            item.removeAttribute('data-filter-processed');
         });
     }
 

@@ -27,11 +27,16 @@ export class ContentFilterManager {
     blurred: 0,
     marked: 0,
   };
-  private lastApplyTime = 0; // 防止并发重入
-  private isApplyingFilters = false; // 防止无限循环
-  private filterDebounceTimer: ReturnType<typeof setTimeout> | null = null; // 防抖计时器
-  private pendingRerun = false; // 过滤执行中有新条目进来时标记
-  private pendingItems: Set<HTMLElement> = new Set(); // 动态列表中待处理的新卡片
+  // 11-16 调度收敛：所有扫描请求（首扫/增量/规则变更/rescan）统一并入队列，
+  // 由单一 drain 循环排空；运行中或短时间连发的请求只会「合并」，不再被丢弃。
+  private isApplyingFilters = false; // drain 循环是否在跑（运行中新请求入队，跑完继续消费）
+  private filterDebounceTimer: ReturnType<typeof setTimeout> | null = null; // 排空计时器
+  private drainDelayMs: number | null = null; // 当前计时器登记的延迟（「最早时间优先」合并）
+  private pendingItems: Set<HTMLElement> = new Set(); // 待处理卡片（增量请求并入）
+  private pendingFullScan = false; // 待执行的全量重扫请求
+  private pendingFullReset = false; // 全量执行前需清掉全文档 data-filter-processed（规则变更/rescan）
+  private scanGeneration = 0; // destroy 后作废在途排空循环
+  private idleWaiters: Array<() => void> = []; // whenIdle 订阅者
 
   constructor(config: Partial<ContentFilterConfig> = {}) {
     this.config = {
@@ -147,103 +152,176 @@ export class ContentFilterManager {
   }
 
   /**
-   * 应用过滤规则
+   * 应用过滤规则（统一调度入口）。
+   *
+   * 11-16 修复「时好时坏」：旧实现在重入时把「全量」请求降级成 pendingRerun 补偿、
+   * 且 50ms 冷却会静默丢弃已出队的增量批——两者都会把扫描请求**永久丢掉**。
+   * 现在请求只并入队列（增量集合 / 全量标志 / 清标标志），由 drainScanQueue 排空，
+   * 运行中收到的请求在当轮结束后必定被消费；await 返回即代表队列已排空。
    */
   private async applyFilters(items?: readonly HTMLElement[]): Promise<void> {
-    const applyStartedAt = performance.now();
-    try {
-      // 防止并发重入
-      if (this.isApplyingFilters) {
-        log('[ContentFilter] applyFilters skipped — already running, setting pendingRerun=true');
-        if (items) {
-          for (const item of items) {
-            this.pendingItems.add(item);
-          }
-        }
-        this.pendingRerun = true;
-        return;
+    if (items) {
+      if (items.length === 0) return; // 空批 = 无事可做（旧实现传 [] 会退化成吞掉全量语义的空扫）
+      for (const item of items) {
+        this.pendingItems.add(item);
       }
+      this.scheduleDrain(0);
+    } else {
+      this.pendingFullScan = true;
+      this.scheduleDrain(0);
+    }
+    await this.whenIdle();
+  }
 
-      // 防止极短时间内重复触发（仅防并发，不做长冷却）
-      const now = Date.now();
-      if (now - this.lastApplyTime < 50) {
-        log(`[ContentFilter] applyFilters skipped — too soon (${now - this.lastApplyTime}ms since last run)`);
-        return;
+  /**
+   * 登记/合并排空请求：已有更早（或相同）计划时直接并入，不重复计时；
+   * 更急的请求（0ms）可抢占未到期的防抖计时器。
+   */
+  private scheduleDrain(delayMs: number): void {
+    if (this.filterDebounceTimer !== null) {
+      if ((this.drainDelayMs ?? Infinity) <= delayMs) {
+        return; // 已有同刻或更早的排空计划，本请求自动合并进那一轮
       }
-      this.lastApplyTime = now;
-      this.isApplyingFilters = true;
-      countContentPerformanceEvent('contentFilter.apply');
-      log(`[ContentFilter] applyFilters START at ${new Date().toISOString()}`);
-
-      // 检查是否在详情页，如果是则不应用过滤器
-      if (this.isDetailPage()) {
-        log('Content filter skipped: on detail page');
-        // 清理详情页可能存在的过滤效果
-        this.clearDetailPageFilters();
-        return;
-      }
-
-      // 重置统计
-      this.filterStats = { hidden: 0, highlighted: 0, blurred: 0, marked: 0 };
-      this.dateMissingCount = 0;
-
-      // 首次初始化或显式配置变更才扫描完整页面；动态列表只处理 observer 收集的新卡片。
-      const videoItems = items ? Array.from(new Set(items)).filter(item => item.isConnected) : this.findVideoItems();
-      const unprocessed = videoItems.filter(i => !i.hasAttribute('data-filter-processed'));
-      const alreadyProcessed = videoItems.length - unprocessed.length;
-      countContentPerformanceEvent('contentFilter.items', videoItems.length);
-      log(`[ContentFilter] found ${videoItems.length} items total: ${unprocessed.length} new, ${alreadyProcessed} already processed`);
-
-      // 简化日志输出
-      const activeRules = this.config.keywordRules.filter(r => r.enabled);
-      if (activeRules.length > 0) {
-        log(`Content filter: ${activeRules.length} active rules, ${videoItems.length} items`);
-      }
-
-      await runChunkedWork(videoItems, {
-        batchSize: 8,
-        parentLabel: 'contentFilter:initialize',
-        yieldAfterBatch: async () => {
-          await yieldToMainThread(0);
-        },
-        onBatchComplete: async ({ batchIndex, itemCount, processed }) => {
-          saveSubtaskDetail({
-            label: 'contentFilter:initialize:apply-batch',
-            parentLabel: 'contentFilter:initialize',
-            subtaskLabel: 'apply-batch',
-            batchIndex,
-            itemCount,
-            detail: `processed=${processed}`,
-            phase: 'idle',
-            status: 'done',
-            durationMs: 0,
-          });
-        },
-        onItem: async (item) => {
-          this.applyFiltersToItem(item);
-        }
+      clearTimeout(this.filterDebounceTimer);
+    }
+    this.drainDelayMs = delayMs;
+    this.filterDebounceTimer = setTimeout(() => {
+      this.filterDebounceTimer = null;
+      this.drainDelayMs = null;
+      void this.drainScanQueue().catch(error => {
+        log('Error draining content filter scan queue:', error);
       });
+    }, delayMs);
+  }
 
-      log(`[ContentFilter] applyFilters DONE — hidden:${this.filterStats.hidden} highlighted:${this.filterStats.highlighted} blurred:${this.filterStats.blurred} marked:${this.filterStats.marked}`);
-      // 10-05 诊断：日期规则启用但卡上无发行日期的条目数（静默失效可观测，不改 toast/stats）
-      const activeDateRules = activeRules.filter((rule) => rule.releaseDateRange?.enabled).length;
-      if (activeDateRules > 0) {
-        log(`[ContentFilter] date rules: active=${activeDateRules} missing=${this.dateMissingCount}/${videoItems.length} items without extractable release date`);
+  /** 排空扫描队列：一轮消费掉当前全部请求；期间新来的请求进入下一轮，直到队列干净。 */
+  private async drainScanQueue(): Promise<void> {
+    if (this.isApplyingFilters) return; // 在跑的那轮收尾时会继续消费队列
+    const generation = this.scanGeneration;
+    try {
+      while (generation === this.scanGeneration && (this.pendingFullScan || this.pendingItems.size > 0)) {
+        const fullScan = this.pendingFullScan;
+        const resetProcessed = this.pendingFullReset;
+        const queuedItems = Array.from(this.pendingItems);
+        this.pendingFullScan = false;
+        this.pendingFullReset = false;
+        this.pendingItems.clear();
+        this.isApplyingFilters = true;
+        try {
+          await this.runFilterScan(fullScan, queuedItems, resetProcessed);
+        } catch (error) {
+          log('Error applying filters:', error);
+        } finally {
+          this.isApplyingFilters = false;
+        }
       }
-    } catch (error) {
-      log('Error applying filters:', error);
     } finally {
-      // 重置标志，允许下次应用
       this.isApplyingFilters = false;
-      recordContentPerformanceDuration('contentFilter.apply', performance.now() - applyStartedAt);
-      // 若执行期间有新条目进来，立即补跑一次
-      if (this.pendingRerun) {
-        this.pendingRerun = false;
-        log('[ContentFilter] pendingRerun=true — triggering follow-up applyFilters');
-        void this.applyFilters(this.takePendingItems()).catch(error => {
-          log('Error in pending rerun of filters:', error);
-        });
+      this.settleIdleIfDrained();
+    }
+  }
+
+  /** 单轮扫描：保持既有分片/统计/详情页守卫语义，只去掉「重入丢弃」与「冷却丢弃」两道闸门。 */
+  private async runFilterScan(fullScan: boolean, queuedItems: readonly HTMLElement[], resetProcessed: boolean): Promise<void> {
+    const applyStartedAt = performance.now();
+    countContentPerformanceEvent('contentFilter.apply');
+    log(`[ContentFilter] scan round START full=${fullScan} reset=${resetProcessed} queued=${queuedItems.length} at ${new Date().toISOString()}`);
+
+    // 检查是否在详情页，如果是则不应用过滤器
+    if (this.isDetailPage()) {
+      log('Content filter skipped: on detail page');
+      // 清理详情页可能存在的过滤效果
+      this.clearDetailPageFilters();
+      return;
+    }
+
+    // 规则变更/rescan 的「清已检标」在轮内执行（请求期不打穿现状，避免清标后丢扫描）
+    if (resetProcessed) {
+      document
+        .querySelectorAll<HTMLElement>('[data-filter-processed]')
+        .forEach(item => item.removeAttribute('data-filter-processed'));
+    }
+
+    // 重置统计
+    this.filterStats = { hidden: 0, highlighted: 0, blurred: 0, marked: 0 };
+    this.dateMissingCount = 0;
+
+    // 全量轮扫整页并并入排队卡片；增量轮只处理队列中的卡片（幂等：已检卡片在 applyFiltersToItem 内跳过）。
+    let videoItems: HTMLElement[];
+    if (fullScan) {
+      const merged = new Set(this.findVideoItems());
+      for (const item of queuedItems) {
+        if (item.isConnected) merged.add(item);
       }
+      videoItems = Array.from(merged);
+    } else {
+      videoItems = Array.from(new Set(queuedItems)).filter(item => item.isConnected);
+    }
+    const unprocessed = videoItems.filter(i => !i.hasAttribute('data-filter-processed'));
+    const alreadyProcessed = videoItems.length - unprocessed.length;
+    countContentPerformanceEvent('contentFilter.items', videoItems.length);
+    log(`[ContentFilter] found ${videoItems.length} items total: ${unprocessed.length} new, ${alreadyProcessed} already processed`);
+
+    // 简化日志输出
+    const activeRules = this.config.keywordRules.filter(r => r.enabled);
+    if (activeRules.length > 0) {
+      log(`Content filter: ${activeRules.length} active rules, ${videoItems.length} items`);
+    }
+
+    await runChunkedWork(videoItems, {
+      batchSize: 8,
+      parentLabel: 'contentFilter:initialize',
+      yieldAfterBatch: async () => {
+        await yieldToMainThread(0);
+      },
+      onBatchComplete: async ({ batchIndex, itemCount, processed }) => {
+        saveSubtaskDetail({
+          label: 'contentFilter:initialize:apply-batch',
+          parentLabel: 'contentFilter:initialize',
+          subtaskLabel: 'apply-batch',
+          batchIndex,
+          itemCount,
+          detail: `processed=${processed}`,
+          phase: 'idle',
+          status: 'done',
+          durationMs: 0,
+        });
+      },
+      onItem: async (item) => {
+        this.applyFiltersToItem(item);
+      }
+    });
+
+    log(`[ContentFilter] applyFilters DONE — hidden:${this.filterStats.hidden} highlighted:${this.filterStats.highlighted} blurred:${this.filterStats.blurred} marked:${this.filterStats.marked}`);
+    // 10-05 诊断：日期规则启用但卡上无发行日期的条目数（静默失效可观测，不改 toast/stats）
+    const activeDateRules = activeRules.filter((rule) => rule.releaseDateRange?.enabled).length;
+    if (activeDateRules > 0) {
+      log(`[ContentFilter] date rules: active=${activeDateRules} missing=${this.dateMissingCount}/${videoItems.length} items without extractable release date`);
+    }
+    recordContentPerformanceDuration('contentFilter.apply', performance.now() - applyStartedAt);
+  }
+
+  /** 等待当前执行 + 队列彻底排空（调用方需要「请求已落地」时序保证时使用；测试/初始化依赖）。 */
+  whenIdle(): Promise<void> {
+    if (this.isIdle()) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      this.idleWaiters.push(resolve);
+    });
+  }
+
+  private isIdle(): boolean {
+    return !this.isApplyingFilters
+      && this.filterDebounceTimer === null
+      && !this.pendingFullScan
+      && this.pendingItems.size === 0;
+  }
+
+  private settleIdleIfDrained(): void {
+    if (!this.isIdle()) return;
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) {
+      resolve();
     }
   }
 
@@ -662,6 +740,13 @@ export class ContentFilterManager {
           
           // 如果在日期范围内，继续检查其他字段
           log(`✓ Rule "${rule.name}" date range matched: ${releaseDate}`);
+
+          // 11-16 防御：日期-only 规则的旧数据形态（keyword='' 且 fields 为空数组）。
+          // 旧实现在空 fields 循环上恒 false 静默失效；新版 UI 存 fields:['title']，
+          // 空关键词经 includes('') 恒真——两条路径语义统一为「日期命中即生效」。
+          if (!rule.keyword && !rule.isRegex && (!Array.isArray(rule.fields) || rule.fields.length === 0)) {
+            return true;
+          }
         } else {
           // 如果没有发行日期信息，且启用了日期过滤，则不匹配
           // 10-05：累计 date-missing 诊断计数（applyFilters 末尾汇总日志）
@@ -1068,20 +1153,10 @@ export class ContentFilterManager {
       this.cleanupDetachedFilteredElements();
 
       if (hasNewVideoItems) {
-        // 防抖：重置计时器，确保最后一批条目加载完后才执行过滤
-        if (this.filterDebounceTimer !== null) {
-          clearTimeout(this.filterDebounceTimer);
-          log('[ContentFilter] debounce reset — new items arrived before previous timer fired');
-        }
-        log('[ContentFilter] new video items detected, scheduling debounced applyFilters (500ms)');
-        this.filterDebounceTimer = setTimeout(() => {
-          this.filterDebounceTimer = null;
-          const pendingItems = this.takePendingItems();
-          log(`[ContentFilter] debounce fired — processing ${pendingItems.length} new items`);
-          this.applyFilters(pendingItems).catch(error => {
-            log('Error reapplying filters after mutation:', error);
-          });
-        }, 500);
+        // 11-16：卡片已并入 pendingItems 队列，排空由统一调度器负责（旧「定时器先出队再调用、
+        // 调用被冷却丢弃」的写法会把这一批永久丢掉）；已有更早计划时本请求自动合并。
+        log('[ContentFilter] new video items queued, scheduling debounced scan drain (500ms)');
+        this.scheduleDrain(500);
       }
     });
 
@@ -1095,12 +1170,6 @@ export class ContentFilterManager {
       attributes: false,
       characterData: false,
     });
-  }
-
-  private takePendingItems(): HTMLElement[] {
-    const items = Array.from(this.pendingItems);
-    this.pendingItems.clear();
-    return items;
   }
 
   private removeDetachedItems(root: HTMLElement): void {
@@ -1117,17 +1186,20 @@ export class ContentFilterManager {
   }
 
   /**
-   * 强制重新扫描整个列表页：清除 data-filter-processed 标记后重跑过滤。
-   * 用于让已处理卡片重新裁定动作的场景（例如规则集合整体替换后重跑）。
+   * 强制重新扫描整个列表页：清空 data-filter-processed 标记后重跑过滤。
+   * 11-16：清标改为「排空轮内执行」，请求本身只入队——任何并发/冷却窗口都不再可能
+   * 造成「标已清、扫描丢」的空窗（旧实现先同步清全页标，再发一次可被丢弃的全量扫描）。
    */
   rescan(): void {
+    this.requestFullRescan();
+  }
+
+  /** 全量重扫 + 清「已检」标：规则集变化后让所有卡片（含此前未匹配的）重新裁定。 */
+  private requestFullRescan(): void {
     if (!this.isInitialized) return;
-    document
-      .querySelectorAll<HTMLElement>('[data-filter-processed]')
-      .forEach(item => item.removeAttribute('data-filter-processed'));
-    void this.applyFilters().catch(error => {
-      log('Error rescan filters:', error);
-    });
+    this.pendingFullScan = true;
+    this.pendingFullReset = true;
+    this.scheduleDrain(0);
   }
 
   /**
@@ -1137,11 +1209,9 @@ export class ContentFilterManager {
     this.config = { ...this.config, ...newConfig };
 
     if (this.isInitialized) {
-      // 重新应用过滤规则
+      // 先恢复旧规则的既有效果，再排队「清标全量重评」（幂等，不会被并发请求吞掉）
       this.clearAllFilters();
-      void this.applyFilters().catch(error => {
-        log('Error reapplying filters after config update:', error);
-      });
+      this.requestFullRescan();
     }
   }
 
@@ -1152,11 +1222,10 @@ export class ContentFilterManager {
     this.config.keywordRules = keywordRules;
 
     if (this.isInitialized) {
-      // 重新应用过滤规则
+      // 11-16：规则变更自带「清标+全量重评」，不再依赖调用方先外部清 data-filter-processed；
+      // 重新启用/修改的规则对已处理卡片同样生效。
       this.clearAllFilters();
-      void this.applyFilters().catch(error => {
-        log('Error reapplying filters after keyword update:', error);
-      });
+      this.requestFullRescan();
       log(`Updated ${keywordRules.length} keyword filter rules`);
     }
   }
@@ -1165,6 +1234,8 @@ export class ContentFilterManager {
    * 销毁过滤系统
    */
   destroy(): void {
+    this.scanGeneration++;
+
     if (this.observer) {
       this.observer.disconnect();
       this.observer = null;
@@ -1173,13 +1244,21 @@ export class ContentFilterManager {
     if (this.filterDebounceTimer !== null) {
       clearTimeout(this.filterDebounceTimer);
       this.filterDebounceTimer = null;
+      this.drainDelayMs = null;
     }
 
     this.pendingItems.clear();
+    this.pendingFullScan = false;
+    this.pendingFullReset = false;
     this.clearAllFilters();
     this.isInitialized = false;
     this.isApplyingFilters = false;
-    this.pendingRerun = false;
+    // 排空等待者统一放行，避免调用方 await 悬挂
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
 }
 
