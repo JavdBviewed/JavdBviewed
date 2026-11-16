@@ -1,21 +1,16 @@
-import { createActorSubscriptionController, captureSourceActorPage } from '../../features/sourceSubscriptions';
 /**
  * @file siteContent.ts
- * @description 新站点页面会话的装配、变化与释放
+ * @description 新站点页面会话的装配、变化与释放；增强控制器全部经 installers 注册表装配，主干不再逐个接线。
  * @module apps/content
  */
-import { createNativeMagnetController } from '../../features/magnets/ui/nativeMagnetController';
-import { contentFilterManager } from '../../features/contentFilter';
-import { applyJavbusSiteAdRemoval } from '../../features/siteAdRemoval';
-import { normalizeMagnetSortMode } from '../../features/magnets/application/resultSort';
-import type { ExtensionSettings } from '../../types';
-import { createMovieStatusController, createMovieCardStatusController, createSourceMovieCaptureController, createCollectionFavoriteController } from '../../features/workMetadata';
+import { captureSourceActorPage } from '../../features/sourceSubscriptions';
 import { createSitePageSession } from '../../features/siteSupport';
-import { fetchCollectionDocument, waitForCollectionPage } from '../../platform/browser/collectionPageFetch';
+import type { ExtensionSettings } from '../../types';
 import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
+import { createEnhancementRuntime } from './installers';
 
 export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget, options: { stateControls?: boolean } = {}): () => void {
     if (target.page.snapshot.kind === 'unsupported') throw new Error('A content page is required to start the site runtime');
@@ -24,28 +19,15 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     let disposed = false;
     let lastUrl = '';
     let pending = Promise.resolve();
-    const movieStatus = createMovieStatusController();
-    const movieCards = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
-    const actorSubscriptions = createActorSubscriptionController();
-    const sourceMovies = createSourceMovieCaptureController();
-    const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
-    // JavBus 去广告与 JavDB 共用 siteAdRemoval.enabled 总开关；其余站点零 DOM 变更。
-    let adRemovalDispose: (() => void) | undefined = siteId === 'javbus' ? applyJavbusSiteAdRemoval(settings.siteAdRemoval) : undefined;
-    // 内容过滤按适配器声明面装配：仅显式声明 DOM 形态的站点进入引擎（JavDB 走老链路，此处不重复 initialize）。
-    const contentFilterProfile = target.page.snapshot.context.contentFilterProfile;
-    if (options.stateControls !== false && contentFilterProfile) {
-        configureContentFilter(settings);
-    }
     let collectionRegistry = createContentSiteRegistry(settings);
-    const collectionFavorites = createCollectionFavoriteController(refreshStatuses, {
-        resolve: url => collectionRegistry.resolve(url),
-        waitForPage: waitForCollectionPage,
-        readPage: async (url, signal) => {
-            const parsed = new URL(url);
-            const document = await fetchCollectionDocument(url, window.location.origin, signal);
-            return collectionRegistry.parse({ url: parsed.href, document, pageInstanceId: crypto.randomUUID() });
-        },
-    });
+    const enhancements = createEnhancementRuntime({
+        siteId,
+        pageInstanceId,
+        stateControlsEnabled: options.stateControls !== false,
+        getCollectionRegistry: () => collectionRegistry,
+        refreshStatuses: () => refreshStatuses(),
+        contentFilterProfile: target.page.snapshot.context.contentFilterProfile,
+    }, settings);
     let session = createSession(settings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
@@ -69,9 +51,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 // pushState不会发popstate；旧观察先到时立即切代，不能挂旧URL的新资料。
                 if (lastUrl !== window.location.href) { readCurrentPage(); return; }
                 target.page = page;
-                if (options.stateControls !== false) { movieStatus.update(page); movieCards.update(page); collectionFavorites.update(page); actorSubscriptions.update(page); }
-                sourceMovies.update(page);
-                nativeMagnets.update(page);
+                enhancements.update(page);
             },
         });
     }
@@ -86,28 +66,15 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         const url = window.location.href;
         lastUrl = url;
         target.page = session.update({ url, document, pageInstanceId });
-        if (options.stateControls !== false) { movieStatus.update(target.page); movieCards.update(target.page); collectionFavorites.update(target.page); actorSubscriptions.update(target.page); }
-        sourceMovies.update(target.page);
-        nativeMagnets.update(target.page);
+        enhancements.update(target.page);
         navigationObserver.disconnect();
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
         }
     }
 
-    function configureContentFilter(current: ExtensionSettings): void {
-        if (!current.userExperience.enableContentFilter) {
-            // 用户开关关闭：撤销规则效果并断开观察（本页单例，不影响 JavDB 所在 tab）。
-            contentFilterManager.destroy();
-            return;
-        }
-        contentFilterManager.updateConfig({ siteProfile: contentFilterProfile, showFilteredCount: false });
-        contentFilterManager.updateKeywordRules(current.contentFilter?.keywordRules ?? []);
-        void contentFilterManager.initialize();
-    }
-
     function refreshStatuses(): void {
-        if (options.stateControls !== false) { movieStatus.refresh(); movieCards.refresh(); void actorSubscriptions.refresh(); }
+        enhancements.refresh();
     }
     function onStorageChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string): void {
         if (disposed || areaName !== 'local') return;
@@ -138,13 +105,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
                 return;
             }
             session.dispose();
-            collectionFavorites.dispose();
-            movieCards.configure(next.listEnhancement, next.display);
-            nativeMagnets.configure({ enabled: options.stateControls !== false && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
-            if (contentFilterProfile) configureContentFilter(next);
-            // 设置变更后重建 JavBus 去广告（总开关关闭时 dispose 撤样式并断观察）。
-            adRemovalDispose?.();
-            adRemovalDispose = siteId === 'javbus' ? applyJavbusSiteAdRemoval(next.siteAdRemoval) : undefined;
+            enhancements.reconfigure(next);
             session = createSession(next);
             lastUrl = '';
             refresh();
@@ -158,14 +119,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         window.removeEventListener('popstate', refresh);
         window.removeEventListener('hashchange', refresh);
         window.removeEventListener('focus', refreshStatuses);
-        movieStatus.dispose();
-        movieCards.dispose();
-        sourceMovies.dispose();
-        nativeMagnets.dispose();
-        adRemovalDispose?.();
-        adRemovalDispose = undefined;
-        collectionFavorites.dispose();
-        actorSubscriptions.dispose();
+        enhancements.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onStorageChanged);

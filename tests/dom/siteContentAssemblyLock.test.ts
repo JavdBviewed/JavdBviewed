@@ -54,6 +54,14 @@ vi.mock('../../apps/extension/src/features/siteAdRemoval', async importOriginal 
         return () => events.push('adRemoval.dispose');
     }),
 }; });
+vi.mock('../../apps/extension/src/features/contentFilter', async importOriginal => { const actual = await importOriginal<Record<string, unknown>>(); return { ...actual,
+    contentFilterManager: {
+        updateConfig: vi.fn(() => events.push('contentFilter.updateConfig')),
+        updateKeywordRules: vi.fn(() => events.push('contentFilter.updateKeywordRules')),
+        initialize: vi.fn(() => { events.push('contentFilter.initialize'); return Promise.resolve(); }),
+        destroy: vi.fn(() => events.push('contentFilter.destroy')),
+    },
+}; });
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 
 const busMarkup = `<div id="waterfall">${['ABC-001', 'XYZ-002'].map(id => `<div class="item" data-test-id="${id}"><a class="movie-box" href="/${id}"><div class="photo-info"><date>${id}</date></div></a></div>`).join('')}</div>`;
@@ -104,6 +112,7 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
             'create:sourceMovies',
             'create:nativeMagnets',
             'adRemoval.apply',
+            'contentFilter.destroy',
             'create:collectionFavorites',
             'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
             'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
@@ -114,10 +123,10 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
         events.length = 0;
         await sendSettingsUpdated();
         expect(events.slice()).toEqual([
-            'CF.dispose', 'MC.configure', 'NM.configure', 'adRemoval.dispose', 'adRemoval.apply',
+            'CF.dispose', 'MC.configure', 'NM.configure', 'contentFilter.destroy', 'adRemoval.dispose', 'adRemoval.apply',
             'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
             'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
-        ].map((e, i) => (i === 1 || i === 2 || i === 4 ? expect.any(String) : e)) as string[]);
+        ].map((e, i) => (i === 1 || i === 2 || i === 5 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         dispose?.();
         expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose']);

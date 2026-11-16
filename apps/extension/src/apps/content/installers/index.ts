@@ -1,0 +1,234 @@
+/**
+ * @file index.ts
+ * @description 站点增强 installer 注册表：现有八个控制器逐一登记，siteContent 主干只遍历本表装配。
+ *              新增增强=本表加一项（或新建 installer 文件后在此导出），生命周期即自动接管。
+ *              未在 ENHANCEMENT_LIFECYCLE_ORDER 中登记的新 id：按其 gatedByStateControls 追加到
+ *              gated/plain 更新尾；句柄带 refresh/reconfigure 则同样追加；dispose 恒包含全部句柄。
+ * @module apps/content/installers
+ */
+import { createActorSubscriptionController } from '../../../features/sourceSubscriptions';
+import { contentFilterManager } from '../../../features/contentFilter';
+import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
+import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
+import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
+import {
+    createCollectionFavoriteController,
+    createMovieCardStatusController,
+    createMovieStatusController,
+    createSourceMovieCaptureController,
+} from '../../../features/workMetadata';
+import { fetchCollectionDocument, waitForCollectionPage } from '../../../platform/browser/collectionPageFetch';
+import type { ExtensionSettings } from '../../../types';
+import type { SitePage } from '../../../features/siteSupport';
+import type { ContentSiteId, EnhancementHandle, EnhancementInstaller, InstallerContext } from './types';
+
+export type { ContentSiteId, EnhancementHandle, EnhancementInstaller, InstallerContext, InstallerFeatureDeclaration } from './types';
+
+export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
+    {
+        id: 'movieStatus',
+        features: [],
+        create(ctx, settings) {
+            void settings;
+            const controller = createMovieStatusController();
+            return {
+                update: page => controller.update(page),
+                refresh: () => controller.refresh(),
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'movieCards',
+        features: [
+            { feature: '快捷操作', sites: ['javbus', 'missav'], note: '列表卡已看/想看/收藏按钮；JavDB 侧由遗留列表增强管线承担' },
+            { feature: '内容过滤', sites: ['javbus', 'missav'], note: '列表卡状态行/关键词过滤引擎；JavDB 侧由遗留内容过滤管线承担' },
+        ],
+        create(ctx, settings) {
+            void ctx;
+            const controller = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
+            return {
+                update: page => controller.update(page),
+                refresh: () => controller.refresh(),
+                reconfigure: (next: ExtensionSettings) => { controller.configure(next.listEnhancement, next.display); },
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'actorSubscriptions',
+        features: [],
+        create(ctx, settings) {
+            void ctx; void settings;
+            const controller = createActorSubscriptionController();
+            return {
+                update: page => controller.update(page),
+                refresh: () => controller.refresh(),
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'sourceMovies',
+        features: [],
+        gatedByStateControls: false,
+        create(ctx, settings) {
+            void ctx; void settings;
+            const controller = createSourceMovieCaptureController();
+            return {
+                update: page => controller.update(page),
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'nativeMagnets',
+        features: [
+            { feature: '磁力资源搜索', sites: ['javbus'], note: '详情页原生磁链工具；装配覆盖三站但生效由适配器 nativeMagnets 绑定决定，JavDB 侧由遗留磁贴搜索管线承担' },
+        ],
+        gatedByStateControls: false,
+        create(ctx, settings) {
+            const controller = createNativeMagnetController({
+                enabled: ctx.stateControlsEnabled && settings.userExperience.enableMagnetSearch,
+                sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode),
+            }, () => ctx.refreshStatuses());
+            return {
+                update: page => controller.update(page),
+                reconfigure: (next: ExtensionSettings, inner: InstallerContext) => {
+                    controller.configure({ enabled: inner.stateControlsEnabled && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
+                },
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+    {
+        id: 'siteAdRemoval',
+        features: [
+            { feature: '去除原站广告', sites: ['javbus'], note: 'JavBus 暗色遮罩广告移除；JavDB 侧由遗留 applySiteAdRemoval 承担' },
+        ],
+        gatedByStateControls: false,
+        assembleOn: ['javbus'],
+        create(ctx, settings) {
+            void ctx;
+            let disposeRemoval = applyJavbusSiteAdRemoval(settings.siteAdRemoval);
+            return {
+                update: (_page: SitePage) => {},
+                reconfigure: (next: ExtensionSettings) => {
+                    // 设置变更后重建（总开关关闭时 dispose 撤样式并断观察）。
+                    disposeRemoval();
+                    disposeRemoval = applyJavbusSiteAdRemoval(next.siteAdRemoval);
+                },
+                dispose: () => { disposeRemoval(); },
+            };
+        },
+    },
+    {
+        id: 'contentFilter',
+        features: [
+            { feature: '内容过滤', sites: ['javbus'], note: '关键词过滤引擎（按适配器声明面装配）；状态行经列表卡过滤引擎；JavDB 侧由遗留内容过滤管线承担' },
+        ],
+        gatedByStateControls: false,
+        create(ctx, settings) {
+            const profile = ctx.contentFilterProfile;
+            // 原装配闸：stateControls 不为 false 且站点有过滤声明面（JavDB 老链路/MissAV 无声明均不进引擎）。
+            if (!ctx.stateControlsEnabled || !profile) {
+                return { update: (_page: SitePage) => {}, dispose: () => {} };
+            }
+            const apply = (current: ExtensionSettings) => {
+                if (!current.userExperience.enableContentFilter) {
+                    // 用户开关关闭：撤销规则效果并断开观察（本页单例，不影响 JavDB 所在 tab）。
+                    contentFilterManager.destroy();
+                    return;
+                }
+                contentFilterManager.updateConfig({ siteProfile: profile, showFilteredCount: false });
+                contentFilterManager.updateKeywordRules(current.contentFilter?.keywordRules ?? []);
+                void contentFilterManager.initialize();
+            };
+            apply(settings);
+            return {
+                update: (_page: SitePage) => {},
+                reconfigure: (next: ExtensionSettings) => apply(next),
+                // 原主干未在释放时销毁引擎（页面生命周期内单例），保持一致。
+                dispose: () => {},
+            };
+        },
+    },
+    {
+        id: 'collectionFavorites',
+        features: [],
+        create(ctx, settings) {
+            void settings;
+            const controller = createCollectionFavoriteController(() => ctx.refreshStatuses(), {
+                resolve: url => ctx.getCollectionRegistry().resolve(url),
+                waitForPage: waitForCollectionPage,
+                readPage: async (url, signal) => {
+                    const parsed = new URL(url);
+                    const document = await fetchCollectionDocument(url, window.location.origin, signal);
+                    return ctx.getCollectionRegistry().parse({ url: parsed.href, document, pageInstanceId: crypto.randomUUID() });
+                },
+            });
+            return {
+                update: page => controller.update(page),
+                // 原语义：设置变更即释放导入面板，后续页面更新时懒重建。
+                reconfigure: () => { controller.dispose(); },
+                dispose: () => controller.dispose(),
+            };
+        },
+    },
+];
+
+/** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */
+export const ENHANCEMENT_LIFECYCLE_ORDER = {
+    gatedUpdate: ['movieStatus', 'movieCards', 'collectionFavorites', 'actorSubscriptions'],
+    plainUpdate: ['sourceMovies', 'nativeMagnets'],
+    refresh: ['movieStatus', 'movieCards', 'actorSubscriptions'],
+    reconfigure: ['collectionFavorites', 'movieCards', 'nativeMagnets', 'contentFilter', 'siteAdRemoval'],
+    dispose: ['movieStatus', 'movieCards', 'sourceMovies', 'nativeMagnets', 'siteAdRemoval', 'collectionFavorites', 'actorSubscriptions'],
+} as const;
+
+export interface EnhancementRuntime {
+    update(page: SitePage): void;
+    refresh(): void;
+    reconfigure(next: ExtensionSettings): void;
+    dispose(): void;
+}
+
+/** 按注册表装配全部句柄并生成生命周期调用序；站点不符 assembleOn 的 installer 不创建句柄。 */
+export function createEnhancementRuntime(ctx: InstallerContext, settings: ExtensionSettings): EnhancementRuntime {
+    const installerById = new Map<string, EnhancementInstaller>(ENHANCEMENT_INSTALLERS.map(installer => [installer.id, installer]));
+    const handles = new Map<string, EnhancementHandle>();
+    for (const installer of ENHANCEMENT_INSTALLERS) {
+        if (installer.assembleOn && !installer.assembleOn.includes(ctx.siteId as ContentSiteId)) continue;
+        handles.set(installer.id, installer.create(ctx, settings));
+    }
+    const listed = new Set<string>(Object.values(ENHANCEMENT_LIFECYCLE_ORDER).flat());
+    const unlisted = [...handles.keys()].filter(id => !listed.has(id));
+    const orderFor = (list: readonly string[], extra: (handle: EnhancementHandle, id: string) => boolean = () => true): EnhancementHandle[] => {
+        const ordered: EnhancementHandle[] = [];
+        for (const id of list) { const handle = handles.get(id); if (handle) ordered.push(handle); }
+        for (const id of unlisted) { const handle = handles.get(id)!; if (extra(handle, id)) ordered.push(handle); }
+        return ordered;
+    };
+    const isGated = (id: string) => installerById.get(id)?.gatedByStateControls !== false;
+    const gatedList = [...ENHANCEMENT_LIFECYCLE_ORDER.gatedUpdate.map(id => handles.get(id)!).filter(Boolean), ...unlisted.filter(isGated).map(id => handles.get(id)!)];
+    const plainList = [...ENHANCEMENT_LIFECYCLE_ORDER.plainUpdate.map(id => handles.get(id)!).filter(Boolean), ...unlisted.filter(id => !isGated(id)).map(id => handles.get(id)!)];
+    const refreshList = orderFor(ENHANCEMENT_LIFECYCLE_ORDER.refresh, handle => typeof handle.refresh === 'function');
+    const reconfigureList = orderFor(ENHANCEMENT_LIFECYCLE_ORDER.reconfigure, handle => typeof handle.reconfigure === 'function');
+    const disposeList = orderFor(ENHANCEMENT_LIFECYCLE_ORDER.dispose);
+    return {
+        update(page) {
+            if (ctx.stateControlsEnabled) for (const handle of gatedList) handle.update(page);
+            for (const handle of plainList) handle.update(page);
+        },
+        refresh() {
+            if (!ctx.stateControlsEnabled) return;
+            for (const handle of refreshList) void handle.refresh?.();
+        },
+        reconfigure(next) {
+            for (const handle of reconfigureList) handle.reconfigure?.(next, ctx);
+        },
+        dispose() {
+            for (const handle of disposeList) handle.dispose();
+        },
+    };
+}
