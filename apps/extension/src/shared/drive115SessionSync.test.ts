@@ -238,6 +238,35 @@ describe('mergeDrive115SessionForPull · issue #58 token 组级时间戳 LWW', (
     expect(out.drive115.v2RefreshTokenLastErrorCode).toBeUndefined();
   });
 
+  it('生产现场回归：本地 RT flag=invalid + pull cloud 扫码新组（值新、6 flag 键全缺、双无戳）→ flag 随组原子复位', () => {
+    // 复现 issue #58 残留实锤形态：扫码新组不带状态 flag（全缺），旧实现 flag 在组外
+    // 键级保护 → local 非空 invalid/错误旗标盖不掉 → AT 到期时短路拒刷。
+    const local = {
+      drive115: {
+        v2AccessToken: 'AT-old', v2RefreshToken: 'RT-old',
+        v2RefreshTokenStatus: 'invalid',
+        v2RefreshTokenLastError: 'refresh_token 检验失败（防篡改）', v2RefreshTokenLastErrorCode: 40140120,
+        v2AccessTokenStatus: 'expired', v2AccessTokenLastError: 'AT 已过期', v2AccessTokenLastErrorCode: 40100006,
+      },
+    };
+    const incoming = {
+      drive115: {
+        v2AccessToken: 'AT-scan', v2RefreshToken: 'RT-scan', v2TokenExpiresAt: 9999999999,
+      },
+    };
+    const out = mergeDrive115SessionForPull(local, incoming) as Record<string, any>;
+    // 值 + flag 原子胜出：新组整组落库
+    expect(out.drive115.v2AccessToken).toBe('AT-scan');
+    expect(out.drive115.v2RefreshToken).toBe('RT-scan');
+    // 6 个状态/错误 flag 键随组复位（src 缺键 → 从合并结果删除，不得残留本地陈旧旗标）
+    expect(out.drive115.v2RefreshTokenStatus).toBeUndefined();
+    expect(out.drive115.v2RefreshTokenLastError).toBeUndefined();
+    expect(out.drive115.v2RefreshTokenLastErrorCode).toBeUndefined();
+    expect(out.drive115.v2AccessTokenStatus).toBeUndefined();
+    expect(out.drive115.v2AccessTokenLastError).toBeUndefined();
+    expect(out.drive115.v2AccessTokenLastErrorCode).toBeUndefined();
+  });
+
   it('戳为非 number（脏数据）→ 按无戳处理，走 incoming 组', () => {
     const local = { drive115: { v2AccessToken: 'AT-a', [STAMP]: 'not-a-number' } };
     const incoming = { drive115: { v2AccessToken: 'AT-b', v2RefreshToken: 'RT-b' } };
