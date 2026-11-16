@@ -80,6 +80,8 @@ export type EnhancementSettingsFormState = {
   preferredPreviewSource: PreviewSource;
   /** 演员穿透：列表卡片显示女性演员名 */
   enableActorPenetration: boolean;
+  /** MissAV 列表卡演员穿透站点位（WP-C 范围3，默认关；JavDB 不受该位影响） */
+  actorPenetrationSourceMissav: boolean;
   /**
    * 影片类别过滤总开关（09-29-cftabs：三态下线 → 普通开关 + 每类别独立勾选）。
    * 勾选集合非空且 enableActorPenetration=true 时生效（命中=隐藏）；
@@ -330,6 +332,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   previewVolume: 0.2,
   preferredPreviewSource: 'auto',
   enableActorPenetration: false,
+  actorPenetrationSourceMissav: false,
   categoryFilterEnabled: false,
   categoryFilterEnabledPending: null,
   categoryFilterBlack: [],
@@ -601,6 +604,7 @@ export function mapSettingsToEnhancementForm(
     ),
     preferredPreviewSource: normalizePreviewSource(le.preferredPreviewSource),
     enableActorPenetration: le.enableActorPenetration === true,
+    actorPenetrationSourceMissav: (le.actorPenetrationSources as { missav?: boolean } | undefined)?.missav === true,
     // 09-29-cftabs：三态下线 → 总开关（读迁移见 categoryFilterState），存量用户零回填
     categoryFilterEnabled: categoryFilterState.enabled,
     categoryFilterEnabledPending: null,
@@ -939,6 +943,11 @@ export function applyEnhancementFormToSettings(
       enableRightClickBackground: true,
       preferredPreviewSource: form.preferredPreviewSource,
       enableActorPenetration: form.enableActorPenetration,
+      // WP-C 范围3：站点位保留既有其它键（JavBus 位待适配器宿主后启用），仅写本卡可编辑的 MissAV 位
+      actorPenetrationSources: {
+        ...(existingList.actorPenetrationSources || {}),
+        missav: form.actorPenetrationSourceMissav,
+      },
       // 09-29-cftabs：三态下线 → enabled + black（black=勾选手要隐藏的类别集合）；
       // 同步写旧键 enableCategoryFilter = form.categoryFilterEnabled：布尔语义现与旧键完全一致，
       // 保留供旧读取点（listEnhancementManager 旧键回退读 / 旧版本）兼容兜底。

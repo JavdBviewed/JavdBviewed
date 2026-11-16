@@ -9,6 +9,8 @@
 import { createActorSubscriptionController } from '../../../features/sourceSubscriptions';
 import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
+import { createSiteCardActorPenetration } from '../../../features/listEnhancement/actorPenetration/siteCardActorPenetration';
+import { isSiteCardActorPenetrationEnabled } from '../../../features/listEnhancement/domain/config';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval, applyMissavSiteAdRemoval } from '../../../features/siteAdRemoval';
@@ -281,6 +283,36 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                     disposeRemoval = applyMissavSiteAdRemoval(next.siteAdRemoval);
                 },
                 dispose: () => { disposeRemoval(); },
+            };
+        },
+    },
+    {
+        id: 'siteCardActors',
+        features: [
+            {
+                feature: '演员穿透',
+                sites: ['missav'],
+                note: 'MissAV 列表/收藏/演员页卡片的女演员行：详情抓取交适配器解析、缓存 7 天；默认关闭（需站点位显式启用）；卡片行位按推断实现，待真机转正。JavDB 侧由遗留列表增强管线承担；JavBus 侧待适配器提供卡片行宿主（adapters/javbus.ts 归 javbuscore）',
+            },
+        ],
+        assembleOn: ['missav'],
+        create(ctx, settings) {
+            let current = settings;
+            const controller = createSiteCardActorPenetration({
+                siteId: ctx.siteId,
+                pageInstanceId: ctx.pageInstanceId,
+                isEnabled: () => isSiteCardActorPenetrationEnabled(current.listEnhancement, ctx.siteId),
+                getRegistry: () => ctx.getCollectionRegistry(),
+            });
+            return {
+                update: page => controller.update(page),
+                reconfigure: (next: ExtensionSettings) => {
+                    const wasEnabled = isSiteCardActorPenetrationEnabled(current.listEnhancement, ctx.siteId);
+                    current = next;
+                    // 站点位关闭：丢弃在途请求；已渲染行随下次页面重读自然消失（不做跨站行清理，避免误删遗留管线产物）。
+                    if (wasEnabled && !isSiteCardActorPenetrationEnabled(next.listEnhancement, ctx.siteId)) controller.reset();
+                },
+                dispose: () => controller.dispose(),
             };
         },
     },

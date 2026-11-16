@@ -496,6 +496,13 @@ export function ListTab({
               会增加列表处理的网络与 CPU 开销。结果缓存 7 天，失败 10 分钟后重试；
               解析失败时卡片保持原状。
             </p>
+            <SettingToggleRow
+              id="actorPenetrationSourceMissav"
+              label="MissAV 列表卡演员穿透（实验）"
+              description="默认关闭。开启后为 MissAV 列表/收藏/演员页卡片请求详情页，交由站点适配器解析女演员并同样缓存 7 天；JavDB 侧不受此开关影响"
+              checked={form.actorPenetrationSourceMissav}
+              onChange={(v) => setToggle('actorPenetrationSourceMissav', v)}
+            />
           </div>
         ) : null}
       </SettingSection>

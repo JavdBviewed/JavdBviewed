@@ -57,6 +57,12 @@ export interface ListEnhancementConfig {
   /** 演员穿透：在列表卡片显示女性演员名（默认关闭） */
   enableActorPenetration?: boolean;
   /**
+   * 演员穿透站点位（WP-C 范围3，2026-11-16）：总开关 enableActorPenetration=true 时，
+   * 仅这里显式置 true 的非 JavDB 站点才由 installers 装配的 siteCardActors 句柄发起详情抓取。
+   * JavDB 侧不受本键影响（继续走遗留列表增强管线）；缺省=关，存量用户零行为变化。
+   */
+  actorPenetrationSources?: { javbus?: boolean; missav?: boolean };
+  /**
    * 影片类别过滤（旧键，兼容）：09-29-cftabs 起运行时以 categoryFilter.enabled 为准
    * （enabled 缺失时按本键读取）。保存路径仍同步写入（=总开关态），供旧读取点兜底。
    */
@@ -137,4 +143,21 @@ export function createDefaultListEnhancementConfig(): ListEnhancementConfig {
       autoResortPosition: 'preserve',
     },
   };
+}
+
+/**
+ * 跨站列表卡演员穿透（siteCardActors installer）的门控判定：
+ * 列表增强总开关 + 演员穿透开关 + 站点位显式为 true 才放行。
+ * JavDB 恒返回 false——它的穿透由遗留 listEnhancementManager 管线负责，避免两套实现重复抓取。
+ */
+export function isSiteCardActorPenetrationEnabled(
+  config: ListEnhancementConfig | undefined,
+  siteId: keyof ListEnhancementConfig['actorPenetrationSources'] | string,
+): boolean {
+  if (!config || config.enabled !== true) return false;
+  if (config.enableActorPenetration !== true) return false;
+  if (siteId === 'javdb') return false;
+  const sources = config.actorPenetrationSources;
+  if (!sources) return false;
+  return sources[siteId as keyof typeof sources] === true;
 }
