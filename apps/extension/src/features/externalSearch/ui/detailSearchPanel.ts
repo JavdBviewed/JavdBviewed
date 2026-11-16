@@ -65,7 +65,7 @@ export function renderDetailSearchLinks(
 
   if (externalLinks.length === 0 && (!showSubtitleSearch || subtitleLinks.length === 0)) return null;
 
-  const target = findDetailSearchInsertionTarget();
+  const target = options.insertionTarget ? options.insertionTarget() : findDetailSearchInsertionTarget();
   if (!target) return null;
 
   const firstPanel = externalLinks.length > 0

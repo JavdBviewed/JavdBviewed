@@ -1,6 +1,6 @@
 /**
  * @file index.ts
- * @description 站点增强 installer 注册表：现有八个控制器逐一登记，siteContent 主干只遍历本表装配。
+ * @description 站点增强 installer 注册表：现有九个控制器逐一登记，siteContent 主干只遍历本表装配。
  *              新增增强=本表加一项（或新建 installer 文件后在此导出），生命周期即自动接管。
  *              未在 ENHANCEMENT_LIFECYCLE_ORDER 中登记的新 id：按其 gatedByStateControls 追加到
  *              gated/plain 更新尾；句柄带 refresh/reconfigure 则同样追加；dispose 恒包含全部句柄。
@@ -8,6 +8,7 @@
  */
 import { createActorSubscriptionController } from '../../../features/sourceSubscriptions';
 import { contentFilterManager } from '../../../features/contentFilter';
+import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval } from '../../../features/siteAdRemoval';
@@ -175,6 +176,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             };
         },
     },
+    detailEntryPanelInstaller,
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */

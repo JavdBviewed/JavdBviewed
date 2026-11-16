@@ -70,7 +70,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '详情页增强': { icon: '🎛️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页 UI 增强总开关（封面、标题、评论区、相关清单、外部入口等）。', usage: '关闭后详情页不注入增强 UI；状态同步与数据行为（想看同步、自动已看）不受影响。' },
   '状态标记/数据行为': { icon: '✅', status: '可用', tone: 'available', sites: 'JavDB', effect: '同步想看状态，并在推送 115 后自动标记已看。', usage: '属于数据行为，不受「详情页增强」主开关约束。' },
   '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片页提供本地收藏与评分能力。' },
-  '外部入口面板': { icon: '🔗', status: '可用', tone: 'available', sites: 'JavDB', effect: '统一管理影片详情页的在线可看、外部搜索和字幕搜索入口。', usage: '外部搜索和字幕搜索入口来源于搜索引擎设置中的分类。' },
+  '外部入口面板': { icon: '🔗', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '统一管理影片详情页的在线可看、外部搜索和字幕搜索入口。', usage: '外部搜索和字幕搜索入口来源于搜索引擎设置中的分类。' },
   '演员备注': { icon: '📝', status: '可用', tone: 'available', sites: 'JavDB', effect: '显示演员基础备注（年龄、身高、罩杯、引退）与 Wiki 外链。', usage: '数据源为 Wikipedia 和 xslist；开启后会增加页面增强阶段的请求与处理耗时。' },
   '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。' },
   '破解FC2拦截': { icon: '🔓', status: '可用', tone: 'available', sites: 'JavDB', effect: '辅助打开被 FC2 拦截的影片信息。' },

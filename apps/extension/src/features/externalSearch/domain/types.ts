@@ -19,4 +19,6 @@ export interface RenderDetailSearchLinksOptions {
   enabled?: boolean;
   showExternalSearch?: boolean;                       // 显示外部搜索
   showSubtitleSearch?: boolean;                       // 显示字幕搜索
+  /** WP-B 新站点 runtime 注入锚点 provider；缺省=JavDB findDetailSearchInsertionTarget 路径不变 */
+  insertionTarget?: () => DetailSearchInsertionTarget | null;
 }

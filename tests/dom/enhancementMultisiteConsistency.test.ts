@@ -117,11 +117,16 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
     it('三站已对齐口径逐字锁定（行为锁，改动需同步 installer 声明）', () => {
         expect(ENHANCEMENT_FEATURE_META['内容过滤'].sites).toBe('JavDB + JavBus + MissAV');
         expect(ENHANCEMENT_FEATURE_META['快捷操作'].sites).toBe('JavDB + JavBus + MissAV');
+        expect(ENHANCEMENT_FEATURE_META['外部入口面板'].sites).toBe('JavDB + JavBus + MissAV');
         expect(ENHANCEMENT_FEATURE_META['磁力资源搜索'].sites).toBe('JavDB + JavBus（详情页原生磁链工具）');
         expect(ENHANCEMENT_FEATURE_META['去除原站广告'].sites).toBe('JavDB + JavBus');
         const movieCards = ENHANCEMENT_INSTALLERS.find(i => i.id === 'movieCards')!;
         expect(movieCards.features.map(f => f.feature)).toEqual(['快捷操作', '内容过滤']);
         for (const f of movieCards.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        // WP-B：外部入口面板 installer 声明面与 META 对齐（JavDB 半边由遗留链路口径承担）
+        const detailEntryPanel = ENHANCEMENT_INSTALLERS.find(i => i.id === 'detailEntryPanel')!;
+        expect(detailEntryPanel.features.map(f => f.feature)).toEqual(['外部入口面板']);
+        for (const f of detailEntryPanel.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
     });
 });
 

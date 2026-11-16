@@ -218,6 +218,8 @@ export class OnlineAvailabilityManager {
   private config: OnlineAvailabilityConfig = DEFAULT_CONFIG;
   private initialized = false;
   private currentVideoId: string | null = null;
+  /** WP-B 新站点 runtime 注入锚点 provider；null=遗留 JavDB 锚点路径。 */
+  private injectionTargetProvider: (() => OnlineAvailabilityInsertionTarget | null) | null = null;
   /** 手动重检进行中：防重复并发探测 */
   private rechecking = false;
   /** 当前番号是否已完成过至少一次检测（首次完成后置位：按钮「开始检测」回落「重检」） */
@@ -329,7 +331,32 @@ export class OnlineAvailabilityManager {
 
   destroy(): void {
     this.initialized = false;
+    this.currentVideoId = null;
     document.getElementById('jdb-online-availability-panel')?.remove();
+  }
+
+  /** 新站点 runtime 注入锚点 provider（默认 null=JavDB findOnlineAvailabilityInsertionTarget 路径逐字不变） */
+  setInjectionTargetProvider(provider: (() => OnlineAvailabilityInsertionTarget | null) | null): void {
+    this.injectionTargetProvider = provider;
+  }
+
+  /**
+   * 新站点 runtime 挂载入口（WP-B）：绑定当前番号并注入「在线可看」idle 首帧面板。
+   * G1 语义与 JavDB 一致：autoCheck=false → 首帧「未检测」，点击「开始检测」才探测，挂载零外网请求。
+   * 同番号已挂载幂等（仅刷按钮态）；番号变更撤旧面板重挂。遗留 JavDB 链路走 initialize()，不经本方法。
+   */
+  mountForVideo(videoId: string): void {
+    if (!this.config.enabled || !videoId) return;
+    if (this.currentVideoId === videoId && document.getElementById('jdb-online-availability-panel')) {
+      this.refreshPanelButton();
+      return;
+    }
+    this.destroy();
+    this.currentVideoId = videoId;
+    this.hasChecked = false;
+    this.rechecking = false;
+    this.initialized = true;
+    this.injectPanel('idle');
   }
 
   private async checkSite(site: OnlineAvailabilitySite, videoId: string, force = false): Promise<OnlineAvailabilityResult> {
@@ -406,7 +433,7 @@ export class OnlineAvailabilityManager {
   private injectPanel(status: 'checking' | 'ready' | 'idle'): void {
     if (document.getElementById('jdb-online-availability-panel')) return;
 
-    const target = findOnlineAvailabilityInsertionTarget();
+    const target = this.injectionTargetProvider ? this.injectionTargetProvider() : findOnlineAvailabilityInsertionTarget();
     if (!target) return;
 
     const panel = document.createElement('div');

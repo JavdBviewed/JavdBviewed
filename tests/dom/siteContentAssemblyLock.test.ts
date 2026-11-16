@@ -62,6 +62,13 @@ vi.mock('../../apps/extension/src/features/contentFilter', async importOriginal 
         destroy: vi.fn(() => events.push('contentFilter.destroy')),
     },
 }; });
+vi.mock('../../apps/extension/src/features/detailEntryPanel', async importOriginal => { const actual = await importOriginal<Record<string, unknown>>(); return { ...actual,
+    createDetailEntryPanelController: vi.fn(() => { events.push('create:detailEntryPanel'); return {
+        update: (page: { snapshot: { kind: string } }) => events.push(`DEP.update:${page.snapshot.kind}`),
+        configure: (next: object) => events.push(`DEP.configure(${JSON.stringify(simplify(next))})`),
+        dispose: () => events.push('DEP.dispose'),
+    }; }),
+}; });
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 
 const busMarkup = `<div id="waterfall">${['ABC-001', 'XYZ-002'].map(id => `<div class="item" data-test-id="${id}"><a class="movie-box" href="/${id}"><div class="photo-info"><date>${id}</date></div></a></div>`).join('')}</div>`;
@@ -114,8 +121,9 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
             'adRemoval.apply',
             'contentFilter.destroy',
             'create:collectionFavorites',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
+            'create:detailEntryPanel',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
         ].map((e, i) => (i === 1 ? expect.any(String) : i === 4 ? expect.any(String) : i === 5 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         window.dispatchEvent(new Event('focus'));
@@ -124,12 +132,13 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
         await sendSettingsUpdated();
         expect(events.slice()).toEqual([
             'CF.dispose', 'MC.configure', 'NM.configure', 'contentFilter.destroy', 'adRemoval.dispose', 'adRemoval.apply',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
+            'DEP.configure({})',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
         ].map((e, i) => (i === 1 || i === 2 || i === 5 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         dispose?.();
-        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose']);
+        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose', 'DEP.dispose']);
     });
 
     it('missav：与 javbus 同序列但无去广告环节', async () => {
@@ -142,15 +151,16 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
             'create:sourceMovies',
             'create:nativeMagnets',
             'create:collectionFavorites',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
-            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list',
+            'create:detailEntryPanel',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
+            'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list',
         ].map((e, i) => (i === 1 || i === 4 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         await sendSettingsUpdated();
-        expect(events.slice().map(e => e.split('(')[0])).toEqual(['CF.dispose', 'MC.configure', 'NM.configure', 'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list', 'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'SM.update:list', 'NM.update:list']);
+        expect(events.slice().map(e => e.split('(')[0])).toEqual(['CF.dispose', 'MC.configure', 'NM.configure', 'DEP.configure', 'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list', 'MS.update:list', 'MC.update:list', 'CF.update:list', 'AS.update:list', 'DEP.update:list', 'SM.update:list', 'NM.update:list']);
         events.length = 0;
         dispose?.();
-        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'CF.dispose', 'AS.dispose']);
+        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'CF.dispose', 'AS.dispose', 'DEP.dispose']);
     });
 
     it('javdb：stateControls=false 全装配但 gated 更新/刷新被闸、设置流无去广告重建', async () => {
@@ -185,12 +195,15 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
         expect(nmBus).toContain('"enabled"');
         expect(adBus).toContain('"enabled":true');
         expect(mcBus).toContain('"enableStatusQuickAction"');
+        expect(events).toContain('create:detailEntryPanel');
         await startSite('missav');
         expect(events.find(e => e.startsWith('create:nativeMagnets'))).toBe(nmBus);
+        expect(events).toContain('create:detailEntryPanel');
         await startSite('javdb');
         const nmJavdb = events.find(e => e.startsWith('create:nativeMagnets'));
         expect(nmJavdb).not.toBe(nmBus);
         expect(nmJavdb).toContain('"enabled":false');
         expect(events.some(e => e.includes('adRemoval'))).toBe(false);
+        expect(events.some(e => e.includes('detailEntryPanel'))).toBe(false);
     });
 });
