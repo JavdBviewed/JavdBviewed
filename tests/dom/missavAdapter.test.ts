@@ -1,4 +1,5 @@
-import { missavCard as card, missavDetail as detail } from '../fixtures/missav';
+import { missavCard as card, missavDetail as detail, missavDetailRealActorHrefs as detailRealHref } from '../fixtures/missav';
+import { resolveMissavEntityRef } from '../../apps/extension/src/features/siteSupport/adapters/missavDetail';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSiteRegistry } from '../../apps/extension/src/features/siteSupport/application/siteRegistry';
 import { missavAdapter } from '../../apps/extension/src/features/siteSupport/adapters/missav';
@@ -104,4 +105,85 @@ it('does not infer date/code from titles or accept duplicate explicit detail fie
  const p = parse(`${origin}/dm75/cn/abc-001-uncensored-leak`); if (p.snapshot.kind === 'unsupported') throw Error('Fixture');
  expect(p.snapshot.movies[0].code).toBeUndefined();
  document.querySelector('video')!.remove(); expect(parse(`${origin}/dm75/cn/abc-001-uncensored-leak`).snapshot.kind).toBe('unsupported');
+});
+
+// ===== WP-C 2026-11-16：/actresses/ 路由识别 + 实体链接 locale 可选 + 订阅 tab 自有 hash =====
+describe('MissAV 演员路由分类（真页 href 三形态；网格/页头按推断，待真机转正）', () => {
+  const classify = (path: string) => missavAdapter.classifyRoute(new URL(`${origin}${path}`));
+  it('演员个人页在无 locale、dm+无 locale、带 locale 形态下均为 actor，mainId 保留百分号编码原段', () => {
+    expect(classify('/actresses/%E7%BE%8E%E5%9C%92%E5%92%8C%E8%8A%B1')).toEqual({ kind: 'actor', mainId: 'actresses/%E7%BE%8E%E5%9C%92%E5%92%8C%E8%8A%B1' });
+    expect(classify('/dm103/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82')).toEqual({ kind: 'actor', mainId: 'actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82' });
+    expect(classify('/cn/actresses/abc')).toEqual({ kind: 'actor', mainId: 'actresses/abc' });
+    expect(classify('/dm2/ja/actors/some-one')).toEqual({ kind: 'actor', mainId: 'actors/some-one' });
+    expect(classify('/actresses/abc/')).toEqual({ kind: 'actor', mainId: 'actresses/abc' });
+  });
+  it('演员索引与排行页分类为 list；畸形或多段形态不认', () => {
+    expect(classify('/actresses')).toEqual({ kind: 'list', mainId: 'actresses' });
+    expect(classify('/cn/actresses/ranking')).toEqual({ kind: 'list', mainId: 'actresses/ranking' });
+    expect(classify('/dm5/cn/actors')).toEqual({ kind: 'list', mainId: 'actors' });
+    expect(classify('/cn/actresses/a/b')).toBeNull();
+    expect(classify('/cn/actresses//')).toBeNull();
+    expect(classify('/cn/actress/abc')).toBeNull();
+  });
+  it('演员页按推断网格解析：影片卡集合 + subject + h1.text-nord6 页头名', () => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = `<main><h1 class="text-nord6">花園和花</h1><div class="grid grid-cols-2">${card()}</div></main>`;
+    const p = parse(`${origin}/dm103/actresses/%E8%8A%B1%E5%9C%92`);
+    if (p.snapshot.kind !== 'actor') throw Error(`Fixture: ${p.snapshot.kind}`);
+    expect(p.snapshot.subject).toEqual({ siteId: 'missav', kind: 'actor', externalId: 'actresses/%E8%8A%B1%E5%9C%92' });
+    expect(p.snapshot.movies).toHaveLength(1);
+    expect(p.bindings.actor?.name).toBe('花園和花');
+  });
+  it('演员页无有效影片卡时 unsupported，不伪造 subject 页', () => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = '<main><h1 class="text-nord6">x</h1></main>';
+    expect(parse(`${origin}/actresses/x`).snapshot.kind).toBe('unsupported');
+  });
+  it('演员页缺少页头时只缺 actor 绑定，不伪造名称', () => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = `<main><div class="grid grid-cols-2">${card()}</div></main>`;
+    const p = parse(`${origin}/actresses/%E8%8A%B1%E5%9C%92`);
+    if (p.snapshot.kind !== 'actor') throw Error(`Fixture: ${p.snapshot.kind}`);
+    expect(p.bindings.actor).toBeUndefined();
+  });
+});
+
+describe('MissAV 实体链接 locale 段可选（真页无 locale 形态不再静默丢弃）', () => {
+  const ref = (path: string) => resolveMissavEntityRef(new URL(`${origin}${path}`));
+  it('三形态+带 locale 形态全绿', () => {
+    expect(ref('/actresses/x')).toEqual({ siteId: 'missav', kind: 'actor', externalId: 'actresses/x' });
+    expect(ref('/dm103/actresses/%E7%B5%90')).toEqual({ siteId: 'missav', kind: 'actor', externalId: 'actresses/%E7%B5%90' });
+    expect(ref('/cn/actresses/x')).toEqual({ siteId: 'missav', kind: 'actor', externalId: 'actresses/x' });
+    expect(ref('/dm5/cn/genres/genre-one')).toEqual({ siteId: 'missav', kind: 'genre', externalId: 'genres/genre-one' });
+    expect(ref('/en/directors/d1')).toEqual({ siteId: 'missav', kind: 'director', externalId: 'directors/d1' });
+  });
+  it('越界形态仍为 null：索引、多段、query/hash、超长 slug', () => {
+    expect(ref('/actresses')).toBeNull();
+    expect(ref('/actresses/a/b')).toBeNull();
+    expect(ref('/cn/genres/x?token=private')).toBeNull();
+    expect(ref('/cn/genres/x#part')).toBeNull();
+    expect(ref(`/cn/actresses/${'a'.repeat(481)}`)).toBeNull();
+    expect(ref('/cn/makers/not-supported')).toBeNull();
+  });
+  it('真页 href 形态详情解析产出演员与类型（不再静默丢弃）', () => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = detailRealHref();
+    const p = parse(`${origin}/dm75/cn/abc-001-uncensored-leak`);
+    if (p.snapshot.kind !== 'detail') throw Error(`Fixture: ${p.snapshot.kind}`);
+    const movie = p.snapshot.movies[0];
+    expect(movie.actors?.value.map(a => a.ref.externalId)).toEqual(['actors/actor-b', 'actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82']);
+    expect(movie.genres?.value.map(g => g.ref.externalId)).toEqual(['genres/genre-one']);
+  });
+});
+
+describe('MissAV 订阅 tab 自有 hash 放行（考证项：classify 拒一切 hash）', () => {
+  const classify = (path: string) => missavAdapter.classifyRoute(new URL(`${origin}${path}`));
+  const uuid = '9f1c2b3a-4d5e-4f60-8a7b-1c2d3e4f5a6b';
+  it('只放行 #javdb-subscription-<uuid> 形态，其余 hash 与 query 仍拒', () => {
+    expect(classify(`/dm103/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82#javdb-subscription-${uuid}`)).toEqual({ kind: 'actor', mainId: 'actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82' });
+    expect(classify(`/cn/abc-001#javdb-subscription-${uuid}`)).toEqual({ kind: 'detail', mainId: 'abc-001' });
+    expect(classify('/cn/abc-001#javdb-subscription-nope')).toBeNull();
+    expect(classify('/cn/abc-001#part')).toBeNull();
+    expect(classify('/cn/abc-001?page=2')).toBeNull();
+  });
 });

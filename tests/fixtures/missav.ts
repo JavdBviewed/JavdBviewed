@@ -5,3 +5,8 @@ export const missavDetail = (canonical = `${origin}/dm75/cn/abc-001-uncensored-l
 // /cn/saved 收藏页：实勘仅拿到 CF 挑战壳，卡片结构与列表同构（.thumbnail 网格），无分页/下一链接证据。
 export const missavSavedGrid = (cards: string) => `<main><div class="grid grid-cols-2">${cards}</div></main>`;
 export const missavSavedHeading = '<h1>我的影片收藏</h1>';
+// 真页（2026-10-30 存档 c1-missav-A/B/E/F）演员/类型链接实测形态：无 locale、dm+无 locale 混排；页面 URL 仍走已支持的 locale 形态。
+export const missavDetailRealActorHrefs = (canonical = `${origin}/dm75/cn/abc-001-uncensored-leak`) => missavDetail(canonical)
+  .replace(`${origin}/dm31/cn/actresses/actor-a`, `${origin}/dm103/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82`)
+  .replace(`${origin}/dm2/cn/actors/actor-a`, `${origin}/actors/actor-b`)
+  .replace(`${origin}/cn/genres/genre-one`, `${origin}/dm5/cn/genres/genre-one`);

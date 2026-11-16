@@ -8,7 +8,8 @@ const locales = '(?:cn|en|ja|ko|ms|th|de|fr|vi|id|fil|pt)';
 const kinds = { actresses: 'actor', actors: 'actor', genres: 'genre', directors: 'director' } as const;
 export function resolveMissavEntityRef(url: URL): SourceEntity['ref'] | null {
   if (url.username || url.password || url.search || url.hash) return null;
-  const match = new RegExp(`^/(?:dm[0-9]+/)?${locales}/(actresses|actors|genres|directors)/([^/]+)/?$`).exec(url.pathname);
+  // 真页（2026-10-30 存档）实体 href 多为无 locale 形态（/dmNN/actresses/名 或 /actresses/名），locale 段为可选而非必选。
+  const match = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales}/)?(actresses|actors|genres|directors)/([^/]+)/?$`).exec(url.pathname);
   if (!match || !/^(?:[a-zA-Z0-9._~-]|%[0-9A-Fa-f]{2})+$/.test(match[2]) || match[2].length > 480) return null;
   return { siteId: 'missav', kind: kinds[match[1] as keyof typeof kinds], externalId: `${match[1]}/${match[2]}` };
 }
