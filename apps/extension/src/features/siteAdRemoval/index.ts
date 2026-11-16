@@ -117,8 +117,7 @@ const JAVBUS_STYLE_ID = 'x-javbus-site-ad-removal';
 /** JavBus 论坛页广告节点选择器（唯一依据：用户提供的真实 DOM 证据，勿凭猜测扩充）。 */
 const JAVBUS_AD_SELECTORS: string[] = [
   'script[src*="jads.co"]',
-  'ins[id="1024549"]',
-  'ins[id="1024550"]',
+  'ins[id^="10245"]',
   'div.ad-box',
   '#ayx .csslider1',
   '#kok .csslider1',
@@ -130,7 +129,7 @@ const JAVBUS_AD_SELECTORS: string[] = [
 /**
  * 生成 JavBus 去广告 CSS。仅挂 siteAdRemoval.enabled 总开关（子开关保持 JavDB 专属）。
  * - div.ad-box：论坛页广告容器（含顶部变体 .ad-box.all-top，父选择器已覆盖），内含 .ad-item；
- * - ins[id="1024549"] / ins[id="1024550"]：jads.co 驱动的两个 728x90 横幅（属性选择器写法规避纯数字 id）；
+ * - ins[id^="10245"]：jads.co 驱动的 728x90 横幅（zone id 随投放轮换递增，1024549/50/51… 前缀一次覆盖；属性选择器写法规避纯数字 id）；
  * - #ayx .csslider1 / #kok .csslider1：广告容器内 autoplay 轮播；
  * - img[src*="/forum/data/attachment/forum/ads/"]：轮播广告图；
  * - a[href*="res4jv.vip"] / a[href*="zoty2531.com"]：轮播父链外链（:9081 / :35559 端口由前缀匹配覆盖）。
@@ -141,8 +140,7 @@ export function buildJavbusSiteAdRemovalCss(s: SiteAdRemovalSettings): string {
     div.ad-box {
       display: none !important;
     }
-    ins[id="1024549"],
-    ins[id="1024550"] {
+    ins[id^="10245"] {
       display: none !important;
     }
     #ayx .csslider1,
