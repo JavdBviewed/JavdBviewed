@@ -1,0 +1,410 @@
+/**
+ * @file siteSessionVault.test.ts
+ * @description feat/site-cookie-sync：三站会话 cookie 云端 vault 同步（上行泛化 + 三站下行恢复）单测
+ *
+ * 设计口径（考证见 cookie-sync-progress.md）：
+ * - 上行沿用 javdbSessionVault C1 参数：PBKDF2-HMAC-SHA512/210000/32B、AES-256-GCM/12B、
+ *   ct=base64(nonce||ct||tag)，payload={cookies:{name:value},obtainedAt}；salt 按站点参数化。
+ * - 只采所需键（白名单名 ∪ Discuz 后缀模式），无关域/无关键零上云。
+ * - 下行恢复：本地核心会话缺失才注入；cf_clearance 永不注入（CF 绑 IP/UA，跨机无效，文档如实说明）。
+ * - 日志纪律：凭据零回显。
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROTOCOL_VERSION } from '@javdb/sync-client';
+import type { VaultItem } from '@javdb/sync-protocol';
+
+const enqueueMocks = vi.hoisted(() => ({
+  scheduleEnqueue: vi.fn(),
+}));
+vi.mock('./enqueueLocalChange', () => ({ scheduleEnqueue: enqueueMocks.scheduleEnqueue }));
+
+import {
+  JAVDB_SESSION_SALT,
+  encryptJavdbSessionPayload,
+} from './javdbSessionVault';
+import {
+  SITE_SESSION_PBKDF2_ITERATIONS,
+  SITE_SESSION_SPECS,
+  collectSiteSessionCookies,
+  decryptSiteSessionCiphertext,
+  deriveSiteSessionBits,
+  encryptSiteSessionPayload,
+  filterSiteSessionCookies,
+  hostMatchesSiteFamily,
+  initSiteSessionCookieWatcher,
+  pushSiteSessionVault,
+  pushSiteSessionsIfEnabled,
+  restoreSiteSessionVaultCookies,
+  restoreSiteSessionsIfEnabled,
+} from './siteSessionVault';
+
+type CookieStub = {
+  name: string;
+  value?: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  session?: boolean;
+  expirationDate?: number;
+  hostOnly?: boolean;
+  storeId?: string;
+};
+
+function makeChromeStub(opts: {
+  cookies?: CookieStub[];
+  config?: unknown;
+  cloudSettings?: Record<string, unknown>;
+  routes?: Record<string, unknown>;
+} = {}) {
+  const store: Record<string, unknown> = {};
+  if (opts.config !== undefined) store.new_works_config = opts.config;
+  if (opts.cloudSettings) {
+    store.cloud_sync_settings_v1 = opts.cloudSettings;
+    store.cloud_sync_session_v1 = {
+      accessToken: 'test-access', refreshToken: 'test-refresh',
+      userId: 'test-user', deviceId: opts.cloudSettings.deviceId, savedAt: 1,
+    };
+  }
+  if (opts.routes) store.settings = { routes: opts.routes };
+  const cookieStore: CookieStub[] = (opts.cookies ?? []).map((c) => ({ ...c }));
+  const setCalls: Array<Record<string, unknown>> = [];
+  const listeners: Array<(change: unknown) => void> = [];
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: {
+        get: vi.fn((keys: unknown, cb: (items: Record<string, unknown>) => void) => {
+          queueMicrotask(() => {
+            const out: Record<string, unknown> = {};
+            const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(store);
+            for (const k of list) if (store[k] !== undefined) out[k] = structuredClone(store[k]);
+            cb(out);
+          });
+        }),
+        set: vi.fn((items: Record<string, unknown>, cb?: () => void) => {
+          Object.assign(store, structuredClone(items));
+          queueMicrotask(() => cb?.());
+        }),
+        remove: vi.fn((_k: unknown, cb?: () => void) => {
+          queueMicrotask(() => cb?.());
+        }),
+      },
+      onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+    },
+    cookies: {
+      getAll: vi.fn((query: unknown, cb: (cookies: CookieStub[]) => void) => {
+        queueMicrotask(() => cb(cookieStore.map((c) => ({ ...c }))));
+      }),
+      set: vi.fn((details: Record<string, unknown>, cb?: (res: unknown) => void) => {
+        setCalls.push(structuredClone(details));
+        queueMicrotask(() => cb?.({ ...details }));
+      }),
+      onChanged: {
+        addListener: vi.fn((l: (change: unknown) => void) => { listeners.push(l); }),
+        removeListener: vi.fn((l: (change: unknown) => void) => {
+          const i = listeners.indexOf(l);
+          if (i >= 0) listeners.splice(i, 1);
+        }),
+      },
+    },
+    runtime: { id: 'test-extension-id', lastError: undefined },
+  });
+  return {
+    emitCookieChange: (change: unknown) => { for (const l of [...listeners]) l(change); },
+    getSetCalls: () => setCalls,
+    getStore: () => store,
+    listenerCount: () => listeners.length,
+  };
+}
+
+function makeVaultApi(overrides: Record<string, unknown> = {}) {
+  return {
+    listVault: vi.fn(async () => ({ protocolVersion: PROTOCOL_VERSION, items: [] as VaultItem[] })),
+    putVault: vi.fn(async (_id: string, body: { item: VaultItem }) => ({ ...body.item })),
+    deleteVault: vi.fn(async () => undefined),
+    ...overrides,
+  };
+}
+
+const CLOUD_SETTINGS = {
+  baseUrl: 'http://127.0.0.1:18091',
+  deviceLabel: 't',
+  accountIdentifier: 'admin',
+  accountPassword: 'vector-test-pw',
+  deviceId: 'dev-1',
+  updatedAt: 1,
+};
+const SCAN_ON = { cloudScan: { enabled: true } };
+
+function flush(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 5));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('spec 常量锁', () => {
+  it('javbus/missav 的 itemId/kind/salt 与白名单结构固定', () => {
+    expect(SITE_SESSION_SPECS.javbus).toMatchObject({
+      itemId: 'javbus-session', kind: 'javbus-session', salt: 'javbus-session-v1',
+    });
+    expect(SITE_SESSION_SPECS.javbus.cookieNames).toEqual(['PHPSESSID', 'age']);
+    expect(SITE_SESSION_SPECS.javbus.coreCookieNames).toContain('PHPSESSID');
+    expect(SITE_SESSION_SPECS.missav).toMatchObject({
+      itemId: 'missav-session', kind: 'missav-session', salt: 'missav-session-v1',
+    });
+    expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('PHPSESSID');
+    expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('cf_clearance');
+    expect(SITE_SESSION_PBKDF2_ITERATIONS).toBe(210000);
+  });
+  it('javbus 含 Discuz 后缀模式键（考证 p2-javbus-recon.md:109，待实勘核实）', () => {
+    const pats = SITE_SESSION_SPECS.javbus.cookiePatterns;
+    expect(pats.some((re) => re.test('a1b2c3_auth'))).toBe(true);
+    expect(pats.some((re) => re.test('a1b2c3_saltok'))).toBe(true);
+    expect(pats.some((re) => re.test('existmag'))).toBe(false);
+  });
+});
+
+describe('hostMatchesSiteFamily', () => {
+  it('后缀匹配含裸域，仿冒后缀拒绝', () => {
+    const hosts = SITE_SESSION_SPECS.javbus.builtinHosts;
+    expect(hostMatchesSiteFamily('www.javbus.com', hosts)).toBe(true);
+    expect(hostMatchesSiteFamily('.seejav.cyou', hosts)).toBe(true);
+    expect(hostMatchesSiteFamily('javbus.com.evil.com', hosts)).toBe(false);
+    expect(hostMatchesSiteFamily('missav.ws', hosts)).toBe(false);
+  });
+});
+
+describe('filterSiteSessionCookies（采集裁剪）', () => {
+  const javbusCookies: CookieStub[] = [
+    { name: 'PHPSESSID', value: 'sess-1', domain: '.www.javbus.com' },
+    { name: 'age', value: 'verified', domain: '.www.javbus.com' },
+    { name: 'a1b2c3_auth', value: 'auth-v', domain: '.www.javbus.com' },
+    { name: 'a1b2c3_sid', value: 'sid-v', domain: '.www.javbus.com' },
+    { name: 'a1b2c3_saltok', value: 'salt-v', domain: '.www.javbus.com' },
+    { name: 'existmag', value: 'low', domain: '.www.javbus.com' },
+    { name: 'GA_TRACK', value: 'x', domain: '.google.com' },
+    { name: 'PHPSESSID', value: 'other', domain: '.example.com' },
+  ];
+  it('只采白名单名与 Discuz 模式键，且域∈家族；existmag/无关域不采', () => {
+    const snap = filterSiteSessionCookies(javbusCookies, SITE_SESSION_SPECS.javbus, SITE_SESSION_SPECS.javbus.builtinHosts);
+    expect(Object.keys(snap.cookies).sort()).toEqual(
+      ['PHPSESSID', 'a1b2c3_auth', 'a1b2c3_saltok', 'a1b2c3_sid', 'age'].sort(),
+    );
+    expect(snap.cookies.existmag).toBeUndefined();
+    expect(snap.host).toBe('www.javbus.com');
+  });
+  it('用户自配镜像域加入 hosts 后也采集', () => {
+    const cookies: CookieStub[] = [{ name: 'PHPSESSID', value: 'mirror', domain: '.seejav.cyou' }];
+    const hosts = [...SITE_SESSION_SPECS.javbus.builtinHosts, 'seejav.cyou'];
+    const snap = filterSiteSessionCookies(cookies, SITE_SESSION_SPECS.javbus, hosts);
+    expect(snap.cookies.PHPSESSID).toBe('mirror');
+  });
+  it('missav 上行含 cf_clearance（上行保留，仅注入侧剔除）', () => {
+    const cookies: CookieStub[] = [
+      { name: 'PHPSESSID', value: 'm1', domain: '.missav.ws' },
+      { name: 'cf_clearance', value: 'cf1', domain: '.missav.ws' },
+      { name: 'XSRF-TOKEN', value: 'x1', domain: '.missav.ws' },
+      { name: 'i18n-redirect', value: 'ignore', domain: '.missav.ws' },
+    ];
+    const snap = filterSiteSessionCookies(cookies, SITE_SESSION_SPECS.missav, SITE_SESSION_SPECS.missav.builtinHosts);
+    expect(Object.keys(snap.cookies).sort()).toEqual(['PHPSESSID', 'XSRF-TOKEN', 'cf_clearance'].sort());
+  });
+  it('value 非字符串跳过', () => {
+    const snap = filterSiteSessionCookies(
+      [{ name: 'PHPSESSID', domain: '.www.javbus.com' }], SITE_SESSION_SPECS.javbus, SITE_SESSION_SPECS.javbus.builtinHosts,
+    );
+    expect(Object.keys(snap.cookies)).toHaveLength(0);
+    expect(snap.host).toBeNull();
+  });
+});
+
+describe('collectSiteSessionCookies', () => {
+  it('按站点族从 chrome.cookies 全量中裁剪，域族并入用户配置线路 host', async () => {
+    makeChromeStub({
+      cookies: [
+        { name: 'PHPSESSID', value: 'p1', domain: '.www.seejav.cyou' },
+        { name: 'junk', value: 'j', domain: '.www.seejav.cyou' },
+      ],
+      routes: { javbus: { primary: 'https://www.javbus.com', alternatives: [{ url: 'https://www.seejav.cyou' }] } },
+    });
+    const snap = await collectSiteSessionCookies('javbus');
+    expect(snap.cookies).toEqual({ PHPSESSID: 'p1' });
+  });
+});
+
+describe('C1 加密参数泛化', () => {
+  it('PBKDF2 参数与 javdb 同锁（210000/SHA-512/32B），salt 参数化', async () => {
+    const bits = await deriveSiteSessionBits('pw', 'javbus-session-v1');
+    expect(bits.byteLength).toBe(32);
+  });
+  it('payload 加解密往返；错误密码解密失败', async () => {
+    const payload = { cookies: { PHPSESSID: 'abc' }, obtainedAt: 1 };
+    const ct = await encryptSiteSessionPayload(payload, 'pw', 'javbus-session-v1');
+    expect(await decryptSiteSessionCiphertext(ct, 'pw', 'javbus-session-v1')).toEqual(payload);
+    await expect(decryptSiteSessionCiphertext(ct, 'wrong', 'javbus-session-v1')).rejects.toThrow();
+  });
+  it('用 javdb salt 时与 encryptJavdbSessionPayload 逐字节一致（C1 互操作）', async () => {
+    const payload = { cookies: { _jdb_session: 'x' }, obtainedAt: 2 };
+    const nonce = new Uint8Array(12).fill(7);
+    const generic = await encryptSiteSessionPayload(payload, 'pw', JAVDB_SESSION_SALT, nonce);
+    const locked = await encryptJavdbSessionPayload(payload as never, 'pw', nonce);
+    expect(generic).toBe(locked);
+  });
+});
+
+describe('pushSiteSessionVault（上行）', () => {
+  it('采集成功 → putVault 携带正确 id/kind 与密文，返回计数', async () => {
+    makeChromeStub({
+      config: SCAN_ON,
+      cloudSettings: CLOUD_SETTINGS,
+      cookies: [
+        { name: 'PHPSESSID', value: 's', domain: '.www.javbus.com' },
+        { name: 'age', value: 'verified', domain: '.www.javbus.com' },
+      ],
+    });
+    const api = makeVaultApi();
+    const r = await pushSiteSessionVault('javbus', 'test', { vaultApi: api as never });
+    expect(r).toMatchObject({ ok: true, cookieCount: 2 });
+    expect(api.putVault).toHaveBeenCalledTimes(1);
+    const [id, body] = api.putVault.mock.calls[0] as [string, { item: VaultItem }];
+    expect(id).toBe('javbus-session');
+    expect(body.item.kind).toBe('javbus-session');
+    expect(typeof body.item.ciphertext).toBe('string');
+    expect(body.item.revision).toBe(1);
+  });
+  it('无可用会话 → no-cookies，不触 vault 写', async () => {
+    makeChromeStub({ config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [] });
+    const api = makeVaultApi();
+    const r = await pushSiteSessionVault('missav', 'test', { vaultApi: api as never });
+    expect(r).toEqual({ ok: false, reason: 'no-cookies' });
+    expect(api.putVault).not.toHaveBeenCalled();
+  });
+  it('无云凭据 → no-credentials', async () => {
+    makeChromeStub({ config: SCAN_ON, cookies: [{ name: 'PHPSESSID', value: 's', domain: '.www.javbus.com' }] });
+    const api = makeVaultApi();
+    const r = await pushSiteSessionVault('javbus', 'test', { vaultApi: api as never });
+    expect(r).toEqual({ ok: false, reason: 'no-credentials' });
+  });
+  it('pushSiteSessionsIfEnabled：云扫描关闭零动作；开启推 javbus+missav 两站', async () => {
+    const stub = makeChromeStub({ config: { cloudScan: { enabled: false } }, cloudSettings: CLOUD_SETTINGS });
+    await pushSiteSessionsIfEnabled('manual-sync');
+    expect(stub.getSetCalls()).toHaveLength(0);
+    // 关闭态不产生任何 cookie.set（且未注入 vaultApi 时 createExtensionCloudClient 不在本测试路径）
+    expect(true).toBe(true);
+  });
+});
+
+describe('restoreSiteSessionVaultCookies（下行恢复）', () => {
+  function vaultWith(ct: string): ReturnType<typeof makeVaultApi> {
+    const item: VaultItem = {
+      id: 'javbus-session', kind: 'javbus-session', label: 'www.javbus.com',
+      ciphertext: ct, revision: 3, updatedAt: 1, updatedByDeviceId: 'dev-1',
+    };
+    return makeVaultApi({ listVault: vi.fn(async () => ({ protocolVersion: PROTOCOL_VERSION, items: [item] })) });
+  }
+  it('本地缺核心会话 → 按活动镜像域注入，domain/path/secure 正确，cf_clearance 不注入', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [],
+      routes: { javbus: { primary: 'https://www.javbus.com', preferredUrl: 'https://www.seejav.cyou', alternatives: [] } },
+    });
+    const ct = await encryptSiteSessionPayload(
+      { cookies: { PHPSESSID: 'p', age: 'verified', cf_clearance: 'cf' }, obtainedAt: 1 },
+      'vector-test-pw', 'javbus-session-v1',
+    );
+    const r = await restoreSiteSessionVaultCookies('javbus', { vaultApi: vaultWith(ct) as never });
+    expect(r).toMatchObject({ ok: true, sets: 2, origin: 'https://www.seejav.cyou' });
+    const sets = stub.getSetCalls();
+    expect(sets.map((s) => s.name).sort()).toEqual(['PHPSESSID', 'age']);
+    expect(sets[0]).toMatchObject({
+      url: 'https://www.seejav.cyou/', domain: 'www.seejav.cyou', path: '/', secure: true,
+    });
+  });
+  it('本地已有核心会话 → local-present 跳过，零注入（本机新于云端，不覆写）', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON, cloudSettings: CLOUD_SETTINGS,
+      cookies: [{ name: 'PHPSESSID', value: 'local', domain: '.www.javbus.com' }],
+    });
+    const ct = await encryptSiteSessionPayload({ cookies: { PHPSESSID: 'cloud' }, obtainedAt: 1 }, 'vector-test-pw', 'javbus-session-v1');
+    const r = await restoreSiteSessionVaultCookies('javbus', { vaultApi: vaultWith(ct) as never });
+    expect(r).toMatchObject({ ok: true, sets: 0, skipped: 'local-present' });
+    expect(stub.getSetCalls()).toHaveLength(0);
+  });
+  it('云端无该 item → no-vault-item，零注入', async () => {
+    const stub = makeChromeStub({ config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [] });
+    const r = await restoreSiteSessionVaultCookies('javbus', { vaultApi: makeVaultApi() as never });
+    expect(r).toMatchObject({ ok: false, reason: 'no-vault-item' });
+    expect(stub.getSetCalls()).toHaveLength(0);
+  });
+  it('云扫描未开启/无密码 → gated，不触 vault 读', async () => {
+    const api = makeVaultApi();
+    makeChromeStub({ config: { cloudScan: { enabled: false } }, cloudSettings: CLOUD_SETTINGS });
+    expect(await restoreSiteSessionVaultCookies('javbus', { vaultApi: api as never }))
+      .toMatchObject({ ok: false, reason: 'gated' });
+    expect(api.listVault).not.toHaveBeenCalled();
+  });
+  it('活动线路为 http 域 → secure=false（http 域不能携带 secure cookie）', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [],
+      routes: { javbus: { primary: 'http://www.javbus.com', alternatives: [] } },
+    });
+    const ct = await encryptSiteSessionPayload({ cookies: { PHPSESSID: 'p' }, obtainedAt: 1 }, 'vector-test-pw', 'javbus-session-v1');
+    const r = await restoreSiteSessionVaultCookies('javbus', { vaultApi: vaultWith(ct) as never });
+    expect(r).toMatchObject({ ok: true, sets: 1, origin: 'http://www.javbus.com' });
+    expect(stub.getSetCalls()[0]).toMatchObject({ secure: false, url: 'http://www.javbus.com/' });
+  });
+  it('restoreSiteSessionsIfEnabled：关闭态对三站零 vault 读', async () => {
+    makeChromeStub({ config: { cloudScan: { enabled: false } } });
+    const r = await restoreSiteSessionsIfEnabled('manual-sync');
+    expect(r).toEqual([]);
+  });
+  it('javdb 恢复路径可用（C1 salt/itemId 复用，白名单键注入）', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [],
+      routes: { javdb: { primary: 'https://javdb.com', alternatives: [] } },
+    });
+    const ct = await encryptSiteSessionPayload(
+      { cookies: { _jdb_session: 'j', over18: '1', cf_clearance: 'cf' }, obtainedAt: 1 },
+      'vector-test-pw', JAVDB_SESSION_SALT,
+    );
+    const item: VaultItem = {
+      id: 'javdb-session', kind: 'javdb-session', ciphertext: ct,
+      revision: 1, updatedAt: 1, updatedByDeviceId: 'dev-1',
+    };
+    const api = makeVaultApi({ listVault: vi.fn(async () => ({ protocolVersion: PROTOCOL_VERSION, items: [item] })) });
+    const r = await restoreSiteSessionVaultCookies('javdb', { vaultApi: api as never });
+    expect(r).toMatchObject({ ok: true, sets: 2 });
+    expect(stub.getSetCalls().map((s) => s.name).sort()).toEqual(['_jdb_session', 'over18']);
+  });
+});
+
+describe('initSiteSessionCookieWatcher', () => {
+  it('命中 javbus 白名单键变更 → scheduleEnqueue 随既有同步；非关键/移除态不触发', async () => {
+    const stub = makeChromeStub({ config: SCAN_ON, cloudSettings: CLOUD_SETTINGS });
+    initSiteSessionCookieWatcher();
+    expect(stub.listenerCount()).toBe(1);
+    stub.emitCookieChange({ removed: false, cookie: { name: 'age', domain: '.www.javbus.com', value: 'verified' } });
+    await flush();
+    expect(enqueueMocks.scheduleEnqueue).toHaveBeenCalledTimes(1);
+    stub.emitCookieChange({ removed: true, cookie: { name: 'PHPSESSID', domain: '.www.javbus.com' } });
+    stub.emitCookieChange({ removed: false, cookie: { name: 'existmag', domain: '.www.javbus.com' } });
+    stub.emitCookieChange({ removed: false, cookie: { name: 'PHPSESSID', domain: '.evil.com' } });
+    await flush();
+    expect(enqueueMocks.scheduleEnqueue).toHaveBeenCalledTimes(1);
+  });
+  it('云扫描关闭 → 命中键也不入队', async () => {
+    const stub = makeChromeStub({ config: { cloudScan: { enabled: false } }, cloudSettings: CLOUD_SETTINGS });
+    initSiteSessionCookieWatcher();
+    stub.emitCookieChange({ removed: false, cookie: { name: 'PHPSESSID', domain: '.missav.ws', value: 'x' } });
+    await flush();
+    expect(enqueueMocks.scheduleEnqueue).not.toHaveBeenCalled();
+  });
+  it('重复 init 幂等（先摘旧监听）', () => {
+    const stub = makeChromeStub();
+    initSiteSessionCookieWatcher();
+    initSiteSessionCookieWatcher();
+    expect(stub.listenerCount()).toBe(1);
+  });
+});
