@@ -38,8 +38,8 @@ export const ACTOR_CATEGORY_DIMENSIONS: ActorCategoryDimension[] = (() => {
     .filter((d) => d.entries.length > 0);
 })();
 
-const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = {
-  '内容过滤': { icon: '🎯', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '在列表页按关键词、状态与演员过滤/隐藏影片卡片：关键词规则可隐藏、高亮或标记匹配内容（隐藏可整体或按规则单独关闭）；状态行可隐藏已看过、已浏览、VR 或想看的影片；演员行可隐藏黑名单、未收藏或无法识别演员的作品；影片类别过滤可勾选要隐藏的影片类别（命中=隐藏，依赖演员穿透）。JavBus 列表页支持关键词规则（标题/番号字段），类别、演员、发行日期在 JavBus 列表卡无数据源、相应规则不生效。', usage: '各开关相互独立，互不影响。' },
+export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = {
+  '内容过滤': { icon: '🎯', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在列表页按关键词、状态与演员过滤/隐藏影片卡片：关键词规则可隐藏、高亮或标记匹配内容（隐藏可整体或按规则单独关闭）；状态行可隐藏已看过、已浏览、VR 或想看的影片；演员行可隐藏黑名单、未收藏或无法识别演员的作品；影片类别过滤可勾选要隐藏的影片类别（命中=隐藏，依赖演员穿透）。JavBus 列表页支持关键词规则（标题/番号字段），类别、演员、发行日期在 JavBus 列表卡无数据源、相应规则不生效。', usage: '各开关相互独立，互不影响。' },
   '点击增强': { icon: '🖱️', status: '可用', tone: 'available', sites: 'JavDB', effect: '统一卡片和标题的点击行为，减少不必要的页面跳转。', usage: '适用于列表页和影片页相关作品区域。' },
   '视频预览': { icon: '🎬', status: '可用', tone: 'available', sites: 'JavDB', effect: '悬停列表封面时播放预览片段。', usage: '需要所选预览源支持。' },
   '高清封面': { icon: '🖼️', status: '已弃用', tone: 'neutral', sites: '不适用（已弃用）', effect: 'JavDB 已默认使用高质量封面，保留该项仅为兼容旧设置。' },
@@ -70,7 +70,6 @@ const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = {
   '状态标记/数据行为': { icon: '✅', status: '可用', tone: 'available', sites: 'JavDB', effect: '同步想看状态，并在推送 115 后自动标记已看。', usage: '属于数据行为，不受「详情页增强」主开关约束。' },
   '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片页提供本地收藏与评分能力。' },
   '外部入口面板': { icon: '🔗', status: '可用', tone: 'available', sites: 'JavDB', effect: '统一管理影片详情页的在线可看、外部搜索和字幕搜索入口。', usage: '外部搜索和字幕搜索入口来源于搜索引擎设置中的分类。' },
-  '相关列表与片源弹窗': { icon: '📚', status: '可用', tone: 'available', sites: 'JavDB', effect: '增强相关作品列表和片源弹窗的本地信息展示。' },
   '演员备注': { icon: '📝', status: '可用', tone: 'available', sites: 'JavDB', effect: '显示演员基础备注（年龄、身高、罩杯、引退）与 Wiki 外链。', usage: '数据源为 Wikipedia 和 xslist；开启后会增加页面增强阶段的请求与处理耗时。' },
   '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。' },
   '破解FC2拦截': { icon: '🔓', status: '可用', tone: 'available', sites: 'JavDB', effect: '辅助打开被 FC2 拦截的影片信息。' },
