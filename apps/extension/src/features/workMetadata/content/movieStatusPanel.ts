@@ -28,6 +28,8 @@ export function createMovieStatusController() {
     const key = siteMovieKey(ref);
     if (mounted?.key === key && mounted.anchor === anchor && mounted.host.isConnected) { mounted.movie = movie; return; }
     clear(); const token = generation; const pageUrl = page.snapshot.context.url;
+    // 站点声明的进入即录入能力；与手动按钮同一消息管道。
+    const autoRecordViewed = page.snapshot.context.autoRecordViewedOnDetail === true;
     const host = document.createElement('div'); host.dataset.siteMovieStatus = ''; host.dataset.javdbExtensionOwned = '';
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = styles; shadow.append(style);
@@ -52,7 +54,7 @@ export function createMovieStatusController() {
     const results = document.createElement('div'); details.append(results);
     const unlink = document.createElement('button'); unlink.type = 'button'; unlink.textContent = '解除关联'; unlink.hidden = true;
     section.append(feedback, retry, unlink, details); anchor.after(host);
-    let current: SiteMovieView | undefined; let busy = false; let reading = false; let readSerial = 0; let refreshPending = false;
+    let current: SiteMovieView | undefined; let busy = false; let reading = false; let readSerial = 0; let refreshPending = false; let autoCaptured = false;
     const valid = () => token === generation && host.isConnected && location.origin + location.pathname === pageUrl;
     function setBusy(value: boolean): void {
       busy = value; listPicker.update(current, value);
@@ -92,7 +94,7 @@ export function createMovieStatusController() {
         if (valid() && serial === readSerial) { feedback.textContent = error instanceof Error ? error.message : '读取失败，请重试'; retry.hidden = false; }
       } finally {
         reading = false;
-        if (blocking && valid() && serial === readSerial) setBusy(false);
+        if (blocking && valid() && serial === readSerial) { setBusy(false); autoRecordViewedOnce(); }
         else if (refreshPending && !busy && valid()) { refreshPending = false; void load(); }
       }
     }
@@ -109,6 +111,19 @@ export function createMovieStatusController() {
       } catch (error) {
         if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
       } finally { if (valid()) setBusy(false); }
+    }
+    /** 进入即录入（站点能力位声明）：仅本机持有且从未写过的行（虚拟初始态 updatedAt=0）自动标一次「已浏览」；手动标记过或共用既有记录的来源不动。 */
+    function autoRecordViewedOnce(): void {
+      if (!autoRecordViewed || autoCaptured) return;
+      const view = current;
+      if (!view || view.authority.kind !== 'local' || view.updatedAt !== 0) return;
+      autoCaptured = true;
+      const serial = readSerial;
+      const title = mounted?.movie.title?.value;
+      void requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'browsed', ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
+        ...(title && title.length <= 4096 ? { title } : {}) })
+        .then(response => { if (valid() && serial === readSerial && response.movie) render(response.movie); })
+        .catch(() => { /* 自动录入失败不打扰用户；下次进入本页再判。 */ });
     }
     for (const [value, label] of Object.entries(labels)) {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = label;

@@ -6,6 +6,7 @@ import type { SourceIdentityEvidence, SourceIdentityFact } from '../../../shared
  */
 import type { MagnetResult } from '../../magnets/domain/types';
 import type { SourceEntity } from '../../../shared/protocols/sourceMovie';
+import type { ContentFilterSiteProfile } from '../../../types';
 /** 站点标识由注册表扩展，不限定为当前三个品牌。 */
 export type SiteId = string;
 export interface SiteEntityRef {
@@ -25,6 +26,10 @@ export interface SiteContext {
   locale: string;
   pageInstanceId: string;
   route: SiteRoute;
+  /** 由注册表按适配器能力位注入：详情页进入即自动录入已浏览。 */
+  autoRecordViewedOnDetail?: boolean;
+  /** 由注册表按适配器声明注入：内容过滤引擎的站点 DOM 形态（选择器知识留在适配层）。 */
+  contentFilterProfile?: ContentFilterSiteProfile;
 }
 export interface PageField<T> {
   value: T;
@@ -84,6 +89,10 @@ export interface SitePage {
 }
 export interface SiteAdapter {
   readonly siteId: SiteId;
+  /** 声明式能力位：进入作品详情页即自动录入「已浏览」；缺省关闭，仅显式声明的站点生效。 */
+  readonly autoRecordViewedOnDetail?: boolean;
+  /** 声明式内容过滤形态：卡片标题/番号/详情容器的站点选择器；缺省不装配关键词过滤。 */
+  readonly contentFilterProfile?: ContentFilterSiteProfile;
   /** Only registered, independently validated facts may produce an edition class. */
   identityClass?(identity: SourceIdentityEvidence, subject: SiteEntityRef): string | undefined;
   /** 经后台验证后可序列化执行的原生布局入口；必须自包含且复核URL。 */
