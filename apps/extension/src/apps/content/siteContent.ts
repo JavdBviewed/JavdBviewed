@@ -5,6 +5,7 @@ import { createActorSubscriptionController, captureSourceActorPage } from '../..
  * @module apps/content
  */
 import { createNativeMagnetController } from '../../features/magnets/ui/nativeMagnetController';
+import { contentFilterManager } from '../../features/contentFilter';
 import { applyJavbusSiteAdRemoval } from '../../features/siteAdRemoval';
 import { normalizeMagnetSortMode } from '../../features/magnets/application/resultSort';
 import type { ExtensionSettings } from '../../types';
@@ -30,6 +31,11 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
     const nativeMagnets = createNativeMagnetController({ enabled: options.stateControls !== false && settings.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(settings.magnetSearch?.sortMode) }, refreshStatuses);
     // JavBus 去广告与 JavDB 共用 siteAdRemoval.enabled 总开关；其余站点零 DOM 变更。
     let adRemovalDispose: (() => void) | undefined = siteId === 'javbus' ? applyJavbusSiteAdRemoval(settings.siteAdRemoval) : undefined;
+    // 内容过滤按适配器声明面装配：仅显式声明 DOM 形态的站点进入引擎（JavDB 走老链路，此处不重复 initialize）。
+    const contentFilterProfile = target.page.snapshot.context.contentFilterProfile;
+    if (options.stateControls !== false && contentFilterProfile) {
+        configureContentFilter(settings);
+    }
     let collectionRegistry = createContentSiteRegistry(settings);
     const collectionFavorites = createCollectionFavoriteController(refreshStatuses, {
         resolve: url => collectionRegistry.resolve(url),
@@ -89,6 +95,17 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         }
     }
 
+    function configureContentFilter(current: ExtensionSettings): void {
+        if (!current.userExperience.enableContentFilter) {
+            // 用户开关关闭：撤销规则效果并断开观察（本页单例，不影响 JavDB 所在 tab）。
+            contentFilterManager.destroy();
+            return;
+        }
+        contentFilterManager.updateConfig({ siteProfile: contentFilterProfile, showFilteredCount: false });
+        contentFilterManager.updateKeywordRules(current.contentFilter?.keywordRules ?? []);
+        void contentFilterManager.initialize();
+    }
+
     function refreshStatuses(): void {
         if (options.stateControls !== false) { movieStatus.refresh(); movieCards.refresh(); void actorSubscriptions.refresh(); }
     }
@@ -124,6 +141,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             collectionFavorites.dispose();
             movieCards.configure(next.listEnhancement, next.display);
             nativeMagnets.configure({ enabled: options.stateControls !== false && next.userExperience.enableMagnetSearch, sortMode: normalizeMagnetSortMode(next.magnetSearch?.sortMode) });
+            if (contentFilterProfile) configureContentFilter(next);
             // 设置变更后重建 JavBus 去广告（总开关关闭时 dispose 撤样式并断观察）。
             adRemovalDispose?.();
             adRemovalDispose = siteId === 'javbus' ? applyJavbusSiteAdRemoval(next.siteAdRemoval) : undefined;

@@ -58,6 +58,7 @@ export function createSiteRegistry(registrations: readonly SiteRegistration[]) {
         pageInstanceId: input.pageInstanceId,
         route,
         autoRecordViewedOnDetail: adapter.autoRecordViewedOnDetail === true,
+        ...(adapter.contentFilterProfile ? { contentFilterProfile: adapter.contentFilterProfile } : {}),
       };
       return adapter.parse(context, input.document);
     },

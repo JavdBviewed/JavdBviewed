@@ -140,9 +140,12 @@ export class ContentFilterManager {
    */
   private loadDefaultKeywordRules(): void {
     // 从全局 STATE.settings 中加载已保存的规则（由设置面板管理与持久化）
+    // STATE 未就绪（新站点运行时规则走注入面）时保留现有配置，不得清空。
     try {
-      const rules = STATE.settings?.contentFilter?.keywordRules || [];
-      this.config.keywordRules = Array.isArray(rules) ? rules : [];
+      const rules = STATE.settings?.contentFilter?.keywordRules;
+      if (Array.isArray(rules)) {
+        this.config.keywordRules = rules;
+      }
       log(`Loaded ${this.config.keywordRules.length} keyword filter rules from settings`);
     } catch (e) {
       log('Failed to load keyword rules from settings:', e);
@@ -382,7 +385,7 @@ export class ContentFilterManager {
       isDetailUrl = false;
     }
 
-    // 检查页面是否有详情页特有的元素
+    // 检查页面是否有详情页特有的元素（含站点声明面追加的形态）
     const hasDetailElements = !!(
       document.querySelector('.movie-panel-info') ||
       document.querySelector('.video-detail') ||
@@ -391,8 +394,15 @@ export class ContentFilterManager {
       document.querySelector('.tile-images') ||
       document.querySelector('[href^="magnet:"]')
     );
+    const declaredDetail = (this.config.siteProfile?.detailPageSelectors ?? []).some(selector => {
+      try {
+        return !!document.querySelector(selector);
+      } catch {
+        return false;
+      }
+    });
 
-    return isDetailUrl || hasDetailElements;
+    return isDetailUrl || hasDetailElements || declaredDetail;
   }
 
   /**
@@ -489,7 +499,14 @@ export class ContentFilterManager {
 
     // 必须是卡片类或其本身有链接到详情页
     const isCardClass = element.matches('.item, .movie-item, .video-item, .grid-item');
-    const hasLink = !!element.querySelector('a[href*="/v/"], a[href*="/movie/"]');
+    const hasLink = !!element.querySelector('a[href*="/v/"], a[href*="/movie/"]') ||
+      (this.config.siteProfile?.detailLinkIncludes ?? []).some(fragment => {
+        try {
+          return !!element.querySelector(`a[href*="${fragment}"]`);
+        } catch {
+          return false;
+        }
+      });
 
     // 若该元素内部仍包含其它卡片，视为容器而非单个卡片
     const containsCards = !!element.querySelector('.item, .movie-item, .video-item, .grid-item');
@@ -500,6 +517,27 @@ export class ContentFilterManager {
 
     // 简化条件：是卡片类，或具备到详情页的链接
     return isCardClass || hasLink;
+  }
+
+  /**
+   * 按站点声明选择器依次读取文本：优先 title 属性、回退文本。
+   * requireSubstantial 用于标题——长度须 >10 且非纯番号，与内置启发式同闸。
+   */
+  private readProfileText(selectors: string[] | undefined, item: HTMLElement, requireSubstantial: boolean): string {
+    for (const selector of selectors ?? []) {
+      let element: Element | null = null;
+      try {
+        element = item.querySelector(selector);
+      } catch {
+        continue;
+      }
+      if (!element) continue;
+      const text = (element.getAttribute('title') || element.textContent || '').trim();
+      if (!text) continue;
+      if (requireSubstantial && (text.length <= 10 || /^[A-Z]+-\d+$/.test(text))) continue;
+      return text;
+    }
+    return '';
   }
 
   /**
@@ -517,12 +555,20 @@ export class ContentFilterManager {
 
       let titleText = '';
 
+      // 方法0: 站点声明面优先（profile 由适配器注入；声明站点先取干净标题，短路后续启发式）
+      const profileTitle = this.readProfileText(this.config.siteProfile?.titleSelectors, item, true);
+      if (profileTitle) {
+        data.title = profileTitle;
+      }
+
       // 方法1: 从链接的title属性获取（最可靠）
-      const linkWithTitle = item.querySelector('a[title]');
-      if (linkWithTitle) {
-        titleText = linkWithTitle.getAttribute('title')?.trim() || '';
-        if (titleText && titleText.length > 10) {
-          data.title = titleText;
+      if (!data.title) {
+        const linkWithTitle = item.querySelector('a[title]');
+        if (linkWithTitle) {
+          titleText = linkWithTitle.getAttribute('title')?.trim() || '';
+          if (titleText && titleText.length > 10) {
+            data.title = titleText;
+          }
         }
       }
 
@@ -587,10 +633,14 @@ export class ContentFilterManager {
       // 其他页面结构回退 .code/.video-code。
       // 注意：仅写入 data['video-code']，不并入 data.title —— 避免改变
       // fields 仅含 title 等既有字段的规则命中行为。
-      const codeElement =
+      const profileCode = this.readProfileText(this.config.siteProfile?.codeSelectors, item, false);
+      const codeElement = profileCode ? null : (
         item.querySelector('.video-title strong') ||
-        item.querySelector('.code, .video-code');
-      if (codeElement) {
+        item.querySelector('.code, .video-code')
+      );
+      if (profileCode) {
+        data['video-code'] = profileCode;
+      } else if (codeElement) {
         const codeText = codeElement.textContent?.trim();
         if (codeText) {
           data['video-code'] = codeText;

@@ -313,11 +313,25 @@ export interface KeywordFilterRule {
   };
 }
 
+/** 内容过滤的站点 DOM 形态声明：选择器知识留在适配器声明面，引擎主干不硬编码站点分支。 */
+export interface ContentFilterSiteProfile {
+  /** isVideoItem hasLink 判据追加的 href 子串集合（站点详情链接形态）。 */
+  detailLinkIncludes?: string[];
+  /** 标题提取优先选择器（元素 title 属性或文本，命中即短路内置链）。 */
+  titleSelectors?: string[];
+  /** 番号提取优先选择器（元素文本）。 */
+  codeSelectors?: string[];
+  /** 详情页判据追加的容器选择器（任一命中即视为详情页）。 */
+  detailPageSelectors?: string[];
+}
+
 /** 内容过滤配置 */
 export interface ContentFilterConfig {
   enabled: boolean;
   showFilteredCount: boolean;
   keywordRules: KeywordFilterRule[];
+  /** 站点适配层注入的 DOM 形态；缺省时保持 JavDB 内置提取语义。 */
+  siteProfile?: ContentFilterSiteProfile;
 }
 
 // ============================================================
