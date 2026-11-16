@@ -67,6 +67,8 @@ export interface MovieBinding {
   root: Element;
   link?: HTMLAnchorElement;
   badgeHost?: Element;
+  /** 列表封面悬停预览的挂载宿主（站点原生封面容器）；缺省表示该站点不提供预览宿主。 */
+  previewHost?: Element;
   /** 仅供旧记录读取兼容，不替代来源身份，不进入同步。 */
   legacyRecordId?: string;
 }

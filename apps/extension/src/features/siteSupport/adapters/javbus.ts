@@ -71,7 +71,8 @@ function parseCard(root: Element, context: SiteContext): { movie: MovieSnapshot;
       ...(title ? { title: { value: title, coverage: 'partial' } as const } : {}),
       ...(cover ? { coverUrl: { value: cover.href, coverage: 'partial' } as const } : {}),
     },
-    binding: { ref, root, link, badgeHost: root.querySelector('.photo-info') ?? root },
+    // previewHost=站点封面容器（probe 实勘 .item>.movie-box>.photo-frame>img）；缺容器不回落，避免整卡被当预览宿主。
+    binding: { ref, root, link, badgeHost: root.querySelector('.photo-info') ?? root, previewHost: root.querySelector('.photo-frame') ?? undefined },
   };
 }
 
