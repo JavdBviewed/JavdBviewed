@@ -15,10 +15,8 @@
  */
 import type { SiteEntityRef } from '../domain/types';
 import type { SourceIdentityEvidence, SourceIdentityFact } from '../../../shared/protocols/sourceIdentity';
+import { extractMissavMovieSlug } from './missavPaths';
 
-const locales = 'cn|en|ja|ko|ms|th|de|fr|vi|id|fil|pt';
-// 与 missav.ts 的 moviePath 同一口径：仅取 locale 后的单个 slug 段，dm 前缀可选。
-const mainIdPattern = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales})/([a-z0-9][a-z0-9._-]{0,511})/?$`);
 const UNCENSORED_VARIANT = '-uncensored-leak';
 
 function canonicalMainId(canonical: string, origin: string): string | null {
@@ -27,8 +25,8 @@ function canonicalMainId(canonical: string, origin: string): string | null {
     if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return null;
     // 与页面同源才采信：canonical 是页面声明，异域声明不能为当前来源身份作证。
     if (url.origin !== origin) return null;
-    const match = mainIdPattern.exec(url.pathname);
-    return match ? match[1] : null;
+    // 与 missav.ts 的 classify 同一口径（missavPaths）：locale/dmNN 前缀可选，主形态无 locale canonical 同样可提取。
+    return extractMissavMovieSlug(url.pathname);
   } catch { return null; }
 }
 

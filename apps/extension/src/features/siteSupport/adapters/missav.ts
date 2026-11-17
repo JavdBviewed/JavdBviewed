@@ -4,29 +4,26 @@ import { readMissavIdentityFacts, missavIdentityClass } from './missavIdentity';
 import { observeMovieCards, observeSinglePage, type ParsedMovieCard } from '../application/pageObservation';
 import { pageLocale, safeHttpUrl, sourceText } from './pageValues';
 import { unsupportedPage, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
-const locales = 'cn|en|ja|ko|ms|th|de|fr|vi|id|fil|pt';
-const homePath = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales})/?$`);
-const moviePath = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales})/([a-z0-9][a-z0-9._-]{0,511})/?$`);
-const savedPath = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales})/saved/?$`);
-const reserved = new Set(['undefined', 'null', 'saved', 'saved-actresses', 'login', 'logout', 'register', 'search', 'actresses', 'actors', 'genres', 'makers', 'series', 'new', 'new-release', 'today-hot', 'weekly-hot', 'monthly-hot', 'uncensored', 'uncensored-leak', 'chinese-subtitle', 'dmca', 'contact', 'faq', 'terms', 'privacy']);
+// locale/dmNN 前缀可选与番号形态校验的单一口径见 missavPaths（2026-11-17 locale 无关化：主形态不带 locale）。
+import { extractMissavMovieSlug, missavHomePath, missavSavedPath, missavLocales } from './missavPaths';
 // 演员路由三形态（2026-11-16 真页 href 实测：无 locale、dm+无 locale、带 locale）；slug 保留百分号编码原段，与 resolveMissavEntityRef 同口径不解码。
-const actorPath = new RegExp(`^/(?:dm[0-9]+/)?(?:(?:${locales})/)?(actresses|actors)/([^/]+)/?$`);
-const actorIndexPath = new RegExp(`^/(?:dm[0-9]+/)?(?:(?:${locales})/)?(actresses|actors)(/ranking)?/?$`);
+const actorPath = new RegExp(`^/(?:dm[0-9]+/)?(?:(?:${missavLocales})/)?(actresses|actors)/([^/]+)/?$`);
+const actorIndexPath = new RegExp(`^/(?:dm[0-9]+/)?(?:(?:${missavLocales})/)?(actresses|actors)(/ranking)?/?$`);
 // 自有订阅 tab 只注入 #javdb-subscription-<uuid>（platform/browser/ownedPageReader）；其余 hash 与 query 仍按不识别处理。
 const ownedSubscriptionHash = /^#javdb-subscription-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cardSelector = '.thumbnail';
 export function classifyMissavRoute(url: URL): SiteRoute | null {
   if (url.username || url.password || url.search) return null;
   if (url.hash && !ownedSubscriptionHash.test(url.hash)) return null;
-  if (homePath.test(url.pathname)) return { kind: 'list', mainId: 'home' };
-  // 收藏入口：用户提供的 /cn/saved 仅是收藏列表，不是影片ID；dm 前缀与详情页同一口径容忍。
-  if (savedPath.test(url.pathname)) return { kind: 'collection', mainId: 'saved' };
+  if (missavHomePath.test(url.pathname)) return { kind: 'list', mainId: 'home' };
+  // 收藏入口：/saved、/cn/saved 均是收藏列表而非影片ID；dm 前缀与详情页同一口径容忍。
+  if (missavSavedPath.test(url.pathname)) return { kind: 'collection', mainId: 'saved' };
   const index = actorIndexPath.exec(url.pathname);
   if (index) return { kind: 'list', mainId: index[2] ? `${index[1]}/ranking` : index[1] };
   const actor = actorPath.exec(url.pathname);
   if (actor) return { kind: 'actor', mainId: `${actor[1]}/${actor[2]}` };
-  const match = moviePath.exec(url.pathname);
-  return match && !reserved.has(match[1]) ? { kind: 'detail', mainId: match[1] } : null;
+  const slug = extractMissavMovieSlug(url.pathname);
+  return slug ? { kind: 'detail', mainId: slug } : null;
 }
 function parseCard(root: Element, context: SiteContext): ParsedMovieCard | null {
   if (root.closest('[data-javdb-extension-owned]') || root.hasAttribute('x-show') && (root as HTMLElement).style.display === 'none') return null;

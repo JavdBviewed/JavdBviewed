@@ -4,19 +4,23 @@ import type { SourceEntity } from '../../../shared/protocols/sourceMovie';
 import type { SiteContext, SitePage, MovieSnapshot } from '../domain/types';
 import { unsupportedPage } from '../domain/types';
 import { explicitCode, safeHttpUrl, sourceText } from './pageValues';
-const locales = '(?:cn|en|ja|ko|ms|th|de|fr|vi|id|fil|pt)';
+import { extractMissavMovieSlug, missavLocales } from './missavPaths';
 const kinds = { actresses: 'actor', actors: 'actor', genres: 'genre', directors: 'director' } as const;
 export function resolveMissavEntityRef(url: URL): SourceEntity['ref'] | null {
   if (url.username || url.password || url.search || url.hash) return null;
   // 真页（2026-10-30 存档）实体 href 多为无 locale 形态（/dmNN/actresses/名 或 /actresses/名），locale 段为可选而非必选。
-  const match = new RegExp(`^/(?:dm[0-9]+/)?(?:${locales}/)?(actresses|actors|genres|directors)/([^/]+)/?$`).exec(url.pathname);
+  const match = new RegExp(`^/(?:dm[0-9]+/)?(?:(?:${missavLocales})/)?(actresses|actors|genres|directors)/([^/]+)/?$`).exec(url.pathname);
   if (!match || !/^(?:[a-zA-Z0-9._~-]|%[0-9A-Fa-f]{2})+$/.test(match[2]) || match[2].length > 480) return null;
   return { siteId: 'missav', kind: kinds[match[1] as keyof typeof kinds], externalId: `${match[1]}/${match[2]}` };
 }
 export function parseMissavDetail(context: SiteContext, document: Document): SitePage {
   const titleNode = document.querySelector('h1.text-nord6');
   const canonical = safeHttpUrl(document.querySelector('link[rel="canonical"]')?.getAttribute('href'), context.origin);
-  if (!titleNode || !canonical || canonical.href !== context.url || !document.querySelector('video[data-poster]')
+  // canonical 身份比对（2026-11-17 locale 无关化）：真页主形态 finalUrl 带尾斜杠而 canonical 不带，locale/dmNN 亦可能不同，
+  // 严格字符串相等对主形态恒假；改为同源、无 query/hash、canonical 番号 slug 与页面路由 mainId 一致——番号不同/异域/canonical 缺失仍不通过。
+  const canonicalSlug = canonical && canonical.origin === context.origin && !canonical.search && !canonical.hash
+    ? extractMissavMovieSlug(canonical.pathname) : null;
+  if (!titleNode || canonicalSlug !== context.route.mainId || !document.querySelector('video[data-poster]')
     || document.querySelector('meta[property="og:type"]')?.getAttribute('content') !== 'video.other') return unsupportedPage('missing-content');
   const root = titleNode.closest('.order-first');
   if (!root) return unsupportedPage('missing-content');
