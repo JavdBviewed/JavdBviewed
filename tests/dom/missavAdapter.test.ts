@@ -187,3 +187,66 @@ describe('MissAV 订阅 tab 自有 hash 放行（考证项：classify 拒一切 
     expect(classify('/cn/abc-001?page=2')).toBeNull();
   });
 });
+
+// ===== locale 无关化（2026-11-17）：真页主形态（详情/列表/收藏）不带 locale 段，识别不得依赖语言环境 =====
+// 形态证据：.trellis/tasks/archive/2026-10/10-31-ext-missav-multi-version/evidence/（A 详情 finalUrl /fthtd-243/ 尾斜杠、canonical 无斜杠；
+// D-home-q /dm339?keyword=… HTTP200；收藏 /saved；列表卡 href /adn-812-uncensored-leak 裸域；折叠菜单 /dmNN/<厂牌裸词> 为列表页非详情）。
+describe('MissAV locale-independent form matrix: (no locale / cn / ja / en) × (dmNN / bare domain)', () => {
+  const classify = (path: string) => missavAdapter.classifyRoute(new URL(`${origin}${path}`));
+  it('home 列表：/、locale、dmNN 裸域均识别为 home（主形态 /dmNN 无 locale）', () => {
+    for (const path of ['/', '/cn', '/cn/', '/ja', '/de/', '/dm339', '/dm339/', '/dm339/cn', '/dm339/cn/'])
+      expect(classify(path), path).toEqual({ kind: 'list', mainId: 'home' });
+  });
+  it('详情：(无locale/cn/ja/en)×(dmNN/裸域)×尾斜杠全识别，mainId=番号 slug', () => {
+    const cases: Array<[string, string]> = [
+      ['/fthtd-243', 'fthtd-243'], ['/fthtd-243/', 'fthtd-243'], ['/dm817/fthtd-243', 'fthtd-243'], ['/dm817/fthtd-243/', 'fthtd-243'],
+      ['/cn/fthtd-243', 'fthtd-243'], ['/dm817/cn/fthtd-243/', 'fthtd-243'], ['/ja/abc-001', 'abc-001'],
+      ['/en/abc-001-uncensored-leak', 'abc-001-uncensored-leak'], ['/dm75/ja/start-658-uncensored-leak', 'start-658-uncensored-leak'],
+    ];
+    for (const [path, mainId] of cases) expect(classify(path), path).toEqual({ kind: 'detail', mainId });
+  });
+  it('收藏：/saved、/saved/、/cn/saved、/dmNN/saved、/dmNN/ja/saved 全识别为 collection', () => {
+    for (const path of ['/saved', '/saved/', '/cn/saved', '/dm5/saved', '/dm5/ja/saved'])
+      expect(classify(path), path).toEqual({ kind: 'collection', mainId: 'saved' });
+  });
+  it('externalId 归一：同作品四形态 mainId 完全相等，缓存/去重键不受页型 URL 形态影响', () => {
+    const ids = ['/abc-001-uncensored-leak', '/cn/abc-001-uncensored-leak', '/dm75/abc-001-uncensored-leak', '/dm75/en/abc-001-uncensored-leak'].map(p => classify(p)?.mainId);
+    expect(ids.every(id => id === 'abc-001-uncensored-leak'), JSON.stringify(ids)).toBe(true);
+  });
+  it('订阅校验硬前提联动：演员四形态 route.mainId === resolveMissavEntityRef.externalId 成立', () => {
+    for (const path of ['/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82', '/dm103/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82', '/cn/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82', '/dm5/ja/actresses/%E7%B5%90%E6%9C%88%E3%82%8A%E3%81%82']) {
+      const url = new URL(`${origin}${path}`);
+      expect(classify(path)?.mainId, path).toBe(resolveMissavEntityRef(url)?.externalId);
+    }
+  });
+  it('防误撞：/dmNN/<厂牌裸词>（存档 madou/fc2/1pondo 菜单为列表页）与单词 slug 不进详情，locale 形态同口径收紧', () => {
+    for (const path of ['/madou', '/dm63/madou', '/dm597/fc2', '/dm37/1pondo', '/cn/madou', '/dm5/cn/fc2'])
+      expect(classify(path), path).toBeNull();
+    for (const path of ['/uncensored-leak', '/dm817/uncensored-leak', '/cn/uncensored', '/search/foo', '/dm339cn', '/dm', '/dm/', '/cn/actresses/a/b'])
+      expect(classify(path), path).toBeNull();
+  });
+  it('订阅 tab 自有 hash 在无 locale 主形态同样放行', () => {
+    expect(classify('/abc-001-uncensored-leak#javdb-subscription-9f1c2b3a-4d5e-4f60-8a7b-1c2d3e4f5a6b')).toEqual({ kind: 'detail', mainId: 'abc-001-uncensored-leak' });
+  });
+  it('存档主形态详情全链路：finalUrl 尾斜杠+canonical 无斜杠（同身份）解析为 detail 且无码 canonical 产出版别事实', () => {
+    document.head.innerHTML = ''; document.body.innerHTML = detail(`${origin}/fthtd-243-uncensored-leak`);
+    const p = parse(`${origin}/fthtd-243-uncensored-leak/`);
+    if (p.snapshot.kind !== 'detail') throw Error(`Fixture-RED: ${p.snapshot.kind}`);
+    expect(p.snapshot.movies[0].ref.externalId).toBe('fthtd-243-uncensored-leak');
+    expect(p.snapshot.movies[0].identityFacts).toEqual([{ name: 'missav.edition', value: 'uncensored' }]);
+  });
+  it('canonical 改身份比对：允许 locale/dmNN/尾斜杠形态差；番号不同或异域仍 unsupported', () => {
+    document.head.innerHTML = ''; document.body.innerHTML = detail(`${origin}/dm75/cn/abc-001-uncensored-leak`);
+    const p = parse(`${origin}/abc-001-uncensored-leak`); if (p.snapshot.kind !== 'detail') throw Error(`RED: ${p.snapshot.kind}`);
+    document.body.innerHTML = detail(`${origin}/abc-002`);
+    expect(parse(`${origin}/abc-001-uncensored-leak`).snapshot.kind).toBe('unsupported');
+    document.body.innerHTML = detail('https://evil.example/abc-001-uncensored-leak');
+    expect(parse(`${origin}/abc-001-uncensored-leak`).snapshot.kind).toBe('unsupported');
+  });
+  it('裸域形态列表卡（存档 href /adn-812-uncensored-leak）进入识别，URL 原样继承', () => {
+    document.querySelector('.grid')!.innerHTML = card('adn-812-uncensored-leak').replaceAll(`${origin}/cn/`, `${origin}/`);
+    const p = parse(`${origin}/dm339`); if (p.snapshot.kind === 'unsupported') throw Error('Fixture-RED');
+    expect(p.snapshot.movies[0].ref.externalId).toBe('adn-812-uncensored-leak');
+    expect(p.snapshot.movies[0].url).toBe(`${origin}/adn-812-uncensored-leak`);
+  });
+});
