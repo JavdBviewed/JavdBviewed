@@ -315,7 +315,8 @@
 }
 
 .network-test-settings-react #network-test-settings .network-test-route-latency-badge.latency-excellent {
-  background: linear-gradient(135deg, #4caf50, #66bb6a);
+  /* 档位色走站点 token（与 inline 兜底同源），不再硬编码旧渐变 */
+  background: var(--color-success, var(--success));
 }
 
 .network-test-settings-react #network-test-settings .network-test-route-latency-badge.latency-good {
@@ -323,11 +324,11 @@
 }
 
 .network-test-settings-react #network-test-settings .network-test-route-latency-badge.latency-medium {
-  background: linear-gradient(135deg, #ff9800, #ffa726);
+  background: var(--color-warning, var(--warning));
 }
 
 .network-test-settings-react #network-test-settings .network-test-route-latency-badge.latency-poor {
-  background: linear-gradient(135deg, #f44336, #ef5350);
+  background: var(--color-danger, var(--danger, var(--error)));
 }
 
 .network-test-settings-react #network-test-settings .network-test-route-latency-badge.latency-error {

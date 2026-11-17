@@ -251,8 +251,10 @@ describe('networkTestSettingsModel', () => {
     expect(getLatencyLevel(1000)).toBe('slow');
     expect(getLatencyLevel(1001)).toBe('down');
     expect(getLatencyLevel(1500)).toBe('down');
-    expect(formatLatencyLabel(-1)).toBe('失败');
-    expect(formatLatencyLabel(42)).toBe('42ms');
+    expect(formatLatencyLabel(-1)).toBe('不可用');
+    expect(formatLatencyLabel(42)).toBe('耗时 42ms');
+    expect(formatLatencyLabel(472)).toBe('耗时 472ms');
+    expect(formatLatencyLabel(1677)).toBe('耗时 1677ms');
     expect(getPriorityText('high')).toBe('高');
   });
 

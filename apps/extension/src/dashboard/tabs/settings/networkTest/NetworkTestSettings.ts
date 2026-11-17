@@ -7,6 +7,7 @@ import { getRepoRawUrl } from '../../../../shared/repoIdentity';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../shared/javdbRouteSync';
 import {
     judgeLineLatency,
+  lineLatencyBadgeBackground,
     lineLatencyBadgeClass,
     lineLatencyToastTone,
 } from '../../../../shared/lineLatency';
@@ -592,7 +593,7 @@ export class NetworkTestSettings extends BaseSettingsPanel {
 
             // 获取缓存的延迟信息
             const latencyInfo = this.getRouteLatency(route.url);
-            const latencyHtml = latencyInfo ? this.renderLatencyBadge(latencyInfo) : '';
+            const latencyHtml = latencyInfo !== null ? this.renderLatencyBadge(latencyInfo) : '';
 
             routeItem.innerHTML = `
                 <div class="route-info">
@@ -666,9 +667,11 @@ export class NetworkTestSettings extends BaseSettingsPanel {
     private renderLatencyBadge(latency: number): string {
         const judgement = judgeLineLatency({ latencyMs: latency });
         const badgeClass = lineLatencyBadgeClass(judgement.level);
+        // inline 底色双保险：不依赖 CSS 加载时序，绿/黄/红必现（token 见 shared/lineLatency）
+        const style = `style="background:${lineLatencyBadgeBackground(judgement.level)}"`;
 
         if (judgement.level === 'down' && latency < 0) {
-            return `<span class="route-latency-badge ${badgeClass}"><i class="fas fa-times-circle"></i> 失败</span>`;
+            return `<span class="route-latency-badge ${badgeClass}" ${style}><i class="fas fa-times-circle"></i> 不可用</span>`;
         }
 
         const icon = judgement.level === 'ok'
@@ -676,7 +679,7 @@ export class NetworkTestSettings extends BaseSettingsPanel {
             : judgement.level === 'slow'
                 ? 'fa-exclamation-circle'
                 : 'fa-exclamation-triangle';
-        return `<span class="route-latency-badge ${badgeClass}"><i class="fas ${icon}"></i> ${latency}ms</span>`;
+        return `<span class="route-latency-badge ${badgeClass}" ${style}><i class="fas ${icon}"></i> 耗时 ${latency}ms</span>`;
     }
 
     /**

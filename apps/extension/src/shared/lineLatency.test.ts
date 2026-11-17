@@ -6,6 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   judgeLineLatency,
+  lineLatencyBadgeBackground,
+  lineLatencyBadgeClass,
+  lineLatencyToastTone,
   LINE_LATENCY_OK_MAX_MS,
   LINE_LATENCY_SLOW_MAX_MS,
 } from './lineLatency';
@@ -83,5 +86,49 @@ describe('judgeLineLatency 分级阈值', () => {
         expect(j.available).toBe(j.level !== 'down');
       }
     }
+  });
+});
+
+describe('lineLatencyBadgeClass 三档徽章类名', () => {
+  it('ok→latency-excellent / slow→latency-medium / down→latency-poor', () => {
+    expect(lineLatencyBadgeClass('ok')).toBe('latency-excellent');
+    expect(lineLatencyBadgeClass('slow')).toBe('latency-medium');
+    expect(lineLatencyBadgeClass('down')).toBe('latency-poor');
+  });
+
+  it('实测边界耗时映射到正确档位类名（450/451/1000/1001/472/1677）', () => {
+    const cases: Array<[number, string]> = [
+      [450, 'latency-excellent'],
+      [451, 'latency-medium'],
+      [472, 'latency-medium'],
+      [1000, 'latency-medium'],
+      [1001, 'latency-poor'],
+      [1677, 'latency-poor'],
+      [-1, 'latency-poor'],
+    ];
+    for (const [ms, cls] of cases) {
+      expect(lineLatencyBadgeClass(judgeLineLatency({ latencyMs: ms }).level)).toBe(cls);
+    }
+  });
+});
+
+describe('lineLatencyBadgeBackground 三档 token 底色', () => {
+  it('绿/黄/红 全部走站点既有 token，禁止杜撰色值', () => {
+    expect(lineLatencyBadgeBackground('ok')).toBe('var(--color-success, var(--success))');
+    expect(lineLatencyBadgeBackground('slow')).toBe('var(--color-warning, var(--warning))');
+    expect(lineLatencyBadgeBackground('down')).toBe('var(--color-danger, var(--danger, var(--error)))');
+  });
+
+  it('与 lineLatencyBadgeClass 档位一致（同一 level 双通道同源）', () => {
+    expect(lineLatencyBadgeClass('slow')).toBe('latency-medium');
+    expect(lineLatencyBadgeBackground('slow')).toContain('--color-warning');
+  });
+});
+
+describe('lineLatencyToastTone 语气', () => {
+  it('ok→success / slow→warning / down→error', () => {
+    expect(lineLatencyToastTone('ok')).toBe('success');
+    expect(lineLatencyToastTone('slow')).toBe('warning');
+    expect(lineLatencyToastTone('down')).toBe('error');
   });
 });

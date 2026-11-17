@@ -423,8 +423,9 @@ export function getLatencyLevel(latency: number): LatencyLevel {
 }
 
 export function formatLatencyLabel(latency: number): string {
-  if (latency < 0) return '失败';
-  return `${latency}ms`;
+  // <0 为历史缓存失败哨兵：统一显示「不可用」（红色），不再显示无语义的「失败」
+  if (latency < 0) return '不可用';
+  return `耗时 ${latency}ms`;
 }
 
 export function getPriorityText(priority: 'high' | 'medium' | 'low'): string {
