@@ -687,12 +687,17 @@ export class NetworkTestSettings extends BaseSettingsPanel {
      */
     private getRouteLatency(url: string): number | null {
         const cacheKey = `route_latency_${url}`;
-        const cached = sessionStorage.getItem(cacheKey);
+        // 持久化口径与 React 线路管理页一致：localStorage + 24h TTL；
+        // 兼容读取旧 sessionStorage 缓存（迁移窗口内不清空）
+        const cached = localStorage.getItem(cacheKey) ?? sessionStorage.getItem(cacheKey);
         if (cached) {
-            const data = JSON.parse(cached);
-            // 缓存5分钟
-            if (Date.now() - data.timestamp < 5 * 60 * 1000) {
-                return data.latency;
+            try {
+                const data = JSON.parse(cached);
+                if (Date.now() - data.timestamp < 24 * 60 * 60 * 1000) {
+                    return data.latency;
+                }
+            } catch {
+                return null;
             }
         }
         return null;
@@ -703,7 +708,7 @@ export class NetworkTestSettings extends BaseSettingsPanel {
      */
     private saveRouteLatency(url: string, latency: number): void {
         const cacheKey = `route_latency_${url}`;
-        sessionStorage.setItem(cacheKey, JSON.stringify({
+        localStorage.setItem(cacheKey, JSON.stringify({
             latency,
             timestamp: Date.now()
         }));
