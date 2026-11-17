@@ -86,11 +86,28 @@ export function lineLatencyToastTone(level: LineLatencyLevel): 'success' | 'warn
 }
 
 /**
- * 按档位返回徽章既有 CSS 类名（legacy 渐变类：绿=excellent / 黄=medium / 红=poor），
+ * 按档位返回徽章既有 CSS 类名（绿=excellent / 黄=medium / 红=poor），
  * 避免新增 CSS 破坏 layout 锁计数。
  */
 export function lineLatencyBadgeClass(level: LineLatencyLevel): 'latency-excellent' | 'latency-medium' | 'latency-poor' {
   if (level === 'ok') return 'latency-excellent';
   if (level === 'slow') return 'latency-medium';
   return 'latency-poor';
+}
+
+/**
+ * 按档位返回徽章背景色（站点既有 token，禁止杜撰新色值）。
+ *
+ * token 双写说明：新 UI 栈 token（--color-success 等，globals chunk）与 legacy 栈
+ * （--success 等，dashboard 常载 CSS）不保证同批加载，取 `var(--color-*, var(--legacy))`
+ * 回退链，任一栈就位都能拿到主题正确色。
+ *
+ * 2026-11-17 现场反馈「颜色没生效」的兜底通道：React 页徽章渐变规则挂在懒加载 CSS chunk 的
+ * 复合选择器下，chunk 未就位时徽章退化为无底色旧样式；此函数供 UI 直接写 inline style，
+ * 与 lineLatencyBadgeClass 双通道保证 绿/黄/红 三档底色必现。
+ */
+export function lineLatencyBadgeBackground(level: LineLatencyLevel): string {
+  if (level === 'ok') return 'var(--color-success, var(--success))';
+  if (level === 'slow') return 'var(--color-warning, var(--warning))';
+  return 'var(--color-danger, var(--danger, var(--error)))';
 }

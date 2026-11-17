@@ -191,6 +191,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     const containerWidthValue = document.getElementById('containerWidthValue') as HTMLSpanElement;
     const resetListDisplayBtn = document.getElementById('resetListDisplayBtn') as HTMLButtonElement;
     const moreFiltersLink = document.getElementById('moreFiltersLink') as HTMLAnchorElement | null;
+    /**
+     * 写入线路延迟缓存（localStorage，与仪表盘线路管理页 route_latency_ 同一口径，24h TTL 读取）
+     */
+    function cacheRouteLatency(origin: string, latency: number) {
+        try {
+            localStorage.setItem(`route_latency_${origin}`, JSON.stringify({ latency, timestamp: Date.now() }));
+        } catch {
+            /* 配额/隐私模式忽略 */
+        }
+    }
+
     // 检测当前网站可用性
     async function checkSiteAvailability() {
         if (!siteStatusTag) return;
@@ -235,9 +246,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             const urlObj = new URL(url);
             const currentDomain = `${urlObj.protocol}//${urlObj.host}`;
 
-            // 尝试访问当前域名来检测可用性
+            // 尝试访问当前域名来检测可用性（HEAD 探测同时测耗时，写入线路管理同一缓存口径）
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
+            const probeStart = Date.now();
 
             try {
                 const response = await fetch(currentDomain, {
@@ -247,29 +259,34 @@ document.addEventListener('DOMContentLoaded', async () => {
                 });
                 
                 clearTimeout(timeoutId);
+                const latencyMs = Date.now() - probeStart;
+                cacheRouteLatency(currentDomain, latencyMs);
 
                 if (response.ok || response.status === 403 || response.status === 301 || response.status === 302) {
                     // 网站可访问（包括重定向和403，这些通常表示网站在线）
                     siteStatusTag.className = 'site-status-tag available';
-                    siteStatusTag.querySelector('.status-text')!.textContent = '当前站点可用';
-                    siteStatusTag.title = `当前线路 ${currentDomain} 可访问`;
+                    siteStatusTag.querySelector('.status-text')!.textContent = `当前站点可用 · 耗时 ${latencyMs}ms`;
+                    siteStatusTag.title = `当前线路 ${currentDomain} 可访问 · 耗时 ${latencyMs}ms`;
                 } else {
                     // 网站返回错误状态
                     siteStatusTag.className = 'site-status-tag unavailable';
-                    siteStatusTag.querySelector('.status-text')!.textContent = '当前站点不可用';
-                    siteStatusTag.title = `当前线路 ${currentDomain} 无法访问 (状态码: ${response.status})`;
+                    siteStatusTag.querySelector('.status-text')!.textContent = `当前站点不可用 · 耗时 ${latencyMs}ms`;
+                    siteStatusTag.title = `当前线路 ${currentDomain} 无法访问 (状态码: ${response.status}) · 耗时 ${latencyMs}ms`;
                 }
             } catch (error) {
                 clearTimeout(timeoutId);
+                const latencyMs = Date.now() - probeStart;
+                // 探测抛错/超时：缓存 -1 失败哨兵，与仪表盘线路管理的判档口径一致
+                cacheRouteLatency(currentDomain, -1);
                 
                 // 网络错误或超时
                 siteStatusTag.className = 'site-status-tag unavailable';
-                siteStatusTag.querySelector('.status-text')!.textContent = '当前站点不可用';
+                siteStatusTag.querySelector('.status-text')!.textContent = `当前站点不可用 · 耗时 ${latencyMs}ms`;
                 
                 if (error instanceof Error && error.name === 'AbortError') {
-                    siteStatusTag.title = `当前线路 ${currentDomain} 连接超时`;
+                    siteStatusTag.title = `当前线路 ${currentDomain} 连接超时 · 耗时 ${latencyMs}ms`;
                 } else {
-                    siteStatusTag.title = `当前线路 ${currentDomain} 无法访问`;
+                    siteStatusTag.title = `当前线路 ${currentDomain} 无法访问 · 耗时 ${latencyMs}ms`;
                 }
             }
         } catch (error) {

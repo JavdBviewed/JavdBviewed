@@ -69,25 +69,13 @@ import {
 } from '../../../../../shared/siteLines';
 import {
   judgeLineLatency,
+  lineLatencyBadgeBackground,
   lineLatencyBadgeClass,
   lineLatencyToastTone,
 } from '../../../../../shared/lineLatency';
 import './networkTestSettingsPage.css';
 
 const AUTO_SAVE_MS = 500;
-
-function latencyBadgeClass(level: ReturnType<typeof getLatencyLevel>): string {
-  switch (level) {
-    case 'ok':
-      return 'text-[var(--color-success,#1e8e3e)]';
-    case 'slow':
-      return 'text-[var(--color-warning,#d97706)]';
-    case 'down':
-      return 'text-[var(--color-danger,#c0392b)]';
-    default:
-      return 'text-[var(--color-fg-muted)]';
-  }
-}
 
 /**
  * 线路管理完整页面
@@ -662,7 +650,9 @@ export function NetworkTestSettingsPage() {
                           ) : null}
                           {typeof latency === 'number' ? (
                             <span
-                              className={`network-test-route-latency-badge ${lineLatencyBadgeClass(getLatencyLevel(latency))} text-[11px] ${latencyBadgeClass(getLatencyLevel(latency))}`}
+                              className={`network-test-route-latency-badge ${lineLatencyBadgeClass(getLatencyLevel(latency))} text-[11px]`}
+                              // inline 兜底：徽章档位色不依赖懒加载 CSS chunk，绿/黄/红必现（2026-11-17 现场反馈）
+                              style={{ background: lineLatencyBadgeBackground(getLatencyLevel(latency)) }}
                             >
                               {formatLatencyLabel(latency)}
                             </span>

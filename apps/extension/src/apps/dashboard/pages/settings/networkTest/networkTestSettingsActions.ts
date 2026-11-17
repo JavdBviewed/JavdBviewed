@@ -33,16 +33,19 @@ export async function toast(message: string, type: ToastType = 'info'): Promise<
 }
 
 // ---------------------------------------------------------------------------
-// 线路延迟缓存（sessionStorage，5 分钟）
+// 线路延迟缓存（localStorage 持久化，24h TTL；2026-11-17 起，旧 sessionStorage 5 分钟口径作废）
 // ---------------------------------------------------------------------------
 
 const ROUTE_LATENCY_PREFIX = 'route_latency_';
-const ROUTE_LATENCY_TTL_MS = 5 * 60 * 1000;
+const ROUTE_LATENCY_TTL_MS = 24 * 60 * 60 * 1000;
 export const LAST_TEST_TIME_KEY = 'network_test_last_time';
 
 export function getRouteLatency(url: string): number | null {
   try {
-    const cached = sessionStorage.getItem(ROUTE_LATENCY_PREFIX + url);
+    // 迁移窗口内兼容旧 sessionStorage 缓存（优先 localStorage）
+    const cached =
+      localStorage.getItem(ROUTE_LATENCY_PREFIX + url) ??
+      sessionStorage.getItem(ROUTE_LATENCY_PREFIX + url);
     if (!cached) return null;
     const data = JSON.parse(cached) as { latency: number; timestamp: number };
     if (Date.now() - data.timestamp < ROUTE_LATENCY_TTL_MS) {
@@ -56,7 +59,7 @@ export function getRouteLatency(url: string): number | null {
 
 export function saveRouteLatency(url: string, latency: number): void {
   try {
-    sessionStorage.setItem(
+    localStorage.setItem(
       ROUTE_LATENCY_PREFIX + url,
       JSON.stringify({ latency, timestamp: Date.now() }),
     );

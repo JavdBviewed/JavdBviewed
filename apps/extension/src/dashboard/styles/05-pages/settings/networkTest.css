@@ -375,7 +375,7 @@
 }
 
 .route-latency-badge.latency-excellent {
-    background: linear-gradient(135deg, #4caf50 0%, #66bb6a 100%);
+    background: var(--success);
     color: white;
     box-shadow: 0 2px 6px rgba(76, 175, 80, 0.3);
 }
@@ -387,13 +387,13 @@
 }
 
 .route-latency-badge.latency-medium {
-    background: linear-gradient(135deg, #ff9800 0%, #ffa726 100%);
+    background: var(--warning);
     color: white;
     box-shadow: 0 2px 6px rgba(255, 152, 0, 0.3);
 }
 
 .route-latency-badge.latency-poor {
-    background: linear-gradient(135deg, #f44336 0%, #ef5350 100%);
+    background: var(--danger);
     color: white;
     box-shadow: 0 2px 6px rgba(244, 67, 54, 0.3);
 }
