@@ -16,6 +16,7 @@ import type { KeywordFilterRule } from '../../types';
 import { viewedGetAll, newWorksGet } from '../../platform/storage/indexedDb';
 import { buildJavDBUrl } from '../routeManagement';
 import { getSettings } from '../../utils/storage';
+import { matchARSeries } from './arSeries';
 import {
     applyCategoryBlackFilter,
     buildActorScanRequests,
@@ -423,10 +424,10 @@ export class NewWorksCollector {
                 }
             }
 
-            // 检查AR影片（通过标题判断）
+            // 检查AR影片（通过标题判断；口径=matchARSeries，云侧 f0a340b 移植）
             if (!shouldExclude && filters.excludeAR) {
                 const title = work.title || '';
-                if (/\bAR\b/.test(title)) {
+                if (matchARSeries(title)) {
                     shouldExclude = true;
                     excludeReason = 'ar';
                     filteredCount.ar++;
@@ -560,11 +561,10 @@ export class NewWorksCollector {
                 }
             }
 
-            // 检查AR影片（通过标题判断）
+            // 检查AR影片（通过标题判断；口径=matchARSeries，云侧 f0a340b 移植）
             if (!shouldExclude && filters.excludeAR) {
                 const title = work.title || '';
-                // 精确匹配独立的 "AR" 词（大写），避免误匹配含 "ar" 的普通单词
-                if (/\bAR\b/.test(title)) {
+                if (matchARSeries(title)) {
                     shouldExclude = true;
                     excludeReason = 'ar';
                     console.log(`[AR-FILTER] 作品 ${work.id} (${work.title}) -> 排除原因: AR影片`);
