@@ -36,7 +36,9 @@ import {
 } from './alarmDiagnostics';
 import {
   CLOUD_AUTO_SYNC_ALARM,
+  CLOUD_PENDING_DRAIN_ALARM,
   handleCloudAutoSyncAlarm,
+  handleCloudPendingDrainAlarm,
   registerCloudSyncMessageHandler,
   registerCloudSyncStorageListener,
   setupCloudAutoSyncAlarm,
@@ -173,6 +175,19 @@ export function registerBackgroundAlarmRouter(): void {
             return true;
           },
           () => 'cloud-auto-sync',
+        ).catch(() => {});
+        return;
+      }
+
+      // Cloud pending 补发兜底：SW 休眠丢了 1s 内存定时器时，由持久闹钟补触发
+      if (name === CLOUD_PENDING_DRAIN_ALARM) {
+        void withAlarmDiagnostics(
+          name,
+          async () => {
+            await handleCloudPendingDrainAlarm(name);
+            return true;
+          },
+          () => 'cloud-pending-drain',
         ).catch(() => {});
         return;
       }

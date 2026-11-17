@@ -11,14 +11,20 @@ import {
   scheduleEnqueue,
 } from './enqueueLocalChange';
 import { shouldSuppressCloudStorageChange } from './storageChangeGate';
-import { runCloudSyncNow } from './runCloudSyncNow';
+import { runCloudSyncExclusive, scheduleCloudSyncAfterLocalChange } from './localChangeDebounce';
 import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 import { shouldSyncStorageItemKey } from './storageItemPolicy';
 
 export const CLOUD_AUTO_SYNC_ALARM = 'cloud-auto-sync';
 
-let syncInFlight: Promise<unknown> | null = null;
-let localChangeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+// 本地改动防抖触发与互斥同步执行已迁至 localChangeDebounce.ts（1s 内存定时器 +
+// 持久 drain 闹钟兜底）；此处 re-export 保持既有调用点/测试的导入路径不变。
+export {
+  CLOUD_PENDING_DRAIN_ALARM,
+  handleCloudPendingDrainAlarm,
+  runCloudSyncExclusive,
+  scheduleCloudSyncAfterLocalChange,
+} from './localChangeDebounce';
 
 /**
  * 会话丢失时用已保存的账号密码恢复；失败不清除配置，等待用户修正后再试。
@@ -27,30 +33,6 @@ let localChangeSyncTimer: ReturnType<typeof setTimeout> | null = null;
 async function ensureCloudSessionFromSavedCredentials(): Promise<boolean> {
   const result = await recoverCloudAuthSession('ensure-session');
   return result.outcome === 'already-authenticated' || result.outcome === 'recovered';
-}
-
-/** 合并短时间内的本地改动；入队完成后立即同步，不必等待下一个周期闹钟。 */
-function scheduleCloudSyncAfterLocalChange(): void {
-  if (localChangeSyncTimer) clearTimeout(localChangeSyncTimer);
-  localChangeSyncTimer = setTimeout(() => {
-    localChangeSyncTimer = null;
-    void (async () => {
-      const auto = await loadCloudAutoSyncSettings();
-      if (!auto.enabled || !await ensureCloudSessionFromSavedCredentials()) return;
-      await runCloudSyncExclusive();
-    })().catch((e) => console.warn('[CloudSync] local change sync failed', e));
-  }, 1_000);
-}
-
-export async function runCloudSyncExclusive(): Promise<Awaited<ReturnType<typeof runCloudSyncNow>>> {
-  if (syncInFlight) {
-    await syncInFlight.catch(() => {});
-  }
-  const run = runCloudSyncNow();
-  syncInFlight = run.finally(() => {
-    syncInFlight = null;
-  });
-  return run as Promise<Awaited<ReturnType<typeof runCloudSyncNow>>>;
 }
 
 export async function setupCloudAutoSyncAlarm(): Promise<void> {

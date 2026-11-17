@@ -91,6 +91,15 @@ export async function enqueueSubscriptionChange(id: string, payload: unknown): P
   ]);
 }
 
+export async function enqueueSubscriptionDeletion(id: string): Promise<void> {
+  if (!id) return;
+  // 订阅删除墓碑：与 enqueueListDeletions 同形态（顶层 deletedAt），服务端按墓碑 LWW 存储
+  const deletedAt = Date.now();
+  await upsertCloudPending([
+    { ...toSyncEntity('new_work_subscription', id, null, deletedAt), deletedAt },
+  ]);
+}
+
 export async function enqueueUserProfileChange(profile: unknown): Promise<void> {
   if (profile == null) return;
   await upsertCloudPending([toSyncEntity('user_profile', 'default', profile, Date.now())]);
@@ -210,7 +219,16 @@ async function attemptCloudEnqueue(task: () => Promise<void>, attempt: number): 
   await attemptCloudEnqueue(task, attempt + 1);
 }
 
-/** fire-and-forget：不阻塞主写入路径；失败走日志+有限重试（10-18 审计 C2-2） */
+/**
+ * fire-and-forget：不阻塞主写入路径；失败走日志+有限重试（10-18 审计 C2-2）。
+ * 入队后统一触发 1s 防抖同步（含持久 drain 兜底）——此前该触发只挂在
+ * storage.onChanged 白名单链路上，IDB 实体写入入队后只能等周期闹钟，
+ * 「改动立刻增量同步」对实体数据形同虚设（11-17 审计死角 #1）。
+ * 动态 import：避免与 backgroundCloudSync → enqueueLocalChange 形成静态环。
+ */
 export function scheduleEnqueue(task: () => Promise<void>): void {
   void attemptCloudEnqueue(task, 1);
+  void import('./localChangeDebounce')
+    .then((m) => m.scheduleCloudSyncAfterLocalChange())
+    .catch(() => {});
 }

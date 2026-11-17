@@ -93,7 +93,11 @@ export {
   CLOUD_AUTO_SYNC_ALARM,
   setupCloudAutoSyncAlarm,
   runCloudSyncExclusive,
+  CLOUD_PENDING_DRAIN_ALARM,
+  handleCloudPendingDrainAlarm,
+  scheduleCloudSyncAfterLocalChange,
 } from './backgroundCloudSync';
+export { enqueueSubscriptionDeletion } from './enqueueLocalChange';
 export {
   JAVDB_SESSION_VAULT_ITEM_ID,
   JAVDB_SESSION_VAULT_KIND,

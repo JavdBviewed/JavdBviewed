@@ -39,6 +39,18 @@ describe('CloudSettingsPage copy', () => {
     expect(styleSource).not.toContain('[data-cloud-settings-react] > .mx-auto');
   });
 
+  it('states incremental-auto vs full-fallback manual sync semantics (11-17)', () => {
+    // 手动按钮必须传全量兜底标志；登录/自动链路不得带
+    expect(pageSource).toContain('forceFullSnapshot: opts.full === true');
+    expect(pageSource).toContain('runSyncWithProgress(true, { full: true })');
+    expect(pageSource).toContain('await runSyncWithProgress(showProgress);');
+    // 文案对齐：日常自动增量、手动为兜底全量
+    expect(pageSource).toContain('日常改动已自动增量同步');
+    expect(pageSource).toContain('全量兜底：上传本机全部数据并与云端对账');
+    // 结果摘要含冲突数（stats.rejected）
+    expect(pageSource).toContain('⚠冲突');
+  });
+
   it('uses the shared section navigation with stable Cloud anchors', () => {
     expect(pageSource).toContain('CLOUD_SECTION_NAV_ITEMS');
     expect(pageSource).toContain('sectionNavItems={CLOUD_SECTION_NAV_ITEMS}');

@@ -69,6 +69,12 @@ export type CloudSyncProgress =
 export type CloudSyncNowOptions = {
   onProgress?: (event: CloudSyncProgress) => void;
   signal?: AbortSignal;
+  /**
+   * 手动「全量兜底」：跳过 pending 空+有游标的增量短路，采集本地全量实体并强制播种推送队列，
+   * 由服务端逐实体 LWW 对账（settings 走服务端字段级合并，不会整 blob 冲掉他端）。
+   * 日常自动增量链路禁止设置本标志。
+   */
+  forceFullSnapshot?: boolean;
 };
 
 function reportProgress(options: CloudSyncNowOptions, event: CloudSyncProgress): void {
@@ -130,7 +136,7 @@ export async function runCloudSyncNow(
   // （ensureInitialPending 有游标即 no-op，引擎推送走 pending 队列），
   // 改轻量计数保持 UI 统计保真；同步语义零改动。
   const pendingBefore = await filterOutgoingSyncEntities(await listCloudPending());
-  const skipFullSnapshot = pendingBefore.length === 0 && (await hasSyncCursors());
+  const skipFullSnapshot = !options.forceFullSnapshot && pendingBefore.length === 0 && (await hasSyncCursors());
   let snapshotForQueue: SyncEntity[];
   let localEntityCount: number;
   let localByType: TypeCountMap;
@@ -147,7 +153,7 @@ export async function runCloudSyncNow(
   }
   if (options.signal?.aborted) throw new DOMException('同步已取消', 'AbortError');
   // 非跳过路径复用已采快照传入，消除二次全量采集（零语义变化）
-  const prep = await preparePushQueueStats(snapshotForQueue);
+  const prep = await preparePushQueueStats(snapshotForQueue, { forceFullSeed: options.forceFullSnapshot });
   const pending = await filterOutgoingSyncEntities(await listCloudPending());
   const pendingByType = countByType(pending as SyncEntity[]);
   reportProgress(options, {

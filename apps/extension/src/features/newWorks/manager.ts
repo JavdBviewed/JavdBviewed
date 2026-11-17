@@ -24,6 +24,11 @@ import { dbViewedPage } from '../../dashboard/dbClient';
 import { recordNewWorksDiagnosticCounter, recordNewWorksDiagnosticError, recordNewWorksDiagnosticValue, beginNewWorksDiagnosticSpan } from './newWorksDiagnostics';
 import { createNewWorksAutoStatusSyncGate } from './autoStatusSyncGate';
 import { buildViewedStatusMap, collectNewWorkMatchIds } from './statusSyncSelection';
+import {
+    enqueueSubscriptionChange,
+    enqueueSubscriptionDeletion,
+    scheduleEnqueue,
+} from '../cloudSync/enqueueLocalChange';
 
 const NEW_WORKS_AUTO_STATUS_SYNC_TTL_MS = 5 * 60 * 1000;
 
@@ -649,10 +654,28 @@ export class NewWorksManager {
             subscriptionsObject[id] = sub;
         });
 
+        // 先捕获本批脏/删集合：new_works_subscriptions 存储键不在云同步白名单
+        // （订阅以 new_work_subscription 实体同步），不在此显式入队则永远不上行（11-17 审计死角 #4）
+        const dirtyIds = new Set(this.dirtySubscriptionIds);
+        const deletedIds = new Set(this.localDeletedSubscriptionIds);
+
         await setValue(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, subscriptionsObject);
         this.dirtySubscriptionIds.clear();
         this.localDeletedSubscriptionIds.clear();
         this.subscriptionBaseline = new Set(this.subscriptions.keys());
+
+        if (dirtyIds.size > 0 || deletedIds.size > 0) {
+            scheduleEnqueue(async () => {
+                for (const id of deletedIds) {
+                    if (!dirtyIds.has(id)) await enqueueSubscriptionDeletion(id);
+                }
+                for (const id of dirtyIds) {
+                    const sub = this.subscriptions.get(id);
+                    if (sub) await enqueueSubscriptionChange(id, sub);
+                    else await enqueueSubscriptionDeletion(id);
+                }
+            });
+        }
     }
 
     /**
