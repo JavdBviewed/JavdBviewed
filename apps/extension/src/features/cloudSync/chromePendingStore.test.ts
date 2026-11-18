@@ -281,6 +281,19 @@ describe('chromePendingStore', () => {
       expect(enqueued).toBe(0);
       expect(await listCloudPending()).toEqual([]);
     });
+
+    it('force（手动全量兜底）：游标在位仍整包播种快照', async () => {
+      storedValues[CURSORS_KEY] = { storage_item: 829, video: 77 };
+      const { ensureInitialPending, listCloudPending } = await import('./chromePendingStore');
+
+      const enqueued = await ensureInitialPending(
+        [{ type: 'video', id: 'ABP-FORCE' }] as any,
+        { force: true },
+      );
+
+      expect(enqueued).toBe(1);
+      expect(await listCloudPending()).toEqual([{ type: 'video', id: 'ABP-FORCE' }]);
+    });
   });
 
   describe('first-login base seed with dirty delta (10-22)', () => {

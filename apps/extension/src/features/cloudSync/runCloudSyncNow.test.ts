@@ -115,7 +115,7 @@ describe('runCloudSyncNow progress', () => {
 
     expect(mocks.collectEntities).not.toHaveBeenCalled();
     expect(mocks.countEntities).toHaveBeenCalledTimes(1);
-    expect(mocks.prepareQueue).toHaveBeenCalledWith([]);
+    expect(mocks.prepareQueue).toHaveBeenCalledWith([], { forceFullSeed: undefined });
     expect(result.localEntityCount).toBe(42);
     expect(result.localByType).toEqual({ video: 40, list: 2 });
     expect(events[0]).toMatchObject({ stage: 'preparing', localEntityCount: 42, pendingCount: 0 });
@@ -128,7 +128,7 @@ describe('runCloudSyncNow progress', () => {
     await runCloudSyncNow();
 
     expect(mocks.collectEntities).toHaveBeenCalledTimes(1);
-    expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }]);
+    expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }], { forceFullSeed: undefined });
   });
 
   it('10-24 风险 A：无游标（首登种子路径）+ pending 空 → 全量采集，首登行为不变', async () => {
@@ -138,7 +138,18 @@ describe('runCloudSyncNow progress', () => {
     await runCloudSyncNow();
 
     expect(mocks.collectEntities).toHaveBeenCalledTimes(1);
-    expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }]);
+    expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }], { forceFullSeed: undefined });
+  });
+
+  it('11-17 手动全量兜底：forceFullSnapshot 时 pending 空+游标在位也不短路，整包播种对账', async () => {
+    mocks.listPending.mockResolvedValue([]);
+    mocks.hasCursors.mockResolvedValue(true);
+
+    await runCloudSyncNow({ forceFullSnapshot: true });
+
+    expect(mocks.countEntities).not.toHaveBeenCalled();
+    expect(mocks.collectEntities).toHaveBeenCalledTimes(1);
+    expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }], { forceFullSeed: true });
   });
 });
 

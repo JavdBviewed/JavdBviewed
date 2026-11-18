@@ -253,7 +253,7 @@ export function CloudSettingsPage() {
     setCloudVersion(info);
   }, [facade]);
 
-  const runSyncWithProgress = useCallback(async (showProgress = true): Promise<SyncReport> => {
+  const runSyncWithProgress = useCallback(async (showProgress = true, opts: { full?: boolean } = {}): Promise<SyncReport> => {
     const controller = showProgress ? new AbortController() : null;
     if (controller) syncAbortControllerRef.current = controller;
     if (showProgress) setSyncProgress({ open: true, stage: 'preparing' });
@@ -261,6 +261,8 @@ export function CloudSettingsPage() {
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       const result = await facade.syncNow({
         signal: controller?.signal,
+        // 手动按钮=全量兜底（本机全量整包对账）；登录/自动链路保持增量语义
+        forceFullSnapshot: opts.full === true,
         onProgress: (event) => {
           if (!showProgress) return;
           setSyncProgress({ open: true, stage: event.stage, event });
@@ -523,7 +525,7 @@ export function CloudSettingsPage() {
     if (!loggedIn || busy) return;
     void withBusy('sync', async () => {
       try {
-        await runSyncWithProgress(true);
+        await runSyncWithProgress(true, { full: true });
       } catch (e) {
         if (isAbortError(e)) {
           setStatus('同步已取消', 'warn');
@@ -651,7 +653,7 @@ export function CloudSettingsPage() {
           }
           detail={
             syncReport
-              ? `↑${syncReport.stats?.uploaded ?? syncReport.pushed}  ↓${syncReport.stats?.downloaded ?? syncReport.pulled}`
+              ? `↑${syncReport.stats?.uploaded ?? syncReport.pushed}  ↓${syncReport.stats?.downloaded ?? syncReport.pulled}${syncReport.stats?.rejected ? `  ⚠冲突 ${syncReport.stats.rejected}` : ''}`
               : loggedIn
                 ? '点击「立即同步」'
                 : '登录后可用'
@@ -689,7 +691,7 @@ export function CloudSettingsPage() {
         <SettingSection
           id={CLOUD_SECTION_IDS.sync}
           title="同步设置"
-          description="手动同步在「连接服务」摘要卡中执行。本地改动会自动入队；空云首传不会清空本地。"
+          description="日常改动已自动增量同步（约 1 秒内入队上行）；「立即同步」为兜底：把本机全部数据整包与云端对账，新者胜出、设置类字段逐项保留。空云首传不会清空本地。"
           contentClassName="gap-1"
         >
           <SettingToggleRow
@@ -961,7 +963,7 @@ function CloudConnectionSummary(props: {
             disabled={props.disabled || (!props.loggedIn && !props.hasSavedCredentials)}
             title={
               props.loggedIn
-                ? '立即同步本机与 Cloud 数据'
+                ? '全量兜底：上传本机全部数据并与云端对账（日常改动为自动增量）'
                 : props.authInvalid
                   ? '已保存的密码可能已失效，点击打开编辑连接更新账号密码'
                   : props.autoConnectionState === 'connecting'

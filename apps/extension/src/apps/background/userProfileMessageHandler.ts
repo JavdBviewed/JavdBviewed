@@ -102,6 +102,14 @@ export async function fetchUserProfileFromJavDB(deps: FetchUserProfileDependenci
     };
 
     try { await setValue(STORAGE_KEYS.USER_PROFILE, profile); } catch {}
+    // user_profile 存储键不在云同步白名单（以 user_profile 实体同步），
+    // 不在此显式入队则画像更新永远不上行（11-17 审计死角 #4）
+    try {
+      const { enqueueUserProfileChange, scheduleEnqueue } = await import('../../features/cloudSync/enqueueLocalChange');
+      scheduleEnqueue(async () => { await enqueueUserProfileChange(profile); });
+    } catch {
+      // 云同步模块不可用不影响账号信息返回
+    }
     return profile;
   } catch (error) {
     throw error instanceof Error ? error : new Error('获取账号信息失败');

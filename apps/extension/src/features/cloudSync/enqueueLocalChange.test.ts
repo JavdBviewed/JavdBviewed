@@ -7,7 +7,23 @@
  * @module features/cloudSync
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getCloudEnqueueFailureCount, scheduleEnqueue } from './enqueueLocalChange';
+
+const mocks = vi.hoisted(() => ({
+  scheduleKick: vi.fn(),
+  upsert: vi.fn(async (_entities: unknown[]) => undefined),
+}));
+
+// 触发面/队列持久层打桩：本文件聚焦 scheduleEnqueue 重试语义与入队形态，
+// 防抖触发由 localChangeDebounce.test.ts 覆盖；不打桩则假定时器推进会让真实
+// 1s 防抖到点并触碰 chrome API，污染 warn 计数断言。
+vi.mock('./localChangeDebounce', () => ({ scheduleCloudSyncAfterLocalChange: mocks.scheduleKick }));
+vi.mock('./chromePendingStore', () => ({ upsertCloudPending: mocks.upsert }));
+
+import {
+  enqueueSubscriptionDeletion,
+  getCloudEnqueueFailureCount,
+  scheduleEnqueue,
+} from './enqueueLocalChange';
 
 describe('scheduleEnqueue 失败日志与重试（C2-2）', () => {
   beforeEach(() => {
@@ -94,5 +110,34 @@ describe('scheduleEnqueue 失败日志与重试（C2-2）', () => {
     expect(error).not.toHaveBeenCalled();
     warn.mockRestore();
     error.mockRestore();
+  });
+});
+
+describe('scheduleEnqueue 统一触发防抖同步（11-17 审计死角 #1）', () => {
+  beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('每次 scheduleEnqueue 都触发 1s 防抖上行（IDB 实体写入由此获得「立刻增量」）', async () => {
+    scheduleEnqueue(async () => undefined);
+    await vi.advanceTimersByTimeAsync(0); // 动态 import 的微任务落位
+    expect(mocks.scheduleKick).toHaveBeenCalledTimes(1);
+  });
+
+  it('订阅删除墓碑：toSyncEntity(new_work_subscription) + 顶层 deletedAt', async () => {
+    await enqueueSubscriptionDeletion('actor-9');
+    expect(mocks.upsert).toHaveBeenCalledTimes(1);
+    const [entities] = mocks.upsert.mock.calls[0] as [Array<Record<string, unknown>>];
+    expect(entities).toHaveLength(1);
+    expect(entities[0]).toMatchObject({
+      type: 'new_work_subscription',
+      id: 'actor-9',
+      payload: null,
+      deletedAt: expect.any(Number),
+    });
+  });
+
+  it('空 id 不产生入队', async () => {
+    await enqueueSubscriptionDeletion('');
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
 });

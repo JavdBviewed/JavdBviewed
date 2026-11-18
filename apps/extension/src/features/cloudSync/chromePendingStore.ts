@@ -216,10 +216,15 @@ export async function hasSyncCursors(): Promise<boolean> {
  * 已完成过同步（有游标）的设备不再重播全量 base：否则 pending 每次同步清空后，
  * 每次静默同步都会整包重推本地状态，陈旧 settings 整 blob 会以 LWW 冲掉其它设备的新变更。
  * 首同步失败（游标未写）时下次同步可重播种子，同内容服务端 merged no-op 保证幂等。
+ * opts.force=true（手动「全量兜底」）时跳过游标保护，以本机快照整包对账。
  */
-export async function ensureInitialPending(snapshot: SyncEntity[]): Promise<number> {
+export async function ensureInitialPending(
+  snapshot: SyncEntity[],
+  opts: { force?: boolean } = {},
+): Promise<number> {
   return enqueuePendingMutation(async () => {
-    if (await hasSyncCursors()) return 0;
+    // force=手动全量兜底：即便已有游标也整包播种本地全量快照，由服务端逐实体 LWW 对账
+    if (!opts.force && (await hasSyncCursors())) return 0;
     if (!snapshot.length) return 0;
     const pending = await readPendingStorage();
     const merged = mergePending(snapshot, pending.delta);

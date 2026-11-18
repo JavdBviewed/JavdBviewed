@@ -750,13 +750,13 @@ export function createExtensionEntityStore(): LocalEntityStore {
   };
 }
 
-export async function preparePushQueueStats(snapshot?: SyncEntity[]): Promise<{
+export async function preparePushQueueStats(snapshot?: SyncEntity[], opts: { forceFullSeed?: boolean } = {}): Promise<{
   enqueuedNow: number;
   pendingCount: number;
   localEntityCount: number;
 }> {
   const localSnapshot = await filterOutgoingSyncEntities(snapshot ?? await collectLocalSyncEntities());
-  const enqueuedNow = await ensureInitialPending(localSnapshot);
+  const enqueuedNow = await ensureInitialPending(localSnapshot, { force: opts.forceFullSeed });
   const pending = await filterOutgoingSyncEntities(await listCloudPending());
   return {
     enqueuedNow,
