@@ -12,6 +12,7 @@ import { detailActorNameMarksInstaller } from './detailActorNameMarks';
 import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { detailAnchorsInstaller } from './detailAnchors';
+import { titleTranslationInstaller } from './titleTranslation';
 import { createSiteCardActorPenetration } from '../../../features/listEnhancement/actorPenetration/siteCardActorPenetration';
 import { isSiteCardActorPenetrationEnabled } from '../../../features/listEnhancement/domain/config';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
@@ -322,6 +323,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     actorPageActionsInstaller,
     detailActorNameMarksInstaller,
     detailAnchorsInstaller,
+    titleTranslationInstaller,
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */

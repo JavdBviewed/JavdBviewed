@@ -66,7 +66,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '相关清单解锁': { icon: '🔓', status: '可用', tone: 'available', sites: 'JavDB', effect: '解锁影片页的相关清单并展示本地信息。' },
   '源站存入清单集成 Jav助手清单': { icon: '📋', status: '可用', tone: 'available', sites: 'JavDB', effect: '在源站片源弹窗中显示并操作 Jav助手本地清单。' },
   '演员名称增强': { icon: '🎭', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV（跨站身份键=站点前缀，归一口径待拍板）', effect: '在影片页演员名称旁显示收藏、订阅和黑名单状态，并支持悬浮快捷收藏、拉黑、订阅新作。非 JavDB 站详情页演员链接同口径标记（默认无库记录即无变化）。' },
-  '智能标题翻译': { icon: '🈳', status: '可用', tone: 'available', sites: 'JavDB', effect: '自动将日文标题翻译为中文。' },
+  '智能标题翻译': { icon: '🈳', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '自动将日文标题翻译为中文。', usage: 'JavDB 走详情页增强链路；JavBus/MissAV 在详情页标题旁注入译文（追加或替换随显示模式，替换保留番号前缀）；翻译通道跟随传统翻译/AI 服务设置。' },
   '详情页增强': { icon: '🎛️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页 UI 增强总开关（封面、标题、评论区、相关清单、外部入口等）。', usage: '关闭后详情页不注入增强 UI；状态同步与数据行为（想看同步、自动已看）不受影响。' },
   '状态标记/数据行为': { icon: '✅', status: '可用', tone: 'available', sites: 'JavDB', effect: '同步想看状态，并在推送 115 后自动标记已看。', usage: '属于数据行为，不受「详情页增强」主开关约束。' },
   '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片页提供本地收藏与评分能力。' },

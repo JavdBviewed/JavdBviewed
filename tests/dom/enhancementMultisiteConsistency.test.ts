@@ -162,6 +162,11 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
         const detailAnchors = ENHANCEMENT_INSTALLERS.find(i => i.id === 'detailAnchors')!;
         expect(detailAnchors.features.map(f => f.feature)).toEqual(['锚点优化']);
         for (const f of detailAnchors.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        // WP-B2：智能标题翻译 installer 声明面与 META 对齐（JavDB 半边由遗留 videoDetail/enhancer 链路承担）
+        expect(ENHANCEMENT_FEATURE_META['智能标题翻译'].sites).toBe('JavDB + JavBus + MissAV');
+        const titleTranslation = ENHANCEMENT_INSTALLERS.find(i => i.id === 'titleTranslation')!;
+        expect(titleTranslation.features.map(f => f.feature)).toEqual(['智能标题翻译']);
+        for (const f of titleTranslation.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
     });
 });
 
