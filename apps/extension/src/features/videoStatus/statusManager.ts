@@ -9,6 +9,8 @@ import { VIDEO_STATUS } from '../../utils/config';
 import { STATE, log, currentFaviconState, currentTitleStatus, setCurrentFaviconState, setCurrentTitleStatus, suspendEarlyFaviconSync } from '../contentState';
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { setFavicon } from '../../platform/browser/domUtils';
+import { isStatusFaviconEnabled } from '../../shared/utils/basicParityGates';
+import { statusFaviconStateFor, statusFaviconUrlFor } from './statusFavicon';
 
 // 缓存视频ID，避免重复提取
 let cachedVideoId: string | null = null;
@@ -66,19 +68,21 @@ export function checkAndUpdateVideoStatus(): void {
 }
 
 export function updateFaviconForStatus(status: string | null): void {
-    // 计算目标状态键：original / viewed / want / browsed
-    let targetState: 'original' | 'viewed' | 'want' | 'browsed';
-    if (!status) {
-        targetState = 'original';
-    } else if (status === VIDEO_STATUS.UNTRACKED) {
-        targetState = 'original';
-    } else if (status === VIDEO_STATUS.VIEWED) {
-        targetState = 'viewed';
-    } else if (status === VIDEO_STATUS.WANT) {
-        targetState = 'want';
-    } else {
-        targetState = 'browsed';
+    // 「更换网页图标」开关（增强页可见，默认开=既有行为）：关闭时不动 favicon；
+    // 若本标签页此前被扩展改过图标，立即恢复站点原图标后返回。
+    if (!isStatusFaviconEnabled(STATE.settings)) {
+        if (currentFaviconState && currentFaviconState !== 'original') {
+            if (STATE.originalFaviconUrl) {
+                log(`Favicon enhancement disabled, restoring original favicon: ${STATE.originalFaviconUrl}`);
+                setFavicon(STATE.originalFaviconUrl);
+                setCurrentFaviconState('original');
+            }
+        }
+        return;
     }
+
+    // 计算目标状态键：original / viewed / want / browsed（映射与 JavBus/MissAV 新运行时共用）
+    const targetState = statusFaviconStateFor(status);
 
     // 如果状态没有改变，跳过设置
     if (currentFaviconState === targetState) {
@@ -98,16 +102,22 @@ export function updateFaviconForStatus(status: string | null): void {
     }
 
     // 基于状态选择不同图标
-    const iconMap: Record<'viewed' | 'want' | 'browsed', string> = {
-        viewed: 'assets/switch-viewed.png', // 绿色 - 已观看
-        want: 'assets/switch-want.png',     // 蓝色 - 想看
-        browsed: 'assets/switch-browsed.png'// 黄色 - 已浏览
-    };
-
-    const url = chrome.runtime.getURL(iconMap[targetState]);
+    const url = statusFaviconUrlFor(targetState);
     log(`Setting favicon for status '${targetState}': ${url}`);
     setFavicon(url);
     setCurrentFaviconState(targetState);
+}
+
+/**
+ * 设置变更后对当前详情页重算一次标签图标：
+ * 开→按最新记录状态贴图标；关→恢复站点原图标（updateFaviconForStatus 内部判定）。
+ */
+export function resyncStatusFaviconForCurrentPage(): void {
+    if (!window.location.pathname.startsWith('/v/')) return;
+    const videoId = extractVideoIdFromPage();
+    if (!videoId) return;
+    const record = STATE.records[videoId];
+    updateFaviconForStatus(record ? record.status : null);
 }
 
 export function updatePageTitleWithStatus(_videoId: string, status: string): void {

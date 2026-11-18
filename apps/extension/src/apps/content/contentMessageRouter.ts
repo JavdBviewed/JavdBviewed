@@ -22,6 +22,7 @@ import { renderDetailLibraryStatus } from '../../features/embyLibrary/content/st
 import type { EmbyLibraryState } from '../../features/embyLibrary/types';
 import { destroySuperRankingNav, initializeSuperRankingNav, isSuperRankingSupportedHost } from '../../features/rankings';
 import { isJavdbAppearanceSupportedHost, siteAppearanceManager } from '../../features/siteAppearance';
+import { resyncStatusFaviconForCurrentPage } from '../../features/videoStatus/statusManager';
 
 export function installContentMessageRouter(): void {
     try {
@@ -53,6 +54,12 @@ export function installContentMessageRouter(): void {
                     ? { ...loadedSettings, ...incomingSettings, emby: { ...loadedSettings.emby, ...(incomingSettings as any).emby } }
                     : loadedSettings;
                 STATE.settings = settings;
+                // 「更换网页图标」开关即时生效：开=按当前记录贴图标，关=恢复站点原图标。
+                try {
+                    resyncStatusFaviconForCurrentPage();
+                } catch (e) {
+                    log('Failed to resync status favicon after settings update:', e as any);
+                }
                 if (isJavdbAppearanceSupportedHost(window.location.hostname)) {
                     siteAppearanceManager?.apply(settings.siteAppearance);
                 } else {

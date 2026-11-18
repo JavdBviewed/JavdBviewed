@@ -332,6 +332,61 @@ describe('video detail want sync', () => {
     expect(STATE.records['SSIS-795'].status).toBe('browsed');
   });
 
+  function installExtractableDetailDom(): void {
+    document.body.innerHTML = `
+      <header>
+        <a class="navbar-item" href="https://javdb.com">JavDB</a>
+      </header>
+      <main>
+        <h2 class="title is-4"><strong>SSIS-795</strong></h2>
+        <nav class="panel movie-panel-info">
+          <div class="panel-block first-block"><span class="title is-4">SSIS-795</span></div>
+          <div class="panel-block genre">
+            <strong>類別:</strong>
+            <span class="value">
+              <a href="/tags?c=1">劇情</a>
+            </span>
+          </div>
+          <div class="panel-block">
+            <strong>描述:</strong>
+            <span class="value">用于让资料抽取通过二次校验。</span>
+          </div>
+          <div class="review-buttons"></div>
+        </nav>
+      </main>
+    `;
+  }
+
+  it('默认开启时进入详情页自动创建已浏览记录', async () => {
+    installExtractableDetailDom();
+    await handleVideoDetailPage();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(STATE.records['SSIS-795']).toMatchObject({ id: 'SSIS-795', status: VIDEO_STATUS.BROWSED });
+  });
+
+  it('访问录入关闭且无原站标记时不再自动创建已浏览记录', async () => {
+    installExtractableDetailDom();
+    STATE.settings = {
+      ...STATE.settings!,
+      userExperience: { ...DEFAULT_SETTINGS.userExperience, enableVisitRecording: false },
+    };
+    await handleVideoDetailPage();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(STATE.records['SSIS-795']).toBeUndefined();
+    expect(storageManager.addRecord).not.toHaveBeenCalled();
+  });
+
+  it('访问录入关闭时原站已看标记仍照常同步入库', async () => {
+    STATE.settings = {
+      ...STATE.settings!,
+      userExperience: { ...DEFAULT_SETTINGS.userExperience, enableVisitRecording: false },
+    };
+    await handleVideoDetailPage();
+    document.querySelector('.review-buttons')!.innerHTML = viewedMarker();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(STATE.records['SSIS-795']).toMatchObject({ id: 'SSIS-795', status: 'viewed' });
+  });
+
   it('moves actor remarks panel mode into the detail enhancement panel without moving inline remarks', async () => {
     window.history.pushState({}, '', '/v/ssis-795');
     document.body.innerHTML = `

@@ -40,6 +40,7 @@ import { videoFavoriteRatingEnhancer } from './favoriteRating';
 import { localListInSourceModalEnhancer } from './localListInSourceModal';
 import { resolveLibraryStatusFromPageStatus } from './statusSyncPolicy';
 import { detectPageUserStatus, observeSourcePageStatus } from './sourcePageStatus';
+import { isVisitRecordingDetailEnabled } from '../../shared/utils/basicParityGates';
 import {
     getAutomaticHeavyTaskVisibilityPolicy,
     normalizeVideoEnhancementSchedulingMode,
@@ -1232,6 +1233,13 @@ async function handleNewRecord(
 
     if (STATE.records[videoId]) {
         return STATE.records[videoId];
+    }
+
+    // 「访问录入番号库」主+子开关（默认开=既有行为）：关闭后进入详情页不再自动建「已浏览」记录；
+    // 页面带原站看过/想看标记时照常入库（那是源站标记同步，不是访问录入）；历史数据不动。
+    if (!isVisitRecordingDetailEnabled(STATE.settings) && !detectPageUserStatus()) {
+        log(`Visit recording disabled; skip auto-creating browsed record for ${videoId}.`);
+        return undefined;
     }
 
     const newRecord = await createVideoRecord(videoId, now, currentUrl);
