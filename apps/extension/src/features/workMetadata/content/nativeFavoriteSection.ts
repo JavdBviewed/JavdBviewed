@@ -1,7 +1,7 @@
 /**
  * @file nativeFavoriteSection.ts
  * @description 详情页「原站收藏」独立区块：与「收藏到拓展」语义分离
- *   - 区块固定标注「待真实登录态验证」；探测未就绪时按钮禁用并给出原因
+ *   - 能力门控=整块隐藏：探测未就绪/站点未接入时 host.hidden=true，不渲染占位说明（增强=复刻 JavDB 既有行为，画蛇添足即缺陷）
  *   - 只写当前这一片（锚点value必须等于本片番号），不批量、不自动
  *   - 结果三态：已确认成功/已确认失败/结果未确认；unknown 不自动重试，提示手动核对原站
  * @module features/workMetadata/content
@@ -31,7 +31,7 @@ export function createNativeFavoriteSection(): NativeFavoriteSection {
   section.setAttribute('aria-label', '原站收藏');
   shadow.append(section);
   const title = document.createElement('header');
-  title.textContent = '原站收藏 · 待真实登录态验证';
+  title.textContent = '原站收藏';
   const description = document.createElement('p');
   description.textContent = '写入原站账号的收藏（不是保存到拓展）。仅对当前这一片生效，需要页面处于真实登录态。';
   const status = document.createElement('p');
@@ -54,17 +54,22 @@ export function createNativeFavoriteSection(): NativeFavoriteSection {
   function render(): void {
     const last = journal[journal.length - 1];
     if (!capability) {
+      // 探测未回：整块隐藏，不渲染占位（多站点增强铁律：未满足前置=不渲染）
+      host.hidden = true;
       button.disabled = true;
       button.textContent = '写入原站收藏';
       status.textContent = '正在探测页面状态…';
       return;
     }
     if (!capability.ready) {
+      // 前置未满足（未登录/结构缺失/站点未接入）：整块不占位，仅保留 DOM 供状态翻转
+      host.hidden = true;
       button.disabled = true;
       button.textContent = '写入原站收藏';
-      status.textContent = capability.reason ?? '页面未满足原站写前置，功能待真实登录态验证';
+      status.textContent = capability.reason ?? '页面未满足原站写前置';
       return;
     }
+    host.hidden = false;
     if (last && last.result === 'unknown') {
       button.disabled = true;
       button.textContent = '结果未确认';

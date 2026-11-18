@@ -1,6 +1,6 @@
 /**
  * @file siteMovieNativeFavorite.test.ts
- * @description 详情页原站收藏区：与拓展收藏语义分离、探测未就绪禁用、显式点击单品写、未确认不自动重试
+ * @description 详情页原站收藏区：与拓展收藏语义分离、探测未就绪整块隐藏、显式点击单品写、未确认不自动重试
  * @module tests/dom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,8 @@ function detail(code: string, opts: { anchor?: string; token?: string } = {}): s
 let dispose: (() => void) | undefined;
 let fetchSpy: ReturnType<typeof vi.fn>;
 let journal: unknown[] = [];
-const native = () => document.querySelector('[data-site-movie-status]')?.shadowRoot?.querySelector<HTMLElement>('[data-native-favorite]')?.shadowRoot;
+const nativeHost = () => document.querySelector('[data-site-movie-status]')?.shadowRoot?.querySelector<HTMLElement>('[data-native-favorite]');
+const native = () => nativeHost()?.shadowRoot;
 const nativeButton = () => native()?.querySelector<HTMLButtonElement>('button');
 const nativeStatus = () => native()?.querySelector<HTMLElement>('.status');
 async function tick() { await vi.advanceTimersByTimeAsync(0); }
@@ -51,17 +52,18 @@ describe('detail page native favorite section', () => {
   it('renders a native section distinct from the local favorite button', async () => {
     start(); await tick();
     expect(native()).toBeTruthy();
+    expect(nativeHost()?.hidden).toBe(false);
     expect(native()!.textContent).toContain('原站收藏');
-    expect(native()!.textContent).toContain('待真实登录态验证');
+    expect(native()!.textContent).not.toContain('待真实登录态验证');
     const local = document.querySelector('[data-site-movie-status]')?.shadowRoot?.querySelector('[data-favorite]');
     expect(local?.textContent).toBe('收藏到拓展');
   });
-  it('disables the write control with an inline reason when the page has no login anchor', async () => {
+  it('hides the whole native block when the page has no login anchor', async () => {
     history.replaceState(null, '', '/ABC-001');
     document.body.innerHTML = detail('ABC-001', {});
     start(); await tick();
+    expect(nativeHost()?.hidden).toBe(true);
     expect(nativeButton()?.disabled).toBe(true);
-    expect(nativeStatus()!.textContent).toContain('待真实登录态验证');
   });
   it('sends exactly one request for the clicked movie and confirms success', async () => {
     vi.stubGlobal('fetch', fetchSpy);
