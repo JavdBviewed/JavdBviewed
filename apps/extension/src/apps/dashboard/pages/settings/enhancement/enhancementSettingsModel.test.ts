@@ -690,3 +690,51 @@ describe('toggleCategoryBlackKey（类别勾选切换回归锁）', () => {
     expect(input).toEqual(['c1=23']);
   });
 });
+
+describe('基础数据行为（访问录入番号库 / 更换网页图标）默认开与存量语义', () => {
+  it('DEFAULT 表单三键显式为开', () => {
+    const d = DEFAULT_ENHANCEMENT_SETTINGS_FORM;
+    expect(d.enableVisitRecording).toBe(true);
+    expect(d.enableVisitRecordingDetail).toBe(true);
+    expect(d.enableStatusFavicon).toBe(true);
+  });
+
+  it('存量 storage 无新键时读取视为开（空 settings / 有 userExperience 但无键）', () => {
+    const blank = mapSettingsToEnhancementForm({} as any);
+    expect(blank.enableVisitRecording).toBe(true);
+    expect(blank.enableVisitRecordingDetail).toBe(true);
+    expect(blank.enableStatusFavicon).toBe(true);
+
+    const legacy = mapSettingsToEnhancementForm({
+      userExperience: { enableSuperRanking: true, enablePasswordHelper: false },
+    } as any);
+    expect(legacy.enableVisitRecording).toBe(true);
+    expect(legacy.enableVisitRecordingDetail).toBe(true);
+    expect(legacy.enableStatusFavicon).toBe(true);
+  });
+
+  it('显式 false 读为关', () => {
+    const off = mapSettingsToEnhancementForm({
+      userExperience: {
+        enableVisitRecording: false,
+        enableVisitRecordingDetail: false,
+        enableStatusFavicon: false,
+      },
+    } as any);
+    expect(off.enableVisitRecording).toBe(false);
+    expect(off.enableVisitRecordingDetail).toBe(false);
+    expect(off.enableStatusFavicon).toBe(false);
+  });
+
+  it('写回落 userExperience 节，三键随表单值显式持久化', () => {
+    const next = applyEnhancementFormToSettings({} as any, {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      enableVisitRecording: false,
+      enableVisitRecordingDetail: true,
+      enableStatusFavicon: true,
+    } as any);
+    expect(next.userExperience.enableVisitRecording).toBe(false);
+    expect(next.userExperience.enableVisitRecordingDetail).toBe(true);
+    expect(next.userExperience.enableStatusFavicon).toBe(true);
+  });
+});

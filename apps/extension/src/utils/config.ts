@@ -523,6 +523,10 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         enableSuperRanking: true,
         showEnhancedTooltips: false, // 开发中，暂时关闭
         enablePasswordHelper: false, // 密码显示助手，默认关闭
+        // 基础数据行为（2026-11-18 增强页可见化，三站对齐 JavDB 既有行为；默认开=存量行为零变化）
+        enableVisitRecording: true, // 访问录入番号库·主开关
+        enableVisitRecordingDetail: true, // 访问录入番号库·详情页进入即录入
+        enableStatusFavicon: true, // 按记录状态更换网页标签图标
     },
 
     // 新增：网络加速默认配置

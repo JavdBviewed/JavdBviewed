@@ -187,6 +187,10 @@ export type EnhancementSettingsFormState = {
   enableSuperRanking: boolean;
   veShowLoadingIndicator: boolean;
   enablePasswordHelper: boolean;
+  // 基础数据行为（访问录入番号库 / 状态网页图标，2026-11-18 增强页可见化，默认开）
+  enableVisitRecording: boolean;
+  enableVisitRecordingDetail: boolean;
+  enableStatusFavicon: boolean;
   passwordShowMethod: number;
   passwordWaitTime: number;
   enableSiteAppearance: boolean;
@@ -426,6 +430,9 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableSuperRanking: true,
   veShowLoadingIndicator: true,
   enablePasswordHelper: false,
+  enableVisitRecording: true,
+  enableVisitRecordingDetail: true,
+  enableStatusFavicon: true,
   passwordShowMethod: 0,
   passwordWaitTime: 300,
   enableSiteAppearance: false,
@@ -763,6 +770,9 @@ export function mapSettingsToEnhancementForm(
     enableSuperRanking: ux.enableSuperRanking !== false,
     veShowLoadingIndicator: ve.showLoadingIndicator !== false,
     enablePasswordHelper: !!ux.enablePasswordHelper,
+    enableVisitRecording: ux.enableVisitRecording !== false,
+    enableVisitRecordingDetail: ux.enableVisitRecordingDetail !== false,
+    enableStatusFavicon: ux.enableStatusFavicon !== false,
     passwordShowMethod: parseIntSafe(
       ph.showMethod,
       DEFAULT_ENHANCEMENT_SETTINGS_FORM.passwordShowMethod,
@@ -915,6 +925,9 @@ export function applyEnhancementFormToSettings(
       showEnhancedTooltips: false,
       enablePasswordHelper: form.enablePasswordHelper,
       enableSuperRanking: form.enableSuperRanking,
+      enableVisitRecording: form.enableVisitRecording,
+      enableVisitRecordingDetail: form.enableVisitRecordingDetail,
+      enableStatusFavicon: form.enableStatusFavicon,
     },
     passwordHelper: {
       ...((current as any).passwordHelper || {}),
