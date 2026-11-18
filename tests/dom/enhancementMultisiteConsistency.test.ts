@@ -157,6 +157,11 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
         for (const f of detailEntryPanel.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
         // WP-B2：密码显示助手三站对齐（JavBus/MissAV 半边由 passwordHelper-standalone 全站注入覆盖，零缺口声明）
         expect(ENHANCEMENT_FEATURE_META['密码显示助手'].sites).toBe('JavDB + JavBus + MissAV');
+        // WP-B2：锚点优化 installer 声明面与 META 对齐（JavDB 半边由遗留 anchorOptimizationManager 链路承担）
+        expect(ENHANCEMENT_FEATURE_META['锚点优化'].sites).toBe('JavDB + JavBus + MissAV');
+        const detailAnchors = ENHANCEMENT_INSTALLERS.find(i => i.id === 'detailAnchors')!;
+        expect(detailAnchors.features.map(f => f.feature)).toEqual(['锚点优化']);
+        for (const f of detailAnchors.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
     });
 });
 
