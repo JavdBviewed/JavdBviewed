@@ -71,6 +71,9 @@ function refreshMissavListLayout(expectedUrl: string): boolean {
 }
 export const missavAdapter: SiteAdapter = {
   siteId: 'missav',
+  // MissAV 作品页与 JavDB/JavBus 同语义：进入详情即视为已浏览，由详情页状态控件自动录入
+  // （2026-11-18 三站对齐；复用 JavBus 已验证链路，用户侧受「访问录入番号库」开关门控）。
+  autoRecordViewedOnDetail: true,
   identityClass: missavIdentityClass,
   classifyRoute: classifyMissavRoute,
   resolveEntityRef: resolveMissavEntityRef,

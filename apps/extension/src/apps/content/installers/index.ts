@@ -18,6 +18,8 @@ import { isSiteCardActorPenetrationEnabled } from '../../../features/listEnhance
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval, applyMissavSiteAdRemoval } from '../../../features/siteAdRemoval';
+import { statusFaviconInstaller } from './statusFavicon';
+import { isVisitRecordingDetailEnabled } from '../../../shared/utils/basicParityGates';
 import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
 import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
@@ -40,13 +42,17 @@ export type { ContentSiteId, EnhancementHandle, EnhancementInstaller, InstallerC
 export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     {
         id: 'movieStatus',
-        features: [],
+        features: [
+            { feature: '访问录入番号库', sites: ['javbus', 'missav'], note: '进入详情即录入由适配器 autoRecordViewedOnDetail 能力位声明、开关门控；JavDB 侧由遗留详情入库管线承担' },
+        ],
         create(ctx, settings) {
-            void settings;
-            const controller = createMovieStatusController();
+            void ctx;
+            let current = settings;
+            const controller = createMovieStatusController({ isAutoRecordViewedEnabled: () => isVisitRecordingDetailEnabled(current) });
             return {
                 update: page => controller.update(page),
                 refresh: () => controller.refresh(),
+                reconfigure: (next: ExtensionSettings) => { current = next; },
                 dispose: () => controller.dispose(),
             };
         },
@@ -324,6 +330,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     detailActorNameMarksInstaller,
     detailAnchorsInstaller,
     titleTranslationInstaller,
+    statusFaviconInstaller,
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */

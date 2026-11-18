@@ -14,7 +14,11 @@ import { siteMovieKey } from '../../../shared/protocols/siteMovie';
 import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieStatusPanel.css?inline';
 const labels = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' } as const;
-export function createMovieStatusController() {
+/** 可选门控注入：站点能力位之外再受用户开关约束（缺省=只看能力位，存量调用零变化）。 */
+export interface MovieStatusControllerOptions {
+  isAutoRecordViewedEnabled?: () => boolean;
+}
+export function createMovieStatusController(options: MovieStatusControllerOptions = {}) {
   let generation = 0;
   let mounted: { key: string; anchor: Element; host: HTMLElement; refresh: () => void; dispose: () => void; movie: MovieSnapshot } | undefined;
   function clear(): void { generation += 1; mounted?.dispose(); mounted?.host.remove(); mounted = undefined; }
@@ -28,8 +32,8 @@ export function createMovieStatusController() {
     const key = siteMovieKey(ref);
     if (mounted?.key === key && mounted.anchor === anchor && mounted.host.isConnected) { mounted.movie = movie; return; }
     clear(); const token = generation; const pageUrl = page.snapshot.context.url;
-    // 站点声明的进入即录入能力；与手动按钮同一消息管道。
-    const autoRecordViewed = page.snapshot.context.autoRecordViewedOnDetail === true;
+    // 站点声明的进入即录入能力；与手动按钮同一消息管道。用户侧「访问录入番号库」开关再收一道。
+    const autoRecordViewed = page.snapshot.context.autoRecordViewedOnDetail === true && (options.isAutoRecordViewedEnabled?.() ?? true);
     const host = document.createElement('div'); host.dataset.siteMovieStatus = ''; host.dataset.javdbExtensionOwned = '';
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = styles; shadow.append(style);

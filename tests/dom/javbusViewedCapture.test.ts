@@ -74,6 +74,21 @@ describe('JavBus 已浏览自动录入', () => {
     expect(pressed?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('「访问录入番号库」开关关闭后进入详情零自动录入', async () => {
+    settings.userExperience.enableVisitRecording = false;
+    history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
+    start(); await tick();
+    expect(setStatusCalls()).toHaveLength(0);
+    expect(rows.get('ABC-001')).toBeUndefined();
+  });
+
+  it('子开关「详情页进入即录入」关闭后同样停写（主开关保持开）', async () => {
+    settings.userExperience.enableVisitRecordingDetail = false;
+    history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
+    start(); await tick();
+    expect(setStatusCalls()).toHaveLength(0);
+  });
+
   it('已显式标记未标记的来源保持原样，不自动改写', async () => {
     rows.set('ABC-001', 'untracked'); // 用户此前手动点过「未标记」，行已持久化（updatedAt 非 0）
     history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
@@ -121,10 +136,10 @@ describe('JavBus 已浏览自动录入', () => {
 
 describe('站点自动录入能力位', () => {
   const registry = (...registrations: Parameters<typeof createSiteRegistry>[0]) => createSiteRegistry(registrations);
-  it('仅 JavBus 声明详情页自动录入，JavDB 与 MissAV 缺省关闭', () => {
+  it('JavBus 与 MissAV 声明详情页自动录入，JavDB 走遗留链路不经能力位', () => {
     expect(javbusAdapter.autoRecordViewedOnDetail).toBe(true);
     expect(javdbAdapter.autoRecordViewedOnDetail).toBeUndefined();
-    expect(missavAdapter.autoRecordViewedOnDetail).toBeUndefined();
+    expect(missavAdapter.autoRecordViewedOnDetail).toBe(true);
     document.body.innerHTML = detail();
     const page = registry({ adapter: javbusAdapter, origins: ['https://www.javbus.com'] })
       .parse({ url: 'https://www.javbus.com/ABC-001', document, pageInstanceId: 'cap' });
