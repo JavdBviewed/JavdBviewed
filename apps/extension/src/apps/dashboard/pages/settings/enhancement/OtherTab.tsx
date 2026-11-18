@@ -284,6 +284,35 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
           </div>
         ) : null}
       </SettingSection>
+
+      <SettingSection title="访问录入番号库" description="进入详情页自动写入本地番号库（三站行为一致）">
+        <SettingToggleRow
+          id="enableVisitRecording"
+          label="启用访问录入"
+          description="关闭后新访问的详情页不再自动标「已浏览」入库；原站看过/想看标记同步与历史数据不受影响"
+          checked={form.enableVisitRecording}
+          onChange={(v) => setToggle('enableVisitRecording', v)}
+        />
+        {form.enableVisitRecording ? (
+          <SettingToggleRow
+            id="enableVisitRecordingDetail"
+            label="详情页进入即录入"
+            description="详情页加载后自动写入「已浏览」；已有记录的影片不改动"
+            checked={form.enableVisitRecordingDetail}
+            onChange={(v) => setToggle('enableVisitRecordingDetail', v)}
+          />
+        ) : null}
+      </SettingSection>
+
+      <SettingSection title="更换网页图标" description="详情页标签页图标跟随本机记录状态（三站行为一致）">
+        <SettingToggleRow
+          id="enableStatusFavicon"
+          label="按状态更换网页图标"
+          description="已看绿、想看蓝、已浏览黄；无记录保持站点原图标。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表徽标"
+          checked={form.enableStatusFavicon}
+          onChange={(v) => setToggle('enableStatusFavicon', v)}
+        />
+      </SettingSection>
     </div>
   );
 }

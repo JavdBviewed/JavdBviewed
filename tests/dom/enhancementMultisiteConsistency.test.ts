@@ -69,6 +69,8 @@ const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: stri
     { feature: '影片页收藏与评分', file: 'features/videoDetail/favoriteRating.ts', anchor: 'favorite' },
     { feature: '相关清单解锁', file: 'features/relatedLists/index.ts', anchor: 'relatedList' },
     { feature: '本地媒体库匹配', file: 'features/drive115/content/libraryStatusBadges.ts', anchor: '本地媒体库' },
+    { feature: '访问录入番号库', file: 'features/videoDetail/pageHandler.ts', anchor: 'isVisitRecordingDetailEnabled' },
+    { feature: '更换网页图标', file: 'features/videoStatus/statusManager.ts', anchor: 'isStatusFaviconEnabled' },
 ];
 
 /**
@@ -167,6 +169,16 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
         const titleTranslation = ENHANCEMENT_INSTALLERS.find(i => i.id === 'titleTranslation')!;
         expect(titleTranslation.features.map(f => f.feature)).toEqual(['智能标题翻译']);
         for (const f of titleTranslation.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        // 基础行为对齐（2026-11-18）：访问录入番号库/更换网页图标 JavDB 半边由遗留详情入库与 statusManager 管线承担，
+        // JavBus/MissAV 半边由 movieStatus 能力位链路与 statusFavicon installer 承担。
+        expect(ENHANCEMENT_FEATURE_META['访问录入番号库'].sites).toBe('JavDB + JavBus + MissAV');
+        const movieStatusAutoRecord = ENHANCEMENT_INSTALLERS.find(i => i.id === 'movieStatus')!;
+        expect(movieStatusAutoRecord.features.map(f => f.feature)).toEqual(['访问录入番号库']);
+        for (const f of movieStatusAutoRecord.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        expect(ENHANCEMENT_FEATURE_META['更换网页图标'].sites).toBe('JavDB + JavBus + MissAV');
+        const statusFavicon = ENHANCEMENT_INSTALLERS.find(i => i.id === 'statusFavicon')!;
+        expect(statusFavicon.features.map(f => f.feature)).toEqual(['更换网页图标']);
+        for (const f of statusFavicon.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
     });
 });
 
