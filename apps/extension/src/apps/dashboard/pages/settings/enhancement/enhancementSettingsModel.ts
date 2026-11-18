@@ -178,6 +178,8 @@ export type EnhancementSettingsFormState = {
   /** 默认过滤条件 - 类别（字典 entryKey `cN=ID`） */
   actorDefaultCategories: string[];
   aeEnableActionButtons: boolean;
+  /** JavBus 演员页操作按钮站点位（WP-C2 #25，默认关；仍受演员页增强全局门约束） */
+  aeSiteJavbusActions: boolean;
   aeEnableTimeSegmentationDivider: boolean;
   aeTimeSegmentationMonths: number;
 
@@ -417,6 +419,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   actorDefaultT: getDefaultTags(),
   actorDefaultCategories: [],
   aeEnableActionButtons: true,
+  aeSiteJavbusActions: false,
   aeEnableTimeSegmentationDivider: false,
   aeTimeSegmentationMonths: 6,
 
@@ -746,6 +749,7 @@ export function mapSettingsToEnhancementForm(
     actorDefaultT: normalizedDefaultTags.t,
     actorDefaultCategories: normalizedDefaultTags.categories,
     aeEnableActionButtons: ae.enableActionButtons !== false,
+    aeSiteJavbusActions: (ae.sites as { javbus?: boolean } | undefined)?.javbus === true,
     aeEnableTimeSegmentationDivider: ae.enableTimeSegmentationDivider === true,
     aeTimeSegmentationMonths: clamp(
       parseIntSafe(
@@ -1002,6 +1006,11 @@ export function applyEnhancementFormToSettings(
       defaultTags: { t: [...form.actorDefaultT], categories: [...form.actorDefaultCategories] },
       defaultSortType: 0,
       enableActionButtons: form.aeEnableActionButtons,
+      // WP-C2 #25：站点位保留其它键，仅写 JavBus 位（默认 false；全局门在上层仍约束）
+      sites: {
+        ...(((current as any).actorEnhancement?.sites) || {}),
+        javbus: form.aeSiteJavbusActions,
+      },
       enableTimeSegmentationDivider: form.aeEnableTimeSegmentationDivider,
       timeSegmentationMonths: form.aeTimeSegmentationMonths,
     },

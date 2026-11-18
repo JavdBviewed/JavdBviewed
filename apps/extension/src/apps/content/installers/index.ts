@@ -7,6 +7,7 @@
  * @module apps/content/installers
  */
 import { createActorSubscriptionController } from '../../../features/sourceSubscriptions';
+import { actorPageActionsInstaller } from './actorPageActions';
 import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { createSiteCardActorPenetration } from '../../../features/listEnhancement/actorPenetration/siteCardActorPenetration';
@@ -316,6 +317,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             };
         },
     },
+    actorPageActionsInstaller,
 ];
 
 /** 既有八控制器的精确生命周期顺序（行为零变化硬闸）；未登记的新 id 按注册表注释规则追加。 */

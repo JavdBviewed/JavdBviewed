@@ -42,6 +42,13 @@ export function ActorTab({
           checked={form.aeEnableActionButtons}
           onChange={(v) => setToggle('aeEnableActionButtons', v)}
         />
+        <SettingToggleRow
+          id="aeSiteJavbusActions"
+          label="JavBus 演员页操作按钮（实验）"
+          description="默认关闭。开启后在 JavBus 演员页页头注入收藏/拉黑/订阅按钮，状态读写本地演员库与订阅管理（库内键带 javbus: 前缀，与 JavDB 演员互不冲突）；仍受下方「启用影片类别过滤」的演员页增强总门约束；JavDB 侧不受此开关影响，按钮位按推断实现，待真机转正"
+          checked={form.aeSiteJavbusActions}
+          onChange={(v) => setToggle('aeSiteJavbusActions', v)}
+        />
       </SettingSection>
 
       <SettingSection title="影片类别过滤" description="演员页标签过滤与跨页自动应用">

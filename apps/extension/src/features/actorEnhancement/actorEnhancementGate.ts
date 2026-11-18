@@ -19,7 +19,14 @@
  */
 export interface ActorEnhancementGateSettings {
     userExperience?: { enableActorEnhancement?: boolean } | null;
-    actorEnhancement?: { enabled?: boolean } | null;
+    actorEnhancement?: {
+        enabled?: boolean;
+        /**
+         * WP-C2 新增：站点位（'javbus'/'missav' …）。缺省=关（不写 DEFAULT，存量零变化）；
+         * JavDB 不读该位——遗留 `enabled` 语义逐字不变，避免存量用户因站点化掉增强。
+         */
+        sites?: Partial<Record<string, boolean>>;
+    } | null;
 }
 
 /** 判断演员页增强是否启用（与设置表单显示的开关状态一致）。 */
@@ -29,4 +36,18 @@ export function isActorEnhancementEnabled(settings: ActorEnhancementGateSettings
         return ux === true;
     }
     return settings.actorEnhancement?.enabled !== false;
+}
+
+/**
+ * 站点化判定（WP-C2 #25 前置）：
+ * - 'javdb'：直接走遗留 `isActorEnhancementEnabled`，行为逐字不变。
+ * - 其它站点（javbus/missav）：全局门（同遗留优先级）开 **且** `actorEnhancement.sites[siteId]`
+ *   显式 true 才放行；站点位缺省=关，存量设置无需迁移。
+ */
+export function isActorEnhancementEnabledForSite(
+    settings: ActorEnhancementGateSettings,
+    siteId: string,
+): boolean {
+    if (siteId === 'javdb') return isActorEnhancementEnabled(settings);
+    return isActorEnhancementEnabled(settings) && settings.actorEnhancement?.sites?.[siteId] === true;
 }
