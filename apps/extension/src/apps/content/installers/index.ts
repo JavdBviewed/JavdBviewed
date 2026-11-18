@@ -291,11 +291,11 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         features: [
             {
                 feature: '演员穿透',
-                sites: ['missav'],
-                note: 'MissAV 列表/收藏/演员页卡片的女演员行：详情抓取交适配器解析、缓存 7 天；默认关闭（需站点位显式启用）；卡片行位按推断实现，待真机转正。JavDB 侧由遗留列表增强管线承担；JavBus 侧待适配器提供卡片行宿主（adapters/javbus.ts 归 javbuscore）',
+                sites: ['missav', 'javbus'],
+                note: 'MissAV/JavBus 列表/收藏/演员页卡片的女演员行：详情抓取交适配器解析、缓存 7 天（键带站点前缀防跨站串号）；默认关闭（需站点位显式启用）。JavBus 半边复用同一链路：演员身份=裸 star id（无男优命名空间，全量保留），行位按推断实现（JavBus 卡无日期 class 时回落卡片末尾），待真机转正。JavDB 侧由遗留列表增强管线承担',
             },
         ],
-        assembleOn: ['missav'],
+        assembleOn: ['missav', 'javbus'],
         create(ctx, settings) {
             let current = settings;
             const controller = createSiteCardActorPenetration({

@@ -503,6 +503,13 @@ export function ListTab({
               checked={form.actorPenetrationSourceMissav}
               onChange={(v) => setToggle('actorPenetrationSourceMissav', v)}
             />
+            <SettingToggleRow
+              id="actorPenetrationSourceJavbus"
+              label="JavBus 列表卡演员穿透（实验）"
+              description="默认关闭。开启后为 JavBus 列表/演员页卡片请求详情页，交由站点适配器解析演员并同样缓存 7 天（缓存键带站点前缀，与 MissAV 同番号互不串用）；行位按推断实现，待真机转正；JavDB 侧不受此开关影响"
+              checked={form.actorPenetrationSourceJavbus}
+              onChange={(v) => setToggle('actorPenetrationSourceJavbus', v)}
+            />
           </div>
         ) : null}
       </SettingSection>

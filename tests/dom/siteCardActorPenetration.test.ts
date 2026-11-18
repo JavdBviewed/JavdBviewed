@@ -218,8 +218,8 @@ describe('演员页网格与 installer 注册面', () => {
     it('siteCardActors 已登记：仅 MissAV 装配、声明演员穿透站点，生命周期含 reconfigure/dispose', () => {
         const installer = ENHANCEMENT_INSTALLERS.find(item => item.id === 'siteCardActors');
         expect(installer).toBeDefined();
-        expect(installer!.assembleOn).toEqual(['missav']);
-        expect(installer!.features).toEqual([expect.objectContaining({ feature: '演员穿透', sites: ['missav'] })]);
+        expect(installer!.assembleOn).toEqual(['missav', 'javbus']);
+        expect(installer!.features).toEqual([expect.objectContaining({ feature: '演员穿透', sites: ['missav', 'javbus'] })]);
     });
 
     it('演员页（/actresses/名）卡片走同一穿透链路：kind=actor 仍穿透，详情页不触发', async () => {

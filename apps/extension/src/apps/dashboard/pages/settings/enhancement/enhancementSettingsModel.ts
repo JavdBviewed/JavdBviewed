@@ -82,6 +82,8 @@ export type EnhancementSettingsFormState = {
   enableActorPenetration: boolean;
   /** MissAV 列表卡演员穿透站点位（WP-C 范围3，默认关；JavDB 不受该位影响） */
   actorPenetrationSourceMissav: boolean;
+  /** JavBus 列表卡演员穿透站点位（WP-C2 范围1，默认关；与 MissAV 位同语义，缓存键带站点前缀） */
+  actorPenetrationSourceJavbus: boolean;
   /**
    * 影片类别过滤总开关（09-29-cftabs：三态下线 → 普通开关 + 每类别独立勾选）。
    * 勾选集合非空且 enableActorPenetration=true 时生效（命中=隐藏）；
@@ -333,6 +335,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   preferredPreviewSource: 'auto',
   enableActorPenetration: false,
   actorPenetrationSourceMissav: false,
+  actorPenetrationSourceJavbus: false,
   categoryFilterEnabled: false,
   categoryFilterEnabledPending: null,
   categoryFilterBlack: [],
@@ -605,6 +608,7 @@ export function mapSettingsToEnhancementForm(
     preferredPreviewSource: normalizePreviewSource(le.preferredPreviewSource),
     enableActorPenetration: le.enableActorPenetration === true,
     actorPenetrationSourceMissav: (le.actorPenetrationSources as { missav?: boolean } | undefined)?.missav === true,
+    actorPenetrationSourceJavbus: (le.actorPenetrationSources as { javbus?: boolean } | undefined)?.javbus === true,
     // 09-29-cftabs：三态下线 → 总开关（读迁移见 categoryFilterState），存量用户零回填
     categoryFilterEnabled: categoryFilterState.enabled,
     categoryFilterEnabledPending: null,
@@ -943,10 +947,11 @@ export function applyEnhancementFormToSettings(
       enableRightClickBackground: true,
       preferredPreviewSource: form.preferredPreviewSource,
       enableActorPenetration: form.enableActorPenetration,
-      // WP-C 范围3：站点位保留既有其它键（JavBus 位待适配器宿主后启用），仅写本卡可编辑的 MissAV 位
+      // WP-C 范围3 + WP-C2 范围1：站点位保留既有其它键，写 MissAV/JavBus 两位（JavDB 无位，遗留管线不受影响）
       actorPenetrationSources: {
         ...(existingList.actorPenetrationSources || {}),
         missav: form.actorPenetrationSourceMissav,
+        javbus: form.actorPenetrationSourceJavbus,
       },
       // 09-29-cftabs：三态下线 → enabled + black（black=勾选手要隐藏的类别集合）；
       // 同步写旧键 enableCategoryFilter = form.categoryFilterEnabled：布尔语义现与旧键完全一致，

@@ -56,8 +56,10 @@ export interface SiteCardActorPenetrationController {
 
 /**
  * 女演员命名空间过滤：MissAV 适配器把 女优 记为 `actresses/<slug>`、男优 记为 `actors/<slug>`
- * （见 adapters/missavDetail.ts 的 kinds 表），JavBus 的演员命名空间是 `star/`（站内只列女优）。
- * 因此剔除规则只有一条：丢掉 `actors/` 前缀（男优）。这是适配器身份口径，不是站点选择器。
+ * （见 adapters/missavDetail.ts 的 kinds 表），剔除 `actors/` 前缀即男优。
+ * JavBus 侧经 resolveEntityRoute 只取 URL 第二段，演员 externalId 是**裸 star id**（`star/` 只出现在
+ * URL 段、不进身份命名空间），站内亦无男优命名空间——因此对 JavBus 全量保留，无额外剔除规则。
+ * 这是适配器身份口径，不是站点选择器。
  */
 export function isFemaleEntityExternalId(externalId: string): boolean {
     return !/^actors\//i.test(externalId);
