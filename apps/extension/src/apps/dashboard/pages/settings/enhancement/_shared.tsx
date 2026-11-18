@@ -86,7 +86,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '超级排行榜': { icon: '🏆', status: '可用', tone: 'available', sites: 'JavDB', effect: '将 JavDB 排行榜入口替换为增强排行榜。' },
   '显示加载指示器': { icon: '⌛', status: '可用', tone: 'available', sites: 'JavDB', effect: '在增强任务执行期间显示加载和处理中状态。' },
   '跨线路登录态': { icon: '🔑', status: '可用', tone: 'available', sites: 'JavDB（各镜像线路）', usage: '移入卡片查看各线路状态，也可手动选择来源同步。' },
-  '密码显示助手': { icon: '🔐', status: '可用', tone: 'available', sites: 'JavDB', effect: '按设置的手势或悬停方式显示密码明文。' },
+  '密码显示助手': { icon: '🔐', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '按设置的手势或悬停方式显示密码明文。', usage: 'JavBus/MissAV 由通用口令框脚本覆盖全站密码输入框（含站点登录页）；详情页资源区提取码展示以站点口令框形态为准。' },
   '去除原站广告': { icon: '🚫', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV' },
 };
 

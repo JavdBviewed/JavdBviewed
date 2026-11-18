@@ -71,11 +71,36 @@ const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: stri
     { feature: '本地媒体库匹配', file: 'features/drive115/content/libraryStatusBadges.ts', anchor: '本地媒体库' },
 ];
 
+/**
+ * 全站注入型脚本承载的跨站能力账本（WP-B2：不经 installer 注册表、也不在 javdbContent 总线）。
+ * 「密码显示助手」在 JavBus/MissAV 由 passwordHelper-standalone（<all_urls> 通用口令框）覆盖，
+ * 属零缺口声明对齐；断言锚点防止脚本或 manifest 注册被移除后声明静默失效。
+ */
+const STANDALONE_COVERAGE: Array<{ feature: string; file: string; anchors: string[]; sites: string[] }> = [
+    {
+        feature: '密码显示助手',
+        file: 'content/passwordHelper-standalone.ts',
+        anchors: ['input[type=password]', 'enablePasswordHelper', 'isCoveredByMainContentScript'],
+        sites: ['javbus', 'missav'],
+    },
+];
+const MANIFEST_FILE = join(SRC, 'manifest.json');
+
 describe('适用站点声明 ≡ 实现（双向机判）', () => {
     it('遗留账本锚点全部在位（账本未腐化）', () => {
         for (const { feature, file, anchor } of LEGACY_JAVDB_FEATURES) {
             const source = readFileSync(join(SRC, file), 'utf8');
             expect(source, `遗留账本「${feature}」锚点 ${anchor} 已不在 ${file}`).toContain(anchor);
+        }
+    });
+
+    it('全站注入型账本锚点在位且已注册进 manifest', () => {
+        for (const { feature, file, anchors } of STANDALONE_COVERAGE) {
+            const source = readFileSync(join(SRC, file), 'utf8');
+            for (const anchor of anchors) {
+                expect(source, `全站注入账本「${feature}」锚点 ${anchor} 已不在 ${file}`).toContain(anchor);
+            }
+            expect(readFileSync(MANIFEST_FILE, 'utf8'), `全站注入账本「${feature}」脚本未在 manifest 注册`).toContain(`${file.replace(/\.ts$/, '')}`);
         }
     });
 
@@ -99,6 +124,9 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
             }
         }
         for (const { feature } of LEGACY_JAVDB_FEATURES) record(feature, 'javdb');
+        for (const { feature, sites } of STANDALONE_COVERAGE) {
+            for (const site of sites) record(feature, site);
+        }
 
         const falsePositive: string[] = []; // 声明了但没实现
         const falseNegative: string[] = []; // 实现了但没声明
@@ -127,6 +155,8 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
         const detailEntryPanel = ENHANCEMENT_INSTALLERS.find(i => i.id === 'detailEntryPanel')!;
         expect(detailEntryPanel.features.map(f => f.feature)).toEqual(['外部入口面板']);
         for (const f of detailEntryPanel.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        // WP-B2：密码显示助手三站对齐（JavBus/MissAV 半边由 passwordHelper-standalone 全站注入覆盖，零缺口声明）
+        expect(ENHANCEMENT_FEATURE_META['密码显示助手'].sites).toBe('JavDB + JavBus + MissAV');
     });
 });
 
