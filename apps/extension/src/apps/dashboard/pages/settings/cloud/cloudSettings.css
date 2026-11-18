@@ -152,3 +152,89 @@
   transform: translateY(-1px);
   box-shadow: var(--cloud-card-shadow-hover);
 }
+
+/* ===== 对齐 cloud 管理台设置页信息架构（admin.css 惯例转译，浅色 token 落法） ===== */
+
+/* 同步设置栅格：等价 .settings-grid（auto-fit 220px 列 + 12/16 间距），
+   开关行 / 折叠说明 / 结果面板经 .cloud-sync-span 横跨整行（等价 .toggle-row / .hint） */
+#cloud-settings .cloud-sync-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 16px;
+  padding: 8px;
+}
+
+#cloud-settings .cloud-sync-span {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+#cloud-settings .cloud-sync-field {
+  max-width: 280px;
+  align-self: start;
+}
+
+/* 长解释折叠：等价 settings-help（原生 details，说明行只留主句） */
+#cloud-settings .cloud-sync-help {
+  border: 1px solid var(--color-border, var(--border-primary));
+  border-radius: var(--radius-2, 8px);
+  background: var(--color-bg-muted, #f4f5f7);
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-fg-muted);
+}
+
+#cloud-settings .cloud-sync-help > summary {
+  cursor: pointer;
+  user-select: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-fg);
+}
+
+#cloud-settings .cloud-sync-help p {
+  margin-top: 6px;
+}
+
+/* 次级说明行：等价 .hint（12px muted），用于开始卡与卡内辅助信息分层 */
+#cloud-settings .cloud-sync-hint {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-fg-muted);
+}
+
+/* 只读值盒：等价 .readonly-value（虚线边框 + 垂直居中 + 13.5px/650），深色底转译为浅底 token */
+#cloud-settings .cloud-readonly-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px dashed var(--color-border, var(--border-primary));
+  border-radius: var(--radius-2, 8px);
+  background: var(--color-surface, var(--surface-primary));
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--color-fg);
+}
+
+#cloud-settings .cloud-readonly-value > span {
+  min-width: 0;
+}
+
+/* 卡内键值：label 在上（等价 .card-label）→ value 在下（等价 .card-value，密度取拓展 17px） */
+#cloud-settings .cloud-metric-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+}
+
+#cloud-settings .cloud-metric-value {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg);
+}

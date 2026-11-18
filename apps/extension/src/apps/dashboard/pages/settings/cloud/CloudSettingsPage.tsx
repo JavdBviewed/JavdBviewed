@@ -691,18 +691,18 @@ export function CloudSettingsPage() {
         <SettingSection
           id={CLOUD_SECTION_IDS.sync}
           title="同步设置"
-          description="日常改动已自动增量同步（约 1 秒内入队上行）；「立即同步」为兜底：把本机全部数据整包与云端对账，新者胜出、设置类字段逐项保留。空云首传不会清空本地。"
-          contentClassName="gap-1"
-        >
+          description="手动同步在「连接服务」摘要卡中执行。"
+          contentClassName="cloud-sync-grid"        >
           <SettingToggleRow
             id="cloud-auto-sync"
             label="后台自动同步"
             description="扩展后台按间隔执行（浏览器需允许扩展后台运行）"
             checked={autoSync.enabled}
             disabled={busy}
+            className="cloud-sync-span"
             onChange={(checked) => onToggleAutoSync(checked)}
           />
-          <SettingField id="cloud-auto-interval" label="同步间隔">
+          <SettingField id="cloud-auto-interval" label="同步间隔" className="cloud-sync-field">
             <SettingSelect
               id="cloud-auto-interval"
               value={String(autoSync.intervalMinutes)}
@@ -712,19 +712,21 @@ export function CloudSettingsPage() {
             />
           </SettingField>
 
-          <div className="rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-2 text-[12px] leading-relaxed text-[var(--color-fg-muted)]">
-            <div className="mb-0.5 font-semibold text-[var(--color-fg)]">同步范围</div>
-            自动同步全部数据类型（无范围开关）：观看记录、本地清单（清单/系列/标签，含清单内作品归属）、
-            演员、新作品、订阅与相关设置等。本地清单与作品归属的变更会随下一次同步送达其它设备。
-          </div>
+          <CloudSyncHelp />
 
-          {syncReport ? <SyncResultPanel report={syncReport} /> : <EmptySyncHint />}
+          <div className="cloud-sync-span min-w-0">
+            {syncReport ? <SyncResultPanel report={syncReport} /> : <EmptySyncHint />}
+          </div>
         </SettingSection>
       ) : (
         <Callout tone="info" title="开始使用">
-          在下方「连接服务」中填写地址、测试连接并登录账号，完成后可直接从服务摘要卡同步。
-          本机 Docker 默认地址多为 <code className="text-[var(--color-fg)]">http://127.0.0.1:18080</code>
-          （Windows 常占用 8080）。
+          <p className="m-0 text-[var(--color-fg)]">
+            在下方「连接服务」中填写地址、测试连接并登录账号，完成后可直接从服务摘要卡同步。
+          </p>
+          <p className="cloud-sync-hint mt-1.5 mb-0">
+            本机 Docker 默认地址多为 <code className="text-[var(--color-fg)]">http://127.0.0.1:18080</code>
+            （Windows 常占用 8080）。
+          </p>
         </Callout>
       )}
 
@@ -921,36 +923,40 @@ function CloudConnectionSummary(props: {
           <dl className="mt-2 mb-0 grid gap-x-5 gap-y-2 text-[12px] sm:grid-cols-3">
             <div>
               <dt className="text-[var(--color-fg-muted)]">健康状态</dt>
-              <dd className="m-0 mt-0.5 flex items-center gap-2 text-[var(--color-fg)]">
+              <dd className="cloud-readonly-value m-0 mt-1" title={props.healthDetail}>
                 {healthBadge(props.healthState)}
-                <span className="truncate" title={props.healthDetail}>{props.healthDetail}</span>
+                <span className="truncate">{props.healthDetail}</span>
               </dd>
             </div>
             <div>
               <dt className="text-[var(--color-fg-muted)]">登录状态</dt>
-              <dd className="m-0 mt-0.5 font-semibold text-[var(--color-fg)]">
-                {props.loggedIn ? '已登录' : props.authInvalid ? '登录已失效' : '未登录'}
+              <dd className="cloud-readonly-value m-0 mt-1">
+                <span className="truncate">
+                  {props.loggedIn ? '已登录' : props.authInvalid ? '登录已失效' : '未登录'}
+                </span>
               </dd>
             </div>
             <div>
               <dt className="text-[var(--color-fg-muted)]">本机设备名</dt>
-              <dd className="m-0 mt-0.5 truncate font-semibold text-[var(--color-fg)]" title={props.deviceLabel}>
-                {props.deviceLabel}
+              <dd className="cloud-readonly-value m-0 mt-1" title={props.deviceLabel}>
+                <span className="truncate">{props.deviceLabel}</span>
               </dd>
             </div>
             {props.cloudVersion ? (
               <div>
                 <dt className="text-[var(--color-fg-muted)]">Cloud 版本</dt>
                 <dd
-                  className="m-0 mt-0.5 truncate font-semibold text-[var(--color-fg)]"
+                  className="cloud-readonly-value m-0 mt-1"
                   title={`Cloud ${props.cloudVersion.version}${props.cloudVersion.shortCommit ? `（commit ${props.cloudVersion.shortCommit}）` : ''}`}
                 >
-                  {props.cloudVersion.version}
-                  {props.cloudVersion.shortCommit ? (
-                    <span className="ml-1 text-[var(--color-fg-muted)]">
-                      {props.cloudVersion.shortCommit}
-                    </span>
-                  ) : null}
+                  <span className="truncate">
+                    {props.cloudVersion.version}
+                    {props.cloudVersion.shortCommit ? (
+                      <span className="ml-1 text-[var(--color-fg-muted)]">
+                        {props.cloudVersion.shortCommit}
+                      </span>
+                    ) : null}
+                  </span>
                 </dd>
               </div>
             ) : null}
@@ -1365,6 +1371,21 @@ function Callout(props: {
   );
 }
 
+function CloudSyncHelp() {
+  // 对齐 cloud 管理台 settings-help 惯例：超过一行的解释收纳进原生 details 折叠
+  return (
+    <details className="cloud-sync-help cloud-sync-span">
+      <summary>同步范围与入队说明</summary>
+      <p className="m-0">日常改动已自动增量同步（约 1 秒内入队上行，后台休眠时最迟 1 分钟补发）；「立即同步」为兜底：把本机全部数据整包与云端对账，新者胜出、设置类字段逐项保留。空云首传不会清空本地。</p>
+      <p className="m-0">
+        <span className="font-semibold text-[var(--color-fg)]">同步范围：</span>
+        自动同步全部数据类型（无范围开关）：观看记录、本地清单（清单/系列/标签，含清单内作品归属）、
+        演员、新作品、订阅与相关设置等。本地清单与作品归属的变更会随下一次同步送达其它设备。
+      </p>
+    </details>
+  );
+}
+
 function EmptySyncHint() {
   return (
     <p className="mx-2 mb-2 mt-1 rounded-[var(--radius-2)] border border-dashed border-[var(--color-border)] px-3 py-2.5 text-[12.5px] leading-relaxed text-[var(--color-fg-muted)]">
@@ -1443,18 +1464,17 @@ function SyncResultPanel({ report }: { report: SyncReport }) {
 }
 
 function Metric(props: { label: string; value: string; emphasize?: boolean }) {
+  // 对齐 cloud 管理台卡内键值顺序：label 在上、value 在下（card-label → card-value）
   return (
     <div
-      className={`rounded-[var(--radius-2)] border bg-[var(--color-surface)] px-2 py-1.5 text-center ${
+      className={`rounded-[var(--radius-2)] border bg-[var(--color-surface)] px-2 py-1.5 ${
         props.emphasize && props.value !== '0'
           ? 'border-[var(--color-warning,#d68910)]/50'
           : 'border-[var(--color-border)]'
       }`}
     >
-      <div className="text-[17px] font-extrabold tabular-nums text-[var(--color-fg)]">
-        {props.value}
-      </div>
-      <div className="text-[11px] font-semibold text-[var(--color-fg-muted)]">{props.label}</div>
+      <div className="cloud-metric-label">{props.label}</div>
+      <div className="cloud-metric-value">{props.value}</div>
     </div>
   );
 }

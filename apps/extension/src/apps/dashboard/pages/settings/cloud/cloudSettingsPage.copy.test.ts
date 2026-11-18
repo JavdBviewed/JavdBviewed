@@ -186,4 +186,48 @@ describe('CloudSettingsPage copy', () => {
     expect(pageSource).toContain('useState<CloudConnectionSettings | null>');
     expect(pageSource).not.toContain('CloudConnectionSettings[]');
   });
+
+  it('collapses long sync explanations into a help disclosure (cloud admin IA)', () => {
+    // 区块头部只留主句，长解释（入队机制+空云首传+同步范围）折叠进 settings-help 同款 details
+    expect(pageSource).toContain('description="手动同步在「连接服务」摘要卡中执行。"');
+    expect(pageSource).not.toContain(
+      'description="手动同步在「连接服务」摘要卡中执行。本地改动会自动入队；空云首传不会清空本地。"',
+    );
+    expect(pageSource).toContain('cloud-sync-help');
+    expect(pageSource).toContain('同步范围与入队说明');
+    // 被搬走的文案逐字保留在源码中（incsync 合流后升级为增量+全量兜底新口径，逐字锁新句）
+    expect(pageSource).toContain('日常改动已自动增量同步');
+    expect(pageSource).toContain('空云首传不会清空本地');
+    expect(pageSource).toContain('自动同步全部数据类型（无范围开关）');
+    expect(pageSource).toContain('本地清单与作品归属的变更会随下一次同步送达其它设备。');
+  });
+
+  it('lays the sync block out on a cloud settings-grid density grid', () => {
+    expect(pageSource).toContain('contentClassName="cloud-sync-grid"');
+    expect(pageSource).toContain('cloud-sync-span');
+    expect(styleSource).toContain('.cloud-sync-grid');
+    expect(styleSource).toContain('minmax(220px, 1fr)');
+  });
+
+  it('renders connection summary values as cloud readonly value boxes', () => {
+    expect(pageSource).toContain('cloud-readonly-value');
+    expect(styleSource).toContain('.cloud-readonly-value');
+    expect(styleSource).toContain('dashed');
+  });
+
+  it('orders sync metric label above value like cloud cards', () => {
+    expect(pageSource).toMatch(/cloud-metric-label[\s\S]*?cloud-metric-value/);
+    expect(pageSource).not.toMatch(/cloud-metric-value[\s\S]*?cloud-metric-label/);
+  });
+
+  it('keeps behavior wiring untouched while restyling the sync block', () => {
+    // 纯 UI 适配护栏：交互与文案锚点不得因布局重排丢失
+    expect(pageSource).toContain('id="cloud-auto-sync"');
+    expect(pageSource).toContain('id="cloud-auto-interval"');
+    expect(pageSource).toContain('onToggleAutoSync');
+    expect(pageSource).toContain('onChangeInterval');
+    expect(pageSource).toContain('onSync={onSyncNow}');
+    expect(pageSource).toContain('后台自动同步');
+    expect(pageSource).toContain('扩展后台按间隔执行（浏览器需允许扩展后台运行）');
+  });
 });
