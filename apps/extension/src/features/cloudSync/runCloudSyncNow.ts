@@ -21,6 +21,7 @@ import { countByType, type TypeCountMap } from './syncStats';
 import { flushIndexReportOutbox, INDEX_REPORT_FAILURE_MESSAGE, INDEX_REPORT_TERMINATED_MESSAGE } from './indexReportOutbox';
 import { prepareLocalMediaIndexReplay } from './localMediaIndexSync';
 import { filterOutgoingSyncEntities } from './storageItemPolicy';
+import { recordSettingsPushStampFromResults } from './settingsSnapshotReplay';
 import { getValue, setValue } from '../../utils/storage';
 
 const CLOUD_LOG_CLEANUP_MARKER = 'cloud_sync_log_cleanup_v2';
@@ -175,6 +176,8 @@ export async function runCloudSyncNow(
     signal: options.signal,
   });
   const { response } = result;
+  // openlist-bidir 增量A：本次会话若成功推送/合并了 settings，落重播参照戳（无 results 或 chrome 不可用时静默）
+  await recordSettingsPushStampFromResults(response.results);
   const totalDurationMs = Date.now() - startedAt;
   const { requestBytes, uncompressedRequestBytes, sessionDurationMs } = result.metrics;
   const averageSessionRateBytesPerSecond =

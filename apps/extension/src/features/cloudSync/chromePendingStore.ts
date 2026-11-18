@@ -168,6 +168,30 @@ export async function upsertCloudPending(entities: SyncEntity[]): Promise<void> 
 }
 
 /**
+ * 与 upsertCloudPending 相同，但跳过「同内容不重复入队」短路：
+ * 供 settings 快照定期重播（openlist-bidir 增量A）使用——即使 pending 里已有
+ * 一模一样的实体也强制写入 delta，使下一次 push 一定携带该实体（服务端按内容
+ * 幂等合并，重放安全）。凭据门与不可同步类型过滤保持不变。
+ */
+export async function forceUpsertCloudPending(entities: SyncEntity[]): Promise<void> {
+  const syncableEntities = entities.filter((entity) => !UNSYNCABLE_LOG_TYPES.has(entity.type));
+  if (!syncableEntities.length) return;
+  if (!(await canQueuePending())) {
+    cloudPendingSkipCount += 1;
+    console.warn('[cloudSync] 重播入队跳过：无 Cloud 会话且无已存凭据');
+    return;
+  }
+  await enqueuePendingMutation(async () => {
+    const pending = await readPendingStorage();
+    const nextDelta: Record<string, SyncEntity> = { ...pending.delta };
+    for (const entity of syncableEntities) {
+      nextDelta[entityKey(entity.type, entity.id)] = entity;
+    }
+    await writePending({ [CLOUD_PENDING_DELTA_STORAGE_KEY]: nextDelta });
+  });
+}
+
+/**
  * 仅移除服务端已接受（accepted/merged）的 key；
  * 未出现在 keys 中的 delta 条目保留，等待下次同步重推。
  */

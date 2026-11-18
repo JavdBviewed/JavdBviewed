@@ -14,6 +14,7 @@ import { shouldSuppressCloudStorageChange } from './storageChangeGate';
 import { runCloudSyncExclusive, scheduleCloudSyncAfterLocalChange } from './localChangeDebounce';
 import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 import { shouldSyncStorageItemKey } from './storageItemPolicy';
+import { replaySettingsSnapshotIfNeeded } from './settingsSnapshotReplay';
 
 export const CLOUD_AUTO_SYNC_ALARM = 'cloud-auto-sync';
 
@@ -63,6 +64,12 @@ export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
     if (!await ensureCloudSessionFromSavedCredentials()) return true;
     const auto = await loadCloudAutoSyncSettings();
     if (!auto.enabled) return true;
+    // openlist-bidir 增量A：settings 快照到期重播（初始回填缺口自愈，随既有闹钟链路捎带，失败仅 warn 不断同步）
+    try {
+      await replaySettingsSnapshotIfNeeded();
+    } catch (e) {
+      console.warn('[CloudSync] settings replay seed failed', e);
+    }
     await runCloudSyncExclusive();
     // site-cookie-sync：定时链路随既有自动同步做会话 vault 的随推与下行恢复（门控内零动作，失败仅 warn）
     void pushSiteSessionsIfEnabled('auto-sync');
