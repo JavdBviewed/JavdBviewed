@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   INLINE_HIDDEN_IDS,
   ORCHESTRATOR_HOME_ID,
@@ -15,9 +15,16 @@ import {
   REQUIRED_ORCHESTRATOR_DOM_IDS,
   applyOrchestratorSegMode,
   enterOrchestratorInlineView,
+  ensureOrchestratorSkeleton,
   exitOrchestratorInlineView,
   isOrchestratorInline,
 } from './orchestratorViewBridge';
+
+// partial 源注入可控：自愈用例把真实骨架文本喂给 loadPartial，其余用例默认空串
+const { loaderState } = vi.hoisted(() => ({ loaderState: { html: '' } }));
+vi.mock('../../../../../dashboard/loaders/partialsLoader', () => ({
+  loadPartial: async () => loaderState.html,
+}));
 
 const repoRoot = resolve(__dirname, '../../../../../../../..');
 const modalHtml = readFileSync(
@@ -76,9 +83,9 @@ describe('调度中心桥接层：容器 ID 完整性回归', () => {
 });
 
 describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
-  it('搬迁：modal 子树移入宿主、加内嵌类、去 hidden；内嵌态隐藏遗留操作钮', () => {
+  it('搬迁：modal 子树移入宿主、加内嵌类、去 hidden；内嵌态隐藏遗留操作钮', async () => {
     const host = seedDom();
-    const result = enterOrchestratorInlineView(host);
+    const result = await enterOrchestratorInlineView(host);
     expect(result).toEqual({ ok: true });
     const modal = document.getElementById('orchestratorModal') as HTMLElement;
     expect(modal.parentElement).toBe(host);
@@ -91,22 +98,63 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
     }
   });
 
-  it('重复 mount（StrictMode 式）幂等，不报错', () => {
+  it('重复 mount（StrictMode 式）幂等，不报错', async () => {
     const host = seedDom();
-    expect(enterOrchestratorInlineView(host).ok).toBe(true);
-    expect(enterOrchestratorInlineView(host).ok).toBe(true);
+    expect((await enterOrchestratorInlineView(host)).ok).toBe(true);
+    expect((await enterOrchestratorInlineView(host)).ok).toBe(true);
     expect(document.getElementById('orchestratorModal')?.parentElement).toBe(host);
   });
 
-  it('骨架缺失时返回失败原因，不抛异常', () => {
+  it('骨架缺失且 partial 源不可用时返回失败原因，不抛异常', async () => {
+    loaderState.html = '';
     document.body.innerHTML = '<div id="orchestratorViewHost"></div>';
     const host = document.getElementById('orchestratorViewHost') as HTMLElement;
-    expect(enterOrchestratorInlineView(host)).toEqual({ ok: false, reason: 'modal-missing' });
+    expect(await enterOrchestratorInlineView(host)).toEqual({ ok: false, reason: 'modal-missing' });
   });
 
-  it('搬回：恢复 home 容器、hidden 语义与遗留钮可见性', () => {
+  it('第二次进入自愈：骨架随 React 宿主销毁后重进，从 partial 重注入并搬迁成功（进→出→进）', async () => {
+    loaderState.html = modalHtml;
+    const hostA = seedDom();
+    expect((await enterOrchestratorInlineView(hostA)).ok).toBe(true);
+    exitOrchestratorInlineView();
+    // 模拟离开页面时宿主子树被整体销毁（home 回填标记在但 modal 丢失）
+    document.getElementById('orchestratorModal')?.remove();
+    expect(document.getElementById('orchestratorModal')).toBeNull();
+    const hostB = document.createElement('div');
+    hostB.id = 'orchestratorViewHost2';
+    document.body.appendChild(hostB);
+    expect((await enterOrchestratorInlineView(hostB)).ok).toBe(true);
+    const modal = document.getElementById('orchestratorModal') as HTMLElement;
+    expect(modal.parentElement).toBe(hostB);
+    expect(modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)).toBe(true);
+    // 重注入只搬 orchestratorModal 单节点：47 项 ID 仍全部存在且全局唯一
+    for (const id of REQUIRED_ORCHESTRATOR_DOM_IDS) {
+      expect(document.querySelectorAll(`[id="${id}"]`).length, `${id} 应唯一`).toBe(1);
+    }
+    loaderState.html = '';
+  });
+
+  it('ensureOrchestratorSkeleton：骨架在位时幂等，不重复注入', async () => {
+    loaderState.html = modalHtml;
+    seedDom();
+    expect(await ensureOrchestratorSkeleton()).toBe(true);
+    expect(document.querySelectorAll('[id="orchestratorModal"]').length).toBe(1);
+    loaderState.html = '';
+  });
+
+  it('home 容器也缺失时自愈补建 root 并挂载骨架', async () => {
+    loaderState.html = modalHtml;
+    document.body.innerHTML = '<div id="orchestratorViewHost"></div>';
+    const host = document.getElementById('orchestratorViewHost') as HTMLElement;
+    expect((await enterOrchestratorInlineView(host)).ok).toBe(true);
+    expect(document.getElementById(ORCHESTRATOR_HOME_ID)).not.toBeNull();
+    expect(document.getElementById('orchestratorModal')?.parentElement).toBe(host);
+    loaderState.html = '';
+  });
+
+  it('搬回：恢复 home 容器、hidden 语义与遗留钮可见性', async () => {
     const host = seedDom();
-    enterOrchestratorInlineView(host);
+    await enterOrchestratorInlineView(host);
     const firstHiddenBtn = document.getElementById('orchestratorStopAllBtn') as HTMLElement;
     firstHiddenBtn.setAttribute('data-marker', '1');
     exitOrchestratorInlineView();
@@ -122,9 +170,9 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
     expect(document.getElementById('orchestratorStopAllBtn')?.getAttribute('data-marker')).toBe('1');
   });
 
-  it('home 容器缺失时搬回不抛异常（modal 留原位加 hidden）', () => {
+  it('home 容器缺失时搬回不抛异常（modal 留原位加 hidden）', async () => {
     const host = seedDom();
-    enterOrchestratorInlineView(host);
+    await enterOrchestratorInlineView(host);
     document.getElementById(ORCHESTRATOR_HOME_ID)?.remove();
     expect(() => exitOrchestratorInlineView()).not.toThrow();
     const modal = document.getElementById('orchestratorModal') as HTMLElement;
@@ -133,9 +181,9 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
 });
 
 describe('applyOrchestratorSegMode（三档视图 → 真 orchViewMode 映射）', () => {
-  it('dag/global 直接写 select；timeline 映射为 global 并加时间线聚焦类', () => {
+  it('dag/global 直接写 select；timeline 映射为 global 并加时间线聚焦类', async () => {
     const host = seedDom();
-    enterOrchestratorInlineView(host);
+    await enterOrchestratorInlineView(host);
     const sel = document.getElementById('orchViewMode') as HTMLSelectElement;
     const modal = document.getElementById('orchestratorModal') as HTMLElement;
 

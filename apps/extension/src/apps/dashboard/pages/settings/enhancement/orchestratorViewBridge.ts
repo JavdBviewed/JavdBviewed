@@ -5,11 +5,15 @@
  * @module apps/dashboard/pages/settings/enhancement
  */
 
+import { loadPartial } from '../../../../../dashboard/loaders/partialsLoader';
+
 export const ORCHESTRATOR_MODAL_ID = 'orchestratorModal';
 export const ORCHESTRATOR_HOST_ID = 'orchestratorViewHost';
 export const ORCHESTRATOR_HOME_ID = 'dashboard-modals-root';
 export const ORCHESTRATOR_INLINE_CLASS = 'enh-orch-inline';
 export const ORCHESTRATOR_TIMELINE_CLASS = 'enh-orch-timeline';
+/** 骨架来源 partial（与 dashboard/modals/init.ts 的 ensureMounted 同源） */
+export const ORCHESTRATOR_PARTIAL_NAME = 'modals/dashboard-modals.html';
 
 export type OrchestratorSegMode = 'dag' | 'global' | 'timeline';
 
@@ -90,10 +94,40 @@ export interface OrchestratorMountResult {
 
 const DISPLAY_BACKUP_ATTR = 'data-enh-orch-prev-display';
 
-/** 把 #orchestratorModal 子树搬进 React 宿主容器并切换为内嵌形态（幂等）。 */
-export function enterOrchestratorInlineView(host: HTMLElement): OrchestratorMountResult {
-  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
-  if (!modal) return { ok: false, reason: 'modal-missing' };
+/**
+ * 每次进入自愈：确保 #orchestratorModal 骨架在 DOM。
+ * 背景：partialsLoader.ensureMounted 以 dataset.partialLoaded/childElementCount 做一次性标记，
+ * modals/init.ts 的幂等校验清单也不含 orchestratorModal —— 骨架一旦随 React 宿主销毁
+ * （离开页面时宿主子树被卸载/innerHTML 清空），全局没有任何路径会重新注入它。
+ * 这里不依赖任何"只注入一次"标记：缺失即从 partial 源重新解析，且只搬 #orchestratorModal
+ * 单节点进 home（幂等，不重复其余模态），home 也缺失时补建容器。
+ */
+export async function ensureOrchestratorSkeleton(): Promise<boolean> {
+  if (document.getElementById(ORCHESTRATOR_MODAL_ID)) return true;
+  const html = await loadPartial(ORCHESTRATOR_PARTIAL_NAME);
+  if (!html) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const fresh = tpl.content.getElementById(ORCHESTRATOR_MODAL_ID);
+  if (!fresh) return false;
+  let home = document.getElementById(ORCHESTRATOR_HOME_ID);
+  if (!home) {
+    home = document.createElement('div');
+    home.id = ORCHESTRATOR_HOME_ID;
+    document.body.appendChild(home);
+  }
+  home.appendChild(fresh);
+  return !!document.getElementById(ORCHESTRATOR_MODAL_ID);
+}
+
+/** 把 #orchestratorModal 子树搬进 React 宿主容器并切换为内嵌形态（幂等；骨架缺失先自愈）。 */
+export async function enterOrchestratorInlineView(host: HTMLElement): Promise<OrchestratorMountResult> {
+  let modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  if (!modal) {
+    const healed = await ensureOrchestratorSkeleton();
+    modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+    if (!healed || !modal) return { ok: false, reason: 'modal-missing' };
+  }
   if (modal.parentElement === host && modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)) {
     return { ok: true };
   }

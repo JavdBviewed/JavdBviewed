@@ -43,14 +43,19 @@ export function OrchestratorPageView() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const result = enterOrchestratorInlineView(host);
-    if (!result.ok) {
-      setMountError('未找到编排骨架容器（dashboard modals 未完成注入），请刷新页面重试。');
-      return;
-    }
-    setMountError(null);
     let cancelled = false;
+    // enter 内部含骨架自愈（可能异步重注入），期间若被卸载则就地搬回，不留挂
     void (async () => {
+      const result = await enterOrchestratorInlineView(host);
+      if (cancelled) {
+        if (result.ok) exitOrchestratorInlineView();
+        return;
+      }
+      if (!result.ok) {
+        setMountError('未找到编排骨架容器（dashboard modals 未完成注入），请刷新页面重试。');
+        return;
+      }
+      setMountError(null);
       await openEnhancementOrchestrator();
       if (!cancelled) applyOrchestratorSegMode(segRef.current);
     })();
