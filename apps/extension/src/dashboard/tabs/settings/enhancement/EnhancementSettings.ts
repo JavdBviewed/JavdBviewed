@@ -626,15 +626,24 @@ export class EnhancementSettings extends BaseSettingsPanel {
         .label-desc { color:var(--text-secondary); font-size:12px; margin-top:2px; }
         .concurrent-marker { color:#3b82f6; font-size:14px; margin-right:4px; font-weight:bold; }
         .col.time { color:var(--text-secondary); font-family:monospace; }
-        .orch-dag-wrap { overflow-x:auto; }
-        .orch-dag-grid { display:grid; gap:1px; background:var(--border-color); border:1px solid var(--border-color); border-radius:8px; overflow:hidden; min-width:max-content; }
-        .orch-dag-corner { background:var(--bg-secondary); padding:8px; }
-        .orch-dag-layer-hdr { background:var(--bg-secondary); padding:8px 10px; font-weight:600; font-size:12px; text-align:center; color:var(--text-secondary); }
-        .orch-dag-phase-lbl { background:var(--bg-secondary); padding:8px 4px; font-size:11px; font-weight:700; text-align:center; display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; }
-        .orch-dag-cell { background:var(--bg-primary); padding:6px; display:flex; flex-direction:column; gap:4px; min-height:40px; }
-        .orch-dag-node { border-radius:6px; padding:5px 8px; font-size:12px; cursor:default; border-left:3px solid; display:flex; flex-direction:column; gap:2px; background:rgba(0,0,0,0.03); }
-        .orch-dag-node-label { font-weight:600; color:var(--text-primary); word-break:break-all; }
-        .orch-dag-node-meta { font-size:10px; color:var(--text-secondary); }
+        .orch-metrics-row { display:flex; flex-wrap:wrap; gap:14px; background:linear-gradient(180deg, var(--bg-primary), var(--bg-secondary)); border:1px solid var(--border-color); border-radius:12px; padding:12px 16px; }
+        .orch-metrics-row .mgrp { display:flex; flex-direction:column; gap:3px; min-width:150px; flex:1 1 180px; }
+        .orch-metrics-row .mgrp h6 { margin:0 0 5px; font-size:10.5px; font-weight:600; letter-spacing:1.5px; color:var(--text-secondary); }
+        .orch-metrics-row .mx { display:flex; align-items:baseline; justify-content:space-between; gap:10px; font-size:11.5px; color:var(--text-secondary); }
+        .orch-metrics-row .mx b { font-size:16px; font-weight:700; white-space:nowrap; }
+        .orch-metrics-row .msep { width:1px; align-self:stretch; background:var(--border-color); flex:none; }
+        .orch-dagcols { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; }
+        .orch-dagcols .dagcol { background:linear-gradient(180deg, var(--bg-primary), var(--bg-secondary)); border:1px solid var(--border-color); border-radius:14px; padding:12px 14px; min-width:0; }
+        .orch-dagcols .dagcol h5 { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; font-size:12.5px; font-weight:650; color:var(--text-primary); }
+        .orch-dagcols .dagcol h5 em { font-style:normal; font-size:11px; color:var(--text-secondary); border:1px solid var(--border-color); border-radius:12px; padding:1px 9px; background:rgba(127,127,127,0.08); }
+        .orch-dagcols .dlist { display:flex; flex-direction:column; gap:8px; }
+        .orch-dagcols .dnode { border-radius:10px; padding:8px 10px; background:rgba(127,127,127,0.06); border:1px solid var(--border-color); border-left-width:3px; border-left-style:solid; transition:transform .15s ease, box-shadow .15s ease; }
+        .orch-dagcols .dnode:hover { transform:translateY(-1px); box-shadow:0 4px 14px rgba(0,0,0,0.12); }
+        .orch-dagcols .dnode-label { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:12px; font-weight:600; color:var(--text-primary); word-break:break-all; }
+        .orch-dagcols .dnode-label i { font-style:normal; font-size:10.5px; color:var(--text-secondary); white-space:nowrap; }
+        .orch-dagcols .dnode-meta { margin-top:3px; font-size:10.5px; color:var(--text-secondary); }
+        .orch-dagcols .dkids { margin-top:7px; padding-left:10px; border-left:2px solid var(--border-color); display:flex; flex-direction:column; gap:6px; }
+        @media (max-width:1100px) { .orch-dagcols { grid-template-columns:repeat(2, minmax(0,1fr)); } }
         .td-view-switcher { display:flex; gap:2px; align-items:center; }
         .td-view-btn { padding:5px 12px; border:none; border-bottom:2px solid transparent; background:transparent; color:var(--text-secondary); cursor:pointer; font-size:12px; font-weight:500; border-radius:4px 4px 0 0; transition:color .15s, border-color .15s; }
         .td-view-btn:hover { color:var(--text-primary); background:var(--bg-secondary); }

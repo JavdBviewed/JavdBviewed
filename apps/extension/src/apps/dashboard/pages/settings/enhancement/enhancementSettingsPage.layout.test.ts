@@ -122,6 +122,44 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageStyleSource).toContain('.enh-orch-inline.enh-orch-timeline #orchestratorGrid');
   });
 
+  it('aligns orchestrator visuals with the layout demo (metrics groups / dag phase columns / danger separation)', () => {
+    // 真机反馈·演示对齐（Batch C）：指标 15 项归三组卡行、DAG 由层×阶段矩阵改四阶段列卡、危险组以竖分隔线隔开
+    const modalsPartialSource = readFileSync(
+      join(here, '..', '..', '..', '..', '..', 'dashboard', 'partials', 'modals', 'dashboard-modals.html'),
+      'utf8',
+    );
+    const orchRenderSource = readFileSync(
+      join(here, '..', '..', '..', '..', '..', 'dashboard', 'tabs', 'settings', 'enhancement', 'orchestrator', 'orchestratorRender.ts'),
+      'utf8',
+    );
+    const legacyStyleSource = readFileSync(
+      join(here, '..', '..', '..', '..', '..', 'dashboard', 'tabs', 'settings', 'enhancement', 'EnhancementSettings.ts'),
+      'utf8',
+    );
+    // 1) 指标三分组：组标题 + 分隔线 + 行式样式
+    expect(modalsPartialSource).toContain('orch-metrics-row');
+    for (const group of ['任务概况', '耗时统计', '批次与子任务']) {
+      expect(modalsPartialSource, `指标组缺失：${group}`).toContain(`<h6>${group}</h6>`);
+    }
+    expect(modalsPartialSource.match(/class="msep"/g)?.length).toBe(2);
+    expect(legacyStyleSource).toContain('.orch-metrics-row .mgrp h6');
+    expect(legacyStyleSource).not.toContain('grid-template-columns:110px 180px');
+    // 2) DAG 阶段列卡：渲染结构 + 样式；旧矩阵类彻底退场
+    expect(orchRenderSource).toContain('orch-dagcols');
+    expect(orchRenderSource).toContain('PHASE_TITLE[phase]');
+    expect(orchRenderSource).toContain('class="dkids"');
+    expect(orchRenderSource).not.toContain('orch-dag-layer-hdr');
+    expect(legacyStyleSource).toContain('.orch-dagcols .dnode:hover');
+    expect(legacyStyleSource).not.toContain('.orch-dag-grid');
+    // 3) 危险组分隔线（视图结构 + 样式）
+    expect(orchViewSource).toContain('enh-v4-orch-vdiv');
+    expect(orchViewSource).toContain('enh-v4-orch-danger');
+    expect(pageStyleSource).toContain('.enh-v4-orch-vdiv');
+    // 4) 内嵌工具栏条带化 + 连接状态药丸（状态点用 currentColor 跟随 renderer 写色）
+    expect(pageStyleSource).toContain('#orchestratorConnectionStatus::before');
+    expect(pageStyleSource).toContain('.enh-orch-inline .orchestrator-toolbar');
+  });
+
   it('lays out V4 tree + single-card stage + changelog footer', () => {
     // 页面骨架：左树 + 右舞台 + 底栏；tabpanel 常驻渲染由 CSS 单卡显隐（不再 hidden 切换）
     expect(pageSource).toContain('<EnhancementFeatureTreePanel');

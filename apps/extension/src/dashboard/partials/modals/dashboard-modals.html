@@ -1,4 +1,4 @@
-﻿  <!-- Confirmation Modal -->
+  <!-- Confirmation Modal -->
   <div id="confirmationModal" class="modal-overlay">
       <div class="modal-content">
           <h3 id="modalTitle">确认操作</h3>
@@ -100,45 +100,40 @@
               <i class="fas fa-list"></i> 任务执行明细
             </button>
           </h4>
-          <div class="c-table-wrapper" style="padding:8px; background:var(--bg-secondary);">
-            <div id="orchestratorMetricsTable" style="display:grid; grid-template-columns:110px 180px 110px 110px 90px 90px 130px 150px 130px 150px 120px 120px 120px 120px 120px; min-width:1820px; font-size:13px; background:var(--bg-primary); border-radius:4px; white-space:nowrap;">
-              <!-- 表头 -->
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">总任务数</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">已完成</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">运行中</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">排程中</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">失败</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">超时</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">平均耗时</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">最长耗时</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">最短耗时</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">总耗时</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">批次总数</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">批次已完成</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">子任务总数</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">子任务已完成</div>
-              <div style="padding:8px 10px; font-weight:600; color:var(--text-secondary); border-bottom:2px solid var(--border-color); white-space:nowrap;">子任务失败</div>
-              <!-- 数据行 -->
-              <div id="metricTotalTasks" style="padding:8px 10px; color:var(--text-primary); font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricCompletedTasks" style="padding:8px 10px; color:#059669; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricRunningTasks" style="padding:8px 10px; color:#2563eb; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricPendingTasks" style="padding:8px 10px; color:#7c3aed; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricFailedTasks" style="padding:8px 10px; color:#dc2626; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricTimeoutTasks" style="padding:8px 10px; color:#d97706; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricAvgDuration" style="padding:8px 10px; color:#7c3aed; font-weight:600; white-space:nowrap;">0ms</div>
-              <div id="metricMaxDuration" style="padding:8px 10px; color:#db2777; font-weight:600; white-space:nowrap;">0ms</div>
-              <div id="metricMinDuration" style="padding:8px 10px; color:#0891b2; font-weight:600; white-space:nowrap;">∞</div>
-              <div id="metricTotalDuration" style="padding:8px 10px; color:#0d9488; font-weight:600; white-space:nowrap;">0ms</div>
-              <div id="metricBatchTotal" style="padding:8px 10px; color:var(--text-primary); font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricBatchCompleted" style="padding:8px 10px; color:#059669; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricSubtaskTotal" style="padding:8px 10px; color:var(--text-primary); font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricSubtaskCompleted" style="padding:8px 10px; color:#059669; font-weight:600; white-space:nowrap;">0</div>
-              <div id="metricSubtaskFailed" style="padding:8px 10px; color:#dc2626; font-weight:600; white-space:nowrap;">0</div>
+          <div class="c-table-wrapper" style="padding:0; background:transparent;">
+            <div id="orchestratorMetricsTable" class="orch-metrics-row">
+              <div class="mgrp">
+                <h6>任务概况</h6>
+                <div class="mx"><span>总任务数</span><b id="metricTotalTasks" style="color:var(--text-primary);">0</b></div>
+                <div class="mx"><span>已完成</span><b id="metricCompletedTasks" style="color:#059669;">0</b></div>
+                <div class="mx"><span>运行中</span><b id="metricRunningTasks" style="color:#2563eb;">0</b></div>
+                <div class="mx"><span>排程中</span><b id="metricPendingTasks" style="color:#7c3aed;">0</b></div>
+                <div class="mx"><span>失败</span><b id="metricFailedTasks" style="color:#dc2626;">0</b></div>
+                <div class="mx"><span>超时</span><b id="metricTimeoutTasks" style="color:#d97706;">0</b></div>
+              </div>
+              <div class="msep" aria-hidden="true"></div>
+              <div class="mgrp">
+                <h6>耗时统计</h6>
+                <div class="mx"><span>平均耗时</span><b id="metricAvgDuration" style="color:#7c3aed;">0ms</b></div>
+                <div class="mx"><span>最长耗时</span><b id="metricMaxDuration" style="color:#db2777;">0ms</b></div>
+                <div class="mx"><span>最短耗时</span><b id="metricMinDuration" style="color:#0891b2;">∞</b></div>
+                <div class="mx"><span>总耗时</span><b id="metricTotalDuration" style="color:#0d9488;">0ms</b></div>
+              </div>
+              <div class="msep" aria-hidden="true"></div>
+              <div class="mgrp">
+                <h6>批次与子任务</h6>
+                <div class="mx"><span>批次总数</span><b id="metricBatchTotal" style="color:var(--text-primary);">0</b></div>
+                <div class="mx"><span>批次已完成</span><b id="metricBatchCompleted" style="color:#059669;">0</b></div>
+                <div class="mx"><span>子任务总数</span><b id="metricSubtaskTotal" style="color:var(--text-primary);">0</b></div>
+                <div class="mx"><span>子任务已完成</span><b id="metricSubtaskCompleted" style="color:#059669;">0</b></div>
+                <div class="mx"><span>子任务失败</span><b id="metricSubtaskFailed" style="color:#dc2626;">0</b></div>
+              </div>
+            </div>
             </div>
           </div>
         </div>
 
-        <div id="orchestratorDag" style="display:none; overflow:auto; border:1px solid var(--border-color); border-radius:8px; padding:10px; margin-bottom:14px;"></div>
+        <div id="orchestratorDag" style="display:none; overflow:auto; margin-bottom:14px;"></div>
         <div id="orchestratorGrid" class="orchestrator-grid" style="display:grid; grid-template-columns: 1fr 1.2fr; gap:14px;">
           <div>
             <h4 style="display:flex; align-items:center; justify-content:space-between; gap:8px;">

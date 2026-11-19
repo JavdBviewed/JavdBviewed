@@ -3,6 +3,21 @@ import type { OrchestratorDesignTask } from './orchestratorDesign';
 
 export type OrchestratorHost = any;
 
+/** 阶段列序与中文标题（phases 网格与 DAG 列卡共用） */
+export const PHASE_ORDER: Array<'critical' | 'high' | 'deferred' | 'idle'> = ['critical', 'high', 'deferred', 'idle'];
+export const PHASE_TITLE: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
+  critical: '关键（critical）',
+  high: '优先（high）',
+  deferred: '延迟（deferred）',
+  idle: '空闲（idle）',
+};
+const PHASE_COLORS: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
+  critical: '#dc2626',
+  high: '#d97706',
+  deferred: '#2563eb',
+  idle: '#6b7280',
+};
+
 export function setOrchestratorConnectionStatus(host: OrchestratorHost, status: 'connecting' | 'connected' | 'disconnected' | 'idle'): void {
   if (!host.orchestratorConnectionStatus) return;
   const map = {
@@ -29,7 +44,7 @@ export function updateOrchestratorLegend(host: OrchestratorHost, mode: 'global' 
     `,
     dag: `
       <div><strong>说明：</strong>DAG 拓扑视图从真实蓝图自动生成，代码变更后自动刷新。</div>
-      <div>• <strong>同列任务</strong>可并发执行 · <strong>左列先于右列</strong>执行 · 悬停节点查看依赖关系。</div>
+      <div>• <strong>每列一个阶段组</strong> · <strong>缩进项</strong>为其直接子任务（同列依赖） · 悬停节点查看依赖关系。</div>
     `,
   };
   host.orchestratorLegend.innerHTML = `<div class="orch-legend">${legendMap[mode]}</div>`;
@@ -37,13 +52,8 @@ export function updateOrchestratorLegend(host: OrchestratorHost, mode: 'global' 
 
 export function renderOrchestratorPhases(host: OrchestratorHost, phases: Record<string, string[]>): void {
   if (!host.orchestratorPhases) return;
-  const order: Array<'critical'|'high'|'deferred'|'idle'> = ['critical','high','deferred','idle'];
-  const phaseTitle: Record<'critical'|'high'|'deferred'|'idle', string> = {
-    critical: '关键（critical）',
-    high: '优先（high）',
-    deferred: '延迟（deferred）',
-    idle: '空闲（idle）',
-  };
+  const order = PHASE_ORDER;
+  const phaseTitle = PHASE_TITLE;
   const html: string[] = [];
   html.push('<div class="orch-phases-grid">');
   order.forEach((p) => {
@@ -156,56 +166,42 @@ export function renderOrchestratorDag(host: OrchestratorHost, tasks: Orchestrato
   if (!host.orchestratorDag) return;
 
   const layers = computeDagLayers(tasks);
-  const maxLayer = tasks.reduce((max, t) => Math.max(max, layers.get(t.label) ?? 0), 0);
-  const phases: Array<'critical' | 'high' | 'deferred' | 'idle'> = ['critical', 'high', 'deferred', 'idle'];
+  const enabled = tasks.filter((t) => t.enabled);
+  const byLabel = new Map(enabled.map((t) => [t.label, t]));
 
-  // grid[layer][phase] = tasks[]
-  const grid: Map<number, Map<string, OrchestratorDesignTask[]>> = new Map();
-  for (let l = 0; l <= maxLayer; l++) {
-    const m = new Map<string, OrchestratorDesignTask[]>();
-    phases.forEach(p => m.set(p, []));
-    grid.set(l, m);
-  }
-  tasks.filter(t => t.enabled).forEach(t => {
-    const layer = layers.get(t.label) ?? 0;
-    grid.get(layer)?.get(t.phase)?.push(t);
-  });
+  // 对齐演示形态：四张阶段列卡；同列依赖的直接子任务缩进挂父节点下（.dkids），
+  // 层级号仍取蓝图拓扑层；同列依赖链未纳入者平铺展示
+  const colHtml = PHASE_ORDER.map((phase) => {
+    const items = enabled.filter((t) => t.phase === phase);
+    const kidsOf = new Map<string, OrchestratorDesignTask[]>();
+    const roots: OrchestratorDesignTask[] = [];
+    items.forEach((t) => {
+      const parent = (t.dependsOn ?? []).find((d) => byLabel.get(d)?.phase === phase);
+      if (parent) {
+        const arr = kidsOf.get(parent) ?? [];
+        arr.push(t);
+        kidsOf.set(parent, arr);
+      } else {
+        roots.push(t);
+      }
+    });
+    const renderNode = (t: OrchestratorDesignTask, seen: Set<string>): string => {
+      const layer = layers.get(t.label) ?? 0;
+      const depsText = t.dependsOn?.length ? `依赖: ${t.dependsOn.join(', ')}` : '无依赖';
+      const meta = [`P${t.priority ?? 5}`, t.source, t.timeout ? `${t.timeout}ms` : ''].filter(Boolean).join(' · ');
+      const kids = (kidsOf.get(t.label) ?? []).filter((k) => !seen.has(k.label)); // 依赖环防护
+      seen.add(t.label);
+      return `<div class="dnode" style="border-left-color:${PHASE_COLORS[phase]}" title="${depsText}">`
+        + `<div class="dnode-label"><span>${t.label}</span><i>层${layer}</i></div>`
+        + `<div class="dnode-meta">${meta}</div>`
+        + (kids.length ? `<div class="dkids">${kids.map((k) => renderNode(k, seen)).join('')}</div>` : '')
+        + `</div>`;
+    };
+    const flat = roots.length === 0; // 全部互为依赖（环）时平铺，避免重复渲染
+    const body = (flat ? items : roots).map((t) => renderNode(t, new Set<string>())).join('') || '<div class="muted">(无任务)</div>';
+    return `<div class="dagcol"><h5>${PHASE_TITLE[phase]}<em>${items.length}</em></h5><div class="dlist">${body}</div></div>`;
+  }).join('');
 
-  const numCols = maxLayer + 1;
-  const colTemplate = `72px repeat(${numCols}, minmax(170px, 1fr))`;
-
-  const html: string[] = [];
-  html.push(`<div class="orch-dag-wrap">`);
-  html.push(`<div class="orch-dag-grid" style="grid-template-columns:${colTemplate}">`);
-
-  // header row
-  html.push(`<div class="orch-dag-corner"></div>`);
-  for (let l = 0; l <= maxLayer; l++) {
-    const sub = l === 0 ? '<br><small style="font-weight:400;opacity:.7">无依赖</small>' : '';
-    html.push(`<div class="orch-dag-layer-hdr">层 ${l}${sub}</div>`);
-  }
-
-  // phase rows
-  phases.forEach(phase => {
-    const phaseColors: Record<string, string> = { critical: '#dc2626', high: '#d97706', deferred: '#2563eb', idle: '#6b7280' };
-    html.push(`<div class="orch-dag-phase-lbl" style="color:${phaseColors[phase]}">${phase}</div>`);
-    for (let l = 0; l <= maxLayer; l++) {
-      const cellTasks = grid.get(l)?.get(phase) ?? [];
-      html.push(`<div class="orch-dag-cell">`);
-      cellTasks.forEach(t => {
-        const depsText = t.dependsOn?.length ? `依赖: ${t.dependsOn.join(', ')}` : '无依赖';
-        const meta = [`P${t.priority ?? 5}`, t.source, t.timeout ? `${t.timeout}ms` : ''].filter(Boolean).join(' · ');
-        const borderColor = phaseColors[t.phase];
-        html.push(`<div class="orch-dag-node" style="border-left-color:${borderColor}" title="${depsText}">`);
-        html.push(`<span class="orch-dag-node-label">${t.label}</span>`);
-        html.push(`<span class="orch-dag-node-meta">${meta}</span>`);
-        html.push(`</div>`);
-      });
-      html.push(`</div>`);
-    }
-  });
-
-  html.push(`</div></div>`);
-  host.orchestratorDag.innerHTML = html.join('');
+  host.orchestratorDag.innerHTML = `<div class="orch-dagcols">${colHtml}</div>`;
   host.ensureOrchestratorLocalStyles();
 }
