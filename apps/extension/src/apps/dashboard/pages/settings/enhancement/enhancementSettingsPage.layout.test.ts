@@ -57,7 +57,8 @@ describe('EnhancementSettingsPage layout', () => {
   });
 
   it('keeps scheduling as a top-level two-option slider without diagnostics controls', () => {
-    // V4：页签行升级为「调度工具栏」，二档 seg 原样保留（智能调度/立即增强接真键）
+    // V4：页签行升级为「调度工具栏」，二档 seg 接真键；11-19 拍板改 model 逐字 label，
+    // 「立即增强」不再作档名（歧义成动作按钮），措辞负断言见下。
     expect(pageSource).toContain('id="enhancementSchedulingBar"');
     expect(pageSource).toContain('data-enh-v4="toolbar"');
     expect(pageSource).toContain('data-scheduling-mode-control');
@@ -66,8 +67,15 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageSource).toContain('id="videoEnhancementSchedulingModeImmediate"');
     expect(pageSource).toContain("patchForm({ videoEnhancementSchedulingMode: 'smart' })");
     expect(pageSource).toContain("patchForm({ videoEnhancementSchedulingMode: 'immediate' })");
-    expect(pageSource).toContain('智能调度');
-    expect(pageSource).toContain('立即增强');
+    // 档名=model VIDEO_ENHANCEMENT_SCHEDULING_MODE_OPTIONS 既有 label 逐字
+    expect(pageSource).toContain('智能调度（推荐）');
+    expect(pageSource).toContain('打开后立即增强');
+    // 负断言：不允许独立档名「立即增强」回潮（读起来像动作按钮）
+    expect(pageSource).not.toMatch(/>\s*立即增强\s*</);
+    // 状态行随两档联动如实描述让路策略（smart=throttled / immediate=allowed 不节流）
+    expect(pageSource).toContain("'智能调度 · 后台让路节流，按优先级错峰执行'");
+    expect(pageSource).toContain("'打开后立即增强 · 不节流，页面加载即全量执行，首屏开销更大'");
+    expect(pageSource).not.toContain("'立即增强 · 页面加载即全量执行，首屏开销更大'");
     // 调度模式 seg 不再与 Tabs 混排（V4 已移除子页签 Tabs 组件）
     expect(pageSource).not.toContain('<Tabs');
     expect(pageSource).not.toContain('showAlarmDiagnosticsBtn');
