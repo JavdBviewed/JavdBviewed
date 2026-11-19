@@ -115,7 +115,12 @@ export type SiteMovieSingleRequest = Base & (
 export const SITE_MOVIE_BATCH_SIZE = 100;
 export type SiteMovieRequest = SiteMovieSingleRequest | { type: 'SITE_MOVIE:GET_MANY'; refs: SiteMovieRef[] };
 export type SiteMovieResult = { movie?: SiteMovieView; movies?: SiteMovieView[]; candidates?: SiteMovieCandidate[]; sourceCandidates?: SourceMovieCandidate[]; lists?: Array<{ id: string; name: string }>; nativeJournal?: NativeWriteJournalEntry[] };
-export type SiteMovieResponse = ({ success: true } & SiteMovieResult) | { success: false; error: string };
+export type SiteMovieResponse = ({ success: true; statusUpdated?: true } & SiteMovieResult) | { success: false; error: string };
+/** 2026-11-19 真机缺陷方案 B：状态写成功在回包携带本页跟进信号——跨页签广播按设计排除来源页签，
+ *  本页 favicon 只能由写回包驱动刷新（notifyOtherMovieTabs 排除语义保持不动）。其余写类型不带标志、形状不变。 */
+export function statusUpdatedEcho(requestType: SiteMovieRequest['type']): { statusUpdated?: true } {
+  return requestType === 'SITE_MOVIE:SET_STATUS' ? { statusUpdated: true } : {};
+}
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
 function object(value: unknown): Record<string, unknown> {

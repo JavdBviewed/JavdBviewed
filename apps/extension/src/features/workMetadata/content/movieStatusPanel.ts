@@ -17,6 +17,8 @@ const labels = { untracked: '未标记', browsed: '已浏览', want: '想看', v
 /** 可选门控注入：站点能力位之外再受用户开关约束（缺省=只看能力位，存量调用零变化）。 */
 export interface MovieStatusControllerOptions {
   isAutoRecordViewedEnabled?: () => boolean;
+  /** 本页状态写成功（回包带 statusUpdated）后的跟进回调：驱动本页依赖状态的外观刷新（favicon 等）。缺省=无动作。 */
+  onStatusUpdated?: () => void;
 }
 export function createMovieStatusController(options: MovieStatusControllerOptions = {}) {
   let generation = 0;
@@ -112,6 +114,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
         if (!valid()) return;
         if (!response.movie) throw new Error('未能确认保存结果，请重新读取');
         render(response.movie); results.replaceChildren(); feedback.textContent = '已保存';
+        if (response.statusUpdated) options.onStatusUpdated?.();
       } catch (error) {
         if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
       } finally { if (valid()) setBusy(false); }
@@ -126,7 +129,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       const title = mounted?.movie.title?.value;
       void requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'browsed', ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
         ...(title && title.length <= 4096 ? { title } : {}) })
-        .then(response => { if (valid() && serial === readSerial && response.movie) render(response.movie); })
+        .then(response => { if (valid() && serial === readSerial && response.movie) { render(response.movie); if (response.statusUpdated) options.onStatusUpdated?.(); } })
         .catch(() => { /* 自动录入失败不打扰用户；下次进入本页再判。 */ });
     }
     for (const [value, label] of Object.entries(labels)) {

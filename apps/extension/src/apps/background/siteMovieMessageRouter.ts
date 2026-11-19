@@ -16,7 +16,7 @@ import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWr
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie, scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
-import { parseSiteMovieRequest, type SiteMovieRecord, type SiteMovieRef, type SiteMovieResponse } from '../../shared/protocols/siteMovie';
+import { parseSiteMovieRequest, type SiteMovieRecord, type SiteMovieRef, type SiteMovieResponse , statusUpdatedEcho } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
 const service = createLocalMovieService({
@@ -91,7 +91,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。
       notifyOtherMovieTabs(sender);
     }
-    return { success: true, ...result };
+    return { success: true, ...statusUpdatedEcho(request.type), ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const publicErrors = ['目标来源不存在，请重新选择', '目标来源关联已变化，请重新选择', '影片状态版本超出范围', '作品来源版本无效', '作品来源或状态已变化，请刷新后重新选择', '清单参数无效', '本地清单已删除或不可用', '影片参数无效', '影片身份无效', '影片操作无效', '关联版本无效', '影片状态无效', '收藏状态无效', '影片标题无效', '请输入影片番号或标题', '关联记录无效', '关联已变化，请重新读取后操作', '关联记录已删除或不存在', '关联记录已删除或不存在，请先解除关联', '关联版本超出范围', ...NATIVE_WRITE_PUBLIC_ERRORS];

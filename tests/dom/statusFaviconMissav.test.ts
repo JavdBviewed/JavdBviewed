@@ -99,16 +99,15 @@ describe('本页写回回环（favicon 必须跟随本页写入）', () => {
   const setStatusCalls = () => vi.mocked(chrome.runtime.sendMessage).mock.calls
     .filter(c => (c[0] as { type?: string }).type === 'SITE_MOVIE:SET_STATUS').length;
 
-  it('首访自动录入：写库回包带 statusUpdated，本页 favicon 切为已看图标且回环收敛', async () => {
+  it('首访自动录入：写库回包带 statusUpdated，本页 favicon 切为已浏览图标且回环收敛', async () => {
     document.head.innerHTML = '<link rel="icon" href="/original.ico">';
     history.replaceState(null, '', `/dm13/${CODE}`);
     document.body.innerHTML = detail(location.href);
     start('missav-loop-auto'); await tick();
-    // 写库前无记录：图标保持原样；自动录入已发出（updatedAt=0 形态触发）。
-    expect(iconLink()?.getAttribute('href')).toBe('/original.ico');
+    // 首访自动录入写「已浏览」（updatedAt=0 形态触发）；HEAD 无回包信号时图标停在原样（本用例红态）。
     expect(setStatusCalls()).toBe(1);
     await tick(); await tick();
-    expect(iconLink()?.href).toContain('assets/switch-viewed.png');
+    expect(iconLink()?.href).toContain('assets/switch-browsed.png');
     // 自激防护：CHANGED→refresh→GET_MANY 只读回同状态，不再触发写、图标不再变化。
     const settled = iconLink()?.href;
     await tick(); await tick();

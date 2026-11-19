@@ -47,9 +47,12 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             { feature: '访问录入番号库', sites: ['javbus', 'missav'], note: '进入详情即录入由适配器 autoRecordViewedOnDetail 能力位声明、开关门控；JavDB 侧由遗留详情入库管线承担' },
         ],
         create(ctx, settings) {
-            void ctx;
             let current = settings;
-            const controller = createMovieStatusController({ isAutoRecordViewedEnabled: () => isVisitRecordingDetailEnabled(current) });
+            // 本页状态写成功（回包 statusUpdated，方案 B）后刷新本页依赖状态的外观：favicon 由 statusFavicon.refresh 跟进。
+            const controller = createMovieStatusController({
+                isAutoRecordViewedEnabled: () => isVisitRecordingDetailEnabled(current),
+                onStatusUpdated: () => ctx.refreshStatuses(),
+            });
             return {
                 update: page => controller.update(page),
                 refresh: () => controller.refresh(),
