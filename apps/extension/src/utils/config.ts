@@ -527,6 +527,15 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         enableVisitRecording: true, // 访问录入番号库·主开关
         enableVisitRecordingDetail: true, // 访问录入番号库·详情页进入即录入
         enableStatusFavicon: true, // 按记录状态更换网页标签图标
+        // 内置升格 9 项（2026-11-19 增强页可见化第二批；默认开=存量行为零变化，读侧 `!== false` 兼容无键存量）
+        enableStatusTitleSuffix: true, // 标签页标题状态后缀
+        enableNavbarBadge: true, // 导航栏助手角标
+        enableEntityQuickCollection: true, // 实体快捷收藏
+        enableActorSubscriptionPanel: true, // 演员订阅入口
+        enableSourceInfoPanel: true, // 来源资料面板
+        enableFavoriteImportPanel: true, // 原站收藏导入面板
+        enablePageExportToolbar: true, // 清单页导出工具
+        enableInsightsCollection: true, // 观影数据采集
     },
 
     // 新增：网络加速默认配置
