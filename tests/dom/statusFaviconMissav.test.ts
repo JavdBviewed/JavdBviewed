@@ -9,6 +9,7 @@ import { selectContentRuntime } from '../../apps/extension/src/apps/content/cont
 import { DEFAULT_SETTINGS } from '../../apps/extension/src/utils/config';
 import { getSettings } from '../../apps/extension/src/utils/storage';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
+import * as siteMovieProtocol from '../../apps/extension/src/shared/protocols/siteMovie';
 import { missavDetail as detail } from '../fixtures/missav';
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 
@@ -52,18 +53,16 @@ beforeEach(() => {
     else if (m.type === 'SITE_MOVIE:GET_MANY') callback?.({ success: true, movies: m.refs!.map(r => view(r.siteId, r.externalId)) });
     else if (m.type === 'SITE_MOVIE:SET_STATUS') {
       movieStates.set(siteMovieKey(ref(m.ref!.siteId, m.ref!.externalId)), m.status!);
-      // 忠实复刻真机 notifyOtherMovieTabs：SET 成功后只广播其他页签，发送页签自身收不到 SITE_MOVIE:CHANGED。
-      callback?.({ success: true, movie: view(m.ref!.siteId, m.ref!.externalId) });
+      // 回包形状复刻生产 router：SET_STATUS 成功时经生产 helper statusUpdatedEcho 附加标志。
+      // HEAD 无该 helper → 回包无标志 → 本页 favicon 不跟进（忠实真机缺陷）；修复后自动绿。
+      const echo = (siteMovieProtocol as Record<string, unknown>).statusUpdatedEcho as ((type: string) => Record<string, unknown>) | undefined;
+      callback?.({ success: true, movie: view(m.ref!.siteId, m.ref!.externalId), ...(echo?.(m.type) ?? {}) });
     }
     else callback?.({ success: true });
-  });
-  vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(fn => {
-    (globalThis as { __siteListener?: unknown }).__siteListener = fn;
   });
 });
 afterEach(() => {
   dispose?.(); dispose = undefined; vi.useRealTimers();
-  (globalThis as { __siteListener?: unknown }).__siteListener = undefined;
   document.head.innerHTML = ''; document.body.replaceChildren();
   history.replaceState(null, '', '/cn');
 });
@@ -85,5 +84,53 @@ describe('MissAV 详情页图标接线（statusFavicon installer，站点维度�
     document.body.innerHTML = detail(location.href);
     start('missav-fav-cross'); await tick();
     expect(iconLink()?.getAttribute('href')).toBe('/original.ico');
+  });
+});
+
+/** 真机缺陷根因回归：写库成功回包不带本页跟进信号（后台广播 notifyOtherMovieTabs 排除发送页签），
+ *  本页 favicon 永不跟进（首访自动录入/手动标记同链路）。方案 B：SET_STATUS 成功回包携带 statusUpdated，
+ *  面板消费后驱动本页刷新。两格预期红于 HEAD。 */
+describe('本页写回回环（favicon 必须跟随本页写入）', () => {
+  beforeEach(() => {
+    settings.userExperience.enableVisitRecording = true;
+    settings.userExperience.enableVisitRecordingDetail = true;
+  });
+
+  const setStatusCalls = () => vi.mocked(chrome.runtime.sendMessage).mock.calls
+    .filter(c => (c[0] as { type?: string }).type === 'SITE_MOVIE:SET_STATUS').length;
+
+  it('首访自动录入：写库回包带 statusUpdated，本页 favicon 切为已看图标且回环收敛', async () => {
+    document.head.innerHTML = '<link rel="icon" href="/original.ico">';
+    history.replaceState(null, '', `/dm13/${CODE}`);
+    document.body.innerHTML = detail(location.href);
+    start('missav-loop-auto'); await tick();
+    // 写库前无记录：图标保持原样；自动录入已发出（updatedAt=0 形态触发）。
+    expect(iconLink()?.getAttribute('href')).toBe('/original.ico');
+    expect(setStatusCalls()).toBe(1);
+    await tick(); await tick();
+    expect(iconLink()?.href).toContain('assets/switch-viewed.png');
+    // 自激防护：CHANGED→refresh→GET_MANY 只读回同状态，不再触发写、图标不再变化。
+    const settled = iconLink()?.href;
+    await tick(); await tick();
+    expect(setStatusCalls()).toBe(1);
+    expect(iconLink()?.href).toBe(settled);
+  });
+
+  it('手动标记已看：写库回包带 statusUpdated，本页 favicon 从想看切为已看且回环收敛', async () => {
+    movieStates.set(siteMovieKey(ref('missav', CODE)), 'want');
+    document.head.innerHTML = '<link rel="icon" href="/original.ico">';
+    history.replaceState(null, '', `/dm13/${CODE}`);
+    document.body.innerHTML = detail(location.href);
+    start('missav-loop-manual'); await tick();
+    expect(iconLink()?.href).toContain('assets/switch-want.png');
+    const button = document.querySelector('[data-site-movie-status]')?.shadowRoot?.querySelector<HTMLButtonElement>('button[data-status="viewed"]');
+    expect(button).toBeTruthy();
+    button!.click();
+    await tick(); await tick();
+    expect(iconLink()?.href).toContain('assets/switch-viewed.png');
+    const settled = iconLink()?.href;
+    await tick(); await tick();
+    expect(setStatusCalls()).toBe(1);
+    expect(iconLink()?.href).toBe(settled);
   });
 });
