@@ -1,0 +1,98 @@
+/**
+ * V4 功能树注册表与锚点工具单测（Batch A / P2，TDD 先红后绿）。
+ * 覆盖：36 卡注册完整性、slug 唯一与格式、title 与 META 对账、
+ * #enh-<slug> / #orchestrator 锚点解析、优先级中文胶囊映射。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  ENHANCEMENT_FEATURE_TREE,
+  ENHANCEMENT_FEATURE_TITLES,
+  encodeFeatureHash,
+  findFeatureNodeByTitle,
+  findFeatureNodeBySlug,
+  getFeaturePriorityBadge,
+  ORCH_ANCHOR_HASH,
+  parseEnhancementHash,
+} from './enhancementFeatureTree';
+
+describe('enhancementFeatureTree 注册表', () => {
+  it('注册 37 张卡，title 全表与现场卡一致', () => {
+    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(37);
+    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(37);
+  });
+
+  it('slug 唯一且为 kebab-case', () => {
+    const slugs = ENHANCEMENT_FEATURE_TREE.map((n) => n.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+    slugs.forEach((slug) => {
+      expect(slug).toMatch(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
+    });
+  });
+
+  it('「orchestrator」与「tab-settings」是保留字，不得作为 slug', () => {
+    expect(ENHANCEMENT_FEATURE_TREE.map((n) => n.slug)).not.toContain('orchestrator');
+    expect(ENHANCEMENT_FEATURE_TREE.map((n) => n.slug)).not.toContain('tab-settings');
+  });
+
+  it('每节点有 tabId 分组、masterKey 或显式 switchMode', () => {
+    ENHANCEMENT_FEATURE_TREE.forEach((node) => {
+      expect(['list', 'video', 'actor', 'other']).toContain(node.tabId);
+      expect(['toggle', 'alwaysOn', 'none']).toContain(node.switchMode);
+      if (node.switchMode === 'toggle') expect(typeof node.masterKey).toBe('string');
+    });
+  });
+
+  it('高清封面为恒开遗留特例（alwaysOn，无行内开关目标）', () => {
+    const node = findFeatureNodeByTitle('高清封面');
+    expect(node?.switchMode).toBe('alwaysOn');
+  });
+
+  it('findFeatureNodeBySlug / findFeatureNodeByTitle 正反查询一致', () => {
+    const node = findFeatureNodeBySlug('content-filter');
+    expect(node?.title).toBe('内容过滤');
+    expect(findFeatureNodeByTitle('内容过滤')?.slug).toBe('content-filter');
+    expect(findFeatureNodeBySlug('no-such-slug')).toBeUndefined();
+  });
+});
+
+describe('#enh- 锚点解析与编码', () => {
+  it('解析调度中心锚点', () => {
+    expect(parseEnhancementHash(ORCH_ANCHOR_HASH)).toEqual({ view: 'orchestrator' });
+    expect(parseEnhancementHash('#orchestrator?x=1')).toEqual({ view: 'orchestrator' });
+  });
+
+  it('解析卡片锚点并校验 slug 存在性', () => {
+    expect(parseEnhancementHash('#enh-content-filter')).toEqual({ view: 'cards', slug: 'content-filter' });
+    // 未知 slug：降级为 cards 视图无选中（深链打错不误跳）
+    expect(parseEnhancementHash('#enh-nope-not-here')).toEqual({ view: 'cards', slug: null });
+  });
+
+  it('非本页锚点返回 null（调用方保持原逻辑）', () => {
+    expect(parseEnhancementHash('#tab-settings/enhancement-settings')).toBeNull();
+    expect(parseEnhancementHash('')).toBeNull();
+    expect(parseEnhancementHash('#enh-')).toBeNull();
+  });
+
+  it('encode 与 parse 往返一致', () => {
+    ENHANCEMENT_FEATURE_TREE.forEach((node) => {
+      expect(parseEnhancementHash(encodeFeatureHash(node.slug))).toEqual({ view: 'cards', slug: node.slug });
+    });
+  });
+});
+
+describe('优先级中文胶囊（接真 getListCardPriority）', () => {
+  it('list 卡有映射：内容过滤 idle→空闲，点击增强 high→即时', () => {
+    expect(getFeaturePriorityBadge('内容过滤')).toMatchObject({ text: '空闲' });
+    expect(getFeaturePriorityBadge('点击增强')).toMatchObject({ text: '即时' });
+  });
+
+  it('无任务映射的卡不显胶囊（low 不显语义=无映射不显）', () => {
+    expect(getFeaturePriorityBadge('高清封面')).toBeNull();
+    expect(getFeaturePriorityBadge('磁力资源搜索')).toBeNull();
+  });
+
+  it('胶囊带 tooltip 说明调度来源', () => {
+    const badge = getFeaturePriorityBadge('内容过滤');
+    expect(badge?.tooltip).toContain('调度');
+  });
+});
