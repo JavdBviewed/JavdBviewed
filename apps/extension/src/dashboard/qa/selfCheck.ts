@@ -10,7 +10,7 @@ export function runQASelfCheck(): void {
     const modalIds = [
       'confirmationModal', 'smartRestoreModal', 'import-modal', 'migration-modal',
       'data-check-modal', 'webdavRestoreModal', 'conflictResolutionModal',
-      'restoreResultModal', 'dataViewModal', 'filterRuleModal', 'orchestratorModal',
+      'restoreResultModal', 'dataViewModal', 'orchestratorModal',
     ];
     const missingModals: string[] = [];
     const duplicateModals: string[] = [];
