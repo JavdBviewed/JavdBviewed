@@ -738,3 +738,77 @@ describe('基础数据行为（访问录入番号库 / 更换网页图标）默�
     expect(next.userExperience.enableStatusFavicon).toBe(true);
   });
 });
+
+// 内置升格 9 项（2026-11-19 Batch B）：8 新键落 userExperience + 右键后台复用 listEnhancement 既有键
+const BUILTIN_PROMOTE_UX_KEYS = [
+  'enableStatusTitleSuffix',
+  'enableNavbarBadge',
+  'enableEntityQuickCollection',
+  'enableActorSubscriptionPanel',
+  'enableSourceInfoPanel',
+  'enableFavoriteImportPanel',
+  'enablePageExportToolbar',
+  'enableInsightsCollection',
+] as const;
+
+describe('内置升格 9 项默认开与存量语义', () => {
+  it('DEFAULT 表单九键显式为开', () => {
+    const d = DEFAULT_ENHANCEMENT_SETTINGS_FORM as any;
+    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(d[key]).toBe(true);
+    expect(d.enableRightClickBackground).toBe(true);
+  });
+
+  it('存量 storage 无新键时读取视为开（空 settings / 有节但无键）', () => {
+    const blank = mapSettingsToEnhancementForm({} as any) as any;
+    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(blank[key]).toBe(true);
+    expect(blank.enableRightClickBackground).toBe(true);
+
+    const legacy = mapSettingsToEnhancementForm({
+      userExperience: { enableVisitRecording: true, enableStatusFavicon: false },
+      listEnhancement: { enableClickEnhancementList: true },
+    } as any) as any;
+    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(legacy[key]).toBe(true);
+    expect(legacy.enableRightClickBackground).toBe(true);
+  });
+
+  it('显式 false 读为关（含右键在 listEnhancement 节）', () => {
+    const off = mapSettingsToEnhancementForm({
+      userExperience: Object.fromEntries(BUILTIN_PROMOTE_UX_KEYS.map((k) => [k, false])),
+      listEnhancement: { enableRightClickBackground: false },
+    } as any) as any;
+    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(off[key]).toBe(false);
+    expect(off.enableRightClickBackground).toBe(false);
+  });
+
+  it('写回：8 新键落 userExperience，随表单值显式持久化', () => {
+    const next = applyEnhancementFormToSettings(
+      {} as any,
+      {
+        ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+        enableStatusTitleSuffix: false,
+        enableNavbarBadge: false,
+        enableEntityQuickCollection: false,
+        enableActorSubscriptionPanel: false,
+        enableSourceInfoPanel: false,
+        enableFavoriteImportPanel: false,
+        enablePageExportToolbar: false,
+        enableInsightsCollection: false,
+      } as any,
+    ) as any;
+    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(next.userExperience[key]).toBe(false);
+  });
+
+  it('写回：右键后台随表单落 listEnhancement（不再是硬编码 true）', () => {
+    const off = applyEnhancementFormToSettings(
+      {} as any,
+      { ...DEFAULT_ENHANCEMENT_SETTINGS_FORM, enableRightClickBackground: false } as any,
+    ) as any;
+    expect(off.listEnhancement.enableRightClickBackground).toBe(false);
+
+    const on = applyEnhancementFormToSettings(
+      { listEnhancement: { enableRightClickBackground: false } } as any,
+      { ...DEFAULT_ENHANCEMENT_SETTINGS_FORM, enableRightClickBackground: true } as any,
+    ) as any;
+    expect(on.listEnhancement.enableRightClickBackground).toBe(true);
+  });
+});

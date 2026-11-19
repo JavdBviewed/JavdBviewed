@@ -191,6 +191,16 @@ export type EnhancementSettingsFormState = {
   enableVisitRecording: boolean;
   enableVisitRecordingDetail: boolean;
   enableStatusFavicon: boolean;
+  // 内置升格 9 项（2026-11-19 Batch B，默认开；右键后台复用 listEnhancement 既有键）
+  enableStatusTitleSuffix: boolean;
+  enableNavbarBadge: boolean;
+  enableEntityQuickCollection: boolean;
+  enableActorSubscriptionPanel: boolean;
+  enableSourceInfoPanel: boolean;
+  enableFavoriteImportPanel: boolean;
+  enablePageExportToolbar: boolean;
+  enableInsightsCollection: boolean;
+  enableRightClickBackground: boolean;
   passwordShowMethod: number;
   passwordWaitTime: number;
   enableSiteAppearance: boolean;
@@ -433,6 +443,15 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableVisitRecording: true,
   enableVisitRecordingDetail: true,
   enableStatusFavicon: true,
+  enableStatusTitleSuffix: true,
+  enableNavbarBadge: true,
+  enableEntityQuickCollection: true,
+  enableActorSubscriptionPanel: true,
+  enableSourceInfoPanel: true,
+  enableFavoriteImportPanel: true,
+  enablePageExportToolbar: true,
+  enableInsightsCollection: true,
+  enableRightClickBackground: true,
   passwordShowMethod: 0,
   passwordWaitTime: 300,
   enableSiteAppearance: false,
@@ -773,6 +792,15 @@ export function mapSettingsToEnhancementForm(
     enableVisitRecording: ux.enableVisitRecording !== false,
     enableVisitRecordingDetail: ux.enableVisitRecordingDetail !== false,
     enableStatusFavicon: ux.enableStatusFavicon !== false,
+    enableStatusTitleSuffix: ux.enableStatusTitleSuffix !== false,
+    enableNavbarBadge: ux.enableNavbarBadge !== false,
+    enableEntityQuickCollection: ux.enableEntityQuickCollection !== false,
+    enableActorSubscriptionPanel: ux.enableActorSubscriptionPanel !== false,
+    enableSourceInfoPanel: ux.enableSourceInfoPanel !== false,
+    enableFavoriteImportPanel: ux.enableFavoriteImportPanel !== false,
+    enablePageExportToolbar: ux.enablePageExportToolbar !== false,
+    enableInsightsCollection: ux.enableInsightsCollection !== false,
+    enableRightClickBackground: le.enableRightClickBackground !== false,
     passwordShowMethod: parseIntSafe(
       ph.showMethod,
       DEFAULT_ENHANCEMENT_SETTINGS_FORM.passwordShowMethod,
@@ -928,6 +956,14 @@ export function applyEnhancementFormToSettings(
       enableVisitRecording: form.enableVisitRecording,
       enableVisitRecordingDetail: form.enableVisitRecordingDetail,
       enableStatusFavicon: form.enableStatusFavicon,
+      enableStatusTitleSuffix: form.enableStatusTitleSuffix,
+      enableNavbarBadge: form.enableNavbarBadge,
+      enableEntityQuickCollection: form.enableEntityQuickCollection,
+      enableActorSubscriptionPanel: form.enableActorSubscriptionPanel,
+      enableSourceInfoPanel: form.enableSourceInfoPanel,
+      enableFavoriteImportPanel: form.enableFavoriteImportPanel,
+      enablePageExportToolbar: form.enablePageExportToolbar,
+      enableInsightsCollection: form.enableInsightsCollection,
     },
     passwordHelper: {
       ...((current as any).passwordHelper || {}),
@@ -961,7 +997,7 @@ export function applyEnhancementFormToSettings(
       enableListOptimization: true,
       previewDelay: form.previewDelay,
       previewVolume: form.previewVolume,
-      enableRightClickBackground: true,
+      enableRightClickBackground: form.enableRightClickBackground,
       preferredPreviewSource: form.preferredPreviewSource,
       enableActorPenetration: form.enableActorPenetration,
       // WP-C 范围3 + WP-C2 范围1：站点位保留既有其它键，写 MissAV/JavBus 两位（JavDB 无位，遗留管线不受影响）
