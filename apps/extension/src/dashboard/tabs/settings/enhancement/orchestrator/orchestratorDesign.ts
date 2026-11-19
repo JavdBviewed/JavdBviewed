@@ -156,3 +156,18 @@ export function isDesignEmbyEnabled(settings: ExtensionSettings & Record<string,
   if (!isEmbyRecognitionEnabled(emby)) return false;
   return getEffectiveEmbyMatchUrls(emby).length > 0;
 }
+
+/** 阶段列序与中文标题（phases 网格与 DAG 列卡共用；自 orchestratorRender 提升，供 data/taskDetails 复用免循环依赖） */
+export const PHASE_ORDER: Array<'critical' | 'high' | 'deferred' | 'idle'> = ['critical', 'high', 'deferred', 'idle'];
+export const PHASE_TITLE: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
+  critical: '关键（critical）',
+  high: '优先（high）',
+  deferred: '延迟（deferred）',
+  idle: '空闲（idle）',
+};
+export const PHASE_COLORS: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
+  critical: '#dc2626',
+  high: '#d97706',
+  deferred: '#2563eb',
+  idle: '#6b7280',
+};

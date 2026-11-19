@@ -160,6 +160,30 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageStyleSource).toContain('.enh-orch-inline .orchestrator-toolbar');
   });
 
+  it('overrides relocated-modal inline geometry so nothing is clipped in page flow (11-19 遮盖静态修)', () => {
+    // 真机「遮盖」根因嫌疑：骨架 partial 的内联 style（94vw/88vh/overflow/footer display:flex）
+    // 优先级高于非 !important 的页面覆盖规则；仅内嵌作用域加 !important，弹窗语境（partial 原值）不动。
+    const modalsPartialSource = readFileSync(
+      join(here, '..', '..', '..', '..', '..', 'dashboard', 'partials', 'modals', 'dashboard-modals.html'),
+      'utf8',
+    );
+    const contentOverride = pageStyleSource.match(/\.enh-orch-inline #orchestratorModalContent\s*\{([^}]*)\}/)?.[1] || '';
+    expect(contentOverride).toMatch(/width:\s*100%\s*!important/);
+    expect(contentOverride).toMatch(/max-width:\s*none\s*!important/);
+    expect(contentOverride).toMatch(/max-height:\s*none\s*!important/);
+    const chromeOverride = pageStyleSource.match(/\.enh-orch-inline \.modal-footer[^{]*\{([^}]*)\}/)?.[1] || '';
+    expect(chromeOverride).toMatch(/display:\s*none\s*!important/);
+    const scrollOverride = pageStyleSource.match(/\.enh-orch-inline #orchestratorPhases[^{]*\{([^}]*)\}/)?.[1] || '';
+    expect(scrollOverride).toMatch(/max-height:\s*none\s*!important/);
+    // 内嵌遮罩基线规则仍生效（回归锁）：拉回文档流 + 高度自适应抵消遗留 height:100%
+    const overlayOverride = pageStyleSource.match(/\.modal-overlay\.enh-orch-inline\s*\{([^}]*)\}/)?.[1] || '';
+    expect(overlayOverride).toMatch(/position:\s*static/);
+    expect(overlayOverride).toMatch(/height:\s*auto/);
+    // 弹窗语境证据：partial 内联值保留（两用语义不互侵）
+    expect(modalsPartialSource).toContain('width:94vw');
+    expect(modalsPartialSource).toContain('max-height: 88vh');
+  });
+
   it('lays out V4 tree + single-card stage + changelog footer', () => {
     // 页面骨架：左树 + 右舞台 + 底栏；tabpanel 常驻渲染由 CSS 单卡显隐（不再 hidden 切换）
     expect(pageSource).toContain('<EnhancementFeatureTreePanel');

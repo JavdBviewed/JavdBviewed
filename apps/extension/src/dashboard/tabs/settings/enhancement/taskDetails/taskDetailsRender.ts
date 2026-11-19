@@ -1,5 +1,6 @@
 import type { TaskDetailsController } from './taskDetailsController';
 import { getTaskLabelDisplay } from '../taskLabelCatalog';
+import { getPhaseDisplayLabel } from '../orchestrator/orchestratorUtils';
 
 export function renderTaskDetailsTable(controller: TaskDetailsController): void {
         if (!controller.host.taskDetailsTableBody) return;
@@ -126,11 +127,11 @@ export function renderTaskDetailsTable(controller: TaskDetailsController): void 
 
         const getPhaseBadge = (phase: string): string => {
             const phaseMap: Record<string, { text: string; color: string; bg: string }> = {
-                critical: { text: 'critical', color: '#dc2626', bg: '#fef2f2' },
-                high: { text: 'high', color: '#ea580c', bg: '#fff7ed' },
-                deferred: { text: 'deferred', color: '#2563eb', bg: '#eff6ff' },
-                idle: { text: 'idle', color: '#64748b', bg: '#f8fafc' },
-                unknown: { text: 'unknown', color: '#64748b', bg: '#f8fafc' },
+                critical: { text: '关键（critical）', color: '#dc2626', bg: '#fef2f2' },
+                high: { text: '优先（high）', color: '#ea580c', bg: '#fff7ed' },
+                deferred: { text: '延迟（deferred）', color: '#2563eb', bg: '#eff6ff' },
+                idle: { text: '空闲（idle）', color: '#64748b', bg: '#f8fafc' },
+                unknown: { text: '未知（unknown）', color: '#64748b', bg: '#f8fafc' },
             };
             const badge = phaseMap[phase] || phaseMap.unknown;
             return `<span style="display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; color:${badge.color}; background:${badge.bg};">${badge.text}</span>`;
@@ -353,7 +354,7 @@ ${item.detail || ''}`;
                         <td colspan="10" style="padding:8px 12px 8px 34px;">
                             <div style="display:grid; grid-template-columns:minmax(260px, 2.6fr) 0.7fr 0.8fr 0.5fr 1.2fr 1.2fr 0.8fr 1.4fr; gap:10px; align-items:center; font-size:12px;">
                                 <div style="font-weight:600; color:var(--text-primary);">${controller.escapeHtml(taskName)}</div>
-                                <div style="color:var(--text-secondary);">${controller.escapeHtml(task?.phase || '-')}</div>
+                                <div style="color:var(--text-secondary);">${controller.escapeHtml(getPhaseDisplayLabel(task?.phase))}</div>
                                 <div style="color:var(--text-secondary);">${controller.escapeHtml(controller.host.getStatusLabel(task?.status || 'unknown'))}</div>
                                 <div style="color:var(--text-secondary);">${group.children.length > 0 ? group.children.length : '-'}</div>
                                 <div style="color:var(--text-secondary);">${controller.escapeHtml(controller.formatTaskTimestamp(controller.getTaskRegisteredAt(task) || 0) || '-')}</div>

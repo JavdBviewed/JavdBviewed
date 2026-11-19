@@ -842,6 +842,7 @@
   inset: auto;
   display: flex;
   width: 100%;
+  height: auto;
   max-height: none;
   padding: 0;
   background: transparent;
@@ -851,16 +852,24 @@
   display: none;
 }
 .enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline #orchestratorModalContent {
-  width: 100%;
-  max-width: none;
-  max-height: none;
+  /* 11-19 遮盖修：骨架 partial 的内联 style（width:94vw/max-width:1600px/max-height:88vh/overflow:hidden）
+     优先级压过普通规则，页面内右侧溢出裁切+纵向截断即「遮盖」根因；仅内嵌作用域 !important 拉回文档流，弹窗语境不动 */
+  width: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  overflow: visible !important;
   box-shadow: none;
   border: 1px solid var(--border-color);
   border-radius: 10px;
 }
 .enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline .modal-header,
 .enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline .modal-footer {
-  display: none;
+  display: none !important;
+}
+/* 内嵌形态无弹窗视口限高：滚动区随文档流自然展开（对齐演示），partial 内联 60vh 仅弹窗语境生效 */
+.enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline #orchestratorPhases,
+.enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline #orchestratorTimeline {
+  max-height: none !important;
 }
 /* 内嵌形态由 React 分段控件接管「视图」下拉（select 仍在 DOM 接收写入与 change 派发） */
 .enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline .orchestrator-toolbar > label:first-child {

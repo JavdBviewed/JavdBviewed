@@ -1,3 +1,5 @@
+import { getPhaseDisplayLabel, getVisibilityPolicyLabel } from './orchestratorUtils';
+
 export function getStatusLabel(status: string): string {
   const map: Record<string, string> = {
     registered: '已注册',
@@ -40,8 +42,8 @@ export function getWaitReasonLabel(waitReason: string | undefined): string {
 
 export function buildGlobalTaskDetail(task: any): string {
   const statusPart = `状态: ${getStatusLabel(getGlobalTaskStatus(task))}`;
-  const queuePart = `队列: ${getWaitReasonLabel(task.waitReason)} | 优先级=${task.priority ?? '-'} | 阶段=${task.phase || '-'}`;
-  const quotaPart = `配额: cost=${task.cost || 'unknown'} | policy=${task.visibilityPolicy || 'unknown'} | retry=${task.retryCount ?? 0}/${task.retryLimit ?? 0}`;
+  const queuePart = `队列: ${getWaitReasonLabel(task.waitReason)} | 优先级=${task.priority ?? '-'} | 阶段=${getPhaseDisplayLabel(task.phase)}`;
+  const quotaPart = `配额: cost=${task.cost || 'unknown'} | policy=${getVisibilityPolicyLabel(task.visibilityPolicy)} | retry=${task.retryCount ?? 0}/${task.retryLimit ?? 0}`;
   const heartbeatPart = task.heartbeatTs
     ? `心跳: ${Math.max(0, Math.round((Date.now() - task.heartbeatTs) / 1000))}s 前 | tab=${task.tabId}`
     : `心跳: 无 | tab=${task.tabId}`;

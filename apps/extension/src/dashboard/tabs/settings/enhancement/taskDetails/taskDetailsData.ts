@@ -1,3 +1,5 @@
+import { getWaitReasonLabel } from '../orchestrator/orchestratorData';
+
 export type TaskDetailsHost = any;
 
 export function buildTaskDetailsFingerprint(rows: any[]): string {
@@ -99,7 +101,8 @@ export function getTaskPendingReasonLabel(waitReason?: string): string {
     manual_pause: '手动暂停',
     dependency_wait: '依赖等待',
   };
-  return map[waitReason] || waitReason;
+  // 调度器运行时键（higher-priority-wait/bucket:/tab-hidden…）并轨 orchestrator 词表，避免漏英文裸值
+  return map[waitReason] || getWaitReasonLabel(waitReason);
 }
 
 export function isTerminalTaskStatus(status?: string): boolean {

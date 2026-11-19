@@ -1,22 +1,11 @@
-import { computeDagLayers } from './orchestratorDesign';
+import { computeDagLayers, PHASE_ORDER, PHASE_TITLE, PHASE_COLORS } from './orchestratorDesign';
+import { getPhaseDisplayLabel, getSourceLabel } from './orchestratorUtils';
 import type { OrchestratorDesignTask } from './orchestratorDesign';
 
 export type OrchestratorHost = any;
 
-/** 阶段列序与中文标题（phases 网格与 DAG 列卡共用） */
-export const PHASE_ORDER: Array<'critical' | 'high' | 'deferred' | 'idle'> = ['critical', 'high', 'deferred', 'idle'];
-export const PHASE_TITLE: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
-  critical: '关键（critical）',
-  high: '优先（high）',
-  deferred: '延迟（deferred）',
-  idle: '空闲（idle）',
-};
-const PHASE_COLORS: Record<'critical' | 'high' | 'deferred' | 'idle', string> = {
-  critical: '#dc2626',
-  high: '#d97706',
-  deferred: '#2563eb',
-  idle: '#6b7280',
-};
+/** 阶段常量单一来源在 orchestratorDesign，此处兼容再导出（历史消费方 import 路径不变） */
+export { PHASE_ORDER, PHASE_TITLE };
 
 export function setOrchestratorConnectionStatus(host: OrchestratorHost, status: 'connecting' | 'connected' | 'disconnected' | 'idle'): void {
   if (!host.orchestratorConnectionStatus) return;
@@ -37,10 +26,10 @@ export function updateOrchestratorLegend(host: OrchestratorHost, mode: 'global' 
   const legendMap: Record<'global' | 'dag', string> = {
     global: `
       <div><strong>说明：</strong>全局视图展示任务中心里的真实任务状态，可按当前页实例、最近活跃页和活动任务聚焦。</div>
-      <div>• <strong>critical</strong>：最高优先级，直接影响首屏与状态同步。</div>
-      <div>• <strong>high</strong>：高优先级，优先进入租约执行。</div>
-      <div>• <strong>deferred</strong>：排队后延时启动的任务。</div>
-      <div>• <strong>idle</strong>：低优先级后台任务。</div>
+      <div>• <strong>${PHASE_TITLE.critical}</strong>：最高优先级，直接影响首屏与状态同步。</div>
+      <div>• <strong>${PHASE_TITLE.high}</strong>：高优先级，优先进入租约执行。</div>
+      <div>• <strong>${PHASE_TITLE.deferred}</strong>：排队后延时启动的任务。</div>
+      <div>• <strong>${PHASE_TITLE.idle}</strong>：低优先级后台任务。</div>
     `,
     dag: `
       <div><strong>说明：</strong>DAG 拓扑视图从真实蓝图自动生成，代码变更后自动刷新。</div>
@@ -70,7 +59,7 @@ export function renderOrchestratorPhases(host: OrchestratorHost, phases: Record<
             const meta = host.getDesignTaskMeta(label);
             const metaText = meta ? ` [P${meta.priority ?? 5}｜${meta.source}]` : '';
             const displayText = `${label}${metaText}${desc ? ` - ${desc}` : ''}`;
-            return `<li title="${displayText}"><i class="dot"></i><span class="task-label">${label}</span>${meta ? `<span class="task-meta">P${meta.priority ?? 5} · ${meta.source}</span>` : ''}${desc ? `<span class="task-desc"> - ${desc}</span>` : ''}</li>`;
+            return `<li title="${displayText}"><i class="dot"></i><span class="task-label">${label}</span>${meta ? `<span class="task-meta">P${meta.priority ?? 5} · ${getSourceLabel(meta.source)}</span>` : ''}${desc ? `<span class="task-desc"> - ${desc}</span>` : ''}</li>`;
           }).join('')}
         </ul>
       </div>
@@ -120,7 +109,7 @@ export function renderOrchestratorTimeline(host: OrchestratorHost, timeline: Arr
         <div class="row ${isConcurrent ? 'concurrent' : ''}">
           <div class="col time">${timeDisplay}</div>
           <div class="col status"><span class="${badgeClass}">${host.getStatusLabel(item.status)}</span></div>
-          <div class="col phase">${item.phase}</div>
+          <div class="col phase">${getPhaseDisplayLabel(item.phase)}</div>
           <div class="col label" title="${item.label}">
             ${concurrentMarker}
             <div class="label-main">${item.label}</div>
@@ -188,7 +177,7 @@ export function renderOrchestratorDag(host: OrchestratorHost, tasks: Orchestrato
     const renderNode = (t: OrchestratorDesignTask, seen: Set<string>): string => {
       const layer = layers.get(t.label) ?? 0;
       const depsText = t.dependsOn?.length ? `依赖: ${t.dependsOn.join(', ')}` : '无依赖';
-      const meta = [`P${t.priority ?? 5}`, t.source, t.timeout ? `${t.timeout}ms` : ''].filter(Boolean).join(' · ');
+      const meta = [`P${t.priority ?? 5}`, getSourceLabel(t.source), t.timeout ? `${t.timeout}ms` : ''].filter(Boolean).join(' · ');
       const kids = (kidsOf.get(t.label) ?? []).filter((k) => !seen.has(k.label)); // 依赖环防护
       seen.add(t.label);
       return `<div class="dnode" style="border-left-color:${PHASE_COLORS[phase]}" title="${depsText}">`
