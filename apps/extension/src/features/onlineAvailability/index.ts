@@ -6,7 +6,7 @@
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { defaultHttpClient } from '../../platform/network/httpClient';
 import { getOrFetchSessionResult } from '../../platform/storage/sessionResultCache';
-import { ensureDetailEnhancementPanel } from '../detailEnhancementPanel';
+import { dedupeById, ensureDetailEnhancementPanel, removeAllById } from '../detailEnhancementPanel';
 import { log } from '../contentState';
 
 export type OnlineAvailabilityFetchType = 'get' | 'parser';
@@ -332,7 +332,7 @@ export class OnlineAvailabilityManager {
   destroy(): void {
     this.initialized = false;
     this.currentVideoId = null;
-    document.getElementById('jdb-online-availability-panel')?.remove();
+    removeAllById('jdb-online-availability-panel');
   }
 
   /** 新站点 runtime 注入锚点 provider（默认 null=JavDB findOnlineAvailabilityInsertionTarget 路径逐字不变） */
@@ -347,7 +347,7 @@ export class OnlineAvailabilityManager {
    */
   mountForVideo(videoId: string): void {
     if (!this.config.enabled || !videoId) return;
-    if (this.currentVideoId === videoId && document.getElementById('jdb-online-availability-panel')) {
+    if (this.currentVideoId === videoId && dedupeById('jdb-online-availability-panel')) {
       this.refreshPanelButton();
       return;
     }
@@ -431,7 +431,7 @@ export class OnlineAvailabilityManager {
   }
 
   private injectPanel(status: 'checking' | 'ready' | 'idle'): void {
-    if (document.getElementById('jdb-online-availability-panel')) return;
+    if (dedupeById('jdb-online-availability-panel')) return;
 
     const target = this.injectionTargetProvider ? this.injectionTargetProvider() : findOnlineAvailabilityInsertionTarget();
     if (!target) return;
@@ -439,6 +439,7 @@ export class OnlineAvailabilityManager {
     const panel = document.createElement('div');
     panel.id = 'jdb-online-availability-panel';
     panel.className = 'panel-block jdb-online-availability';
+    panel.dataset.jdbInjectedPanel = panel.id;
     panel.innerHTML = `
       <strong>在线可看:</strong>
       &nbsp;<span class="value jdb-online-availability-links">

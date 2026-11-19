@@ -17,9 +17,10 @@ vi.mock('../../platform/storage/sessionResultCache', () => ({
   getOrFetchSessionResult: vi.fn(),
 }));
 
-vi.mock('../detailEnhancementPanel', () => ({
-  ensureDetailEnhancementPanel: vi.fn(() => null),
-}));
+vi.mock('../detailEnhancementPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../detailEnhancementPanel')>();
+  return { ...actual, ensureDetailEnhancementPanel: vi.fn(() => null) };
+});
 
 import { PARSER_AVAILABILITY_TTL_MS, OnlineAvailabilityManager } from './index';
 import { getOrFetchSessionResult } from '../../platform/storage/sessionResultCache';
@@ -48,6 +49,7 @@ describe('onlineAvailability TTL（D 项 P1）', () => {
     vi.stubGlobal('document', {
       getElementById: () => null,
       querySelector: () => null,
+      querySelectorAll: () => [],
       createElement: () => ({}),
     });
     vi.mocked(getOrFetchSessionResult).mockImplementation(async (_ns, identity) => ({

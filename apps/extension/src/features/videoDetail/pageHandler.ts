@@ -27,7 +27,7 @@ import { showEnhancementLoading } from '../../platform/browser/enhancementLoadin
 import { isVideoEnhancementMainOn, isVideoEnhancementSubOn } from './videoEnhancementGate';
 import { renderDetailSearchLinks } from '../externalSearch';
 import { renderDetailLibraryStatus } from '../embyLibrary/content/statusBadges';
-import { ensureDetailEnhancementPanel } from '../detailEnhancementPanel';
+import { dedupeById, ensureDetailEnhancementPanel } from '../detailEnhancementPanel';
 
 import type { InitPhase } from '../../apps/content/orchestrator';
 import type { GlobalTaskVisibilityPolicy } from '../../shared/taskCenterTypes';
@@ -878,10 +878,11 @@ export async function runActorRemarksQuick(timeoutMs?: number): Promise<void> {
         };
 
         const ensurePanel = (): HTMLElement => {
-            let panel = document.getElementById('enhanced-actor-remarks');
+            let panel = dedupeById('enhanced-actor-remarks');
             if (panel) return panel;
             panel = document.createElement('div');
             panel.id = 'enhanced-actor-remarks';
+            panel.dataset.jdbInjectedPanel = panel.id;
             panel.className = 'panel-block';
             panel.style.cssText = 'margin:12px 0;padding:12px;background:#fff7ed;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:8px;color:#78350f;font-size:13px;';
             const title = document.createElement('div');

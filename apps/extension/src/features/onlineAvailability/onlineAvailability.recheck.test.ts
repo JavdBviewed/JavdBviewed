@@ -18,9 +18,10 @@ vi.mock('../../platform/storage/sessionResultCache', () => ({
   getOrFetchSessionResult: vi.fn(),
 }));
 
-vi.mock('../detailEnhancementPanel', () => ({
-  ensureDetailEnhancementPanel: vi.fn(() => null),
-}));
+vi.mock('../detailEnhancementPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../detailEnhancementPanel')>();
+  return { ...actual, ensureDetailEnhancementPanel: vi.fn(() => null) };
+});
 
 import { OnlineAvailabilityManager } from './index';
 import { getOrFetchSessionResult } from '../../platform/storage/sessionResultCache';

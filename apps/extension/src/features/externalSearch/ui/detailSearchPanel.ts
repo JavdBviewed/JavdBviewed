@@ -3,7 +3,7 @@
  * @description detailSearchPanel
  * @module features/externalSearch
  */
-import { ensureDetailEnhancementPanel, findDetailEnhancementInsertionTarget } from '../../detailEnhancementPanel';
+import { ensureDetailEnhancementPanel, findDetailEnhancementInsertionTarget, removeAllById } from '../../detailEnhancementPanel';
 import { isSubtitleCatLink, isXunleiSubtitleLink, openSubtitleCatModal, openXunleiSubtitleModal } from '../../subtitles';
 import { buildDetailSearchLinks } from '../application/buildDetailSearchLinks';
 import type { DetailSearchInsertionTarget, DetailSearchLink, RenderDetailSearchLinksOptions } from '../domain/types';
@@ -52,8 +52,9 @@ export function renderDetailSearchLinks(
   searchEngines: unknown,
   options: RenderDetailSearchLinksOptions = {},
 ): HTMLElement | null {
-  document.getElementById('jdb-external-search-panel')?.remove();
-  document.getElementById('jdb-subtitle-search-panel')?.remove();
+  // 自愈式：注入前移除全部同 id 旧节点（SPA 重挂载竞态可能已留下成双面板，remove 单节点会残留）。
+  removeAllById('jdb-external-search-panel');
+  removeAllById('jdb-subtitle-search-panel');
 
   if (options.enabled === false) return null;
 
@@ -92,6 +93,7 @@ function createDetailSearchPanel(id: string, labelText: string, links: DetailSea
   const panel = document.createElement('div');
   panel.id = id;
   panel.className = 'panel-block jdb-external-search-panel';
+  panel.dataset.jdbInjectedPanel = id;
 
   const label = document.createElement('strong');
   label.textContent = labelText;
