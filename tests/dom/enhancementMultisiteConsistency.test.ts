@@ -71,6 +71,13 @@ const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: stri
     { feature: '本地媒体库匹配', file: 'features/drive115/content/libraryStatusBadges.ts', anchor: '本地媒体库' },
     { feature: '访问录入番号库', file: 'features/videoDetail/pageHandler.ts', anchor: 'isVisitRecordingDetailEnabled' },
     { feature: '更换网页图标', file: 'features/videoStatus/statusManager.ts', anchor: 'isStatusFaviconEnabled' },
+    // 内置升格 9 项（2026-11-19 Batch B）：JavDB 侧执行点账本
+    { feature: '标签页标题状态后缀', file: 'features/videoStatus/statusManager.ts', anchor: 'isStatusTitleSuffixEnabled' },
+    { feature: '导航栏助手角标', file: 'apps/content/pageChrome.ts', anchor: 'resyncNavbarBadge' },
+    { feature: '右键后台开新标签', file: 'apps/content/javdbContent.ts', anchor: 'isRightClickBackgroundEnabled' },
+    { feature: '实体快捷收藏', file: 'apps/content/javdbContent.ts', anchor: 'isEntityQuickCollectionEnabled' },
+    { feature: '清单页导出工具', file: 'features/pageExport/content/index.ts', anchor: 'isPageExportToolbarEnabled' },
+    { feature: '观影数据采集', file: 'features/insights/contentCollector.ts', anchor: 'isInsightsCollectionEnabled' },
 ];
 
 /**

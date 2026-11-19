@@ -90,6 +90,16 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '去除原站广告': { icon: '🚫', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV' },
   '访问录入番号库': { icon: '📥', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '进入影片详情页自动标「已浏览」并写入本地番号库（三站行为一致）。', usage: '默认开启。原站的看过/想看标记同步与历史数据不受本开关影响；关闭后新访问的详情页不再自动入库。' },
   '更换网页图标': { icon: '🔖', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '详情页标签图标按本机记录状态更换：已看绿、想看蓝、已浏览黄；无记录时保持站点原图标（三站行为一致）。', usage: '默认开启。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表状态徽标。' },
+  // 内置升格 9 项（2026-11-19 Batch B，默认开；sites=能力注册表/账本真实生效站点）
+  '标签页标题状态后缀': { icon: '🏷️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页标签页标题尾部按本机记录状态追加 [已观看]/[我想看]/[已浏览]。', usage: '默认开启。关闭后剥离已追加后缀且不再更新，不影响记录数据与列表状态徽标。' },
+  '导航栏助手角标': { icon: '📍', status: '可用', tone: 'available', sites: 'JavDB', effect: '站点导航栏用户区追加扩展助手角标入口。', usage: '默认开启。关闭后当前页角标即时移除。' },
+  '右键后台开新标签': { icon: '🖱️', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '列表页卡片链接右键在后台新标签打开番号页。', usage: '默认开启。关闭后右键恢复浏览器原生行为；JavDB 列表页刷新后生效。' },
+  '实体快捷收藏': { icon: '⚡', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页演员/标签/系列等实体链接旁提供快捷浏览与收藏入口。', usage: '默认开启。关闭后还原已增强链接并停止装配。' },
+  '演员订阅入口': { icon: '🔔', status: '可用', tone: 'available', sites: 'JavBus + MissAV', effect: '演员页注入演员更新订阅面板（与本地订阅清单联动）。', usage: '默认开启。关闭后当前页面板立即移除，并不再装配。' },
+  '来源资料面板': { icon: '📦', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '详情页展示来源影片资料面板，并静默采集来源番号用于跨站卡片聚合。', usage: '默认开启。关闭后面板移除且停止采集，已采集数据保留。' },
+  '原站收藏导入面板': { icon: '📥', status: '可用', tone: 'available', sites: 'JavBus + MissAV', effect: '收藏/清单页展示「导入原站收藏」入口面板。', usage: '默认开启。关闭后面板立即释放且不再重建。' },
+  '清单页导出工具': { icon: '📤', status: '可用', tone: 'available', sites: 'JavDB', effect: '想看/已看/自定义清单页工具栏注入数据导出工具（选择页数+导出/停止）。', usage: '默认开启。关闭后不再注入工具条，页面刷新后消失。' },
+  '观影数据采集': { icon: '📊', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页写入观影记录与页面标签计数，供洞察页统计。', usage: '默认开启。关闭后不再采集上报；既有统计数据保留，可在数据管理页清除。' },
 };
 
 export function EnhancementFeatureSection({

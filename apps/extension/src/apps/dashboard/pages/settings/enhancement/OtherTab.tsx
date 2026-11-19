@@ -313,6 +313,97 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
           onChange={(v) => setToggle('enableStatusFavicon', v)}
         />
       </SettingSection>
+
+      {/* 内置升格 9 项（2026-11-19 Batch B）：默认开，键与账本见 META 表 */}
+      <SettingSection title="标签页标题状态后缀" description="详情页标签页标题跟随本机记录状态（JavDB）">
+        <SettingToggleRow
+          id="enableStatusTitleSuffix"
+          label="按状态更新标签页标题"
+          description="已观看/我想看/已浏览后缀追加；关闭后剥离已追加后缀且不再更新，不影响记录数据"
+          checked={form.enableStatusTitleSuffix}
+          onChange={(v) => setToggle('enableStatusTitleSuffix', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="导航栏助手角标" description="站点导航栏追加扩展助手角标（JavDB）">
+        <SettingToggleRow
+          id="enableNavbarBadge"
+          label="显示导航栏助手角标"
+          description="关闭后当前页角标即时移除"
+          checked={form.enableNavbarBadge}
+          onChange={(v) => setToggle('enableNavbarBadge', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="右键后台开新标签" description="列表页卡片链接右键在后台新标签打开（三站）">
+        <SettingToggleRow
+          id="enableRightClickBackground"
+          label="右键后台打开新标签"
+          description="关闭后右键恢复浏览器原生行为；JavDB 列表页刷新后生效"
+          checked={form.enableRightClickBackground}
+          onChange={(v) => setToggle('enableRightClickBackground', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="实体快捷收藏" description="详情页演员/标签/系列实体链接快捷入口（JavDB）">
+        <SettingToggleRow
+          id="enableEntityQuickCollection"
+          label="启用实体快捷收藏"
+          description="关闭后还原已增强链接并停止装配，不影响既有收藏数据"
+          checked={form.enableEntityQuickCollection}
+          onChange={(v) => setToggle('enableEntityQuickCollection', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="演员订阅入口" description="演员页注入更新订阅面板（JavBus/MissAV）">
+        <SettingToggleRow
+          id="enableActorSubscriptionPanel"
+          label="显示演员订阅面板"
+          description="关闭后当前页面板立即移除，并不再装配；已订阅清单数据保留"
+          checked={form.enableActorSubscriptionPanel}
+          onChange={(v) => setToggle('enableActorSubscriptionPanel', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="来源资料面板" description="详情页来源影片资料面板+番号采集（三站）">
+        <SettingToggleRow
+          id="enableSourceInfoPanel"
+          label="启用来源资料面板"
+          description="关闭后面板移除且停止采集，已采集数据保留"
+          checked={form.enableSourceInfoPanel}
+          onChange={(v) => setToggle('enableSourceInfoPanel', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="原站收藏导入面板" description="收藏/清单页「导入原站收藏」入口（JavBus/MissAV）">
+        <SettingToggleRow
+          id="enableFavoriteImportPanel"
+          label="显示原站收藏导入面板"
+          description="关闭后面板立即释放且不再重建"
+          checked={form.enableFavoriteImportPanel}
+          onChange={(v) => setToggle('enableFavoriteImportPanel', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="清单页导出工具" description="想看/已看/自定义清单页数据导出工具条（JavDB）">
+        <SettingToggleRow
+          id="enablePageExportToolbar"
+          label="启用清单页导出工具"
+          description="关闭后不再注入工具条，页面刷新后消失"
+          checked={form.enablePageExportToolbar}
+          onChange={(v) => setToggle('enablePageExportToolbar', v)}
+        />
+      </SettingSection>
+
+      <SettingSection title="观影数据采集" description="详情页观影记录与标签计数写入统计数据（JavDB）">
+        <SettingToggleRow
+          id="enableInsightsCollection"
+          label="启用观影数据采集"
+          description="关闭后不再采集上报；既有统计数据保留，可在数据管理页清除"
+          checked={form.enableInsightsCollection}
+          onChange={(v) => setToggle('enableInsightsCollection', v)}
+        />
+      </SettingSection>
     </div>
   );
 }

@@ -77,7 +77,9 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     },
     {
         id: 'actorSubscriptions',
-        features: [],
+        features: [
+            { feature: '演员订阅入口', sites: ['javbus', 'missav'], note: '演员详情页 shadow DOM 订阅面板（添加/取消订阅）；内置升格 2026-11-19 门控 enableActorSubscriptionPanel' },
+        ],
         create(ctx, settings) {
             void ctx;
             let current = settings;
@@ -106,7 +108,9 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     },
     {
         id: 'sourceMovies',
-        features: [],
+        features: [
+            { feature: '来源资料面板', sites: ['javdb', 'javbus', 'missav'], note: '详情页「来源资料」折叠面板+番号采集；JavDB 经 javdbSourceContent 全量装配（stateControls:false），门控 enableSourceInfoPanel' },
+        ],
         gatedByStateControls: false,
         create(ctx, settings) {
             void ctx;
@@ -204,7 +208,9 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     },
     {
         id: 'collectionFavorites',
-        features: [],
+        features: [
+            { feature: '原站收藏导入面板', sites: ['javbus', 'missav'], note: '收藏/清单页「导入原站收藏」面板；内置升格 2026-11-19 门控 enableFavoriteImportPanel' },
+        ],
         create(ctx, settings) {
             let current = settings;
             const controller = createCollectionFavoriteController(() => ctx.refreshStatuses(), {
@@ -240,6 +246,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         id: 'listClickBehavior',
         features: [
             { feature: '点击增强', sites: ['javbus', 'missav'], note: '列表卡链接左键统一跳转+右键后台打开（受右键开关约束）；FC2 弹窗语义保留 JavDB 遗留链路' },
+            { feature: '右键后台开新标签', sites: ['javbus', 'missav'], note: '本控制器右键消费维度独立上卡；JavDB 侧遗留链路经 javdbContent 读同名门控（内置升格 2026-11-19）' },
         ],
         assembleOn: ['javbus', 'missav'],
         create(ctx, settings) {
