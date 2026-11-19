@@ -441,10 +441,16 @@
   color: var(--color-fg-muted);
 }
 
-/* 调度模式行垂直居中：seg 为 h-8 固定高度网格，按钮默认 stretch 使文字贴顶；
-   place-items:center 让按钮文字在 32px 轨道内居中，与标签/说明同一光学中线 */
+/* 调度模式行光学居中（真机三修）：seg 轨道 h-8=32px，按钮默认 stretch 使文字贴顶；
+   按钮侧已是 flex+items-center（见 tsx），此处把轨道内文字行盒锁到 32px 中线，
+   并给标签/说明同一 line-height，三者共享光学中线。 */
 .enhancement-settings-react #enhancement-settings .enh-v4-tabsrow > [data-scheduling-mode-control] {
   place-items: center;
+  line-height: 32px;
+}
+.enhancement-settings-react #enhancement-settings .enh-v4-tabsrow > [data-scheduling-mode-control] button {
+  min-height: 26px;
+  line-height: 1;
 }
 
 .enhancement-settings-react #enhancement-settings .enh-v4-spacer {

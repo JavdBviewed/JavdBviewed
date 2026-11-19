@@ -400,7 +400,7 @@ export function EnhancementSettingsPage() {
               type="button"
               role="radio"
               aria-checked={form.videoEnhancementSchedulingMode === 'smart'}
-              className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'smart' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
+              className={`relative z-10 flex min-w-24 items-center justify-center px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'smart' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
               onClick={() => patchForm({ videoEnhancementSchedulingMode: 'smart' })}
             >
               智能调度
@@ -410,7 +410,7 @@ export function EnhancementSettingsPage() {
               type="button"
               role="radio"
               aria-checked={form.videoEnhancementSchedulingMode === 'immediate'}
-              className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'immediate' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
+              className={`relative z-10 flex min-w-24 items-center justify-center px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'immediate' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
               onClick={() => patchForm({ videoEnhancementSchedulingMode: 'immediate' })}
             >
               立即增强
