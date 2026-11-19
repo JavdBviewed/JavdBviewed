@@ -1,0 +1,114 @@
+/**
+ * @vitest-environment jsdom
+ * @file EnhancementFeatureTreePanel.test.tsx
+ * @description V4 左树行内开关：滑块形态（role=switch/aria-checked）、Space 原生切换、
+ *              Enter 键盘切换不冒泡选中、非可切行占位「—」、行内元素顺序（图标+名称+胶囊+开关右对齐）
+ * @module apps/dashboard/pages/settings/enhancement
+ */
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EnhancementFeatureTreePanel } from './EnhancementFeatureTreePanel';
+import { ENHANCEMENT_FEATURE_TREE } from './enhancementFeatureTree';
+import type { EnhancementSettingsFormState } from './enhancementSettingsModel';
+
+const switchableNode = ENHANCEMENT_FEATURE_TREE.find(
+  (n) => n.switchMode !== 'alwaysOn' && n.switchMode !== 'external' && !!n.masterKey,
+)!;
+const alwaysOnNode = ENHANCEMENT_FEATURE_TREE.find((n) => n.switchMode === 'alwaysOn')!;
+
+let root: Root | null = null;
+let container: HTMLElement;
+
+function mountPanel(form: Partial<Record<string, boolean>>, handlers: {
+  onSelect?: (slug: string) => void;
+  onToggle?: (masterKey: string, value: boolean) => void;
+}) {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      createElement(EnhancementFeatureTreePanel, {
+        form: form as EnhancementSettingsFormState,
+        selectedSlug: switchableNode.slug,
+        onSelect: handlers.onSelect ?? (() => {}),
+        onToggle: handlers.onToggle ?? (() => {}),
+      }),
+    );
+  });
+}
+
+function rowOf(node: (typeof ENHANCEMENT_FEATURE_TREE)[number]): HTMLElement {
+  const row = container.querySelector(`[data-enh-tree-slug="${node.slug}"]`);
+  if (!row) throw new Error(`树行缺失：${node.slug}`);
+  return row as HTMLElement;
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = '';
+});
+
+describe('EnhancementFeatureTreePanel 行内滑块开关', () => {
+  it('可切换行渲染 role=switch 滑块（非原生 checkbox 方框），aria-checked 跟随表单值', () => {
+    mountPanel({ [switchableNode.masterKey!]: true }, {});
+    const row = rowOf(switchableNode);
+    expect(row.querySelector('input.enh-v4-mini-switch')).toBeNull();
+    const sw = row.querySelector('.enh-v4-tree-switch input[role="switch"]') as HTMLInputElement | null;
+    expect(sw, '行内开关应为 Toggle 滑块（role=switch）').not.toBeNull();
+    expect(sw!.checked).toBe(true);
+    expect(sw!.getAttribute('aria-label')).toContain(switchableNode.title);
+    // 滑块轨道+拇指结构存在（与卡片区同款 Toggle 形态）
+    expect(row.querySelectorAll('.enh-v4-tree-switch span').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('行内元素顺序：图标 → 名称 → 胶囊 → 开关（开关列右对齐）', () => {
+    mountPanel({ [switchableNode.masterKey!]: false }, {});
+    const row = rowOf(switchableNode);
+    const classes = Array.from(row.children)
+      .map((el) => (el as HTMLElement).className.replace('enh-v4-tree-', ''))
+      .join(',');
+    expect(classes).toBe('icon,name,badges,switch');
+  });
+
+  it('鼠标点击滑块：onChange 携带 masterKey 与新值，且不改选中舞台', () => {
+    const onToggle = vi.fn();
+    const onSelect = vi.fn();
+    mountPanel({ [switchableNode.masterKey!]: false }, { onToggle, onSelect });
+    const sw = rowOf(switchableNode).querySelector('input[role="switch"]') as HTMLInputElement;
+    act(() => {
+      sw.click();
+    });
+    expect(onToggle).toHaveBeenCalledWith(switchableNode.masterKey, true);
+    expect(onSelect, '点击开关不应触发行选中').not.toHaveBeenCalled();
+  });
+
+  it('键盘：滑块聚焦 Enter 等价切换（阻止冒泡不选中）；Space 走原生 click 路径', () => {
+    const onToggle = vi.fn();
+    const onSelect = vi.fn();
+    mountPanel({ [switchableNode.masterKey!]: true }, { onToggle, onSelect });
+    const sw = rowOf(switchableNode).querySelector('input[role="switch"]') as HTMLInputElement;
+    act(() => {
+      sw.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(onToggle).toHaveBeenCalledWith(switchableNode.masterKey, false);
+    expect(onSelect, 'Enter 切开关不应冒泡为行选中').not.toHaveBeenCalled();
+
+    onToggle.mockClear();
+    act(() => {
+      sw.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+    expect(onToggle, 'Space/点击共用 click→change 切换路径').toHaveBeenCalledWith(switchableNode.masterKey, !true);
+  });
+
+  it('恒开项渲染占位「—」，不出滑块', () => {
+    mountPanel({}, {});
+    const row = rowOf(alwaysOnNode);
+    expect(row.querySelector('input[role="switch"]')).toBeNull();
+    expect(row.querySelector('.enh-v4-switch-na')?.textContent).toBe('—');
+  });
+});

@@ -135,13 +135,22 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageSource).toContain('enh-v4-tabpanel-active');
     expect(pageStyleSource).toContain('.enh-v4-layout section.enh-v4-stage-active .enhancement-feature-card__details');
     expect(pageStyleSource).toContain('.enh-v4-tabpanel-active > div > :not(section[data-enhancement-feature])');
-    // 左树：行=图标+名称+可用胶囊+优先级胶囊+行内开关；关闭灰名；无批量全选此组
+    // 左树：行=图标+名称+可用胶囊+优先级胶囊+行内滑块开关（真机反馈：checkbox 方框改 Toggle，
+    // 与卡片区同款形态；role=switch/aria-checked/Space-Enter 键盘可达由 Toggle + 行 onKeyDown 承担）
     expect(treePanelSource).toContain('data-enh-tree-slug');
     expect(treePanelSource).toContain('getFeaturePriorityBadge');
-    expect(treePanelSource).toContain('enh-v4-mini-switch');
+    expect(treePanelSource).toContain('<Toggle');
+    expect(treePanelSource).toContain("size=\"sm\"");
+    expect(treePanelSource).toContain("event.key === 'Enter'");
+    expect(treePanelSource).not.toContain('enh-v4-mini-switch');
     expect(treePanelSource).toContain('is-selected');
     expect(treePanelSource).toContain('is-off');
     expect(treePanelSource).not.toContain('全选此组');
+    // 调度模式行垂直居中（真机反馈：说明文字偏低）+ V4 宽容器覆写共享 1200px 壳
+    expect(pageStyleSource).toContain('[data-scheduling-mode-control]');
+    expect(pageSource).toContain('contentClassName="enh-v4-content-wide"');
+    expect(pageStyleSource).toContain('min(1440px, calc(100% - 48px))');
+    expect(pageStyleSource).toContain('360px minmax(0, 1fr)');
     // 底栏：最近变更 + 两步式清空（禁 confirm 弹窗）
     expect(changelogBarSource).toContain('最近变更');
     expect(changelogBarSource).toContain('确认清空');

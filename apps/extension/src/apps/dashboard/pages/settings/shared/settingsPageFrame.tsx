@@ -27,6 +27,8 @@ export type SettingsPageFrameProps = {
   pageId?: string;
   /** 根节点 id；供页面级 CSS 主题选择器（如 #drive115-settings）锚定 */
   rootId?: string;
+  /** 居中内容容器追加类：页面需要在统一 1200px 宽容器基础上覆写宽度时使用（如 V4 增强页放宽）；默认不加 */
+  contentClassName?: string;
 };
 
 /**
@@ -43,6 +45,7 @@ export function SettingsPageFrame({
   sectionNavItems,
   pageId,
   rootId,
+  contentClassName,
 }: SettingsPageFrameProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [autoNavItems, setAutoNavItems] = useState<SettingsSectionNavItem[]>([]);
@@ -118,7 +121,7 @@ export function SettingsPageFrame({
           <i className="fas fa-arrow-left" aria-hidden="true" /> 返回设置
         </button>
       </div>
-      <div ref={contentRef} className="mx-auto w-full max-w-[1200px] px-1">
+      <div ref={contentRef} className={cn('mx-auto w-full max-w-[1200px] px-1', contentClassName)}>
         <PageHeader className="mb-5" align="center" title={title} description={description} />
         {effectiveNavItems ? (
           <SettingsSectionNavLayout

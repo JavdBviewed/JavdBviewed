@@ -362,6 +362,7 @@ export function EnhancementSettingsPage() {
       rootDataAttrs={{ 'data-enhancement-settings-react': '1' }}
       pageId="enhancement-settings"
       className="enhancement-settings-react"
+      contentClassName="enh-v4-content-wide"
     >
       <div id="enhancement-settings" className="flex flex-col gap-4" data-settings-page="enhancement">
         <div className="enhancement-notice" role="note">

@@ -1,10 +1,11 @@
 /**
  * @file EnhancementFeatureTreePanel.tsx
- * @description V4 左侧全量功能树：分组可折叠，行=图标+名称+「可用」胶囊+中文优先级胶囊+行内开关；
+ * @description V4 左侧全量功能树：分组可折叠，行=图标+名称+「可用」胶囊+中文优先级胶囊+行内滑块开关；
  *              关闭卡灰名；不提供组级批量开关（Batch A / P3，对齐 enhancements-layout-demo V4 形态）。
  * @module apps/dashboard/pages/settings/enhancement
  */
 import { useState } from 'react';
+import { Toggle } from '../../../../../ui/primitives/Toggle/Toggle';
 import { ENHANCEMENT_FEATURE_META } from './_shared';
 import {
   ENHANCEMENT_FEATURE_TABS,
@@ -76,9 +77,8 @@ function TreeRow({
       </span>
       <span className="enh-v4-tree-switch" onClick={(event) => event.stopPropagation()}>
         {switchable ? (
-          <input
-            type="checkbox"
-            className="enh-v4-mini-switch"
+          <Toggle
+            size="sm"
             checked={on}
             aria-label={`开启 ${node.title}`}
             title={
@@ -86,7 +86,15 @@ function TreeRow({
                 ? `该卡无单一总开关，行内开关代理控制「${node.masterKey}」子开关`
                 : undefined
             }
-            onChange={(event) => onToggle(node.masterKey as string, event.target.checked)}
+            onChange={(event) => onToggle(node.masterKey as string, event.currentTarget.checked)}
+            onKeyDown={(event) => {
+              // 滑块本体聚焦时 Enter 等价 Space 切换；阻止冒泡到行（行 Enter=选中舞台）
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                onToggle(node.masterKey as string, !on);
+              }
+            }}
           />
         ) : (
           <span

@@ -432,20 +432,35 @@
 .enhancement-settings-react #enhancement-settings .enh-v4-sched-label {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.2;
 }
 
 .enhancement-settings-react #enhancement-settings .enh-v4-sched-stat {
   font-size: 12px;
+  line-height: 1.2;
   color: var(--color-fg-muted);
+}
+
+/* 调度模式行垂直居中：seg 为 h-8 固定高度网格，按钮默认 stretch 使文字贴顶；
+   place-items:center 让按钮文字在 32px 轨道内居中，与标签/说明同一光学中线 */
+.enhancement-settings-react #enhancement-settings .enh-v4-tabsrow > [data-scheduling-mode-control] {
+  place-items: center;
 }
 
 .enhancement-settings-react #enhancement-settings .enh-v4-spacer {
   flex: 1 1 auto;
 }
 
+/* V4 两视图宽容器：覆写 SettingsPageFrame 通用 1200px 上限（真机反馈左右大片空白）。
+   类由 enhancement 页经 contentClassName 注入，仅作用本页（enhancement-settings-react 在
+   frame 根、#enhancement-settings 是其子节点，故选择器不能带内层 ID），不动其他设置页壳层。 */
+.enhancement-settings-react .enh-v4-content-wide {
+  max-width: min(1440px, calc(100% - 48px));
+}
+
 .enhancement-settings-react #enhancement-settings .enh-v4-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -561,16 +576,8 @@
   align-items: center;
 }
 
-.enhancement-settings-react #enhancement-settings .enh-v4-mini-switch {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  cursor: pointer;
-  accent-color: var(--color-primary);
-}
-
 .enhancement-settings-react #enhancement-settings .enh-v4-switch-na {
-  width: 14px;
+  width: 36px; /* 与行内滑块（Toggle sm w-9）同列宽对齐 */
   text-align: center;
   font-size: 11px;
   color: var(--color-fg-muted);
