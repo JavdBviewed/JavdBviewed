@@ -19,7 +19,7 @@ import { normalizeMagnetSortMode } from '../../../features/magnets/application/r
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
 import { applyJavbusSiteAdRemoval, applyMissavSiteAdRemoval } from '../../../features/siteAdRemoval';
 import { statusFaviconInstaller } from './statusFavicon';
-import { isVisitRecordingDetailEnabled } from '../../../shared/utils/basicParityGates';
+import { isVisitRecordingDetailEnabled, isVisitRecordingEnabled } from '../../../shared/utils/basicParityGates';
 import { isActorSubscriptionPanelEnabled, isFavoriteImportPanelEnabled, isRightClickBackgroundEnabled, isSourceInfoPanelEnabled } from '../../../shared/utils/builtinPromoteGates';
 import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
@@ -109,7 +109,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     {
         id: 'sourceMovies',
         features: [
-            { feature: '来源资料面板', sites: ['javdb', 'javbus', 'missav'], note: '详情页「来源资料」折叠面板+番号采集；JavDB 经 javdbSourceContent 全量装配（stateControls:false），门控 enableSourceInfoPanel' },
+            { feature: '来源资料面板', sites: ['javdb', 'javbus', 'missav'], note: '详情页「来源资料」折叠面板+番号采集；JavDB 经 javdbSourceContent 全量装配（stateControls:false），门控 enableSourceInfoPanel ×「访问录入番号库」主开关 enableVisitRecording' },
         ],
         gatedByStateControls: false,
         create(ctx, settings) {
@@ -117,7 +117,9 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             let current = settings;
             const controller = createSourceMovieCaptureController();
             // 内置升格 2026-11-19：「来源资料面板」门控。关=不注入面板且不采集，并释放已注入面板。
-            const enabled = () => isSourceInfoPanelEnabled(current);
+            // G2.4 修复：「访问录入番号库」主开关=管住一切访问即录入（状态行/来源资料/heads），关闭后 capture 亦须停止；
+            // 与面板同收口点=「关了就什么都不录」，不动后台 router（避免面板误报保存失败、误伤备份恢复等主动写入）。
+            const enabled = () => isSourceInfoPanelEnabled(current) && isVisitRecordingEnabled(current);
             return {
                 update: page => {
                     if (!enabled()) {

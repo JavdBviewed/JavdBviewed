@@ -289,7 +289,7 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
         <SettingToggleRow
           id="enableVisitRecording"
           label="启用访问录入"
-          description="关闭后新访问的详情页不再自动标「已浏览」入库；原站看过/想看标记同步与历史数据不受影响"
+          description="关闭后新访问的详情页不再自动标「已浏览」入库，「来源资料」采集同步停止（访问即什么都不录）；原站看过/想看标记同步与历史数据不受影响"
           checked={form.enableVisitRecording}
           onChange={(v) => setToggle('enableVisitRecording', v)}
         />
