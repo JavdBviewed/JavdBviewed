@@ -3,10 +3,9 @@
  * @description 功能增强设置 React 全页（列表/影片/演员/其他）
  * @module apps/dashboard/pages/settings/enhancement
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../../../ui/primitives/Button/Button';
 import { Input } from '../../../../../ui/primitives/Input/Input';
-import { Tabs } from '../../../../../ui/primitives/Tabs/Tabs';
 import { SettingField } from '../../../../../ui/patterns/SettingField/SettingField';
 import { SettingSelect } from '../../../../../ui/patterns/SettingSelect/SettingSelect';
 import { SettingToggleRow } from '../../../../../ui/patterns/SettingToggleRow/SettingToggleRow';
@@ -18,7 +17,6 @@ import './enhancementSettingsPage.css';
 import {
   loadEnhancementSettingsForm,
   loadLastAppliedActorTags,
-  openEnhancementOrchestrator,
   persistEnhancementForm,
   readAiSelectedModelLabel,
   clearLastAppliedActorTags,
@@ -26,12 +24,29 @@ import {
 } from './enhancementSettingsActions';
 import {
   DEFAULT_ENHANCEMENT_SETTINGS_FORM,
-  ENHANCEMENT_SUBTABS,
   removeFilterRuleAt,
   setFilterRuleEnabled,
   type EnhancementSettingsFormState,
   type EnhancementSubtab,
 } from './enhancementSettingsModel';
+import {
+  ENHANCEMENT_FEATURE_TREE,
+  ORCH_ANCHOR_HASH,
+  encodeFeatureHash,
+  findFeatureNodeBySlug,
+  getFeaturePriorityBadge,
+  parseEnhancementHash,
+  toDashboardHash,
+} from './enhancementFeatureTree';
+import {
+  appendSettingsChangeLog,
+  clearSettingsChangeLog,
+  readSettingsChangeLog,
+  type SettingsChangeEntry,
+} from './settingsChangeLog';
+import { EnhancementFeatureTreePanel } from './EnhancementFeatureTreePanel';
+import { SettingsChangeLogBar } from './SettingsChangeLogBar';
+
 const AUTO_SAVE_MS = 1000;
 
 import { ListTab } from './ListTab';
@@ -59,27 +74,77 @@ function readSubtabFromHash(): EnhancementSubtab | null {
   return null;
 }
 
+/** 旧子页签深链/localStorage 记忆 → 该组第一卡（V4 无页签，落到组内首卡）。 */
+function legacySubtabToSlug(subtab: EnhancementSubtab): string {
+  return ENHANCEMENT_FEATURE_TREE.find((node) => node.tabId === subtab)?.slug ?? ENHANCEMENT_FEATURE_TREE[0].slug;
+}
+
+function readInitialSlug(): string {
+  const fromHash = readSubtabFromHash();
+  if (fromHash) return legacySubtabToSlug(fromHash);
+  try {
+    const last = localStorage.getItem('enhancementSubtab') as EnhancementSubtab | null;
+    if (last === 'list' || last === 'video' || last === 'actor' || last === 'other') {
+      return legacySubtabToSlug(last);
+    }
+  } catch {
+    /* ignore */
+  }
+  return ENHANCEMENT_FEATURE_TREE[0].slug;
+}
+
+function stageMasterState(form: EnhancementSettingsFormState, node: (typeof ENHANCEMENT_FEATURE_TREE)[number]): string {
+  if (node.switchMode === 'alwaysOn') return '恒开';
+  if (node.switchMode === 'external') return '后端控制';
+  if (!node.masterKey) return '无主开关';
+  const value = form[node.masterKey as keyof EnhancementSettingsFormState];
+  if (typeof value === 'boolean') return value ? '已开启' : '已关闭';
+  return '子开关控制';
+}
+
+function countEnabledFeatures(form: EnhancementSettingsFormState): number {
+  return ENHANCEMENT_FEATURE_TREE.filter((node) => {
+    if (node.switchMode === 'alwaysOn' || node.switchMode === 'external') return true;
+    if (!node.masterKey) return false;
+    return !!form[node.masterKey as keyof EnhancementSettingsFormState];
+  }).length;
+}
+
+function formatLastChangeForCard(entries: SettingsChangeEntry[], title: string): string {
+  const hit = entries.find((entry) => entry.cardId === title);
+  if (!hit) return '—';
+  const d = new Date(hit.ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function EnhancementSettingsPage() {
   const [form, setForm] = useState<EnhancementSettingsFormState>(DEFAULT_ENHANCEMENT_SETTINGS_FORM);
-  const [subtab, setSubtab] = useState<EnhancementSubtab>(() => {
-    // hash 携带的子页签优先于 localStorage 记忆（跨页跳转场景）
-    const fromHash = readSubtabFromHash();
-    if (fromHash) return fromHash;
-    try {
-      const last = localStorage.getItem('enhancementSubtab') as EnhancementSubtab | null;
-      if (last === 'list' || last === 'video' || last === 'actor' || last === 'other') return last;
-    } catch {
-      /* ignore */
-    }
-    return 'list';
+  // V4 视图路由：cards=左树+右舞台，orchestrator=调度中心页面化（P4 桥接挂这里）
+  const [view, setView] = useState<'cards' | 'orchestrator'>(
+    () => parseEnhancementHash(window.location.hash)?.view === 'orchestrator' ? 'orchestrator' : 'cards',
+  );
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(() => {
+    const parsed = parseEnhancementHash(window.location.hash);
+    if (parsed?.view === 'cards' && parsed.slug) return parsed.slug;
+    return readInitialSlug();
   });
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
   const formRef = useRef(form);
   formRef.current = form;
+  // 上次成功落盘值：变更日志 diff 基准
+  const savedFormRef = useRef<EnhancementSettingsFormState>(DEFAULT_ENHANCEMENT_SETTINGS_FORM);
+  const [changeLog, setChangeLog] = useState<SettingsChangeEntry[]>([]);
   const [aiModel, setAiModel] = useState('');
   const [lastAppliedActorTags, setLastAppliedActorTags] = useState<string[]>([]);
   const [filterRuleEditor, setFilterRuleEditor] = useState<FilterRuleEditorState | null>(null);
+
+  const selectedNode = useMemo(
+    () => findFeatureNodeBySlug(selectedSlug ?? '') ?? ENHANCEMENT_FEATURE_TREE[0],
+    [selectedSlug],
+  );
+  const activeTabId = selectedNode.tabId;
 
   const persist = useCallback(async (nextForm: EnhancementSettingsFormState) => {
     const result = await persistEnhancementForm(nextForm);
@@ -89,6 +154,20 @@ export function EnhancementSettingsPage() {
       return;
     }
     setSaveError(null);
+    const prevForm = savedFormRef.current;
+    savedFormRef.current = nextForm;
+    // 环形变更日志：同值不记，写失败不影响保存主链路
+    try {
+      const fresh = await appendSettingsChangeLog(
+        prevForm as unknown as Record<string, unknown>,
+        nextForm as unknown as Record<string, unknown>,
+      );
+      if (fresh.length > 0) {
+        setChangeLog(await readSettingsChangeLog());
+      }
+    } catch (logError) {
+      console.warn('[EnhancementSettingsPage] change log append failed', logError);
+    }
     void toast('已保存', 'success');
   }, []);
 
@@ -104,13 +183,16 @@ export function EnhancementSettingsPage() {
         const next = await loadEnhancementSettingsForm();
         if (cancelled) return;
         formRef.current = next;
+        savedFormRef.current = next;
         setForm(next);
-        const [model, lastTags] = await Promise.all([
+        const [model, lastTags, logEntries] = await Promise.all([
           readAiSelectedModelLabel(),
           loadLastAppliedActorTags(),
+          readSettingsChangeLog().catch(() => [] as SettingsChangeEntry[]),
         ]);
         if (!cancelled) setAiModel(model);
         if (!cancelled) setLastAppliedActorTags(lastTags);
+        if (!cancelled) setChangeLog(logEntries);
       } catch (err) {
         console.error('[EnhancementSettingsPage] load failed', err);
       } finally {
@@ -123,11 +205,13 @@ export function EnhancementSettingsPage() {
   }, []);
 
   useEffect(() => {
+    // 遗留跨页跳转事件：V4 无页签，落到该组第一卡
     const activateSubtab = (event: Event) => {
       const detail = (event as CustomEvent<{ subtab?: string }>).detail;
       const next = detail?.subtab;
       if (next !== 'list' && next !== 'video' && next !== 'actor' && next !== 'other') return;
-      setSubtab(next);
+      setView('cards');
+      setSelectedSlug(legacySubtabToSlug(next));
       try {
         localStorage.setItem('enhancementSubtab', next);
       } catch {
@@ -137,6 +221,48 @@ export function EnhancementSettingsPage() {
     window.addEventListener('jdb:enhancement:activate-subtab', activateSubtab);
     return () => window.removeEventListener('jdb:enhancement:activate-subtab', activateSubtab);
   }, []);
+
+  // —— V4 URL 锚点：#tab-settings/enhancement-settings/enh-<slug> / .../orchestrator ——
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseEnhancementHash(window.location.hash);
+      if (!parsed) return;
+      if (parsed.view === 'orchestrator') {
+        setView('orchestrator');
+        return;
+      }
+      setView('cards');
+      if (parsed.slug) setSelectedSlug(parsed.slug);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    const anchor = view === 'orchestrator' ? ORCH_ANCHOR_HASH : (selectedSlug ? encodeFeatureHash(selectedSlug) : null);
+    if (!anchor) return;
+    const target = toDashboardHash(anchor);
+    try {
+      if (window.location.hash !== target) {
+        window.history.replaceState(null, '', target);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [view, selectedSlug]);
+
+  // 舞台选中：DOM 类同步（CSS 只显选中 tabpanel 的选中卡，见 enhancementSettingsPage.css V4 段）
+  useEffect(() => {
+    if (loading || view !== 'cards') return;
+    const root = document.getElementById('enhancement-settings');
+    if (!root) return;
+    root.querySelectorAll('section[data-enhancement-feature]').forEach((el) => {
+      el.classList.toggle('enh-v4-stage-active', el.getAttribute('data-enhancement-feature') === selectedNode.title);
+    });
+    root.querySelectorAll('[data-enhancement-subtab]').forEach((el) => {
+      el.classList.toggle('enh-v4-tabpanel-active', el.getAttribute('data-enhancement-subtab') === activeTabId);
+    });
+  }, [loading, view, selectedNode, activeTabId]);
 
   const patchForm = useCallback(
     (patch: Partial<EnhancementSettingsFormState>) => {
@@ -155,23 +281,29 @@ export function EnhancementSettingsPage() {
     [patchForm],
   );
 
-  const onSubtab = (id: string) => {
-    const next = id as EnhancementSubtab;
-    setSubtab(next);
+  const onSelectSlug = useCallback((slug: string) => {
+    const node = findFeatureNodeBySlug(slug);
+    if (!node) return;
+    setView('cards');
+    setSelectedSlug(slug);
     try {
-      localStorage.setItem('enhancementSubtab', next);
+      localStorage.setItem('enhancementSubtab', node.tabId);
     } catch {
       /* ignore */
     }
-    // 同步 hash 第三段，保证刷新/分享链接后仍落在该子页签
-    try {
-      const base = window.location.hash.replace(/^#\/?/,'').split('/');
-      const tabPart = base[0] === 'tab-settings' ? '#tab-settings/enhancement-settings' : '#tab-settings';
-      window.history.replaceState(null, '', `${tabPart}/${next}`);
-    } catch {
-      /* ignore */
-    }
-  };
+  }, []);
+
+  const onTreeToggle = useCallback(
+    (masterKey: string, value: boolean) => {
+      setToggle(masterKey as keyof EnhancementSettingsFormState, value as never);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setToggle],
+  );
+
+  const onClearChangeLog = useCallback(() => {
+    void clearSettingsChangeLog().then(() => setChangeLog([])).catch(() => undefined);
+  }, []);
 
   const onClearLastAppliedActorTags = useCallback(async () => {
     try {
@@ -249,61 +381,71 @@ export function EnhancementSettingsPage() {
           个别能力会随源站页面结构调整；开启前请阅读卡片内的效果说明和调用限制提示。
         </SettingsHighlightNotice>
 
-        <div id="enhancementSubTabs" className="flex flex-wrap items-center justify-between gap-2">
-          <Tabs
-            items={ENHANCEMENT_SUBTABS}
-            value={subtab}
-            onChange={onSubtab}
-            size="sm"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="relative inline-grid h-8 grid-cols-2 overflow-hidden rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-0.5 text-xs font-medium"
-              data-scheduling-mode-control
-              role="radiogroup"
-              aria-label="影片页增强调度方式"
+        <div id="enhancementSchedulingBar" className="enh-v4-tabsrow" data-enh-v4="toolbar">
+          <span className="enh-v4-sched-label" data-enh-sched-label="1">调度模式</span>
+          <div
+            className="relative inline-grid h-8 grid-cols-2 overflow-hidden rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-0.5 text-xs font-medium"
+            data-scheduling-mode-control
+            role="radiogroup"
+            aria-label="影片页增强调度方式"
+          >
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[calc(var(--radius-2)-2px)] bg-[var(--color-primary)] shadow-[var(--shadow-1)] transition-transform duration-200 ${form.videoEnhancementSchedulingMode === 'immediate' ? 'translate-x-full' : 'translate-x-0'}`}
+            />
+            <button
+              id="videoEnhancementSchedulingModeSmart"
+              type="button"
+              role="radio"
+              aria-checked={form.videoEnhancementSchedulingMode === 'smart'}
+              className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'smart' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
+              onClick={() => patchForm({ videoEnhancementSchedulingMode: 'smart' })}
             >
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[calc(var(--radius-2)-2px)] bg-[var(--color-primary)] shadow-[var(--shadow-1)] transition-transform duration-200 ${form.videoEnhancementSchedulingMode === 'immediate' ? 'translate-x-full' : 'translate-x-0'}`}
-              />
-              <button
-                id="videoEnhancementSchedulingModeSmart"
-                type="button"
-                role="radio"
-                aria-checked={form.videoEnhancementSchedulingMode === 'smart'}
-                className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'smart' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
-                onClick={() => patchForm({ videoEnhancementSchedulingMode: 'smart' })}
-              >
-                智能调度
-              </button>
-              <button
-                id="videoEnhancementSchedulingModeImmediate"
-                type="button"
-                role="radio"
-                aria-checked={form.videoEnhancementSchedulingMode === 'immediate'}
-                className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'immediate' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
-                onClick={() => patchForm({ videoEnhancementSchedulingMode: 'immediate' })}
-              >
-                立即增强
-              </button>
-            </div>
+              智能调度
+            </button>
+            <button
+              id="videoEnhancementSchedulingModeImmediate"
+              type="button"
+              role="radio"
+              aria-checked={form.videoEnhancementSchedulingMode === 'immediate'}
+              className={`relative z-10 min-w-24 px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'immediate' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
+              onClick={() => patchForm({ videoEnhancementSchedulingMode: 'immediate' })}
+            >
+              立即增强
+            </button>
+          </div>
+          <span className="enh-v4-sched-stat" data-enh-sched-stat="1">
+            {form.videoEnhancementSchedulingMode === 'immediate'
+              ? '立即增强 · 页面加载即全量执行，首屏开销更大'
+              : '智能调度 · 按优先级错峰执行'}
+          </span>
+          <span className="enh-v4-spacer" aria-hidden="true" />
+          {view === 'cards' ? (
             <Button
               id="showOrchestratorBtn"
               type="button"
               variant="secondary"
               size="sm"
+              className="enh-v4-linkbtn"
               title="查看当前页面功能编排"
-              onClick={() => {
-                void openEnhancementOrchestrator().catch((error) => {
-                  void toast(error instanceof Error ? error.message : '打开调度中心失败', 'error');
-                });
-              }}
+              onClick={() => setView('orchestrator')}
             >
               <i className="fas fa-project-diagram" aria-hidden="true" />{' '}
-              调度中心
+              调度中心 →
             </Button>
-          </div>
+          ) : (
+            <Button
+              id="backFromOrchestratorBtn"
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="enh-v4-linkbtn"
+              title="返回功能增强设置"
+              onClick={() => setView('cards')}
+            >
+              ← 返回增强设置
+            </Button>
+          )}
         </div>
 
         {saveError ? (
@@ -311,24 +453,55 @@ export function EnhancementSettingsPage() {
             {saveError}
           </p>
         ) : null}
-        <div id="tabpanel-list" data-enhancement-subtab="list" hidden={subtab !== 'list'}>
-          <ListTab form={form} setToggle={setToggle} patchForm={patchForm} onOpenFilterRuleEditor={onOpenFilterRuleEditor} onToggleRule={onToggleRule} onDeleteRule={onDeleteRule} />
-        </div>
-        <div id="tabpanel-video" data-enhancement-subtab="video" hidden={subtab !== 'video'}>
-          <VideoTab form={form} setToggle={setToggle} patchForm={patchForm} aiModel={aiModel} />
-        </div>
-        <div id="tabpanel-actor" data-enhancement-subtab="actor" hidden={subtab !== 'actor'}>
-          <ActorTab
-            form={form}
-            setToggle={setToggle}
-            patchForm={patchForm}
-            lastAppliedActorTags={lastAppliedActorTags}
-            onClearLastAppliedActorTags={onClearLastAppliedActorTags}
-          />
-        </div>
-        <div id="tabpanel-other" data-enhancement-subtab="other" hidden={subtab !== 'other'}>
-          <OtherTab form={form} setToggle={setToggle} patchForm={patchForm} />
-        </div>
+        {view === 'orchestrator' ? (
+          <div id="enhancementOrchestratorView" className="enh-v4-orch-view" data-enh-v4="orch-view">
+            <div id="orchestratorViewHost" className="enh-v4-orch-host" data-enh-v4="orch-host" aria-label="调度中心">
+              <p className="enh-v4-orch-placeholder" data-enh-orch-placeholder="1">调度中心将在桥接阶段挂载到本容器。</p>
+            </div>
+          </div>
+        ) : (
+          <div className="enh-v4-layout" data-enh-v4="layout">
+            <EnhancementFeatureTreePanel
+              form={form}
+              selectedSlug={selectedSlug}
+              onSelect={onSelectSlug}
+              onToggle={onTreeToggle}
+            />
+            <main className="enh-v4-stage" data-enh-v4="stage" aria-label="功能舞台">
+              <div className="enh-v4-stage-meta" data-enh-v4="stage-meta">
+                <span data-enh-stage-status="1">状态：{stageMasterState(form, selectedNode)}</span>
+                <span
+                  data-enh-stage-priority="1"
+                  title={getFeaturePriorityBadge(selectedNode.title)?.tooltip ?? '该功能调度阶段随任务定义，无独立优先级映射'}
+                >
+                  调度优先级：{getFeaturePriorityBadge(selectedNode.title)?.text ?? '随功能定义'}
+                </span>
+                <span data-enh-stage-lastchange="1">上次变更：{formatLastChangeForCard(changeLog, selectedNode.title)}</span>
+                <span className="enh-v4-spacer" aria-hidden="true" />
+                <span data-enh-stage-count="1">共 {ENHANCEMENT_FEATURE_TREE.length} 项 · 开启 {countEnabledFeatures(form)} 项</span>
+              </div>
+              <div id="tabpanel-list" data-enhancement-subtab="list" className="enh-v4-tabpanel">
+                <ListTab form={form} setToggle={setToggle} patchForm={patchForm} onOpenFilterRuleEditor={onOpenFilterRuleEditor} onToggleRule={onToggleRule} onDeleteRule={onDeleteRule} />
+              </div>
+              <div id="tabpanel-video" data-enhancement-subtab="video" className="enh-v4-tabpanel">
+                <VideoTab form={form} setToggle={setToggle} patchForm={patchForm} aiModel={aiModel} />
+              </div>
+              <div id="tabpanel-actor" data-enhancement-subtab="actor" className="enh-v4-tabpanel">
+                <ActorTab
+                  form={form}
+                  setToggle={setToggle}
+                  patchForm={patchForm}
+                  lastAppliedActorTags={lastAppliedActorTags}
+                  onClearLastAppliedActorTags={onClearLastAppliedActorTags}
+                />
+              </div>
+              <div id="tabpanel-other" data-enhancement-subtab="other" className="enh-v4-tabpanel">
+                <OtherTab form={form} setToggle={setToggle} patchForm={patchForm} />
+              </div>
+            </main>
+          </div>
+        )}
+        {view === 'cards' ? <SettingsChangeLogBar entries={changeLog} onClear={onClearChangeLog} /> : null}
       </div>
       {filterRuleEditor ? (
         <FilterRuleEditor

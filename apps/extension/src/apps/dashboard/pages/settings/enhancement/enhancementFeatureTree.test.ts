@@ -13,12 +13,15 @@ import {
   getFeaturePriorityBadge,
   ORCH_ANCHOR_HASH,
   parseEnhancementHash,
+  toDashboardHash,
 } from './enhancementFeatureTree';
 
 describe('enhancementFeatureTree 注册表', () => {
-  it('注册 37 张卡，title 全表与现场卡一致', () => {
-    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(37);
-    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(37);
+  it('注册 38 张卡（含跨线路登录态），title 全表与现场卡一致', () => {
+    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(38);
+    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(38);
+    const crossline = ENHANCEMENT_FEATURE_TREE.find((n) => n.title === '跨线路登录态');
+    expect(crossline).toMatchObject({ tabId: 'other', switchMode: 'external', masterKey: null });
   });
 
   it('slug 唯一且为 kebab-case', () => {
@@ -37,7 +40,7 @@ describe('enhancementFeatureTree 注册表', () => {
   it('每节点有 tabId 分组、masterKey 或显式 switchMode', () => {
     ENHANCEMENT_FEATURE_TREE.forEach((node) => {
       expect(['list', 'video', 'actor', 'other']).toContain(node.tabId);
-      expect(['toggle', 'alwaysOn', 'none']).toContain(node.switchMode);
+      expect(['toggle', 'alwaysOn', 'none', 'external']).toContain(node.switchMode);
       if (node.switchMode === 'toggle') expect(typeof node.masterKey).toBe('string');
     });
   });
@@ -77,6 +80,20 @@ describe('#enh- 锚点解析与编码', () => {
     ENHANCEMENT_FEATURE_TREE.forEach((node) => {
       expect(parseEnhancementHash(encodeFeatureHash(node.slug))).toEqual({ view: 'cards', slug: node.slug });
     });
+  });
+
+  it('兼容 dashboard 前缀多段 hash（全局导航要求 tab-settings 前缀，裸锚点会被弹回首页）', () => {
+    expect(parseEnhancementHash('#tab-settings/enhancement-settings/enh-content-filter')).toEqual({ view: 'cards', slug: 'content-filter' });
+    expect(parseEnhancementHash('#tab-settings/enhancement-settings/orchestrator')).toEqual({ view: 'orchestrator' });
+    expect(parseEnhancementHash('#tab-settings/enhancement-settings/enh-nope')).toEqual({ view: 'cards', slug: null });
+    // 普通子页签第三段不受影响
+    expect(parseEnhancementHash('#tab-settings/enhancement-settings/list')).toBeNull();
+  });
+
+  it('toDashboardHash 给裸锚点补 dashboard 前缀，普通 hash 原样返回', () => {
+    expect(toDashboardHash('#enh-content-filter')).toBe('#tab-settings/enhancement-settings/enh-content-filter');
+    expect(toDashboardHash('#orchestrator')).toBe('#tab-settings/enhancement-settings/orchestrator');
+    expect(toDashboardHash('#tab-settings/enhancement-settings')).toBe('#tab-settings/enhancement-settings');
   });
 });
 

@@ -15,7 +15,7 @@ export type EnhancementFeatureTabId = 'list' | 'video' | 'actor' | 'other';
  * - alwaysOn：恒开遗留卡（如高清封面），行内无开关（置灰）；
  * - none：无单一总开关的卡，masterKey 为行内开关的代理键（渲染层标注）。
  */
-export type FeatureSwitchMode = 'toggle' | 'alwaysOn' | 'none';
+export type FeatureSwitchMode = 'toggle' | 'alwaysOn' | 'none' | 'external';
 
 export type EnhancementFeatureNode = {
   /** 锚点标识：#enh-<slug>，kebab-case，全局唯一，避开保留字 */
@@ -83,6 +83,8 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   { slug: 'ad-removal', title: '去除原站广告', tabId: 'other', masterKey: 'siteAdRemovalEnabled', switchMode: 'toggle' },
   { slug: 'visit-recording', title: '访问录入番号库', tabId: 'other', masterKey: 'enableVisitRecording', switchMode: 'toggle' },
   { slug: 'status-favicon', title: '更换网页图标', tabId: 'other', masterKey: 'enableStatusFavicon', switchMode: 'toggle' },
+  // 跨线路登录态：主开关走 JAVDB_CROSSLINE:SET_ENABLED 消息（后端态，非 form 键），树上只读
+  { slug: 'crossline-session', title: '跨线路登录态', tabId: 'other', masterKey: null, switchMode: 'external' },
 ];
 
 export const ENHANCEMENT_FEATURE_TITLES: string[] = ENHANCEMENT_FEATURE_TREE.map((n) => n.title);
@@ -119,15 +121,37 @@ export function encodeFeatureHash(slug: string): string {
  * - '#enh-<slug>' → 卡片视图 + 选中（未知 slug 降级 slug=null，不误跳）；
  * - 其余（含 '#tab-settings/…' 老页签 hash、空串）→ null，调用方保持原逻辑。
  */
+export const ENHANCEMENT_PAGE_HASH_PREFIX = '#tab-settings/enhancement-settings/';
+
+/** 给裸锚点（#enh-xxx / #orchestrator）补 dashboard 前缀；其他 hash 原样返回。
+ *  dashboard 全局导航按 hash 首段解析 tab，裸 #enh- 会命不中 tab 被弹回首页，故落页必须带前缀。 */
+export function toDashboardHash(anchor: string): string {
+  if (anchor === ORCH_ANCHOR_HASH || anchor.startsWith(`${ORCH_ANCHOR_HASH}?`) || anchor.startsWith(FEATURE_HASH_PREFIX)) {
+    return ENHANCEMENT_PAGE_HASH_PREFIX + anchor.slice(1);
+  }
+  return anchor;
+}
+
 export function parseEnhancementHash(hash: string): ParsedEnhancementHash | null {
   const raw = String(hash || '');
   if (raw === ORCH_ANCHOR_HASH || raw.startsWith(`${ORCH_ANCHOR_HASH}?`)) {
     return { view: 'orchestrator' };
   }
-  if (!raw.startsWith(FEATURE_HASH_PREFIX)) return null;
-  const slug = raw.slice(FEATURE_HASH_PREFIX.length).split(/[?#]/)[0];
-  if (!slug) return null;
-  return { view: 'cards', slug: findFeatureNodeBySlug(slug) ? slug : null };
+  if (!raw.startsWith('#')) return null;
+  const segments = raw.slice(1).split('/');
+  const bareFeaturePrefix = FEATURE_HASH_PREFIX.slice(1);
+  const bareOrch = ORCH_ANCHOR_HASH.slice(1);
+  for (const segment of segments) {
+    if (segment === bareOrch || segment.startsWith(`${bareOrch}?`)) {
+      return { view: 'orchestrator' };
+    }
+    if (segment.startsWith(bareFeaturePrefix)) {
+      const slug = segment.slice(bareFeaturePrefix.length).split(/[?#]/)[0];
+      if (!slug) return null;
+      return { view: 'cards', slug: findFeatureNodeBySlug(slug) ? slug : null };
+    }
+  }
+  return null;
 }
 
 // —— 优先级中文胶囊（接真 getListCardPriority，无映射不显） ——

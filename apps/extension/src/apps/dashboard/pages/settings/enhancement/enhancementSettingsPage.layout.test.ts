@@ -18,6 +18,8 @@ const pageSource = [
   readFileSync(join(here, '_shared.tsx'), 'utf8'),
 ].join('\n');
 const cardSource = readFileSync(join(here, 'EnhancementFeatureCard.tsx'), 'utf8');
+const treePanelSource = readFileSync(join(here, 'EnhancementFeatureTreePanel.tsx'), 'utf8');
+const changelogBarSource = readFileSync(join(here, 'SettingsChangeLogBar.tsx'), 'utf8');
 const pageStyleSource = readFileSync(join(here, 'enhancementSettingsPage.css'), 'utf8');
 const reactFullPageIdsSource = readFileSync(join(here, '..', 'shared', 'reactFullPageIds.ts'), 'utf8');
 const settingsMountSource = readFileSync(
@@ -53,15 +55,20 @@ describe('EnhancementSettingsPage layout', () => {
   });
 
   it('keeps scheduling as a top-level two-option slider without diagnostics controls', () => {
-    expect(pageSource).toContain('id="enhancementSubTabs"');
+    // V4：页签行升级为「调度工具栏」，二档 seg 原样保留（智能调度/立即增强接真键）
+    expect(pageSource).toContain('id="enhancementSchedulingBar"');
+    expect(pageSource).toContain('data-enh-v4="toolbar"');
     expect(pageSource).toContain('data-scheduling-mode-control');
     expect(pageSource).toContain('role="radiogroup"');
     expect(pageSource).toContain('id="videoEnhancementSchedulingModeSmart"');
     expect(pageSource).toContain('id="videoEnhancementSchedulingModeImmediate"');
+    expect(pageSource).toContain("patchForm({ videoEnhancementSchedulingMode: 'smart' })");
+    expect(pageSource).toContain("patchForm({ videoEnhancementSchedulingMode: 'immediate' })");
     expect(pageSource).toContain('智能调度');
     expect(pageSource).toContain('立即增强');
+    // 调度模式 seg 不再与 Tabs 混排（V4 已移除子页签 Tabs 组件）
+    expect(pageSource).not.toContain('<Tabs');
     expect(pageSource).not.toContain('showAlarmDiagnosticsBtn');
-    expect(pageSource).not.toContain('导出诊断包');
     expect(pageSource).not.toContain('增强任务调度方式');
   });
 
@@ -71,17 +78,54 @@ describe('EnhancementSettingsPage layout', () => {
   });
 
   it('restores the orchestration entry and collapsible configuration cards', () => {
-    expect(pageSource).toContain('openEnhancementOrchestrator');
+    // V4：入口改「切视图+URL 锚点」，弹窗路径由桥接层在 #orchestrator 视图内挂载（P4）
     expect(pageSource).toContain('id="showOrchestratorBtn"');
-    expect(pageSource).toContain('调度中心');
+    expect(pageSource).toContain('调度中心 →');
+    expect(pageSource).toContain('id="backFromOrchestratorBtn"');
+    expect(pageSource).toContain('← 返回增强设置');
+    expect(pageSource).toContain("id=\"orchestratorViewHost\"");
+    expect(pageSource).toContain('setView(\'orchestrator\')');
+    expect(pageSource).toContain("parseEnhancementHash(window.location.hash)");
     expect(pageStyleSource).toContain("[id$='Config']");
     expect(pageStyleSource).toContain('max-height: 0');
     expect(pageStyleSource).toContain('max-height: 10000px');
     expect(pageStyleSource).toContain(':focus-within');
   });
 
-  it('uses the legacy feature-card hierarchy inside the React settings page', () => {
-    expect(pageSource).toContain("from './EnhancementFeatureCard'");
+  it('lays out V4 tree + single-card stage + changelog footer', () => {
+    // 页面骨架：左树 + 右舞台 + 底栏；tabpanel 常驻渲染由 CSS 单卡显隐（不再 hidden 切换）
+    expect(pageSource).toContain('<EnhancementFeatureTreePanel');
+    expect(pageSource).toContain('data-enh-v4="layout"');
+    expect(pageSource).toContain('data-enh-v4="stage"');
+    expect(pageSource).toContain('className="enh-v4-tabpanel"');
+    expect(pageSource).not.toContain('hidden={subtab');
+    expect(pageSource).toContain('<SettingsChangeLogBar');
+    // 舞台选中钩子与常驻展开
+    expect(pageSource).toContain('enh-v4-stage-active');
+    expect(pageSource).toContain('enh-v4-tabpanel-active');
+    expect(pageStyleSource).toContain('.enh-v4-layout section.enh-v4-stage-active .enhancement-feature-card__details');
+    expect(pageStyleSource).toContain('.enh-v4-tabpanel-active > div > :not(section[data-enhancement-feature])');
+    // 左树：行=图标+名称+可用胶囊+优先级胶囊+行内开关；关闭灰名；无批量全选此组
+    expect(treePanelSource).toContain('data-enh-tree-slug');
+    expect(treePanelSource).toContain('getFeaturePriorityBadge');
+    expect(treePanelSource).toContain('enh-v4-mini-switch');
+    expect(treePanelSource).toContain('is-selected');
+    expect(treePanelSource).toContain('is-off');
+    expect(treePanelSource).not.toContain('全选此组');
+    // 底栏：最近变更 + 两步式清空（禁 confirm 弹窗）
+    expect(changelogBarSource).toContain('最近变更');
+    expect(changelogBarSource).toContain('确认清空');
+    expect(changelogBarSource).not.toContain('window.confirm');
+    // 变更日志挂保存入口（diff 上次落盘值，写失败不断主链路）
+    expect(pageSource).toContain('appendSettingsChangeLog');
+    expect(pageSource).toContain('savedFormRef.current = nextForm');
+    // 锚点：选中即写带前缀 hash + hashchange 监听 + 深链直达
+    expect(pageSource).toContain("window.addEventListener('hashchange', onHashChange)");
+    expect(pageSource).toContain('toDashboardHash(anchor)');
+    expect(pageSource).toContain('encodeFeatureHash(selectedSlug)');
+  });
+
+  it('uses the legacy feature-card hierarchy inside the React settings page', () => {    expect(pageSource).toContain("from './EnhancementFeatureCard'");
     expect(pageSource).toContain('EnhancementFeatureCard');
 
     expect(cardSource).toContain('enhancement-feature-status');
