@@ -85,7 +85,8 @@ describe('挂载时序', () => {
     act(() => root?.unmount());
     root = null;
     expect(actions.closeEnhancementOrchestratorView).toHaveBeenCalledTimes(1);
-    expect(bridge.exitOrchestratorInlineView).toHaveBeenCalledTimes(1);
+    // 11-19 时序修：exit 由主 cleanup + 救援 effect 兜底各调一次（桥接幂等，设计为双保险）
+    expect(bridge.exitOrchestratorInlineView).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -184,6 +184,21 @@ describe('EnhancementSettingsPage layout', () => {
     expect(modalsPartialSource).toContain('max-height: 88vh');
   });
 
+  it('teardown guards React deletion timing so relocated skeleton is never swallowed (11-19 返回按钮真链路修)', () => {
+    // 集成测证实现场：React 19 卸载时宿主子树先出 document，cleanup 里 getElementById 落空
+    // → 骨架悬空被吞（返回后重入/弹窗语境全部坏死）。桥接须持活引用兜底，视图须有删除救援。
+    expect(orchBridgeSource).toContain('lastLiveModal');
+    expect(orchBridgeSource).toMatch(/isConnected\s*===\s*false/);
+    expect(orchBridgeSource).toContain('findInlineControl');
+    expect(orchViewSource).toContain('MutationObserver');
+    expect(orchViewSource).toContain('takeRecords');
+    // 救援判据精确到宿主被摘（enter 期 home→host 合法移动不触发——曾回归误杀）；
+    // 判据锚点=enter 写入的 data-enh-orch-host 属性（模块级常量，测试替身语境不悬空）
+    expect(orchBridgeSource).toContain("data-enh-orch-host");
+    expect(orchViewSource).toMatch(/hostSwept/);
+    expect(orchViewSource).toContain('[data-enh-orch-host]');
+  });
+
   it('lays out V4 tree + single-card stage + changelog footer', () => {
     // 页面骨架：左树 + 右舞台 + 底栏；tabpanel 常驻渲染由 CSS 单卡显隐（不再 hidden 切换）
     expect(pageSource).toContain('<EnhancementFeatureTreePanel');

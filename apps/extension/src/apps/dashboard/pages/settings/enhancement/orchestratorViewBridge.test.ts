@@ -112,6 +112,30 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
     expect(await enterOrchestratorInlineView(host)).toEqual({ ok: false, reason: 'modal-missing' });
   });
 
+  it('宿主先于 cleanup 被删除时，exit 凭活引用救回 detached 骨架并恢复内联隐藏控件', async () => {
+    // React 18 删除时序防护（真链路集成测证实现场）：host 子树先出 document，
+    // exit 的 document.getElementById 已查不到 → 骨架被吞。exit 必须兜底救回。
+    loaderState.html = modalHtml;
+    const host = seedDom();
+    await enterOrchestratorInlineView(host);
+    const modal = document.getElementById('orchestratorModal') as HTMLElement;
+    const refreshBtn = document.getElementById('orchestratorRefreshBtn') as HTMLElement;
+    expect(refreshBtn.style.display).toBe('none');
+    // 模拟 React 删除：宿主整体移出 document（cleanup 尚未跑）
+    const detached = document.createElement('div');
+    detached.appendChild(host);
+    expect(document.getElementById('orchestratorModal')).toBeNull();
+    exitOrchestratorInlineView();
+    const rescued = document.getElementById('orchestratorModal');
+    expect(rescued, 'exit 须凭活引用找回 detached 骨架').not.toBeNull();
+    expect(rescued!.parentElement?.id).toBe(ORCHESTRATOR_HOME_ID);
+    expect(rescued!.classList.contains(ORCHESTRATOR_INLINE_CLASS)).toBe(false);
+    expect(rescued!.classList.contains('hidden')).toBe(true);
+    // detached 语境下内联隐藏控件仍被恢复（document 查不到 → 骨架子树内找回）
+    expect(refreshBtn.style.display).not.toBe('none');
+    expect(refreshBtn.hasAttribute('data-enh-orch-prev-display')).toBe(false);
+  });
+
   it('第二次进入自愈：骨架随 React 宿主销毁后重进，从 partial 重注入并搬迁成功（进→出→进）', async () => {
     loaderState.html = modalHtml;
     const hostA = seedDom();

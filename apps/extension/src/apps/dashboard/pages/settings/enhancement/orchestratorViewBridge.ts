@@ -95,6 +95,23 @@ export interface OrchestratorMountResult {
 const DISPLAY_BACKUP_ATTR = 'data-enh-orch-prev-display';
 
 /**
+ * 最近一次进入的骨架活引用：React 18 删除子树时宿主节点先于 effect cleanup 出 document，
+ * 单靠 getElementById 会查不到正在 detached 子树里的骨架（真链路集成测证实现场=骨架被吞）。
+ * exit 凭此引用兜底救回；下次 enter 覆盖，不跨页面泄漏（仅持有一个元素引用）。
+ */
+let lastLiveModal: HTMLElement | null = null;
+
+/** 优先取 document 内节点；不存在时回退活引用（可能处于 detached 子树，救回场景用）。 */
+export function findLiveOrchestratorModal(): HTMLElement | null {
+  return document.getElementById(ORCHESTRATOR_MODAL_ID) ?? lastLiveModal;
+}
+
+/** 控件可能随骨架处于 detached 子树：document 查不到时在骨架子树内找回。 */
+function findInlineControl(modal: HTMLElement, id: string): HTMLElement | null {
+  return document.getElementById(id) ?? modal.querySelector<HTMLElement>(`#${id}`);
+}
+
+/**
  * 每次进入自愈：确保 #orchestratorModal 骨架在 DOM。
  * 背景：partialsLoader.ensureMounted 以 dataset.partialLoaded/childElementCount 做一次性标记，
  * modals/init.ts 的幂等校验清单也不含 orchestratorModal —— 骨架一旦随 React 宿主销毁
@@ -129,9 +146,12 @@ export async function enterOrchestratorInlineView(host: HTMLElement): Promise<Or
     if (!healed || !modal) return { ok: false, reason: 'modal-missing' };
   }
   if (modal.parentElement === host && modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)) {
+    lastLiveModal = modal;
     return { ok: true };
   }
   host.appendChild(modal);
+  lastLiveModal = modal;
+  host.setAttribute('data-enh-orch-host', '1'); // 救援判据锚点：模块级 id 常量，测试替身语境同样可用
   modal.classList.remove('hidden');
   modal.classList.add(ORCHESTRATOR_INLINE_CLASS);
   for (const id of INLINE_HIDDEN_IDS) {
@@ -151,14 +171,16 @@ export function isOrchestratorInline(): boolean {
 
 /** 搬回 #dashboard-modals-root 并恢复弹窗隐藏语义（home 缺失时留在原位仅加 hidden）。 */
 export function exitOrchestratorInlineView(): void {
-  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  // document 查空但活引用处于 detached 子树（React 删除先于 cleanup 的时序现场）→ 救回再搬
+  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID)
+    ?? (lastLiveModal && lastLiveModal.isConnected === false ? lastLiveModal : null);
   if (!modal) return;
   modal.classList.remove(ORCHESTRATOR_INLINE_CLASS);
   modal.classList.remove(ORCHESTRATOR_TIMELINE_CLASS);
   modal.classList.remove('visible');
   modal.classList.add('hidden');
   for (const id of INLINE_HIDDEN_IDS) {
-    const el = document.getElementById(id) as HTMLElement | null;
+    const el = findInlineControl(modal, id);
     if (!el || !el.hasAttribute(DISPLAY_BACKUP_ATTR)) continue;
     el.style.display = el.getAttribute(DISPLAY_BACKUP_ATTR) || '';
     el.removeAttribute(DISPLAY_BACKUP_ATTR);

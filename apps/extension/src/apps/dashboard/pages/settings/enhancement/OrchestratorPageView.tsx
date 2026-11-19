@@ -9,6 +9,8 @@ import {
   applyOrchestratorSegMode,
   enterOrchestratorInlineView,
   exitOrchestratorInlineView,
+  isOrchestratorInline,
+  ORCHESTRATOR_MODAL_ID,
   type OrchestratorSegMode,
 } from './orchestratorViewBridge';
 import {
@@ -56,12 +58,49 @@ export function OrchestratorPageView() {
         return;
       }
       setMountError(null);
-      await openEnhancementOrchestrator();
-      if (!cancelled) applyOrchestratorSegMode(segRef.current);
+      try {
+        await openEnhancementOrchestrator();
+        if (!cancelled) applyOrchestratorSegMode(segRef.current);
+      } catch {
+        // 桥接初始化失败：吞 rejection（防 unhandled rejection 崩运行时），
+        // 展示错误条并回退骨架，不留下半初始化状态。
+        if (!cancelled) {
+          setMountError('调度中心初始化失败，请刷新页面重试。');
+          exitOrchestratorInlineView();
+        }
+      }
     })();
     return () => {
       cancelled = true;
       void closeEnhancementOrchestratorView();
+      exitOrchestratorInlineView();
+    };
+  }, []);
+
+  // 删除救援（11-19 返回按钮真链路测实证）：React 18 删除子树时宿主可能先于 effect
+  // cleanup 出 document，骨架会随子树悬空被吞。挂载期内监听 document 删除事件，
+  // 凡被摘出节点含 #orchestratorModal 即刻 exit 救回；cleanup 里先 takeRecords
+  // 同步消费未派发记录（React 删除与 cleanup 同帧），再兜底 exit 一次。
+  useEffect(() => {
+    const rescueRemoved = (node: Node) => {
+      // 判据精确到「宿主被摘出 document」：enter 期 home→host 合法移动移除的是 modal 本身
+      // （非 host 子树），不触发救援；React 删除子树时 removed 根必含 host（modal 是其子节点）。
+      if (!(node instanceof HTMLElement)) return;
+      const hostSwept = node.matches?.('[data-enh-orch-host]') === true || node.querySelector('[data-enh-orch-host]') !== null;
+      if (!hostSwept) return;
+      if (!isOrchestratorInline()) return; // 仅内嵌语境救援，遗留弹窗语境行为不动
+      const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+      if (modal?.isConnected) return; // 已重挂回 document 则无需救援
+      exitOrchestratorInlineView();
+    };
+    const consume = (records: MutationRecord[]) => {
+      for (const record of records) record.removedNodes.forEach(rescueRemoved);
+    };
+    const observer = new MutationObserver(consume);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      consume(observer.takeRecords());
+      observer.disconnect();
       exitOrchestratorInlineView();
     };
   }, []);
