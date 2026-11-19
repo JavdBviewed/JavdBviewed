@@ -37,8 +37,9 @@ export const ENHANCEMENT_FEATURE_TABS: Array<{ tabId: EnhancementFeatureTabId; l
 ];
 
 /**
- * 37 卡全量注册表（顺序=舞台/树内展示顺序，与四个 Tab 组件现场渲染顺序一致）。
- * masterKey 依据各 Section 首个受控开关考证（2026-11-19 P1）。
+ * 46 卡 + 跨线路登录态 = 47 节点全量注册表（顺序=舞台/树内展示顺序，与四个 Tab 组件现场渲染顺序一致）。
+ * masterKey 依据各 Section 首个受控开关考证（2026-11-19 P1；
+ * 内置升格 9 卡随 Batch B 合流补笔收录，masterKey=enhancementSettingsModel form 键）。
  */
 export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   // —— 列表页 ——
@@ -83,6 +84,16 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   { slug: 'ad-removal', title: '去除原站广告', tabId: 'other', masterKey: 'siteAdRemovalEnabled', switchMode: 'toggle' },
   { slug: 'visit-recording', title: '访问录入番号库', tabId: 'other', masterKey: 'enableVisitRecording', switchMode: 'toggle' },
   { slug: 'status-favicon', title: '更换网页图标', tabId: 'other', masterKey: 'enableStatusFavicon', switchMode: 'toggle' },
+  // —— 内置升格 9 卡（Batch B，2026-11-19 合流补笔；顺序=OtherTab 现场渲染顺序，masterKey 为 form 键） ——
+  { slug: 'status-title-suffix', title: '标签页标题状态后缀', tabId: 'other', masterKey: 'enableStatusTitleSuffix', switchMode: 'toggle' },
+  { slug: 'navbar-badge', title: '导航栏助手角标', tabId: 'other', masterKey: 'enableNavbarBadge', switchMode: 'toggle' },
+  { slug: 'right-click-background', title: '右键后台开新标签', tabId: 'other', masterKey: 'enableRightClickBackground', switchMode: 'toggle' },
+  { slug: 'entity-quick-collection', title: '实体快捷收藏', tabId: 'other', masterKey: 'enableEntityQuickCollection', switchMode: 'toggle' },
+  { slug: 'actor-subscription-panel', title: '演员订阅入口', tabId: 'other', masterKey: 'enableActorSubscriptionPanel', switchMode: 'toggle' },
+  { slug: 'source-info-panel', title: '来源资料面板', tabId: 'other', masterKey: 'enableSourceInfoPanel', switchMode: 'toggle' },
+  { slug: 'favorite-import-panel', title: '原站收藏导入面板', tabId: 'other', masterKey: 'enableFavoriteImportPanel', switchMode: 'toggle' },
+  { slug: 'page-export-toolbar', title: '清单页导出工具', tabId: 'other', masterKey: 'enablePageExportToolbar', switchMode: 'toggle' },
+  { slug: 'insights-collection', title: '观影数据采集', tabId: 'other', masterKey: 'enableInsightsCollection', switchMode: 'toggle' },
   // 跨线路登录态：主开关走 JAVDB_CROSSLINE:SET_ENABLED 消息（后端态，非 form 键），树上只读
   { slug: 'crossline-session', title: '跨线路登录态', tabId: 'other', masterKey: null, switchMode: 'external' },
 ];
