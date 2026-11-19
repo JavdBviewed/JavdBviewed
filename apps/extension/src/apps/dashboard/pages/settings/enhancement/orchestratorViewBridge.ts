@@ -1,0 +1,151 @@
+/**
+ * @file orchestratorViewBridge.ts
+ * @description 调度中心页面化桥接层：把遗留 modal 骨架整体搬入 React 内嵌视图（元素对象同一，
+ * 按 ID 取元素的 TaskDetailsController/orchestrator 渲染逻辑零改动），并提供三档视图分段映射。
+ * @module apps/dashboard/pages/settings/enhancement
+ */
+
+export const ORCHESTRATOR_MODAL_ID = 'orchestratorModal';
+export const ORCHESTRATOR_HOST_ID = 'orchestratorViewHost';
+export const ORCHESTRATOR_HOME_ID = 'dashboard-modals-root';
+export const ORCHESTRATOR_INLINE_CLASS = 'enh-orch-inline';
+export const ORCHESTRATOR_TIMELINE_CLASS = 'enh-orch-timeline';
+
+export type OrchestratorSegMode = 'dag' | 'global' | 'timeline';
+
+/**
+ * 桥接层运行所需的容器 ID 全集（回归测试逐项断言存在且全局唯一，防搬漏白屏）：
+ * enhancementSettingsActions 的 orchestratorElement 清单 + 指标表 15 列 + 任务明细弹窗核心 + 入口钮。
+ */
+export const REQUIRED_ORCHESTRATOR_DOM_IDS: readonly string[] = [
+  // actions Object.assign 桥接面
+  'orchestratorModal',
+  'orchestratorModalContent',
+  'orchestratorModalClose',
+  'orchestratorCloseBtn',
+  'orchestratorRefreshBtn',
+  'orchestratorStopAllBtn',
+  'orchestratorClearGlobalBtn',
+  'orchestratorFullscreenBtn',
+  'orchestratorCopyPhasesBtn',
+  'orchestratorCopyTimelineBtn',
+  'orchViewMode',
+  'orchFilterStatus',
+  'orchFilterPhase',
+  'orchGlobalScope',
+  'orchGlobalGrouping',
+  'orchFilterSearch',
+  'orchestratorPhases',
+  'orchestratorTimeline',
+  'orchestratorSummary',
+  'orchestratorDag',
+  'orchestratorGrid',
+  'orchestratorLegend',
+  'orchestratorConnectionStatus',
+  // 指标表（fetchAndUpdateMetrics 按 ID 写入）
+  'orchestratorMetricsTable',
+  'metricTotalTasks',
+  'metricCompletedTasks',
+  'metricRunningTasks',
+  'metricPendingTasks',
+  'metricFailedTasks',
+  'metricTimeoutTasks',
+  'metricAvgDuration',
+  'metricMaxDuration',
+  'metricMinDuration',
+  'metricTotalDuration',
+  'metricBatchTotal',
+  'metricBatchCompleted',
+  'metricSubtaskTotal',
+  'metricSubtaskCompleted',
+  'metricSubtaskFailed',
+  // 任务明细弹窗（任务详情入口，弹窗形态保留）
+  'showTaskDetailsBtn',
+  'taskDetailsModal',
+  'taskDetailsModalClose',
+  'taskDetailsSearch',
+  'taskDetailsRefreshBtn',
+  'taskDetailsTable',
+  'taskDetailsTableBody',
+  'taskDetailsCount',
+];
+
+/**
+ * 内嵌模式下隐藏的遗留专属控件（关闭/全屏/底栏重复操作钮），
+ * 由 React 调度工具栏与「← 返回增强设置」接管；ID 仍留在 DOM，控制器绑定不受影响。
+ */
+export const INLINE_HIDDEN_IDS: readonly string[] = [
+  'orchestratorFullscreenBtn',
+  'orchestratorModalClose',
+  'orchestratorCloseBtn',
+  'orchestratorRefreshBtn',
+  'orchestratorStopAllBtn',
+  'orchestratorClearGlobalBtn',
+];
+
+export interface OrchestratorMountResult {
+  ok: boolean;
+  reason?: 'modal-missing';
+}
+
+const DISPLAY_BACKUP_ATTR = 'data-enh-orch-prev-display';
+
+/** 把 #orchestratorModal 子树搬进 React 宿主容器并切换为内嵌形态（幂等）。 */
+export function enterOrchestratorInlineView(host: HTMLElement): OrchestratorMountResult {
+  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  if (!modal) return { ok: false, reason: 'modal-missing' };
+  if (modal.parentElement === host && modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)) {
+    return { ok: true };
+  }
+  host.appendChild(modal);
+  modal.classList.remove('hidden');
+  modal.classList.add(ORCHESTRATOR_INLINE_CLASS);
+  for (const id of INLINE_HIDDEN_IDS) {
+    const el = document.getElementById(id) as HTMLElement | null;
+    if (!el || el.hasAttribute(DISPLAY_BACKUP_ATTR)) continue;
+    el.setAttribute(DISPLAY_BACKUP_ATTR, el.style.display);
+    el.style.display = 'none';
+  }
+  return { ok: true };
+}
+
+/** 是否处于内嵌（调度中心页面化）形态。 */
+export function isOrchestratorInline(): boolean {
+  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  return !!modal && modal.classList.contains(ORCHESTRATOR_INLINE_CLASS);
+}
+
+/** 搬回 #dashboard-modals-root 并恢复弹窗隐藏语义（home 缺失时留在原位仅加 hidden）。 */
+export function exitOrchestratorInlineView(): void {
+  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  if (!modal) return;
+  modal.classList.remove(ORCHESTRATOR_INLINE_CLASS);
+  modal.classList.remove(ORCHESTRATOR_TIMELINE_CLASS);
+  modal.classList.remove('visible');
+  modal.classList.add('hidden');
+  for (const id of INLINE_HIDDEN_IDS) {
+    const el = document.getElementById(id) as HTMLElement | null;
+    if (!el || !el.hasAttribute(DISPLAY_BACKUP_ATTR)) continue;
+    el.style.display = el.getAttribute(DISPLAY_BACKUP_ATTR) || '';
+    el.removeAttribute(DISPLAY_BACKUP_ATTR);
+  }
+  const home = document.getElementById(ORCHESTRATOR_HOME_ID);
+  if (home && modal.parentElement !== home) {
+    home.appendChild(modal);
+  }
+}
+
+/**
+ * 三档视图分段 → 真 orchViewMode select（时间线并入第三档：select 落 global，
+ * 由内嵌 CSS 单列聚焦 #orchestratorTimeline）。切换后派发 change 走遗留 mode 监听链。
+ */
+export function applyOrchestratorSegMode(mode: OrchestratorSegMode): void {
+  const modal = document.getElementById(ORCHESTRATOR_MODAL_ID);
+  if (!modal || !modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)) return;
+  const select = document.getElementById('orchViewMode') as HTMLSelectElement | null;
+  if (select) {
+    select.value = mode === 'timeline' ? 'global' : mode;
+    select.dispatchEvent(new Event('change'));
+  }
+  modal.classList.toggle(ORCHESTRATOR_TIMELINE_CLASS, mode === 'timeline');
+}

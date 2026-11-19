@@ -45,6 +45,7 @@ import {
   type SettingsChangeEntry,
 } from './settingsChangeLog';
 import { EnhancementFeatureTreePanel } from './EnhancementFeatureTreePanel';
+import { OrchestratorPageView } from './OrchestratorPageView';
 import { SettingsChangeLogBar } from './SettingsChangeLogBar';
 
 const AUTO_SAVE_MS = 1000;
@@ -454,11 +455,7 @@ export function EnhancementSettingsPage() {
           </p>
         ) : null}
         {view === 'orchestrator' ? (
-          <div id="enhancementOrchestratorView" className="enh-v4-orch-view" data-enh-v4="orch-view">
-            <div id="orchestratorViewHost" className="enh-v4-orch-host" data-enh-v4="orch-host" aria-label="调度中心">
-              <p className="enh-v4-orch-placeholder" data-enh-orch-placeholder="1">调度中心将在桥接阶段挂载到本容器。</p>
-            </div>
-          </div>
+          <OrchestratorPageView />
         ) : (
           <div className="enh-v4-layout" data-enh-v4="layout">
             <EnhancementFeatureTreePanel

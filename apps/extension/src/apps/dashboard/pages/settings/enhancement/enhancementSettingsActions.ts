@@ -334,3 +334,52 @@ export async function fetchAlarmDiagnosticsSummary(): Promise<string> {
     return `获取失败：${err instanceof Error ? err.message : '未知错误'}`;
   }
 }
+
+/**
+ * 调度中心页面化：React 工具栏对桥接面的轻量封装（复用同一 legacy 实例，不重复绑定）。
+ */
+async function resolveOrchestratorBridge(): Promise<OrchestratorBridge | null> {
+  try {
+    const { getEnhancementSettings } = await import(
+      '../../../../../dashboard/tabs/settings/enhancement'
+    );
+    return (await getEnhancementSettings()) as unknown as OrchestratorBridge;
+  } catch {
+    return null;
+  }
+}
+
+export async function closeEnhancementOrchestratorView(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  bridge?.closeOrchestratorModal();
+}
+
+export async function refreshEnhancementOrchestratorNow(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  if (!bridge) return;
+  await bridge.refreshOrchestratorState();
+}
+
+export async function stopAllOrchestratorTasks(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  if (!bridge) return;
+  await bridge.stopAllTaskDetails();
+}
+
+export async function clearOrchestratorGlobalState(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  if (!bridge) return;
+  await bridge.clearGlobalTaskState();
+}
+
+export async function copyOrchestratorPhasesText(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  if (!bridge) return;
+  await bridge.copyPhasesText();
+}
+
+export async function copyOrchestratorTimelineText(): Promise<void> {
+  const bridge = await resolveOrchestratorBridge();
+  if (!bridge) return;
+  await bridge.copyTimelineText();
+}

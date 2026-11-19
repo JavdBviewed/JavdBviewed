@@ -184,7 +184,9 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
 
 describe('META 表声明卫生', () => {
     // 非功能卡文案（区块头/操作按钮/提示），不参与「Tab 用到→META 必须有」机判。
-    const NON_FEATURE_TITLES = new Set(['清除记录', '使用帮助', '确认同步登录态', '功能增强设置', '功能增强仍在测试中', '查看当前页面功能编排']);
+    const NON_FEATURE_TITLES = new Set(['清除记录', '使用帮助', '确认同步登录态', '功能增强设置', '功能增强仍在测试中', '查看当前页面功能编排',
+        // V4 调度中心页面化：工具栏 tooltip 文案（非功能卡名）
+        '返回功能增强设置', '刷新（数据每 5 秒自动更新，此为手动即时刷新）', '停止当前所有活动任务（需二次确认）', '清空全局任务快照与持久化状态（需二次确认）']);
     const enhancementDir = join(SRC, 'apps/dashboard/pages/settings/enhancement');
     const dirTitles = new Set<string>();
     for (const name of readdirSync(enhancementDir)) {

@@ -20,6 +20,8 @@ const pageSource = [
 const cardSource = readFileSync(join(here, 'EnhancementFeatureCard.tsx'), 'utf8');
 const treePanelSource = readFileSync(join(here, 'EnhancementFeatureTreePanel.tsx'), 'utf8');
 const changelogBarSource = readFileSync(join(here, 'SettingsChangeLogBar.tsx'), 'utf8');
+const orchViewSource = readFileSync(join(here, 'OrchestratorPageView.tsx'), 'utf8');
+const orchBridgeSource = readFileSync(join(here, 'orchestratorViewBridge.ts'), 'utf8');
 const pageStyleSource = readFileSync(join(here, 'enhancementSettingsPage.css'), 'utf8');
 const reactFullPageIdsSource = readFileSync(join(here, '..', 'shared', 'reactFullPageIds.ts'), 'utf8');
 const settingsMountSource = readFileSync(
@@ -83,13 +85,41 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageSource).toContain('调度中心 →');
     expect(pageSource).toContain('id="backFromOrchestratorBtn"');
     expect(pageSource).toContain('← 返回增强设置');
-    expect(pageSource).toContain("id=\"orchestratorViewHost\"");
     expect(pageSource).toContain('setView(\'orchestrator\')');
+    expect(pageSource).toContain('<OrchestratorPageView />');
     expect(pageSource).toContain("parseEnhancementHash(window.location.hash)");
+    expect(orchViewSource).toContain('id="orchestratorViewHost"');
     expect(pageStyleSource).toContain("[id$='Config']");
     expect(pageStyleSource).toContain('max-height: 0');
     expect(pageStyleSource).toContain('max-height: 10000px');
     expect(pageStyleSource).toContain(':focus-within');
+  });
+
+  it('mounts the orchestrator as a page view via modal-subtree relocation', () => {
+    // 桥接层：整体搬迁遗留 #orchestratorModal 子树，退出搬回 home；逻辑层按 ID 渲染零改动
+    expect(orchBridgeSource).toContain('REQUIRED_ORCHESTRATOR_DOM_IDS');
+    expect(orchBridgeSource).toContain("host.appendChild(modal)");
+    expect(orchBridgeSource).toContain("'dashboard-modals-root'");
+    expect(orchBridgeSource).toContain("ORCHESTRATOR_INLINE_CLASS = 'enh-orch-inline'");
+    expect(orchBridgeSource).toContain("ORCHESTRATOR_TIMELINE_CLASS = 'enh-orch-timeline'");
+    expect(orchViewSource).toContain('enterOrchestratorInlineView');
+    expect(orchViewSource).toContain('openEnhancementOrchestrator');
+    expect(orchViewSource).toContain('closeEnhancementOrchestratorView');
+    expect(orchViewSource).toContain('exitOrchestratorInlineView');
+    expect(orchViewSource).toContain('data-enh-orch-seg');
+    expect(orchViewSource).toContain('data-enh-orch-export-toggle');
+    // 危险操作两步确认，禁用原生弹窗
+    expect(orchViewSource).toContain('data-enh-orch-danger');
+    expect(orchViewSource).toContain('确认停止？');
+    expect(orchViewSource).toContain('确认清空？');
+    expect(orchViewSource).toContain('DANGER_RESET_MS');
+    expect(orchViewSource).not.toContain('window.confirm');
+    expect(orchViewSource).not.toContain('window.alert');
+    expect(orchViewSource).not.toContain('orchestratorFullscreenBtn');
+    // 内嵌 CSS：去遮罩固定定位、隐藏 header/footer、时间线单列聚焦
+    expect(pageStyleSource).toContain('.modal-overlay.enh-orch-inline');
+    expect(pageStyleSource).toContain('.enh-orch-inline .modal-header');
+    expect(pageStyleSource).toContain('.enh-orch-inline.enh-orch-timeline #orchestratorGrid');
   });
 
   it('lays out V4 tree + single-card stage + changelog footer', () => {
