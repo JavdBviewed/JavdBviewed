@@ -20,6 +20,7 @@ import { createNativeMagnetController } from '../../../features/magnets/ui/nativ
 import { applyJavbusSiteAdRemoval, applyMissavSiteAdRemoval } from '../../../features/siteAdRemoval';
 import { statusFaviconInstaller } from './statusFavicon';
 import { isVisitRecordingDetailEnabled } from '../../../shared/utils/basicParityGates';
+import { isActorSubscriptionPanelEnabled, isFavoriteImportPanelEnabled, isRightClickBackgroundEnabled, isSourceInfoPanelEnabled } from '../../../shared/utils/builtinPromoteGates';
 import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
 import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
@@ -78,11 +79,27 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         id: 'actorSubscriptions',
         features: [],
         create(ctx, settings) {
-            void ctx; void settings;
+            void ctx;
+            let current = settings;
             const controller = createActorSubscriptionController();
+            // 内置升格 2026-11-19：「演员订阅入口」门控。关=不装配面板，并释放本页已装配的面板。
+            const enabled = () => isActorSubscriptionPanelEnabled(current);
             return {
-                update: page => controller.update(page),
-                refresh: () => controller.refresh(),
+                update: page => {
+                    if (!enabled()) {
+                        controller.dispose();
+                        return;
+                    }
+                    controller.update(page);
+                },
+                refresh: () => {
+                    if (!enabled()) return;
+                    controller.refresh();
+                },
+                reconfigure: (next: ExtensionSettings) => {
+                    current = next;
+                    if (!enabled()) controller.dispose();
+                },
                 dispose: () => controller.dispose(),
             };
         },
@@ -92,10 +109,23 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         features: [],
         gatedByStateControls: false,
         create(ctx, settings) {
-            void ctx; void settings;
+            void ctx;
+            let current = settings;
             const controller = createSourceMovieCaptureController();
+            // 内置升格 2026-11-19：「来源资料面板」门控。关=不注入面板且不采集，并释放已注入面板。
+            const enabled = () => isSourceInfoPanelEnabled(current);
             return {
-                update: page => controller.update(page),
+                update: page => {
+                    if (!enabled()) {
+                        controller.dispose();
+                        return;
+                    }
+                    controller.update(page);
+                },
+                reconfigure: (next: ExtensionSettings) => {
+                    current = next;
+                    if (!enabled()) controller.dispose();
+                },
                 dispose: () => controller.dispose(),
             };
         },
@@ -176,7 +206,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         id: 'collectionFavorites',
         features: [],
         create(ctx, settings) {
-            void settings;
+            let current = settings;
             const controller = createCollectionFavoriteController(() => ctx.refreshStatuses(), {
                 resolve: url => ctx.getCollectionRegistry().resolve(url),
                 waitForPage: waitForCollectionPage,
@@ -186,10 +216,21 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                     return ctx.getCollectionRegistry().parse({ url: parsed.href, document, pageInstanceId: crypto.randomUUID() });
                 },
             });
+            // 内置升格 2026-11-19：「原站收藏导入面板」门控。关=释放且不重建。
+            const enabled = () => isFavoriteImportPanelEnabled(current);
             return {
-                update: page => controller.update(page),
-                // 原语义：设置变更即释放导入面板，后续页面更新时懒重建。
-                reconfigure: () => { controller.dispose(); },
+                update: page => {
+                    if (!enabled()) {
+                        controller.dispose();
+                        return;
+                    }
+                    controller.update(page);
+                },
+                // 原语义：设置变更即释放导入面板，后续页面更新时懒重建（门控关闭时 update 不再重建）。
+                reconfigure: (next: ExtensionSettings) => {
+                    current = next;
+                    controller.dispose();
+                },
                 dispose: () => controller.dispose(),
             };
         },
@@ -210,10 +251,12 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                 openWindow: url => { window.open(url, '_blank'); },
                 showToast,
             });
-            controller.reconfigure(settings.listEnhancement);
+            controller.reconfigure({ ...(settings.listEnhancement || {}), enableRightClickBackground: isRightClickBackgroundEnabled(settings) });
             return {
                 update: page => controller.update(page),
-                reconfigure: (next: ExtensionSettings) => controller.reconfigure(next.listEnhancement),
+                // 内置升格 2026-11-19：「右键后台开新标签」门控归一化——缺键按 !==false 语义写 true，
+                // 修复裸传 settings.listEnhancement 时缺键 falsy=关 的偏差（D8）。
+                reconfigure: (next: ExtensionSettings) => controller.reconfigure({ ...(next.listEnhancement || {}), enableRightClickBackground: isRightClickBackgroundEnabled(next) }),
                 dispose: () => controller.dispose(),
             };
         },

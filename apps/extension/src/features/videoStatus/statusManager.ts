@@ -10,6 +10,7 @@ import { STATE, log, currentFaviconState, currentTitleStatus, setCurrentFaviconS
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { setFavicon } from '../../platform/browser/domUtils';
 import { isStatusFaviconEnabled } from '../../shared/utils/basicParityGates';
+import { isStatusTitleSuffixEnabled } from '../../shared/utils/builtinPromoteGates';
 import { statusFaviconStateFor, statusFaviconUrlFor } from './statusFavicon';
 
 // 缓存视频ID，避免重复提取
@@ -120,7 +121,33 @@ export function resyncStatusFaviconForCurrentPage(): void {
     updateFaviconForStatus(record ? record.status : null);
 }
 
+/**
+ * 设置变更后对当前详情页重算一次标题后缀：
+ * 开→按最新记录状态贴后缀；关→剥离本轮已贴的后缀（updatePageTitleWithStatus 内部判定）。
+ */
+export function resyncStatusTitleForCurrentPage(): void {
+    if (!window.location.pathname.startsWith('/v/')) return;
+    const videoId = extractVideoIdFromPage();
+    if (!videoId) return;
+    const record = STATE.records[videoId];
+    if (record && record.status) {
+        updatePageTitleWithStatus(videoId, record.status);
+    } else if (currentTitleStatus !== null) {
+        document.title = document.title.replace(/ \[.*?\]$/, '');
+        setCurrentTitleStatus(null);
+    }
+}
+
 export function updatePageTitleWithStatus(_videoId: string, status: string): void {
+    // 「标签页标题状态后缀」门控（内置升格 2026-11-19）：关=不贴后缀，本轮已贴的剥离还原。
+    if (!isStatusTitleSuffixEnabled(STATE.settings)) {
+        if (currentTitleStatus !== null) {
+            document.title = document.title.replace(/ \[.*?\]$/, '');
+            setCurrentTitleStatus(null);
+        }
+        return;
+    }
+
     // 如果状态没有改变，跳过设置
     if (currentTitleStatus === status) {
         return;

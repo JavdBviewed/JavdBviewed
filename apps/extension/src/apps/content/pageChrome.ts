@@ -4,6 +4,23 @@
  * @module apps/content
  */
 import { log } from '../../features/contentState';
+import { isNavbarBadgeEnabled } from '../../shared/utils/builtinPromoteGates';
+
+/**
+ * 设置变更后重算导航栏角标：开=注入（幂等）；关=移除已注入节点。
+ * 「导航栏助手角标」门控入口（内置升格 2026-11-19）。
+ */
+export function resyncNavbarBadge(settings: any): void {
+    if (isNavbarBadgeEnabled(settings)) {
+        injectNavbarBadge();
+        return;
+    }
+    try {
+        document.getElementById('javdb-ext-badge')?.remove();
+    } catch (e) {
+        log('Failed to remove navbar badge:', e as any);
+    }
+}
 
 export function injectNavbarBadge(): void {
     try {

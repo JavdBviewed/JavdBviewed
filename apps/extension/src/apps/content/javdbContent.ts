@@ -63,6 +63,7 @@ import { installContentMessageRouter } from './contentMessageRouter';
 import { installContentTelemetryErrorReporter } from './errorReporter';
 import { installOrchestratorStateBridge } from './orchestratorStateBridge';
 import { injectNavbarBadge } from './pageChrome';
+import { isEntityQuickCollectionEnabled, isNavbarBadgeEnabled, isRightClickBackgroundEnabled } from '../../shared/utils/builtinPromoteGates';
 import { installCrosslineLoginPrompt } from './crosslineLoginPrompt';
 import { shouldInstallStandaloneListObserver } from './listObserverPolicy';
 import { loadCurrentPageRecordState } from '../../features/contentState/recordCache';
@@ -339,7 +340,7 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
         initOrchestrator.add('idle', () => initOpenListPush(), { label: 'openlist:init:video', idle: true, idleTimeout: 5000, delayMs: 1600 });
 
         initOrchestrator.add('idle', async () => {
-            await initInsightsCollector();
+            await initInsightsCollector(settings);
         }, {
             label: 'insights:collector',
             idle: true,
@@ -544,7 +545,7 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
             previewDelay: settings.listEnhancement?.previewDelay || 1000,
             previewVolume: settings.listEnhancement?.previewVolume ?? 0.2,
             preferredPreviewSource: (settings.listEnhancement as any)?.preferredPreviewSource || 'auto',
-            enableRightClickBackground: settings.listEnhancement?.enableRightClickBackground !== false,
+            enableRightClickBackground: isRightClickBackgroundEnabled(settings),
             enableActorWatermark: settings.listEnhancement?.enableActorWatermark === true,
             actorWatermarkPosition: (settings.listEnhancement as any)?.actorWatermarkPosition || 'top-right',
             actorWatermarkOpacity: (typeof (settings.listEnhancement as any)?.actorWatermarkOpacity === 'number') ? (settings.listEnhancement as any).actorWatermarkOpacity : 0.8,
@@ -638,8 +639,8 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
         initOrchestrator.add('high', () => categoryQuickActionsManager.init(), { label: 'categoryQuickActions:init:actor', delayMs: 500, priority: 5, visibilityPolicy: 'background_allowed' });
     }
 
-    // 初始化影片实体快捷收藏（影片页 high，无条件不门控；10-05-collection-makers-directors）
-    if (isVideoPage) {
+    // 初始化影片实体快捷收藏（影片页 high；内置升格 2026-11-19：门控关=任务不装配）
+    if (isVideoPage && isEntityQuickCollectionEnabled(settings)) {
         initOrchestrator.add('high', () => collectionQuickActionsManager.ensureInit(), { label: 'collectionQuickActions:init', delayMs: 500, priority: 5, visibilityPolicy: 'background_allowed' });
     }
 
@@ -734,7 +735,7 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
         }, 5000);
     }
 
-    initExportFeature();
+    initExportFeature(settings);
 }
 
 // --- Entry Point ---
@@ -744,7 +745,7 @@ let initialization: Promise<void> | undefined;
 
 export function startJavdbContent(settings: ExtensionSettings): Promise<void> {
     if (initialization) return initialization;
-    injectNavbarBadge();
+    if (isNavbarBadgeEnabled(settings)) injectNavbarBadge();
     installCrosslineLoginPrompt();
     const endInitializeSpan = startContentPerformanceSpan(CONTENT_PERFORMANCE_DIAGNOSTIC_LABELS.bootstrapInitialize);
     initialization = initialize(settings).finally(endInitializeSpan);

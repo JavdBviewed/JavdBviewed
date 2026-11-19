@@ -5,6 +5,7 @@
  */
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { runChunkedWork, saveSubtaskDetail, yieldToMainThread } from '../../platform/tasks';
+import { isInsightsCollectionEnabled } from '../../shared/utils/builtinPromoteGates';
 
 // Lightweight messaging for content script
 async function sendDb<T = any>(type: string, payload?: any, timeoutMs = 8000): Promise<T> {
@@ -52,7 +53,9 @@ function extractTagsFromPage(): string[] {
 
 const sessionCounted = new Set<string>();
 
-export async function initInsightsCollector(): Promise<void> {
+export async function initInsightsCollector(settings?: any): Promise<void> {
+  // 内置升格 2026-11-19：「观影数据采集」门控。关=零上报零消息（页面标签缺失本就不落库，见交付文档 D3）。
+  if (!isInsightsCollectionEnabled(settings)) return;
   try {
     const videoId = extractVideoIdFromPage();
     if (!videoId) return;

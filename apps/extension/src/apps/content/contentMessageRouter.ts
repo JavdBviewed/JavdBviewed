@@ -22,7 +22,10 @@ import { renderDetailLibraryStatus } from '../../features/embyLibrary/content/st
 import type { EmbyLibraryState } from '../../features/embyLibrary/types';
 import { destroySuperRankingNav, initializeSuperRankingNav, isSuperRankingSupportedHost } from '../../features/rankings';
 import { isJavdbAppearanceSupportedHost, siteAppearanceManager } from '../../features/siteAppearance';
-import { resyncStatusFaviconForCurrentPage } from '../../features/videoStatus/statusManager';
+import { resyncStatusFaviconForCurrentPage, resyncStatusTitleForCurrentPage } from '../../features/videoStatus/statusManager';
+import { resyncNavbarBadge } from './pageChrome';
+import { collectionQuickActionsManager } from '../../features/collectionQuick';
+import { isEntityQuickCollectionEnabled } from '../../shared/utils/builtinPromoteGates';
 
 export function installContentMessageRouter(): void {
     try {
@@ -59,6 +62,30 @@ export function installContentMessageRouter(): void {
                     resyncStatusFaviconForCurrentPage();
                 } catch (e) {
                     log('Failed to resync status favicon after settings update:', e as any);
+                }
+                // 「标签页标题状态后缀」开关即时生效：开=按当前记录贴后缀，关=剥离已贴后缀。
+                try {
+                    resyncStatusTitleForCurrentPage();
+                } catch (e) {
+                    log('Failed to resync status title suffix after settings update:', e as any);
+                }
+                // 「导航栏助手角标」开关即时生效：开=注入角标，关=移除。
+                try {
+                    resyncNavbarBadge(settings);
+                } catch (e) {
+                    log('Failed to resync navbar badge after settings update:', e as any);
+                }
+                // 「实体快捷收藏」开关即时生效：开=装配（幂等），关=destroy 全量释放。
+                try {
+                    if (isJavdbAppearanceSupportedHost(window.location.hostname) && window.location.pathname.startsWith('/v/')) {
+                        if (isEntityQuickCollectionEnabled(settings)) {
+                            collectionQuickActionsManager.ensureInit();
+                        } else {
+                            collectionQuickActionsManager.destroy();
+                        }
+                    }
+                } catch (e) {
+                    log('Failed to resync entity quick collection after settings update:', e as any);
                 }
                 if (isJavdbAppearanceSupportedHost(window.location.hostname)) {
                     siteAppearanceManager?.apply(settings.siteAppearance);

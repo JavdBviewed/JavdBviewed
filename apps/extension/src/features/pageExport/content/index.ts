@@ -7,6 +7,7 @@
 
 import { SELECTORS } from '../../contentState';
 import { requireAuthIfRestricted } from '../../../features/privacy';
+import { isPageExportToolbarEnabled } from '../../../shared/utils/builtinPromoteGates';
 
 // --- Export Feature ---
 
@@ -14,7 +15,9 @@ let isExporting = false;
 let exportButton: HTMLButtonElement | null;
 let stopButton: HTMLButtonElement | null;
 
-export function initExportFeature(): void {
+export function initExportFeature(settings?: any): void {
+    // 内置升格 2026-11-19：「清单页导出工具」门控。关=不注入工具条（已注入的随页面刷新消失）。
+    if (!isPageExportToolbarEnabled(settings)) return;
     const validUrlPatterns = [
       /https:\/\/javdb\.com\/users\/want_watch_videos.*/,
       /https:\/\/javdb\.com\/users\/watched_videos.*/,
