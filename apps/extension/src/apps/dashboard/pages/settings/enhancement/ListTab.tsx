@@ -32,6 +32,7 @@ import {
   DISPLAY_FILTER_FIELDS,
 } from './listFilterFields';
 import { getListCardPriority } from './listCardPriority';
+import { AlertBox } from '../shared/AlertBox';
 /**
  * 影片类别过滤维度分组（09-29 三态：候选/减去选择区共用此数据源）：内置类别字典（311 项快照）。
  * 模块级计算一次；维度顺序与 JavDB /tags 页一致（c1 主題 … c9 時長）。
@@ -182,10 +183,10 @@ export function ListTab({
                     </div>
                   ) : null}
                   {form.categoryFilterEnabled && !form.enableActorPenetration ? (
-                    <p className="input-description" role="note">
+                    <AlertBox type="warn" icon={null}>
                       ⚠️ 演员穿透未启用，当前影片类别过滤（已选 {form.categoryFilterBlack.length} 项）未生效；
                       开启「演员穿透」后自动生效（已选类别保留）。
-                    </p>
+                    </AlertBox>
                   ) : null}
                   {form.categoryFilterEnabled && form.enableActorPenetration ? (
                     <div id="categoryFilterConfig" className="mt-1 flex flex-col gap-2 px-2">
@@ -193,10 +194,10 @@ export function ListTab({
                         勾选 = 从列表隐藏该类别的影片；取消勾选即时恢复。
                         选项为站点内置类别清单（311 项），按「主題/角色/服裝」等分组，便于挑选。
                       </p>
-                      <p className="input-description" role="note">
+                      <AlertBox type="warn" icon={null}>
                         ⚠️ 类别随「演员穿透」的详情页请求解析（同一请求，不另起），此功能会增加性能开销与源站的请求量。
                         结果缓存 7 天，失败 10 分钟后重试；解析失败时卡片保持原状。
-                      </p>
+                      </AlertBox>
                       {CATEGORY_FILTER_DIMENSIONS.map((dim) => {
                         const dimKeys = dim.entries.map((e) => entryKey(dim.key, e.id));
                         const checkedCount = dimKeys.filter((k) => form.categoryFilterBlack.includes(k)).length;
@@ -487,15 +488,15 @@ export function ListTab({
         />
         {form.enableActorPenetration ? (
           <div className="flex flex-col gap-1.5">
-            <p className="input-description" role="note">
+            <AlertBox type="success" icon={null}>
               ✓ 开启后列表卡片将展示详情页解析出的真实演员，「内容过滤」卡的「演员（列表）」行
               （隐藏未收藏 / 黑名单 / 未识别演员）与「影片类别过滤」据此判断，过滤准确性显著提升。
-            </p>
-            <p className="input-description" role="note">
+            </AlertBox>
+            <AlertBox type="warn" icon={null}>
               ⚠️ 该功能会为可见卡片发起详情页网络请求，并解析 HTML、读写本地缓存，
               会增加列表处理的网络与 CPU 开销。结果缓存 7 天，失败 10 分钟后重试；
               解析失败时卡片保持原状。
-            </p>
+            </AlertBox>
             <SettingToggleRow
               id="actorPenetrationSourceMissav"
               label="MissAV 列表卡演员穿透（实验）"

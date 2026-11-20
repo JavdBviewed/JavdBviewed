@@ -1,14 +1,17 @@
 /* ===================================================================
    Alert 组件
+   11-20-generic-callout：修复迁入时遗留的死 token（space、font-size、font-weight、
+   line-height 四族全仓无定义），尺度改为与 settings.css 主流写法一致的字面值；
+   色板、圆角、过渡继续走 variables.css 真实 token（日夜双份）。勿再引入未定义 token。
    ================================================================ */
 
 /* ===== 基础警告框 ===== */
 .c-alert {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: 12px;
   
-  padding: var(--space-4);
+  padding: 16px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-left-width: 4px;
@@ -46,16 +49,16 @@
 }
 
 .c-alert__title {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: var(--space-1);
+  margin-bottom: 4px;
 }
 
 .c-alert__message {
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   color: var(--text-secondary);
-  line-height: var(--line-height-normal);
+  line-height: 1.5;
 }
 
 /* ===== 警告框关闭按钮 ===== */
@@ -177,8 +180,8 @@
 
 /* ===== 警告框尺寸 ===== */
 .c-alert--sm {
-  padding: var(--space-3);
-  gap: var(--space-2);
+  padding: 12px;
+  gap: 8px;
 }
 
 .c-alert--sm .c-alert__icon {
@@ -189,12 +192,12 @@
 
 .c-alert--sm .c-alert__title,
 .c-alert--sm .c-alert__message {
-  font-size: var(--font-size-xs);
+  font-size: 12px;
 }
 
 .c-alert--lg {
-  padding: var(--space-5);
-  gap: var(--space-4);
+  padding: 20px;
+  gap: 16px;
 }
 
 .c-alert--lg .c-alert__icon {
@@ -204,18 +207,18 @@
 }
 
 .c-alert--lg .c-alert__title {
-  font-size: var(--font-size-md);
+  font-size: 15px;
 }
 
 .c-alert--lg .c-alert__message {
-  font-size: var(--font-size-md);
+  font-size: 15px;
 }
 
 /* ===== 警告框操作 ===== */
 .c-alert__actions {
   display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  gap: 8px;
+  margin-top: 12px;
 }
 
 /* ===== 关闭动画 ===== */
