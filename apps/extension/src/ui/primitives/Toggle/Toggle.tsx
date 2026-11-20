@@ -55,8 +55,8 @@ export function Toggle({
         />
         <span
           className={cn(
-            'absolute inset-0 rounded-full bg-[var(--color-bg-muted)] transition-colors',
-            'peer-checked:bg-[var(--color-primary)]',
+            'absolute inset-0 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-muted)] transition-colors',
+            'peer-checked:border-transparent peer-checked:bg-[var(--color-primary)]',
             'peer-focus-visible:shadow-[var(--ring-focus)]',
           )}
           aria-hidden
