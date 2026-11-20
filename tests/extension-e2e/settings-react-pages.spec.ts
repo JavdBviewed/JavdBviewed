@@ -1070,7 +1070,11 @@ test.describe('settings React pages in Chromium', () => {
       });
 
       await expect(page.locator('.ssp-page[data-enhancement-settings-react="1"]')).toBeVisible();
-      await expect(page.locator('#enhancement-settings .enhancement-notice')).toBeVisible();
+      // 11-20-banner-merge：info 横幅已并入 BETA 高亮横幅，页头只剩一条含 GitHub Issues 链接的 Beta 提示。
+      const betaNotice = page.locator('#enhancement-settings .settings-highlight-notice');
+      await expect(betaNotice).toBeVisible();
+      await expect(betaNotice.locator('a[href="https://github.com/JavdBviewed/JavdBviewed/issues"]')).toBeVisible();
+      await expect(page.locator('#enhancement-settings .enhancement-notice')).toHaveCount(0);
       const previewCard = page.locator('[data-enhancement-feature="视频预览"]');
       await expect(previewCard.locator('.enhancement-feature-status.available')).toHaveText('可用');
       await expect(previewCard.locator('.enhancement-feature-card__master')).toBeVisible();

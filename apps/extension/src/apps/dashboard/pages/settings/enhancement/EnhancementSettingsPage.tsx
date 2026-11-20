@@ -365,10 +365,8 @@ export function EnhancementSettingsPage() {
       contentClassName="enh-v4-content-wide"
     >
       <div id="enhancement-settings" className="flex flex-col gap-4" data-settings-page="enhancement">
-        <div className="enhancement-notice" role="note">
-          <i className="fas fa-info-circle" aria-hidden="true" />
-          <span>
-          列表、影片、演员页增强覆盖的站点和页面结构较多，部分能力可能受源站改版影响。遇到异常可以到{' '}
+        <SettingsHighlightNotice title="功能增强仍在测试中" badge="Beta" tone="warning">
+          个别能力会随源站页面结构调整；开启前请阅读卡片内的效果说明和调用限制提示。遇到异常欢迎到{' '}
           <a
             href="https://github.com/JavdBviewed/JavdBviewed/issues"
             target="_blank"
@@ -377,10 +375,6 @@ export function EnhancementSettingsPage() {
             GitHub Issues
           </a>{' '}
           反馈现象、截图和日志。
-          </span>
-        </div>
-        <SettingsHighlightNotice title="功能增强仍在测试中" badge="Beta" tone="warning">
-          个别能力会随源站页面结构调整；开启前请阅读卡片内的效果说明和调用限制提示。
         </SettingsHighlightNotice>
 
         <div id="enhancementSchedulingBar" className="enh-v4-tabsrow" data-enh-v4="toolbar">

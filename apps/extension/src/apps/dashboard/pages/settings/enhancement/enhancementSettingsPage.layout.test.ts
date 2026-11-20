@@ -43,17 +43,25 @@ describe('EnhancementSettingsPage layout', () => {
     }
   });
 
-  it('uses the legacy enhancement notice hierarchy for the beta warning', () => {
-    expect(pageSource).toContain('className="enhancement-notice"');
-    expect(pageSource).toContain('fas fa-info-circle');
+  it('drops the legacy info strip and locks it out of the page header (11-20-banner-merge)', () => {
+    // 11-20 拍板：info 横幅整条并入 BETA 高亮横幅，旧条与旧句不得回潮（再现即红）。
+    // GitHub Issues 链接随合并保留在 BETA 正文内，href 沿用原值不变。
+    expect(pageSource).not.toContain('className="enhancement-notice"');
+    expect(pageSource).not.toContain('列表、影片、演员页增强覆盖的站点和页面结构较多');
+    expect(pageSource).not.toContain('部分能力可能受源站改版影响');
+    expect(pageSource).not.toContain('遇到异常可以到');
     expect(pageSource).toContain('GitHub Issues');
     expect(pageSource).toContain('https://github.com/JavdBviewed/JavdBviewed/issues');
   });
 
-  it('keeps the shared highlighted beta notice alongside the legacy warning strip', () => {
+  it('keeps the shared highlighted beta notice carrying the merged feedback guidance', () => {
     expect(pageSource).toContain("import { SettingsHighlightNotice }");
     expect(pageSource).toContain('<SettingsHighlightNotice');
     expect(pageSource).toContain('功能增强仍在测试中');
+    expect(pageSource).toContain('badge="Beta"');
+    expect(pageSource).toContain('tone="warning"');
+    expect(pageSource).toContain('个别能力会随源站页面结构调整；开启前请阅读卡片内的效果说明和调用限制提示。遇到异常欢迎到');
+    expect(pageSource).toContain('反馈现象、截图和日志。');
   });
 
   it('keeps scheduling as a top-level two-option slider without diagnostics controls', () => {
