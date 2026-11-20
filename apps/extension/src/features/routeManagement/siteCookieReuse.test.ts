@@ -190,6 +190,15 @@ describe('siteReuseHosts（复用目标域 = 启用配置线路 ∪ 内置域）
     expect(hosts).not.toContain('busjav.cyou');
     expect(hosts).not.toContain('missav.ws');
   });
+  it('missav 无配置时=官方族八域（2026-11-20 定案）；仿冒/掉线/存疑域不在表内', () => {
+    expect([...siteReuseHosts('missav', undefined)].sort()).toEqual(
+      [...SITE_SESSION_SPECS.missav.builtinHosts].sort(),
+    );
+    expect(siteReuseHosts('missav', undefined)).toHaveLength(8);
+    for (const bad of ['missav.com', 'missav.asia', 'missav.com.tw', 'missav123.com', 'missav.life', 'missav.shop', 'missav.live']) {
+      expect(siteReuseHosts('missav', undefined)).not.toContain(bad);
+    }
+  });
 });
 
 describe('bridgeSiteSessionCookie（镜像注入调用序）', () => {
@@ -259,13 +268,19 @@ describe('reconcileSiteSessions（线路变更/启动补齐）', () => {
     await reconcileSiteSessions();
     expect(stub.getSetCalls().some((s) => s.domain === 'www.seejav.cyou' && s.name === 'PHPSESSID')).toBe(true);
   });
-  it('missav 单内置域无镜像时零动作', async () => {
+  it('missav 族内桥接：正站会话补齐全部在用镜像域，仿冒/掉线域零注入（2026-11-20 八域定案）', async () => {
     const stub = makeChromeStub({
       routes: JAVBUS_ROUTES,
       cookies: [cookie({ name: 'PHPSESSID', value: 'm', domain: '.missav.ws' })],
     });
     await reconcileSiteSessions();
-    expect(stub.getSetCalls()).toHaveLength(0);
+    const targets = stub.getSetCalls().filter((s) => s.name === 'PHPSESSID').map((s) => String(s.domain));
+    const mirrors = ['missav.ai', 'missav.cm', 'missav.cyou', 'missav.vip', 'missav.run', 'missav.chat', 'missav.cloud'];
+    expect([...targets].sort()).toEqual([...mirrors].sort());
+    expect(stub.getSetCalls().every((s) => s.secure === true && s.path === '/')).toBe(true);
+    for (const bad of ['missav.com', 'missav.asia', 'missav.com.tw', 'missav123.com', 'missav.life', 'missav.shop', 'missav.live']) {
+      expect(targets).not.toContain(bad);
+    }
   });
 });
 

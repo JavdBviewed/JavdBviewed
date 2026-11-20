@@ -382,6 +382,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
             id: 'missav',
             icon: 'assets/missav.ico',
             name: 'MISSAV',
+            // 正站模板固定 .ws（2026-11-20 实勘定罪）；仿冒 farm=com/.asia/.com.tw/missav123.com，三分法全表见 shared/siteLines.ts
             urlTemplate: 'https://missav.ws/search/{{ID}}',
             category: 'resource'
         },

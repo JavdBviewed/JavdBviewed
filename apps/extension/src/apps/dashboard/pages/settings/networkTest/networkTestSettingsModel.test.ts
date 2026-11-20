@@ -81,7 +81,7 @@ describe('networkTestSettingsModel', () => {
         missav: {
           primary: 'https://missav.ws',
           alternatives: [
-            { url: 'https://missav123.com', enabled: true, adapted: false, description: '镜像', addedAt: 9 },
+            { url: 'https://missav.ai', enabled: true, adapted: false, description: '镜像', addedAt: 9 },
           ],
         },
       },
@@ -186,10 +186,10 @@ describe('networkTestSettingsModel', () => {
   });
 
   it('routes CRUD is site-type scoped (javbus/missav do not touch javdb)', () => {
-    const added = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav123.com', 'MissAV 备用');
+    const added = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav.ai', 'MissAV 备用');
     expect(added.ok).toBe(true);
     if (!added.ok) return;
-    expect(added.routes.missav.alternatives.some((r) => r.url === 'https://missav123.com')).toBe(true);
+    expect(added.routes.missav.alternatives.some((r) => r.url === 'https://missav.ai')).toBe(true);
     expect(added.routes.javdb.alternatives).toHaveLength(DEFAULT_ROUTES.javdb.alternatives.length);
 
     const preferred = setPreferredRoute(DEFAULT_ROUTES, 'javbus', 'https://www.javbus.com');
@@ -232,10 +232,10 @@ describe('networkTestSettingsModel', () => {
   });
 
   it('resetServiceRoutesToDefault only replaces the given site type', () => {
-    const customized = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav123.com', '自定义');
+    const customized = addRoute(DEFAULT_ROUTES, 'missav', 'https://missav.ai', '自定义');
     if (!customized.ok) return;
     const reset = resetServiceRoutesToDefault(customized.routes, 'javdb');
-    expect(reset.missav.alternatives.some((r) => r.url === 'https://missav123.com')).toBe(true);
+    expect(reset.missav.alternatives.some((r) => r.url === 'https://missav.ai')).toBe(true);
     expect(reset.javdb.alternatives).toHaveLength(2);
     expect(reset.javdb.alternatives[0].addedAt).toBeGreaterThan(0);
   });

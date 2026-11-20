@@ -35,8 +35,16 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
   missav: {
     id: 'missav',
     label: 'MissAV',
+    // 正站 missav.ws（Cloudflare 盾，真浏览器+代理可过）；镜像候选=官方族在用域 .ai/.cm/.cyou/.vip/.run/.chat/.cloud
+    // （2026-11-20 实勘定罪·按族分型，判定方法学「404=真站未部署，301→乱码=farm」见 .trellis/tasks/11-20-cloud-2-0-plan/research/2026-11-20-domain-fix.md）。
     defaultPrimary: 'https://missav.ws',
-    builtinHosts: ['missav.ws'],
+    // ⚠️ 域名三分法（2026-11-20 定案；git 溯源 0e78a66e3 证明当初「候选含 missav.com/.asia」并无定罪依据，本表为首次定罪登记）：
+    //   仿冒 farm（301→仿冒首页，禁止登记进任何官方域常量/默认线路/测试夹具）：missav.com、missav.asia、missav.com.tw、missav123.com。
+    //   同族掉线（曾经族内、现已掉线；非仿冒，不入候选不登记）：missav.life（404 孤儿）、missav.shop（523 桥接失败）。
+    //   存疑未勘（CF 挡住，不入候选不登记）：missav.live。
+    // 封面/预览资产域 fourhoi.com=官方 CDN（Referer 门+真实片段 206），纯 <img>/<a> 展示不做站点身份，勿加入本表（判定见 domain-fix.md）。
+    // 本表是 missav 官方域唯一事实源：siteRegistry/popup 判定/线路基线直读，SITE_SESSION_SPECS.missav.builtinHosts 派生自它。
+    builtinHosts: ['missav.ws', 'missav.ai', 'missav.cm', 'missav.cyou', 'missav.vip', 'missav.run', 'missav.chat', 'missav.cloud'],
   },
 };
 

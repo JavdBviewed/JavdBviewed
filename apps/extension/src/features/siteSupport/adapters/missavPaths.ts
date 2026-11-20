@@ -6,6 +6,8 @@
  * 背景（2026-11-17 locale 无关化）：MissAV 支持多语言（/cn/、/ja/、/en/ 等），且主站默认形态不带 locale 段；
  * 证据为 2026-10-31 存档（.trellis/tasks/archive/2026-10/10-31-ext-missav-multi-version/evidence/）：
  * 详情主形态 https://missav.ws/fthtd-243/（finalUrl 带尾斜杠、canonical 无）、收藏 /saved、首页 /dmNN?keyword=…（HTTP200）。
+ * （2026-11-20 复勘修正：finalUrl 现与 canonical 同为无尾斜杠形态，2026-10-31 存档描述已过时；
+ *   正则同时容忍两种形态，行为无需变化，见 11-20-cloud-2-0-plan/research/2026-11-20-missav-recon.md §6#4。）
  * 因此任何页型路径都不得要求 locale 段；locale 一律写成整段可选组 `(?:(?:${missavLocales})/)?`——
  * 禁止裸 [a-z]{2} 泛匹配（防与番号/厂牌段误撞），且 alternation 必须被外层 `(?:.../)?` 包裹，否则整式退化（WP-C 2026-11-16 教训）。
  * dmNN 镜像前缀位于 locale 之前（存档只见 /dm817/cn/，无 /cn/dm817 反序形态）。

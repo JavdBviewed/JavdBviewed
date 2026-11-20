@@ -56,6 +56,9 @@ export function createDefaultRouteSettings(now = Date.now()): RouteSettings {
       ],
     },
     missav: {
+      // 默认主线路=正站 missav.ws；镜像候选（.ai/.cm/.cyou/.vip/.run/.chat/.cloud）走
+      // SITE_LINE_TYPE_META.missav.builtinHosts 内置基线自动适配，不重复登记为默认备用线路（2026-11-20 实勘定罪）。
+      // 仿冒 farm missav.com/.asia/.com.tw/missav123.com 禁止登记；掉线族 life/shop 与存疑 live 不入候选（三分法见 shared/siteLines.ts）。
       primary: 'https://missav.ws',
       alternatives: [],
     },

@@ -17,7 +17,7 @@
  */
 import type { VaultItem } from '@javdb/sync-protocol';
 import { PROTOCOL_VERSION, SyncHttpError, type ApiClient, type AuthenticatedRequestOptions } from '@javdb/sync-client';
-import { originOf } from '../../shared/siteLines';
+import { originOf, SITE_LINE_TYPE_META } from '../../shared/siteLines';
 import { loadCloudSettings } from './cloudSettingsStorage';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
 import { scheduleEnqueue } from './enqueueLocalChange';
@@ -98,7 +98,9 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     cookiePatterns: [],
     coreCookieNames: ['PHPSESSID'],
     neverRestoreNames: ['cf_clearance'],
-    builtinHosts: ['missav.ws'],
+    // 注入域表派生自 SITE_LINE_TYPE_META.missav.builtinHosts（2026-11-20 定案：唯一域名表，禁止在此另写字面量族）；
+    // 三分法（官方族/仿冒 farm/存疑掉线）判定注释见 shared/siteLines.ts missav 块。
+    builtinHosts: SITE_LINE_TYPE_META.missav.builtinHosts,
     defaultOrigin: 'https://missav.ws',
   },
 };

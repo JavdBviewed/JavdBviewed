@@ -22,6 +22,7 @@ import {
   JAVDB_SESSION_SALT,
   encryptJavdbSessionPayload,
 } from './javdbSessionVault';
+import { SITE_LINE_TYPE_META } from '../../shared/siteLines';
 import {
   SITE_SESSION_PBKDF2_ITERATIONS,
   SITE_SESSION_SPECS,
@@ -165,6 +166,16 @@ describe('spec 常量锁', () => {
     expect(pats.some((re) => re.test('a1b2c3_saltok'))).toBe(true);
     expect(pats.some((re) => re.test('existmag'))).toBe(false);
   });
+  it('missav 注入域表派生自 siteLines 唯一域名表（2026-11-20 定案八域，禁止第二处字面量族）', () => {
+    expect(SITE_SESSION_SPECS.missav.builtinHosts).toBe(SITE_LINE_TYPE_META.missav.builtinHosts);
+    expect([...SITE_SESSION_SPECS.missav.builtinHosts].sort()).toEqual(
+      ['missav.ws', 'missav.ai', 'missav.cm', 'missav.cyou', 'missav.vip', 'missav.run', 'missav.chat', 'missav.cloud'].sort(),
+    );
+    // 仿冒 farm（com/asia/com.tw/123）与掉线/存疑（life/shop/live）禁止入注入域表
+    for (const bad of ['missav.com', 'missav.asia', 'missav.com.tw', 'missav123.com', 'missav.life', 'missav.shop', 'missav.live']) {
+      expect(SITE_SESSION_SPECS.missav.builtinHosts).not.toContain(bad);
+    }
+  });
 });
 
 describe('hostMatchesSiteFamily', () => {
@@ -174,6 +185,15 @@ describe('hostMatchesSiteFamily', () => {
     expect(hostMatchesSiteFamily('.seejav.cyou', hosts)).toBe(true);
     expect(hostMatchesSiteFamily('javbus.com.evil.com', hosts)).toBe(false);
     expect(hostMatchesSiteFamily('missav.ws', hosts)).toBe(false);
+  });
+  it('missav 家族命中镜像与子域，仿冒/掉线/存疑域拒绝', () => {
+    const hosts = SITE_SESSION_SPECS.missav.builtinHosts;
+    expect(hostMatchesSiteFamily('missav.ai', hosts)).toBe(true);
+    expect(hostMatchesSiteFamily('.missav.cloud', hosts)).toBe(true);
+    expect(hostMatchesSiteFamily('missav.com', hosts)).toBe(false);
+    expect(hostMatchesSiteFamily('missav.life', hosts)).toBe(false);
+    expect(hostMatchesSiteFamily('missav.live', hosts)).toBe(false);
+    expect(hostMatchesSiteFamily('missav.ws.evil.com', hosts)).toBe(false);
   });
 });
 

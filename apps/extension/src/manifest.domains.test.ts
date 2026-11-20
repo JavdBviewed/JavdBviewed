@@ -1,0 +1,38 @@
+/**
+ * @file manifest.domains.test.ts
+ * @description 2026-11-20 实勘定罪：manifest 权限/注入两表与 missav 官方域族（八域）一致性锁。
+ *
+ * 背景：动态注入（dynamicContentScripts）只覆盖 javdb/javbus 配置线路，missav 镜像依赖 manifest
+ * 静态 matches；故扩族必须两表同步，且仿冒 farm（missav.com/.asia/.com.tw/missav123.com）与
+ * 掉线/存疑域（life/shop/live）禁止取得权限或内容注入。判定见
+ * .trellis/tasks/11-20-cloud-2-0-plan/research/2026-11-20-domain-fix.md。
+ */
+import { describe, expect, it } from 'vitest';
+
+import manifest from './manifest.json';
+import { SITE_LINE_TYPE_META } from './shared/siteLines';
+
+const hostPermissions = manifest.host_permissions as string[];
+const contentMatches = (manifest.content_scripts as Array<{ matches: string[] }>)[0].matches;
+
+describe('manifest missav 域名两表锁', () => {
+  it.each(SITE_LINE_TYPE_META.missav.builtinHosts)('官方族域 https://%s/* 同时登记在 host_permissions 与 content_scripts', (host) => {
+    expect(hostPermissions).toContain(`https://${host}/*`);
+    expect(contentMatches).toContain(`https://${host}/*`);
+  });
+  it('两表 missav 条目恰为八域（无漏无多）', () => {
+    const pattern = /^https:\/\/missav\.[a-z]+\/\*$/;
+    const family = SITE_LINE_TYPE_META.missav.builtinHosts.map((h) => `https://${h}/*`);
+    expect(hostPermissions.filter((p) => pattern.test(p)).sort()).toEqual([...family].sort());
+    expect(contentMatches.filter((p) => pattern.test(p)).sort()).toEqual([...family].sort());
+  });
+  it('仿冒 farm / 掉线 / 存疑域禁止出现在两表', () => {
+    const banned = /missav\.(com|asia|live|life|shop)(?:[/.]|$)|missav123\.com/;
+    expect(hostPermissions.filter((p) => banned.test(p))).toEqual([]);
+    expect(contentMatches.filter((p) => banned.test(p))).toEqual([]);
+  });
+  it('fourhoi.com（官方封面 CDN）不登记：missav 封面仅 <img>/<a> 纯展示，无 fetch/下载/缓存代码路径（判定见 domain-fix.md；若未来加下载能力须同步补权限）', () => {
+    expect(hostPermissions.filter((p) => p.includes('fourhoi'))).toEqual([]);
+    expect(contentMatches.filter((p) => p.includes('fourhoi'))).toEqual([]);
+  });
+});
