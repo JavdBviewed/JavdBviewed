@@ -50,6 +50,15 @@ describe('enhancementFeatureTree 注册表', () => {
     expect(node?.switchMode).toBe('alwaysOn');
   });
 
+  it('「列表显示控制」卡头恒开 ⇒ 树行 alwaysOn（11-20-tree-forced-toggle 用户报障修复）', () => {
+    const node = findFeatureNodeBySlug('list-display-control');
+    expect(node?.switchMode, '卡首行 enableListDisplayControl 为 disabled 恒开断言，树不得再登记可滑 toggle').toBe('alwaysOn');
+    // 旧语义负锁：曾经 toggle 实际翻的是子选项 enableContainerExpansion（名实不符），不得回潮
+    expect(node?.switchMode).not.toBe('toggle');
+    // masterKey 保留仅服务变更日志字段归属（tree 行 alwaysOn 后不消费），真实存储名不得漂移
+    expect(node?.masterKey).toBe('enableContainerExpansion');
+  });
+
   it('findFeatureNodeBySlug / findFeatureNodeByTitle 正反查询一致', () => {
     const node = findFeatureNodeBySlug('content-filter');
     expect(node?.title).toBe('内容过滤');

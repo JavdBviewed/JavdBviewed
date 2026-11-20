@@ -102,7 +102,7 @@ function TreeRow({
             title={
               node.switchMode === 'external'
                 ? '开关由跨线路会话后端控制，请在右侧卡片内切换'
-                : '恒开遗留项，无行内开关'
+                : '该卡恒开（卡内标注「始终开启」），无行内开关'
             }
           >—</span>
         )}

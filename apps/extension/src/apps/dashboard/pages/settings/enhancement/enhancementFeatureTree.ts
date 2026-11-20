@@ -12,7 +12,7 @@ export type EnhancementFeatureTabId = 'list' | 'video' | 'actor' | 'other';
 /**
  * 行内开关策略：
  * - toggle：行内开关直接读写 masterKey；
- * - alwaysOn：恒开遗留卡（如高清封面），行内无开关（置灰）；
+ * - alwaysOn：卡主开关为 disabled 恒开断言的卡（高清封面、列表显示控制），行内无开关（置「—」）；
  * - none：无单一总开关的卡，masterKey 为行内开关的代理键（渲染层标注）。
  */
 export type FeatureSwitchMode = 'toggle' | 'alwaysOn' | 'none' | 'external';
@@ -24,7 +24,8 @@ export type EnhancementFeatureNode = {
   title: string;
   tabId: EnhancementFeatureTabId;
   /** 主开关 form 键（toggle 写入时由视图层断言回 keyof form）；
-   *  alwaysOn 遗留卡记录真实存储名（enableHighQualityCover 不在 form，仅展示不写）。 */
+   *  alwaysOn 行树内不再消费此键（渲染层只判 switchMode 出「—」），保留仅作展示口径与
+   *  变更日志「字段→卡名」归属（settingsChangeLog FIELD_CARD_INDEX），不得随手删改。 */
   masterKey: string | null;
   switchMode: FeatureSwitchMode;
 };
@@ -49,7 +50,9 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   { slug: 'hd-cover', title: '高清封面', tabId: 'list', masterKey: 'enableHighQualityCover', switchMode: 'alwaysOn' },
   { slug: 'actor-watermark', title: '演员水印', tabId: 'list', masterKey: 'enableActorWatermark', switchMode: 'toggle' },
   { slug: 'actor-penetration', title: '演员穿透', tabId: 'list', masterKey: 'enableActorPenetration', switchMode: 'toggle' },
-  { slug: 'list-display-control', title: '列表显示控制', tabId: 'list', masterKey: 'enableContainerExpansion', switchMode: 'toggle' },
+  // 卡首行 enableListDisplayControl 为 disabled 恒开断言（纯展示键，不在 form），列数/容器宽度子项照常可调；
+  // masterKey 保留仅服务变更日志字段归属，树行 alwaysOn 后不再消费（11-20-tree-forced-toggle 报障修复）
+  { slug: 'list-display-control', title: '列表显示控制', tabId: 'list', masterKey: 'enableContainerExpansion', switchMode: 'alwaysOn' },
   // 快捷操作卡无单一总开关（3 独立开关），行内开关代理为状态快捷标识键
   { slug: 'quick-actions', title: '快捷操作', tabId: 'list', masterKey: 'enableStatusQuickAction', switchMode: 'none' },
   { slug: 'resource-tags', title: '资源标签', tabId: 'list', masterKey: 'resourceTags', switchMode: 'toggle' },

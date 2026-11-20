@@ -9,7 +9,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnhancementFeatureTreePanel } from './EnhancementFeatureTreePanel';
-import { ENHANCEMENT_FEATURE_TREE } from './enhancementFeatureTree';
+import { ENHANCEMENT_FEATURE_TREE, findFeatureNodeBySlug } from './enhancementFeatureTree';
 import type { EnhancementSettingsFormState } from './enhancementSettingsModel';
 
 const switchableNode = ENHANCEMENT_FEATURE_TREE.find(
@@ -105,10 +105,32 @@ describe('EnhancementFeatureTreePanel 行内滑块开关', () => {
     expect(onToggle, 'Space/点击共用 click→change 切换路径').toHaveBeenCalledWith(switchableNode.masterKey, !true);
   });
 
-  it('恒开项渲染占位「—」，不出滑块', () => {
+  it('恒开/后端态项渲染占位「—」，不出滑块（全量遍历，防个例假绿）', () => {
     mountPanel({}, {});
-    const row = rowOf(alwaysOnNode);
-    expect(row.querySelector('input[role="switch"]')).toBeNull();
+    const naNodes = ENHANCEMENT_FEATURE_TREE.filter(
+      (n) => n.switchMode === 'alwaysOn' || n.switchMode === 'external' || !n.masterKey,
+    );
+    expect(naNodes.length).toBeGreaterThanOrEqual(3);
+    for (const node of naNodes) {
+      const row = rowOf(node);
+      expect(row.querySelector('input[role="switch"]'), `${node.slug}：不可切行不应出滑块`).toBeNull();
+      expect(row.querySelector('.enh-v4-switch-na')?.textContent, `${node.slug}：应渲染「—」占位`).toBe('—');
+    }
+  });
+
+  it('「列表显示控制」行内不可滑（用户报障 11-20：卡头恒开，行内只出「—」）', () => {
+    mountPanel({ enableContainerExpansion: true }, {});
+    const row = rowOf(findFeatureNodeBySlug('list-display-control')!);
+    expect(row.querySelector('input[role="switch"]'), '恒开卡行内不得渲染可动滑块').toBeNull();
     expect(row.querySelector('.enh-v4-switch-na')?.textContent).toBe('—');
+  });
+
+  it('可切行渲染滑块的正反集合 = 注册表 switchMode 可切口径（none 代理行也可切）', () => {
+    mountPanel({}, {});
+    for (const node of ENHANCEMENT_FEATURE_TREE) {
+      const hasSwitch = !!rowOf(node).querySelector('input[role="switch"]');
+      const switchable = node.switchMode !== 'alwaysOn' && node.switchMode !== 'external' && !!node.masterKey;
+      expect(hasSwitch, `${node.slug}：可切口径与渲染不一致（switchMode=${node.switchMode}）`).toBe(switchable);
+    }
   });
 });
