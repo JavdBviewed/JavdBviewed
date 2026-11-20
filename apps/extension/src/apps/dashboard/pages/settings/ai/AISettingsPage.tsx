@@ -36,6 +36,28 @@ import {
 } from './aiSettingsModel';
 
 const CONVERSATION_SAVE_MS = 400;
+/** 本地配置水合展示级超时：3s 未 settle 即出骨架降级提示，不阻塞页面结构 */
+const SETTINGS_HYDRATE_TIMEOUT_MS = 3000;
+/** 模型列表展示级超时：15s 未出结果先降级出重试；后台 promise 不取消，迟到自然回填 */
+const MODELS_DISPLAY_TIMEOUT_MS = 15000;
+
+class DisplayTimeoutError extends Error {
+  constructor() {
+    super('display timeout');
+    this.name = 'DisplayTimeoutError';
+  }
+}
+
+/** 展示级超时竞速：只影响 UI 状态，不取消源 promise（区别于请求级 AbortController 超时） */
+function withDisplayTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new DisplayTimeoutError()), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
 
 type ConnectionStatus =
   | { kind: 'idle' }
@@ -61,7 +83,10 @@ type TestResultState =
  */
 export function AISettingsPage() {
   const [form, setForm] = useState<AiSettingsFormState>(DEFAULT_AI_SETTINGS_FORM);
-  const [loading, setLoading] = useState(true);
+  const [settingsPhase, setSettingsPhase] = useState<'loading' | 'ready' | 'timeout' | 'error'>('loading');
+  const [modelsPhase, setModelsPhase] = useState<'idle' | 'loading' | 'ready' | 'timeout' | 'error'>('idle');
+  const [reloadSeq, setReloadSeq] = useState(0);
+  const mountedRef = useRef(true);
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [models, setModels] = useState<AIModel[]>([]);
   const [testingConn, setTestingConn] = useState(false);
@@ -89,35 +114,59 @@ export function AISettingsPage() {
       persist: persistConversation,
     });
 
+  const startModelsLoad = useCallback(() => {
+    setModelsPhase('loading');
+    const source = loadAiModelsCached();
+    // 展示级超时只降级提示，不取消源 promise；源 promise 迟到成功仍回填数据并清除提示
+    const timer = setTimeout(() => {
+      if (mountedRef.current) {
+        setModelsPhase((p) => (p === 'loading' ? 'timeout' : p));
+      }
+    }, MODELS_DISPLAY_TIMEOUT_MS);
+    source.then(
+      (list) => {
+        clearTimeout(timer);
+        if (!mountedRef.current) return;
+        if (list.length > 0) setModels(list);
+        setModelsPhase('ready');
+      },
+      (err) => {
+        clearTimeout(timer);
+        if (!mountedRef.current) return;
+        console.warn('[AISettingsPage] auto load models failed', err);
+        setModelsPhase((p) => (p === 'ready' ? p : 'error'));
+      },
+    );
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
+    mountedRef.current = true;
+    setSettingsPhase('loading');
     (async () => {
       try {
-        const next = await loadAiSettingsFromService();
+        const next = await withDisplayTimeout(
+          loadAiSettingsFromService(),
+          SETTINGS_HYDRATE_TIMEOUT_MS,
+        );
         if (cancelled) return;
         formRef.current = next;
         setForm(next);
-
-        if (next.selectedModel) {
-          try {
-            const list = await loadAiModelsCached();
-            if (!cancelled && list.length > 0) {
-              setModels(list);
-            }
-          } catch (err) {
-            console.warn('[AISettingsPage] auto load models failed', err);
-          }
-        }
+        setSettingsPhase('ready');
+        if (next.selectedModel) startModelsLoad();
       } catch (err) {
+        if (cancelled) return;
         console.error('[AISettingsPage] load failed', err);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setSettingsPhase(err instanceof DisplayTimeoutError ? 'timeout' : 'error');
       }
     })();
     return () => {
       cancelled = true;
+      mountedRef.current = false;
     };
-  }, []);
+  }, [reloadSeq, startModelsLoad]);
+
+  const onRetrySettingsLoad = useCallback(() => setReloadSeq((n) => n + 1), []);
 
   const modelOptions = useMemo(() => {
     const opts = models.map((m) => ({
@@ -385,10 +434,30 @@ export function AISettingsPage() {
       rootDataAttrs={{ 'data-ai-settings-react': '1' }}
       pageId="ai-settings"
     >
-      {loading ? (
-        <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">加载中…</p>
-      ) : (
-        <div className="flex flex-col gap-4" id="ai-settings">
+      {/* 结构修复：表单骨架不再整体等待初始化；水合状态以顶部细条提示，超时/失败可重试 */}
+      <div className="flex flex-col gap-4" id="ai-settings">
+        {settingsPhase === 'loading' ? (
+          <p
+            id="settingsHydrating"
+            className="m-0 text-[13px] text-[var(--color-fg-muted)]"
+            role="status"
+          >
+            正在读取本地配置…
+          </p>
+        ) : settingsPhase === 'timeout' || settingsPhase === 'error' ? (
+          <div
+            id="settingsLoadFallback"
+            className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--color-fg-muted)]"
+            role="alert"
+          >
+            <span>
+              {settingsPhase === 'timeout' ? '本地配置读取超时，可重试' : '本地配置读取失败，可重试'}
+            </span>
+            <Button id="retrySettingsLoad" variant="secondary" onClick={onRetrySettingsLoad}>
+              重试
+            </Button>
+          </div>
+        ) : null}
           <SettingSection title="基础配置" icon={<i className="fas fa-cog" />}>
             <SettingToggleRow
               id="aiEnabled"
@@ -499,6 +568,29 @@ export function AISettingsPage() {
                   {refreshingModels ? '加载中…' : '刷新'}
                 </Button>
               </div>
+              {/* 模型列表独立状态：不 gate 表单结构；展示级超时后降级出重试，迟到结果自然回填 */}
+              {modelsPhase === 'loading' ? (
+                <p
+                  id="modelsHydrating"
+                  className="m-0 pt-1 text-[12px] text-[var(--color-fg-muted)]"
+                  role="status"
+                >
+                  模型列表加载中…
+                </p>
+              ) : modelsPhase === 'timeout' || modelsPhase === 'error' ? (
+                <div
+                  id="modelsLoadFallback"
+                  className="flex flex-wrap items-center gap-2 pt-1 text-[12px] text-[var(--color-fg-muted)]"
+                  role="alert"
+                >
+                  <span>
+                    {modelsPhase === 'timeout' ? '模型列表读取超时，可重试' : '模型列表读取失败，可重试'}
+                  </span>
+                  <Button id="retryModelsLoad" variant="secondary" onClick={startModelsLoad}>
+                    重试
+                  </Button>
+                </div>
+              ) : null}
             </SettingField>
             <div id="modelInfo" className="hidden" aria-hidden />
             <div id="modelStats" className="hidden" aria-hidden />
@@ -764,8 +856,7 @@ export function AISettingsPage() {
               导出设置用于备份，导入设置用于恢复配置（不包含API密钥）。
             </p>
           </SettingSection>
-        </div>
-      )}
+      </div>
     </SettingsPageFrame>
   );
 }
