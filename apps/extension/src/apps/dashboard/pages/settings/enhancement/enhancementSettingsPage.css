@@ -441,15 +441,19 @@
   color: var(--color-fg-muted);
 }
 
-/* 调度模式行光学居中（真机三修）：seg 轨道 h-8=32px，按钮默认 stretch 使文字贴顶；
-   按钮侧已是 flex+items-center（见 tsx），此处把轨道内文字行盒锁到 32px 中线，
-   并给标签/说明同一 line-height，三者共享光学中线。 */
+/* 调度模式分段控件光学居中（真机四修）：dashboard 全局 `button { height:36px }` 以显式
+   高度把 seg 按钮撑到 36px，在 26px 的 seg 内容盒（h-8=32 − border 1×2 − p-0.5=2×2）里
+   顶对齐向下悬出 10px，flex 居中于 36px 盒 → 文字中心低于胶囊约 4px（harness 实测 3.98px）。
+   min-height/place-items:center 都压不住显式 height，故把 grid 行钉在容器内容盒
+   （grid-auto-rows:100%），按钮 height:100% 撑满行；不再用 26px/32px 魔数。
+   line-height:1 保留：text-xs 行高 12px < 盒高，不干扰居中。 */
 .enhancement-settings-react #enhancement-settings .enh-v4-tabsrow > [data-scheduling-mode-control] {
-  place-items: center;
-  line-height: 32px;
+  grid-auto-rows: 100%;
+  place-items: stretch;
 }
 .enhancement-settings-react #enhancement-settings .enh-v4-tabsrow > [data-scheduling-mode-control] button {
-  min-height: 26px;
+  height: 100%;
+  min-height: 0;
   line-height: 1;
 }
 

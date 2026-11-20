@@ -239,8 +239,19 @@ describe('EnhancementSettingsPage layout', () => {
     expect(treePanelSource).toContain('is-selected');
     expect(treePanelSource).toContain('is-off');
     expect(treePanelSource).not.toContain('全选此组');
-    // 调度模式行垂直居中（真机反馈：说明文字偏低）+ V4 宽容器覆写共享 1200px 壳
+    // 调度 seg 垂直居中样式锁（真机四修 11-20）：dashboard 全局 `button{height:36px}` 曾把按钮
+    // 撑到 36px，顶对齐向下悬出 26px 内容盒，文字低于胶囊中线约 5px（harness 量测 gapSeg=11/1）。
+    // 修复=行钉内容盒(grid-auto-rows:100%+place-items:stretch)+按钮 height:100% 撑满行；
+    // 旧魔数规则（line-height:32px / min-height:26px / place-items:center）负断言防回潮。
     expect(pageStyleSource).toContain('[data-scheduling-mode-control]');
+    expect(pageStyleSource).toMatch(/\[data-scheduling-mode-control\]\s*\{[^}]*grid-auto-rows:\s*100%/);
+    expect(pageStyleSource).toMatch(/\[data-scheduling-mode-control\]\s*\{[^}]*place-items:\s*stretch/);
+    expect(pageStyleSource).toMatch(/\[data-scheduling-mode-control\]\s+button\s*\{[^}]*height:\s*100%/);
+    expect(pageStyleSource).toMatch(/\[data-scheduling-mode-control\]\s+button\s*\{[^}]*min-height:\s*0/);
+    expect(pageStyleSource).toMatch(/\[data-scheduling-mode-control\]\s+button\s*\{[^}]*line-height:\s*1/);
+    expect(pageStyleSource).not.toContain('line-height: 32px');
+    expect(pageStyleSource).not.toMatch(/\[data-scheduling-mode-control\]\s*\{[^}]*place-items:\s*center/);
+    expect(pageStyleSource).not.toMatch(/\[data-scheduling-mode-control\][^}]*\{[^}]*min-height:\s*26px/);
     expect(pageSource).toContain('contentClassName="enh-v4-content-wide"');
     expect(pageStyleSource).toContain('min(1440px, calc(100% - 48px))');
     expect(pageStyleSource).toContain('360px minmax(0, 1fr)');
