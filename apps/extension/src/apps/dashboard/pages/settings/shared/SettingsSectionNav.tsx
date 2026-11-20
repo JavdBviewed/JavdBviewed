@@ -2,8 +2,36 @@
  * @file SettingsSectionNav.tsx
  * @description Shared in-page section navigation for React settings subpages
  * @module apps/dashboard/pages/settings/shared
+ *
+ * 滚动跟随（reading-1 修复，2026-11-20）：原 IntersectionObserver「本批变化条目取最靠上」
+ * 胜者规则有三处硬伤——边界同批被 DOM 序更靠前的段反抢（闪回）、纯离开批（无相交条目）
+ * 不更新（粘滞，实测滚到底 is-active 永远停在「入口」）、末段永不相够带区（最后一段
+ * 永远不亮）。现改为几何重算：以「最后一条越过阅读线（0.2×视口高）的可见段」为活跃段，
+ * 页面触底时强制点亮末段；由 rAF 节流的 scroll/resize 监听驱动，受控模式（activeId
+ * 传入）与点击导航锁（1200ms）语义不变。
+ *
+ * 浮动面板挂载（reading-2 修复，2026-11-20）：#tab-settings 的 `contain: layout`
+ * （tabs.css cycle-9 A1，性能决策不可动）会劫持 position:fixed 后代的包含块，面板被
+ * 钉回文档流随页面 1:1 滚动。沿用仓内 body 挂载浮层先例（listPickerRuntime）：
+ * 桌面断点（min-width: 1101px，与 CSS 断点镜像）下将面板 portal 到 document.body，
+ * 根类名追加 settings-section-nav--floating，CSS 的 fixed 规则随之从
+ * `.settings-section-nav-layout` 后代限定改为该类名（见 settingsSectionNav.css）。
+ * portal 前在原地快照页面级作用域 CSS 变量（drive115.css 经祖先作用域覆盖
+ * --settings-section-nav-accent，portal 后会失配）搬到 portal 节点内联样式上，
+ * 首帧由 useLayoutEffect 在 paint 前完成，无闪跳。≤1100px 与无 matchMedia/SSR 环境
+ * 一律维持行内渲染（sticky chips），行为不变。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import './settingsSectionNav.css';
 
 export type SettingsSectionNavItem = {
@@ -38,6 +66,17 @@ type SettingsSectionNavLayoutProps = {
   onNavigate?: (id: string) => void;
 };
 
+/** 桌面浮动断点：与 settingsSectionNav.css 的 1100/1101px 分界保持镜像 */
+const DESKTOP_FLOATING_QUERY = '(min-width: 1101px)';
+
+/** portal 前快照的组件级 CSS 变量；页面级作用域覆盖（如 drive115 accent）靠它随行 */
+const FLOATING_SCOPED_CSS_VARS = [
+  '--settings-section-nav-accent',
+  '--settings-section-nav-width',
+  '--settings-section-nav-floating-edge',
+  '--settings-section-nav-z-index',
+] as const;
+
 export function getVisibleSectionNavItems(
   items: SettingsSectionNavItem[],
 ): SettingsSectionNavItem[] {
@@ -48,6 +87,46 @@ export function resolveInitialActiveSectionId(
   items: SettingsSectionNavItem[],
 ): string | null {
   return getVisibleSectionNavItems(items)[0]?.id ?? null;
+}
+
+/**
+ * 几何重算当前应激活的分组（滚动跟随的唯一真相源，无状态、可单测）。
+ * 规则（按可见项的文档顺序）：
+ * 1. 页面触底（scrollY 距最大滚动 <2px）→ 末段点亮（短末段够不到阅读线是旧实现的
+ *    既病之一，必须补偿）；
+ * 2. 否则取「最后一条顶边 ≤ 阅读线（0.2×innerHeight）」的段——滚动自上而下时，
+ *    某段顶边越过阅读线即成为活跃段，向下/向上滚动皆单调，无闪回、无粘滞；
+ * 3. 尚无任何段越过阅读线（页面顶部）→ 首段；
+ * 4. 高度 ≤0 的段（被门控/页签隐藏）不参与判定。
+ */
+export function computeActiveSectionId(
+  items: SettingsSectionNavItem[],
+  getSectionElement: (id: string) => HTMLElement | null,
+): string | null {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+
+  const entries = items
+    .filter((item) => !item.hidden)
+    .map((item) => ({ id: item.id, element: getSectionElement(item.id) }))
+    .filter((entry): entry is { id: string; element: HTMLElement } => entry.element !== null);
+  if (entries.length === 0) return null;
+
+  const viewportHeight = window.innerHeight || 0;
+  const scrollHeight = document.documentElement?.scrollHeight ?? 0;
+  const maxScroll = scrollHeight - viewportHeight;
+  if (maxScroll > 0 && window.scrollY >= maxScroll - 2) {
+    return entries[entries.length - 1].id;
+  }
+
+  const readingLine = viewportHeight * 0.2;
+  let activeId: string | null = null;
+  for (const entry of entries) {
+    const rect = entry.element.getBoundingClientRect();
+    if (rect.height <= 0) continue;
+    if (rect.top <= readingLine) activeId = entry.id;
+    else break;
+  }
+  return activeId ?? entries[0].id;
 }
 
 function joinClassNames(...names: Array<string | false | null | undefined>): string {
@@ -63,39 +142,6 @@ function scrollToSection(element: HTMLElement): void {
   const reducedMotion =
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   element.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
-}
-
-function getFloatingTopAnchor(navElement: HTMLDivElement): Element | null {
-  const layoutElement = navElement.closest('.settings-section-nav-layout');
-  const contentElement = layoutElement?.querySelector('.settings-section-nav-content');
-  return contentElement?.querySelector(
-    [
-      ':scope > .settings-card',
-      ':scope > .settings-section',
-      ':scope > .settings-group',
-      ':scope > [data-ui-pattern="setting-section"]',
-      ':scope > * > .settings-card',
-      ':scope > * > .settings-section',
-      ':scope > * > .settings-group',
-      ':scope > * > [data-ui-pattern="setting-section"]',
-      ':scope .cloud-overview-grid',
-      ':scope .cloud-scope-card',
-      ':scope .settings-page-body .settings-card',
-      ':scope .settings-page-body .settings-section',
-      ':scope .settings-page-body .settings-group',
-      ':scope .settings-page-body [data-ui-pattern="setting-section"]',
-    ].join(', '),
-  ) ?? navElement.parentElement;
-}
-
-function updateFloatingTopFromLayout(navElement: HTMLDivElement): void {
-  const layoutAnchor = getFloatingTopAnchor(navElement);
-  if (!layoutAnchor) return;
-
-  const top = Math.round(layoutAnchor.getBoundingClientRect().top);
-  if (top <= 0) return;
-
-  navElement.style.setProperty('--settings-section-nav-floating-top', `${top}px`);
 }
 
 export function SettingsSectionNavLayout({
@@ -147,29 +193,66 @@ export function SettingsSectionNav({
   const currentActiveId =
     activeId === undefined ? observedActiveId ?? visibleItems[0]?.id ?? null : activeId;
 
-  useEffect(() => {
-    const navElement = navRef.current;
-    if (!navElement || typeof window === 'undefined') return;
+  // 桌面浮动 portal：matchMedia 断点驱动。首帧行内渲染（保留页面级作用域链），
+  // useLayoutEffect 快照作用域变量后切 floating，在 paint 前完成 portal，无闪跳。
+  const [floating, setFloating] = useState(false);
+  const floatingRef = useRef(false);
+  const floatingScopedVarsRef = useRef<Record<string, string>>({});
 
-    let animationFrameId = 0;
-    let timeoutId = 0;
-    const update = () => {
-      if (animationFrameId) window.cancelAnimationFrame(animationFrameId);
-      animationFrameId = window.requestAnimationFrame(() => {
-        updateFloatingTopFromLayout(navElement);
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia(DESKTOP_FLOATING_QUERY);
+
+    const syncFloating = () => {
+      const shouldBeFloating = mediaQuery.matches;
+      if (shouldBeFloating === floatingRef.current) return;
+      if (shouldBeFloating && navRef.current && typeof window.getComputedStyle === 'function') {
+        const computed = window.getComputedStyle(navRef.current);
+        const scoped: Record<string, string> = {};
+        for (const name of FLOATING_SCOPED_CSS_VARS) {
+          const value = computed.getPropertyValue(name).trim();
+          if (value) scoped[name] = value;
+        }
+        floatingScopedVarsRef.current = scoped;
+      }
+      floatingRef.current = shouldBeFloating;
+      setFloating(shouldBeFloating);
+    };
+
+    syncFloating();
+    mediaQuery.addEventListener('change', syncFloating);
+    return () => mediaQuery.removeEventListener('change', syncFloating);
+  }, []);
+
+  // 滚动跟随重算（非受控）。rAF 节流：一帧内多次 scroll 事件只重算一次。
+  useEffect(() => {
+    if (activeId !== undefined) return;
+    if (typeof window === 'undefined') return;
+
+    const recompute = () => {
+      if (navigatingToRef.current !== null) return;
+      const nextId = computeActiveSectionId(visibleItems, getSectionElement);
+      if (nextId !== null) setObservedActiveId(nextId);
+    };
+
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        recompute();
       });
     };
 
-    update();
-    timeoutId = window.setTimeout(update, 120);
-    window.addEventListener('resize', update);
-
+    recompute();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
     return () => {
-      if (animationFrameId) window.cancelAnimationFrame(animationFrameId);
-      if (timeoutId) window.clearTimeout(timeoutId);
-      window.removeEventListener('resize', update);
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
     };
-  }, [visibleItems.length]);
+  }, [activeId, getSectionElement, visibleItems]);
 
   useEffect(() => () => {
     if (navigationReleaseTimerRef.current !== null && typeof window !== 'undefined') {
@@ -183,37 +266,6 @@ export function SettingsSectionNav({
       setObservedActiveId(fallbackActiveId);
     }
   }, [currentActiveId, visibleItems]);
-
-  useEffect(() => {
-    if (activeId !== undefined) return;
-    if (typeof IntersectionObserver === 'undefined') return;
-
-    const elements = visibleItems
-      .map((item) => ({ id: item.id, element: getSectionElement(item.id) }))
-      .filter((entry): entry is { id: string; element: HTMLElement } => entry.element !== null);
-
-    if (elements.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (navigatingToRef.current !== null) return;
-
-        const visibleEntry = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        const matched = elements.find((entry) => entry.element === visibleEntry?.target);
-        if (matched) setObservedActiveId(matched.id);
-      },
-      {
-        root: null,
-        rootMargin: '-20% 0px -65% 0px',
-        threshold: [0, 0.15, 0.4],
-      },
-    );
-
-    elements.forEach(({ element }) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [activeId, getSectionElement, visibleItems]);
 
   const handleNavigate = useCallback(
     (id: string) => {
@@ -274,8 +326,16 @@ export function SettingsSectionNav({
     );
   };
 
-  return (
-    <div ref={navRef} className={joinClassNames('settings-section-nav', className)}>
+  const panel = (
+    <div
+      ref={navRef}
+      className={joinClassNames(
+        'settings-section-nav',
+        className,
+        floating && 'settings-section-nav--floating',
+      )}
+      style={floating ? (floatingScopedVarsRef.current as CSSProperties) : undefined}
+    >
       <nav className="settings-section-nav__desktop" aria-label="设置页分组导航">
         <div className="settings-section-nav__title">{title}</div>
         <div className="settings-section-nav__list">
@@ -289,4 +349,9 @@ export function SettingsSectionNav({
       </nav>
     </div>
   );
+
+  if (floating && typeof document !== 'undefined') {
+    return createPortal(panel, document.body);
+  }
+  return panel;
 }

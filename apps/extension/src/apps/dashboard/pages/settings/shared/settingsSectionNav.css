@@ -17,7 +17,13 @@
   min-width: 0;
 }
 
-.settings-section-nav-layout .settings-section-nav {
+/* 桌面浮动面板：>1100px 由 SettingsSectionNav portal 到 document.body 并挂本类名。
+   注意：不可再用 `.settings-section-nav-layout .settings-section-nav` 限定——
+   #tab-settings 的 contain:layout（tabs.css cycle-9 A1，性能决策不可动）会把
+   position:fixed 后代的包含块劫持到该容器，面板将随文档 1:1 滚动而非贴视口；
+   挂到 body 后脱离该祖先，fixed 才回归视口语义（仓内先例：listPickerRuntime）。
+   ≤1100px 走行内 sticky chips（见文末媒体查询），不受本规则影响。 */
+.settings-section-nav--floating {
   position: fixed;
   top: 50%;
   right: max(var(--settings-section-nav-floating-edge, 50px), env(safe-area-inset-right, 0px));
