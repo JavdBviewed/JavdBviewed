@@ -19,6 +19,26 @@ import { NewApiClient, StreamParser } from './newApiClient';
 import { ModelManager } from './modelManager';
 import { getSettings, saveSettings as saveMainSettings } from '../../utils/storage';
 
+/**
+ * settingsReady 防御超时：正常路径（chrome.storage 直读，毫秒级）不受影响；
+ * 仅当 getSettings 永不 settle（理论 hang 形态）时兜底 reject，由 loadSettings
+ * 既有 catch 降级默认值，保证 ready() 对所有消费方都会落定。
+ */
+const SETTINGS_READY_GUARD_MS = 5000;
+
+function withGuardTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(new Error(`${label} 读取超时（${ms}ms）`)),
+            ms
+        );
+        promise.then(
+            (value) => { clearTimeout(timer); resolve(value); },
+            (err) => { clearTimeout(timer); reject(err); }
+        );
+    });
+}
+
 // 非流式发送的尝试事件（用于调用方记录追踪）
 type NonStreamAttemptEvent = {
     type: 'emptyRetry' | 'errorRetry' | 'finalEmpty' | 'success' | 'error';
@@ -55,7 +75,7 @@ export class AIService {
      */
     private async loadSettings(): Promise<void> {
         try {
-            const mainSettings = await getSettings();
+            const mainSettings = await withGuardTimeout(getSettings(), SETTINGS_READY_GUARD_MS, 'getSettings');
             // 确保AI设置存在并正确合并默认值
             this.settings = {
                 ...DEFAULT_AI_SETTINGS,
