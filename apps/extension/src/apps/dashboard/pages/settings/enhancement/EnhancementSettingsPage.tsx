@@ -397,7 +397,7 @@ export function EnhancementSettingsPage() {
               className={`relative z-10 flex min-w-24 items-center justify-center px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'smart' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
               onClick={() => patchForm({ videoEnhancementSchedulingMode: 'smart' })}
             >
-              智能调度（推荐）
+              智能调度
             </button>
             <button
               id="videoEnhancementSchedulingModeImmediate"
@@ -407,12 +407,12 @@ export function EnhancementSettingsPage() {
               className={`relative z-10 flex min-w-24 items-center justify-center px-2.5 transition-colors ${form.videoEnhancementSchedulingMode === 'immediate' ? 'text-[var(--color-primary-fg,#fff)]' : 'text-[var(--color-fg-muted)]'}`}
               onClick={() => patchForm({ videoEnhancementSchedulingMode: 'immediate' })}
             >
-              打开后立即增强
+              立即增强
             </button>
           </div>
           <span className="enh-v4-sched-stat" data-enh-sched-stat="1">
             {form.videoEnhancementSchedulingMode === 'immediate'
-              ? '打开后立即增强 · 不节流，页面加载即全量执行，首屏开销更大'
+              ? '立即增强 · 页面加载时不节流，不等待错峰调度'
               : '智能调度 · 后台让路节流，按优先级错峰执行'}
           </span>
           <span className="enh-v4-spacer" aria-hidden="true" />
