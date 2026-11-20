@@ -50,4 +50,4 @@ export function buildGlobalTaskDetail(task: any): string {
   return `${statusPart}<br>${queuePart}<br>${quotaPart}<br>${heartbeatPart}`;
 }
 
-export { getTaskDescription, getTaskLabelShort, getTaskLabelDisplay } from '../taskLabelCatalog';
+export { getTaskDescription, getTaskLabelShort, getTaskLabelDisplay, taskDisplayName } from '../taskLabelCatalog';

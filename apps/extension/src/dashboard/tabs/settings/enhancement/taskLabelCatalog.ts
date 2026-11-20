@@ -24,9 +24,11 @@ export const TASK_LABEL_SHORT: Record<string, string> = {
   'keyboardShortcuts:init': '快捷键系统初始化',
   'superRankingNav:init': '超级排行榜导航初始化',
   'ui:remove-unwanted': '移除官方按钮',
+  'ui:site-ad-removal': '去除原站广告',
   'drive115:init:video': '115网盘功能初始化（影片页）',
   'drive115:init:list': '115网盘功能初始化（列表页）',
   'drive115:push': '115推送任务',
+  'openlist:init:video': 'OpenList推送初始化（影片页）',
   'videoStatus:initialSync': '番号库状态同步与页面标记',
   'videoStatus:finalizeStatus': '番号库状态发布与图标更新',
   'videoStatus:fullRefresh': '番号库详情全量刷新',
@@ -56,11 +58,15 @@ export const TASK_LABEL_SHORT: Record<string, string> = {
   'emby:init': 'Emby/Jellyfin 增强初始化',
   'emby:badge': 'Emby/Jellyfin 徽标增强',
   'passwordHelper:init': '密码助手初始化',
+  'privacy:init': '隐私防护初始化',
+  'privacy:content-screenshot': '内容防截图保护',
   'defaultHide:init': '默认隐藏初始化',
   'magnetSearch:init': '磁力搜索初始化',
   'videoFavoriteRating:init': '影片收藏评分初始化',
+  'localListInSourceModal:init': '源站存清单-本地清单注入',
   'onlineAvailability:check': '在线可看性检测',
   'ux:magnet:autoSearch': '磁力搜索自动检索',
+  'ux:magnetCommentQuickSearch:init': '评论区磁力快搜初始化',
 };
 
 /**
@@ -76,6 +82,17 @@ export function getTaskLabelShort(label: string): string {
     return `${TASK_LABEL_SHORT[parent]} · ${suffix}`;
   }
   return '';
+}
+
+/**
+ * 展示层统一入口：任务 ID → 中文显示名（含子步骤父级派生）。
+ * 未登记语义的 ID 原样回退（宁露原 ID 不造假名）；空入参回退空串。
+ * 消费位点（DAG 节点名/全局任务列表/时间线任务列）以本函数为主行文案，
+ * 原始 ID 必须另行可见（悬停 title / 小字），诊断复制依赖。
+ */
+export function taskDisplayName(taskId: string): string {
+  if (!taskId) return '';
+  return getTaskLabelShort(taskId) || taskId;
 }
 
 /**

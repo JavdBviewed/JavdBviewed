@@ -1,4 +1,5 @@
 import type { OrchestratorTimelineFilter } from './orchestratorUtils';
+import { getTaskLabelDisplay, taskDisplayName } from '../taskLabelCatalog';
 
 export type OrchestratorTimelineItem = { phase: string; label: string; status: string; ts: number; detail?: any; durationMs?: number };
 export type OrchestratorPhaseMap = Record<'critical' | 'high' | 'deferred' | 'idle', string[]>;
@@ -35,7 +36,7 @@ export function filterTimelineForExport(timeline: OrchestratorTimelineItem[], fi
   return (timeline || []).filter((item) => {
     if (filters.status !== 'all' && item.status !== filters.status) return false;
     if (filters.phase !== 'all' && item.phase !== filters.phase) return false;
-    if (filters.keyword && !(`${item.label}`.toLowerCase().includes(filters.keyword))) return false;
+    if (filters.keyword && !(`${item.label} ${taskDisplayName(item.label)}`.toLowerCase().includes(filters.keyword))) return false;
     return true;
   });
 }
@@ -70,8 +71,6 @@ export function buildTimelineExportText(mode: string, list: OrchestratorTimeline
   return lines.join('\n');
 }
 
-
-import { getTaskLabelDisplay } from '../taskLabelCatalog';
 
 export function getTaskDisplayNameForExport(label: string): string {
   return getTaskLabelDisplay(label);

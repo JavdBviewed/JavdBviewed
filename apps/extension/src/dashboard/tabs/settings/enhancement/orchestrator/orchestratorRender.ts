@@ -1,5 +1,6 @@
 import { computeDagLayers, PHASE_ORDER, PHASE_TITLE, PHASE_COLORS } from './orchestratorDesign';
 import { getPhaseDisplayLabel, getSourceLabel } from './orchestratorUtils';
+import { taskDisplayName } from '../taskLabelCatalog';
 import type { OrchestratorDesignTask } from './orchestratorDesign';
 
 export type OrchestratorHost = any;
@@ -55,11 +56,11 @@ export function renderOrchestratorPhases(host: OrchestratorHost, phases: Record<
         </div>
         <ul class="orch-list">
           ${items.length === 0 ? '<li class="muted">(无任务)</li>' : items.map((label: string) => {
-            const desc = host.getTaskDescription(label);
+            const name = taskDisplayName(label);
             const meta = host.getDesignTaskMeta(label);
-            const metaText = meta ? ` [P${meta.priority ?? 5}｜${meta.source}]` : '';
-            const displayText = `${label}${metaText}${desc ? ` - ${desc}` : ''}`;
-            return `<li title="${displayText}"><i class="dot"></i><span class="task-label">${label}</span>${meta ? `<span class="task-meta">P${meta.priority ?? 5} · ${getSourceLabel(meta.source)}</span>` : ''}${desc ? `<span class="task-desc"> - ${desc}</span>` : ''}</li>`;
+            const metaText = meta ? `P${meta.priority ?? 5} · ${getSourceLabel(meta.source)}` : '';
+            const titleText = metaText ? `${label}｜${metaText}` : label;
+            return `<li title="${titleText}"><i class="dot"></i><span class="task-label">${name}</span>${meta ? `<span class="task-meta">${metaText}</span>` : ''}${name !== label ? `<span class="task-desc"> ${label}</span>` : ''}</li>`;
           }).join('')}
         </ul>
       </div>
@@ -77,7 +78,7 @@ export function renderOrchestratorTimeline(host: OrchestratorHost, timeline: Arr
   const list = (timeline || []).filter((item: any) => {
     if (filters.status !== 'all' && item.status !== filters.status) return false;
     if (filters.phase !== 'all' && item.phase !== filters.phase) return false;
-    if (filters.keyword && !(`${item.label}`.toLowerCase().includes(filters.keyword))) return false;
+    if (filters.keyword && !(`${item.label} ${taskDisplayName(item.label)}`.toLowerCase().includes(filters.keyword))) return false;
     return true;
   }).slice(-300);
 
@@ -102,7 +103,7 @@ export function renderOrchestratorTimeline(host: OrchestratorHost, timeline: Arr
       const dur = mode === 'design' ? '' : (typeof item.durationMs === 'number' ? `${Math.round(item.durationMs)} ms` : '-');
       const badgeClass = `badge ${item.status}`;
       const detail = item.detail ? `<div class="detail">${item.detail}</div>` : '';
-      const desc = host.getTaskDescription(item.label);
+      const name = taskDisplayName(item.label);
       const concurrentMarker = isConcurrent ? `<span class="concurrent-marker" title="并发执行">⚡</span>` : '';
       const timeDisplay = idx === 0 ? t : (isConcurrent ? '↳' : t);
       return `
@@ -112,8 +113,8 @@ export function renderOrchestratorTimeline(host: OrchestratorHost, timeline: Arr
           <div class="col phase">${getPhaseDisplayLabel(item.phase)}</div>
           <div class="col label" title="${item.label}">
             ${concurrentMarker}
-            <div class="label-main">${item.label}</div>
-            ${desc ? `<div class="label-desc">${desc}</div>` : ''}
+            <div class="label-main">${name}</div>
+            ${name !== item.label ? `<div class="label-desc">${item.label}</div>` : ''}
           </div>
           ${mode === 'design' ? '' : `<div class="col duration">${dur}</div>`}
         </div>
@@ -180,8 +181,8 @@ export function renderOrchestratorDag(host: OrchestratorHost, tasks: Orchestrato
       const meta = [`P${t.priority ?? 5}`, getSourceLabel(t.source), t.timeout ? `${t.timeout}ms` : ''].filter(Boolean).join(' · ');
       const kids = (kidsOf.get(t.label) ?? []).filter((k) => !seen.has(k.label)); // 依赖环防护
       seen.add(t.label);
-      return `<div class="dnode" style="border-left-color:${PHASE_COLORS[phase]}" title="${depsText}">`
-        + `<div class="dnode-label"><span>${t.label}</span><i>层${layer}</i></div>`
+      return `<div class="dnode" style="border-left-color:${PHASE_COLORS[phase]}" title="${t.label}｜${depsText}">`
+        + `<div class="dnode-label"><span>${taskDisplayName(t.label)}</span><i>层${layer}</i></div>`
         + `<div class="dnode-meta">${meta}</div>`
         + (kids.length ? `<div class="dkids">${kids.map((k) => renderNode(k, seen)).join('')}</div>` : '')
         + `</div>`;

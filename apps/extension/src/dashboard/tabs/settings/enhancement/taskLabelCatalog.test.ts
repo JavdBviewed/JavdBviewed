@@ -7,6 +7,7 @@ import {
   getTaskDescription,
   getTaskLabelDisplay,
   getTaskLabelShort,
+  taskDisplayName,
 } from './taskLabelCatalog';
 
 describe('taskLabelCatalog', () => {
@@ -34,5 +35,15 @@ describe('taskLabelCatalog', () => {
     expect(getTaskLabelShort('videoEnhancement:translateCurrentTitle:request')).toContain(
       '标题定点翻译',
     );
+  });
+
+  it('taskDisplayName 命中直查/子步骤回退/未知原样', () => {
+    expect(taskDisplayName('list:observe:init')).toBe('列表页观察器初始化');
+    expect(taskDisplayName('drive115:push')).toBe('115推送任务');
+    expect(taskDisplayName('videoStatus:initialSync:finalize')).toContain('·');
+    expect(taskDisplayName('videoStatus:initialSync:finalize')).not.toBe('videoStatus:initialSync:finalize');
+    // 未知不造假名，原样回退
+    expect(taskDisplayName('brandNewTask:init')).toBe('brandNewTask:init');
+    expect(taskDisplayName('')).toBe('');
   });
 });
