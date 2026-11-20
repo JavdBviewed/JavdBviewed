@@ -11,7 +11,7 @@ export type EnhancementFeatureMeta = {
   status: string;
   tone: 'available' | 'beta' | 'neutral';
   effect?: string;
-  /** 适用站点：由内容接线证据得出，不填则不渲染该行。 */
+  /** 适用站点：由内容接线证据得出，不填则不渲染该行；命中词表的站点名渲染为胶囊，括注与词表外口径按原样纯文本呈现。 */
   sites?: string;
   usage?: string;
   usageHelp?: string[];
@@ -26,6 +26,50 @@ export type EnhancementFeatureCardProps = {
   priorityBadge?: CardPriorityInfo | null;
   children: ReactNode;
 };
+
+/** 已知站点词表（大小写容错）：仅用于拆分胶囊，展示仍按原文逐字保真。 */
+const SITE_VOCAB_TOKEN_RE = /^(?:javdb|javbus|missav)$/i;
+
+export type EnhancementSitesParsed = { capsules: string[]; note: string } | null;
+
+/**
+ * 解析「适用站点」展示串为胶囊组 + 括注小字（11-20-sites-capsule）：
+ * - 首个全/半角左括号前为站点段，按 `+` 分隔（分隔符两侧空白容错），每段须完整命中词表；
+ * - 括号起到行尾的内容为括注，逐字保留；
+ * - 任何不满足上述形态的串（词表外站点、悬挂分隔符等）返回 null，由调用方整体降级纯文本，不吞字。
+ */
+export function parseEnhancementSitesLine(raw: string): EnhancementSitesParsed {
+  const boundary = raw.search(/[（(]/);
+  const head = boundary === -1 ? raw : raw.slice(0, boundary);
+  const note = boundary === -1 ? '' : raw.slice(boundary).trimEnd();
+  const tokens = head.split('+');
+  const capsules: string[] = [];
+  for (const token of tokens) {
+    const trimmed = token.trim();
+    if (!SITE_VOCAB_TOKEN_RE.test(trimmed)) return null;
+    capsules.push(trimmed);
+  }
+  if (capsules.length === 0) return null;
+  return { capsules, note };
+}
+
+/** 站点行渲染：命中词表→胶囊组+括注小字；否则原样纯文本（降级形态）。 */
+function renderSiteCapsules(raw: string): ReactNode {
+  const parsed = parseEnhancementSitesLine(raw);
+  if (!parsed) return raw;
+  return (
+    <>
+      <span className="enhancement-sites-capsules">
+        {parsed.capsules.map((name, index) => (
+          <span key={`${name}-${index}`} className="enhancement-sites-capsule">
+            {name}
+          </span>
+        ))}
+      </span>
+      {parsed.note ? <span className="enhancement-sites-note">{parsed.note}</span> : null}
+    </>
+  );
+}
 
 /**
  * 功能增强卡片：首个子节点作为主开关，其余内容作为可展开的子配置。
@@ -148,7 +192,7 @@ export function EnhancementFeatureCard({
             </>
           ) : null}
           {meta.usage ? <><br /><strong>使用：</strong>{meta.usage}</> : null}
-          {meta.sites ? <><br /><strong>适用站点：</strong>{meta.sites}</> : null}
+          {meta.sites ? <><br /><strong>适用站点：</strong>{renderSiteCapsules(meta.sites)}</> : null}
         </p>
       ) : null}
       {meta.riskNotice ? (

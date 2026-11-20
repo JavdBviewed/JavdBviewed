@@ -8,7 +8,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EnhancementFeatureCard } from './EnhancementFeatureCard';
+import { EnhancementFeatureCard, parseEnhancementSitesLine } from './EnhancementFeatureCard';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -160,8 +160,8 @@ describe('EnhancementFeatureCard 调度优先级徽章（10-25-enhancement-prior
   });
 });
 
-describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐修复版）', () => {
-  it('meta.sites 存在：与效果同段渲染（同一 description 容器），位于使用行之后', () => {
+describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，11-20 胶囊化）', () => {
+  it('meta.sites 存在：与效果同段渲染（同一 description 容器），位于使用行之后；站点名以胶囊呈现', () => {
     const html = renderToStaticMarkup(
       createElement(
         EnhancementFeatureCard,
@@ -173,7 +173,6 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐�
       ),
     );
     expect(html).toContain('适用站点：');
-    expect(html).toContain('JavDB + JavBus + MissAV');
     // 三段合并在同一个 __description 段落内，不再有独立 sites 段落
     expect(html).not.toContain('enhancement-feature-card__sites');
     expect((html.match(/enhancement-feature-card__description/g) || [])).toHaveLength(1);
@@ -181,9 +180,34 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐�
     const sitesIdx = html.indexOf('<strong>适用站点：</strong>');
     expect(usageIdx).toBeGreaterThanOrEqual(0);
     expect(sitesIdx).toBeGreaterThan(usageIdx);
+    // 胶囊结构：三枚徽标、逐站点名各成一枚
+    const capsules = html.match(/class="enhancement-sites-capsule"/g) || [];
+    expect(capsules).toHaveLength(3);
+    expect(html).toContain('<span class="enhancement-sites-capsule">JavDB</span>');
+    expect(html).toContain('<span class="enhancement-sites-capsule">JavBus</span>');
+    expect(html).toContain('<span class="enhancement-sites-capsule">MissAV</span>');
+    // 旧纯文本形态负锁：`+` 连接串不再整串直出
+    expect(html).not.toContain('JavDB + JavBus + MissAV');
   });
 
-  it('无 effect 仅有 sites 也渲染（去除原站广告卡口径）；缺省不渲染该行', () => {
+  it('括注说明保留为行内普通小字，逐字保真不吞字', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '演员穿透',
+          meta: { icon: '🎭', status: '可用', tone: 'available', effect: '测试效果', sites: 'JavDB + JavBus + MissAV（MissAV/JavBus 行位为推断形态，待真机转正）' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect((html.match(/class="enhancement-sites-capsule"/g) || [])).toHaveLength(3);
+    // 括注全文（含全角括号）原样保留，且不在胶囊内
+    expect(html).toContain('<span class="enhancement-sites-note">（MissAV/JavBus 行位为推断形态，待真机转正）</span>');
+    expect(html).not.toContain('<span class="enhancement-sites-capsule">（');
+  });
+
+  it('词表外站点名整体降级为纯文本（不吞字），无 effect 仅有 sites 也渲染；缺省不渲染该行', () => {
     const withSites = renderToStaticMarkup(
       createElement(
         EnhancementFeatureCard,
@@ -195,7 +219,35 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐�
       ),
     );
     expect(withSites).toContain('适用站点：');
-    expect(withSites).toContain('JavDB + JavBus');
+    expect((withSites.match(/class="enhancement-sites-capsule"/g) || [])).toHaveLength(2);
+
+    // 词表外口径（不适用/已弃用）：整体降级纯文本，信息逐字保留、无胶囊
+    const fallback = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '高清封面',
+          meta: { icon: '🖼️', status: '已弃用', tone: 'neutral', effect: 'x', sites: '不适用（已弃用）' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect(fallback).toContain('不适用（已弃用）');
+    expect(fallback).not.toContain('enhancement-sites-capsule');
+
+    // 混入词表外站点名（如新站 JavHome）：不猜测、整行降级
+    const unknownSite = renderToStaticMarkup(
+      createElement(
+        EnhancementFeatureCard,
+        {
+          title: '未来卡',
+          meta: { icon: '🔮', status: '可用', tone: 'available', sites: 'JavDB + JavHome' },
+        },
+        createElement('button', { type: 'button' }, '开关'),
+      ),
+    );
+    expect(unknownSite).toContain('JavDB + JavHome');
+    expect(unknownSite).not.toContain('enhancement-sites-capsule');
 
     const withoutSites = renderToStaticMarkup(
       createElement(
@@ -208,5 +260,32 @@ describe('EnhancementFeatureCard 适用站点行（11-15 sites 标注，对齐�
       ),
     );
     expect(withoutSites).not.toContain('适用站点');
+  });
+});
+
+describe('parseEnhancementSitesLine 站点串解析（11-20 胶囊）', () => {
+  it('词表站点按 + 分隔拆胶囊，括注逐字保留', () => {
+    expect(parseEnhancementSitesLine('JavDB')).toEqual({ capsules: ['JavDB'], note: '' });
+    expect(parseEnhancementSitesLine('JavBus + MissAV')).toEqual({ capsules: ['JavBus', 'MissAV'], note: '' });
+    expect(parseEnhancementSitesLine('JavDB + JavBus + MissAV')).toEqual({ capsules: ['JavDB', 'JavBus', 'MissAV'], note: '' });
+    expect(parseEnhancementSitesLine('JavDB+JavBus')).toEqual({ capsules: ['JavDB', 'JavBus'], note: '' });
+    expect(parseEnhancementSitesLine('JavDB（各镜像线路）')).toEqual({ capsules: ['JavDB'], note: '（各镜像线路）' });
+    expect(parseEnhancementSitesLine('JavDB + JavBus（详情页原生磁链工具）')).toEqual({ capsules: ['JavDB', 'JavBus'], note: '（详情页原生磁链工具）' });
+    expect(parseEnhancementSitesLine('JavDB + JavBus + MissAV（跨站身份键=站点前缀，归一口径待拍板）')).toEqual({
+      capsules: ['JavDB', 'JavBus', 'MissAV'],
+      note: '（跨站身份键=站点前缀，归一口径待拍板）',
+    });
+  });
+
+  it('站点名大小写容错，胶囊按原文显示', () => {
+    expect(parseEnhancementSitesLine('javdb + JAVBUS')).toEqual({ capsules: ['javdb', 'JAVBUS'], note: '' });
+  });
+
+  it('非词表形态整体降级返回 null（不吞字交回纯文本）', () => {
+    expect(parseEnhancementSitesLine('不适用（已弃用）')).toBeNull();
+    expect(parseEnhancementSitesLine('JavDB + JavHome')).toBeNull();
+    expect(parseEnhancementSitesLine('JavDB 以及 JavBus')).toBeNull();
+    expect(parseEnhancementSitesLine('JavDB +')).toBeNull();
+    expect(parseEnhancementSitesLine('')).toBeNull();
   });
 });

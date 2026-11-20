@@ -936,3 +936,36 @@
 .enhancement-settings-react #enhancement-settings .enh-v4-orch-host .enh-orch-inline.enh-orch-timeline #orchestratorGrid > div:first-child {
   display: none;
 }
+
+/* ============================================================
+ * 功能卡「适用站点：」胶囊徽标（11-20-sites-capsule）
+ * 视觉对齐 10-24 V4 演示稿 .site：站点名各成一枚小胶囊，
+ * 括注说明保留为行内普通小字（继承 __description 13px）。
+ * 配色复用既有状态徽章 neutral 组 token（明暗双主题各一套），
+ * 不新增 token、不硬编码色值。
+ * ============================================================ */
+.enhancement-settings-react #enhancement-settings .enhancement-sites-capsules {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.enhancement-settings-react #enhancement-settings .enhancement-sites-capsule {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--status-neutral-border);
+  border-radius: 999px;
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.enhancement-settings-react #enhancement-settings .enhancement-sites-note {
+  margin-left: 6px;
+}

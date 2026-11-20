@@ -701,7 +701,7 @@ describe('list 子页卡片调度优先级徽章（10-25-enhancement-priority-ba
 describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
   const sharedSource = readFileSync(join(here, '_shared.tsx'), 'utf8');
 
-  it('sites 行并入效果段（同容器同缩进），位于使用行之后', () => {
+  it('sites 行并入效果段（同容器同缩进），站点名胶囊化、括注保留小字，位于使用行之后', () => {
     expect(cardSource).toContain('sites?: string');
     expect(cardSource).toContain('<strong>适用站点：</strong>');
     // 修复对齐缺陷：不得再用独立段落类挂卡片根下（该 class 无横向内边距会贴卡片左缘）
@@ -710,6 +710,16 @@ describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
     const sitesIdx = cardSource.indexOf('<strong>适用站点：</strong>');
     expect(usageIdx).toBeGreaterThanOrEqual(0);
     expect(sitesIdx).toBeGreaterThan(usageIdx);
+    // 11-20：站点名走胶囊徽标渲染，行结构=标签+胶囊组+括注小字
+    expect(cardSource).toContain('renderSiteCapsules');
+    expect(cardSource).toContain('enhancement-sites-capsule');
+    expect(cardSource).toContain('enhancement-sites-note');
+    // 旧纯文本形态负锁：整串 meta.sites 直出已废弃
+    expect(cardSource).not.toMatch(/<strong>适用站点：<\/strong>\{meta\.sites\}/);
+    // 胶囊样式复用页面既有徽章 token（status-neutral 组），禁止新增 token/硬编码色
+    expect(pageStyleSource).toContain('.enhancement-settings-react #enhancement-settings .enhancement-sites-capsule');
+    expect(pageStyleSource).toContain('var(--status-neutral-bg)');
+    expect(pageStyleSource).not.toMatch(/\.enhancement-sites-capsule[^}]*#[0-9a-fA-F]{3,6}/);
   });
 
   it('ENHANCEMENT_FEATURE_META 每个条目都带 sites（与条目数一致）', () => {
