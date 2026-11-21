@@ -38,6 +38,11 @@ export interface SiteCardActorPenetrationDeps {
     /** 每次处理前求值：总开关 + 站点位（设置流可热更）。 */
     isEnabled: () => boolean;
     getRegistry: () => SiteCardPenetrationRegistry;
+    /**
+     * WP-2 演员类过滤：解析结果通报口。缓存命中与详情成功（含「解析成功但无女演员」空数组）各通知一次；
+     * 失败位、在途与异常路径不通知——判定面把「未解析」视为不参与隐藏（宁漏藏不误藏）。
+     */
+    onActorsResolved?: (key: string, actors: DetailActor[]) => void;
     fetchDetail?: (url: string, signal: AbortSignal) => Promise<SiteCardFetchResult>;
     readCache?: (code: string) => Promise<{ status: 'hit'; value: ActorPenetrationCacheValue } | { status: 'failed' } | { status: 'miss' }>;
     writeSuccess?: (code: string, value: ActorPenetrationCacheValue) => void | Promise<void>;
@@ -145,6 +150,8 @@ export function createSiteCardActorPenetration(deps: SiteCardActorPenetrationDep
                     continue;
                 }
                 attempted.add(target.key);
+                // 空数组也是「已解析」：先通报再短路，判定面据此可走「未识别」分支。
+                deps.onActorsResolved?.(target.key, outcome.actors);
                 if (outcome.actors.length === 0) continue; // 无女演员：保持卡片原状，不写失败位（下次进入仍不重发，靠 attempted）
                 await writeSuccess(target.key, { actors: outcome.actors, hasMore: outcome.actors.length > 3, fetchedAt: Date.now() });
                 if (target.host.isConnected) render(target.host, outcome.actors);
@@ -191,6 +198,7 @@ export function createSiteCardActorPenetration(deps: SiteCardActorPenetrationDep
                         }
                         if (cached.status === 'hit') {
                             attempted.add(key);
+                            deps.onActorsResolved?.(key, cached.value.actors);
                             if (cached.value.actors.length > 0 && host.isConnected) render(host, cached.value.actors);
                             return;
                         }

@@ -12,8 +12,8 @@ const marker = 'data-site-movie-filter-hidden';
 export function hasActiveCategoryFilter(category?: MovieCardCategoryFilter): boolean {
   return !!category?.enabled && !!category.black && category.black.length > 0;
 }
-export function hasMovieCardFilters(display?: Display, category?: MovieCardCategoryFilter): boolean {
-  return (!!display && !!(display.hideViewed || display.hideBrowsed || display.hideWant || display.hideInMediaLibrary || display.hideRealWatched)) || hasActiveCategoryFilter(category);
+export function hasMovieCardFilters(display?: Display, category?: MovieCardCategoryFilter, actorActive?: boolean): boolean {
+  return (!!display && !!(display.hideViewed || display.hideBrowsed || display.hideWant || display.hideInMediaLibrary || display.hideRealWatched)) || hasActiveCategoryFilter(category) || actorActive === true;
 }
 export function movieCardFilterReasons(view: SiteMovieView | undefined, display: Display, category?: MovieCardCategoryFilter): string[] {
   if (!view || view.authority.kind === 'unavailable') return [];

@@ -16,7 +16,13 @@ const labels: Record<VideoStatus, string> = { untracked: '未标记', browsed: '
 interface State { ref: SiteMovieRef; movie: MovieSnapshot; view?: SiteMovieView; busy: boolean; reading: boolean; error: string }
 interface Mount { host: HTMLElement; state: State; badge: HTMLElement; media: HTMLElement; feedback: HTMLElement; buttons: HTMLButtonElement[]; retry: HTMLButtonElement; restorePosition: () => void }
 type Settings = ExtensionSettings['listEnhancement'];
-export function createMovieCardStatusController(initialSettings: Settings, initialDisplay?: ExtensionSettings['display']) {
+/** WP-2 演员类过滤注入面：hasActive 决定是否保有过滤宿主，reasons 提供同步判定（installer 注入 movieCardActorFilter 单例）。 */
+export interface MovieCardActorExtras {
+  hasActive(settings: Settings): boolean;
+  reasons(ref: SiteMovieRef, settings: Settings): string[];
+}
+
+export function createMovieCardStatusController(initialSettings: Settings, initialDisplay?: ExtensionSettings['display'], actorExtras?: MovieCardActorExtras) {
   let settings = initialSettings;
   let display = initialDisplay;
   const filtering = createMovieCardFiltering();
@@ -37,7 +43,11 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     for (const [root, mount] of mounts) {
       if (mount.state !== state) continue;
       const view = state.view;
-      filtering.set(root, display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref)) ? movieCardFilterReasons(view, display, settings.categoryFilter) : []);
+      const judgeable = display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref));
+    const baseReasons = judgeable ? movieCardFilterReasons(view, display, settings.categoryFilter) : [];
+    // WP-2 演员判定与状态判定同门控：读写忙/脏/错误期不出结论，未解析卡由判定层自然返回空。
+    const actorReasons = judgeable ? actorExtras?.reasons(state.ref, settings) ?? [] : [];
+    filtering.set(root, actorReasons.length ? [...baseReasons, ...actorReasons] : baseReasons);
       mount.badge.textContent = view ? (view.status ? labels[view.status] : view.group?.conflicts.status ? '状态有分歧' : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
@@ -139,9 +149,10 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     root.append(host); mounts.set(root, { host, state, badge, media, buttons, feedback, retry, restorePosition }); render(state);
   }
   function update(page: SitePage): void {
-    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display, settings.categoryFilter)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
+    const actorActive = actorExtras?.hasActive(settings) === true;
+    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display, settings.categoryFilter, actorActive)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
     if (pageUrl !== location.href) { clear(); pageUrl = location.href; }
-    filtering.update(page.bindings.list, hasMovieCardFilters(display, settings.categoryFilter));
+    filtering.update(page.bindings.list, hasMovieCardFilters(display, settings.categoryFilter, actorActive));
     const movies = new Map(page.snapshot.movies.filter(movie => movie.ref.kind === 'movie').map(movie => [siteMovieKey(movie.ref as SiteMovieRef), movie]));
     const roots = new Set<Element>(); const keys = new Set<string>();
     for (const binding of page.bindings.movies) {

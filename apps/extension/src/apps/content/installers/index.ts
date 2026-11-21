@@ -14,6 +14,7 @@ import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { detailAnchorsInstaller } from './detailAnchors';
 import { titleTranslationInstaller } from './titleTranslation';
 import { createSiteCardActorPenetration } from '../../../features/listEnhancement/actorPenetration/siteCardActorPenetration';
+import { getMovieCardActorFilter } from '../../../features/workMetadata/content/movieCardActorFilter';
 import { isSiteCardActorPenetrationEnabled } from '../../../features/listEnhancement/domain/config';
 import { normalizeMagnetSortMode } from '../../../features/magnets/application/resultSort';
 import { createNativeMagnetController } from '../../../features/magnets/ui/nativeMagnetController';
@@ -68,13 +69,18 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             { feature: '内容过滤', sites: ['javbus', 'missav'], note: '列表卡状态行/关键词过滤引擎；JavDB 侧由遗留内容过滤管线承担' },
         ],
         create(ctx, settings) {
-            void ctx;
-            const controller = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display });
+            // WP-2：演员判定数据就绪（库/订阅异步载入或解析结果更新）后触发复核，重走状态重读重算隐藏。
+            const actorFilter = getMovieCardActorFilter(ctx.siteId);
+            const offActorChange = actorFilter.onChange(() => ctx.refreshStatuses());
+            const controller = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display }, {
+                hasActive: config => actorFilter.hasActive(config),
+                reasons: (ref, config) => actorFilter.reasons(ref, config),
+            });
             return {
                 update: page => controller.update(page),
                 refresh: () => controller.refresh(),
                 reconfigure: (next: ExtensionSettings) => { controller.configure(next.listEnhancement, next.display); },
-                dispose: () => controller.dispose(),
+                dispose: () => { offActorChange(); controller.dispose(); },
             };
         },
     },
@@ -363,11 +369,14 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         assembleOn: ['missav', 'javbus'],
         create(ctx, settings) {
             let current = settings;
+            const actorFilter = getMovieCardActorFilter(ctx.siteId);
             const controller = createSiteCardActorPenetration({
                 siteId: ctx.siteId,
                 pageInstanceId: ctx.pageInstanceId,
                 isEnabled: () => isSiteCardActorPenetrationEnabled(current.listEnhancement, ctx.siteId),
                 getRegistry: () => ctx.getCollectionRegistry(),
+                // WP-2：解析结果（含解析成功但无女演员的空数组）接入列表卡演员判定层；失败路径不通报。
+                onActorsResolved: (key, actors) => { actorFilter.noteActors(key, actors); },
             });
             return {
                 update: page => controller.update(page),
@@ -375,9 +384,9 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                     const wasEnabled = isSiteCardActorPenetrationEnabled(current.listEnhancement, ctx.siteId);
                     current = next;
                     // 站点位关闭：丢弃在途请求；已渲染行随下次页面重读自然消失（不做跨站行清理，避免误删遗留管线产物）。
-                    if (wasEnabled && !isSiteCardActorPenetrationEnabled(next.listEnhancement, ctx.siteId)) controller.reset();
+                    if (wasEnabled && !isSiteCardActorPenetrationEnabled(next.listEnhancement, ctx.siteId)) { controller.reset(); actorFilter.reset(); }
                 },
-                dispose: () => controller.dispose(),
+                dispose: () => { actorFilter.reset(); controller.dispose(); },
             };
         },
     },
