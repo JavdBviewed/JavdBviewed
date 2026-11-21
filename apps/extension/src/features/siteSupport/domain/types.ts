@@ -30,6 +30,8 @@ export interface SiteContext {
   autoRecordViewedOnDetail?: boolean;
   /** 由注册表按适配器声明注入：内容过滤引擎的站点 DOM 形态（选择器知识留在适配层）。 */
   contentFilterProfile?: ContentFilterSiteProfile;
+  /** 由注册表按适配器能力位注入：站点仅有白天形态，注入面板固定跟随白天主题。 */
+  panelLightTheme?: boolean;
 }
 export interface PageField<T> {
   value: T;
@@ -93,6 +95,8 @@ export interface SiteAdapter {
   readonly siteId: SiteId;
   /** 声明式能力位：进入作品详情页即自动录入「已浏览」；缺省关闭，仅显式声明的站点生效。 */
   readonly autoRecordViewedOnDetail?: boolean;
+  /** 声明式能力位：站点仅有白天形态（如 JavBus），注入面板强制白天主题；缺省关闭，面板保持跟随浏览器主题。 */
+  readonly panelLightTheme?: boolean;
   /** 声明式内容过滤形态：卡片标题/番号/详情容器的站点选择器；缺省不装配关键词过滤。 */
   readonly contentFilterProfile?: ContentFilterSiteProfile;
   /** Only registered, independently validated facts may produce an edition class. */
