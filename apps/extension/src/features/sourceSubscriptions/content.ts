@@ -1,17 +1,18 @@
 /** 演员页的显式订阅操作；不自动检查、不改变原站收藏。 */
-import type { SitePage } from '../siteSupport';
+import type { SiteContext, SitePage } from '../siteSupport';
+import { applyPanelLightTheme } from '../siteSupport/lightPanelTheme';
 import { sendRuntimeMessage } from '../../platform/browser/runtimeMessages';
 import { actorKey, type ActorRef, type SourceSubscription, type SourceSubscriptionResponse } from '../../shared/protocols/sourceSubscription';
 import styles from './content.css?inline';
 export function createActorSubscriptionController() {
   let root: HTMLElement | undefined;
-  let current: { ref: ActorRef; name: string; url: string } | undefined;
+  let current: { ref: ActorRef; name: string; url: string; context: SiteContext } | undefined;
   let subscription: SourceSubscription | undefined;
   let generation = 0; let busy = false;
   function dispose() { generation++; root?.remove(); root = undefined; current = undefined; subscription = undefined; busy = false; }
   function render(message = '', failed = false) {
     if (!root?.shadowRoot || !current) return;
-    const shadow = root.shadowRoot; shadow.replaceChildren(); const style = document.createElement('style'); style.textContent = styles; shadow.append(style);
+    const shadow = root.shadowRoot; shadow.replaceChildren(); const style = document.createElement('style'); style.textContent = styles; if (current) applyPanelLightTheme(style, current.context); shadow.append(style);
     const note = document.createElement('p'); note.setAttribute('role', failed ? 'alert' : 'status');
     note.textContent = message || (subscription && subscription.removedAt === undefined ? subscription.enabled ? '已订阅此演员，可在新作品中心检查更新。' : '订阅已暂停，已发现的影片保留。' : '订阅此演员，在新作品中心查看发现的影片。'); shadow.append(note);
     const actions = document.createElement('div'); actions.className = 'actions'; shadow.append(actions);
@@ -45,7 +46,7 @@ export function createActorSubscriptionController() {
     if (snapshot.kind !== 'actor' || snapshot.subject?.kind !== 'actor' || !bindings.actor) { dispose(); return; }
     const ref = { ...snapshot.subject, kind: 'actor' as const };
     if (current && actorKey(current.ref) === actorKey(ref) && current.url === snapshot.context.url && root?.isConnected) return;
-    dispose(); current = { ref, name: bindings.actor.name, url: snapshot.context.url };
+    dispose(); current = { ref, name: bindings.actor.name, url: snapshot.context.url, context: snapshot.context };
     root = document.createElement('div'); root.dataset.sourceSubscription = ''; root.attachShadow({ mode: 'open' }); bindings.actor.host.insertAdjacentElement('afterend', root);
     void refresh();
   }

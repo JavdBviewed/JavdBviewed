@@ -9,6 +9,8 @@
 import { probeNativeWriteCapability } from '../nativeWriteCapability';
 import { writeNativeFavorite } from '../nativeFavoriteWrite';
 import { requestLocalMovie } from '../localMovieClient';
+import { applyPanelLightTheme } from '../../siteSupport/lightPanelTheme';
+import type { SiteContext } from '../../siteSupport';
 import styles from './nativeFavoriteSection.css?inline';
 import type { NativeWriteCapability, NativeWriteJournalEntry, SiteMovieRef } from '../../../shared/protocols/siteMovie';
 
@@ -17,7 +19,7 @@ export interface NativeFavoriteSection {
   update(ref: SiteMovieRef): void;
   dispose(): void;
 }
-export function createNativeFavoriteSection(): NativeFavoriteSection {
+export function createNativeFavoriteSection(context?: SiteContext): NativeFavoriteSection {
   let generation = 0;
   const host = document.createElement('div');
   host.dataset.nativeFavorite = '';
@@ -25,6 +27,7 @@ export function createNativeFavoriteSection(): NativeFavoriteSection {
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
   style.textContent = styles;
+  if (context) applyPanelLightTheme(style, context);
   shadow.append(style);
   const section = document.createElement('section');
   section.className = 'native';

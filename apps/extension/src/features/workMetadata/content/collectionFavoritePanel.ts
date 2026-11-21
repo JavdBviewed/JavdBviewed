@@ -1,5 +1,6 @@
 /** @file collectionFavoritePanel.ts @description 原站收藏的分批预览和显式添加 @module features/workMetadata/content */
 import type { createSiteRegistry, SitePage } from '../../siteSupport';
+import { applyPanelLightTheme } from '../../siteSupport/lightPanelTheme';
 import { siteMovieKey, type SiteMovieRef } from '../../../shared/protocols/siteMovie';
 import { prepareCollectionFavorites, importCollectionFavorites, type CollectionFavoriteItem } from '../collectionFavoriteImport';
 import { requestLocalMovie } from '../localMovieClient';
@@ -29,7 +30,7 @@ export function createCollectionFavoriteController(onSaved: () => void, readPort
     clear(); const token = generation;
     const host = document.createElement('div'); host.dataset.collectionFavoriteImport = ''; host.dataset.javdbExtensionOwned = '';
     const shadow = host.attachShadow({ mode: 'open' });
-    const style = document.createElement('style'); style.textContent = styles; shadow.append(style);
+    const style = document.createElement('style'); style.textContent = styles; applyPanelLightTheme(style, page.snapshot.context); shadow.append(style);
     const section = document.createElement('section'); section.setAttribute('aria-label', '导入原站收藏'); shadow.append(section);
     const heading = document.createElement('h3'); heading.textContent = '将原站收藏保存到拓展';
     const description = document.createElement('p');

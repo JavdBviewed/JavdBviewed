@@ -2,6 +2,7 @@ import { sourceIdentityTuple } from '../../../shared/protocols/sourceIdentity';
 import { sourceMovieFromSnapshot } from '../sourceMovieInput';
 /** @file sourceMovieCapture.ts @description 将有效页面资料保存到本机，并展示详情保存结果 @module features/workMetadata/content */
 import type { MovieSnapshot, SitePage } from '../../siteSupport';
+import { applyPanelLightTheme } from '../../siteSupport/lightPanelTheme';
 import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
 import { SOURCE_MOVIE_BATCH_SIZE, SOURCE_FIELD_NAMES, sourceMovieKey, sourcePublicUrl, type SourceMovieHead, type SourceMovieInput, type SourceMovieResponse } from '../../../shared/protocols/sourceMovie';
 import styles from './sourceMovieCapture.css?inline';
@@ -48,7 +49,7 @@ export function createSourceMovieCaptureController() {
     if (panel?.key === key && panel.anchor === anchor && panel.host.isConnected) return;
     panel?.host.remove();
     const host = document.createElement('div'); host.dataset.siteMovieSource = ''; host.dataset.javdbExtensionOwned = '';
-    const shadow = host.attachShadow({mode:'open'}); const style=document.createElement('style');style.textContent=styles;
+    const shadow = host.attachShadow({mode:'open'}); const style=document.createElement('style');style.textContent=styles;applyPanelLightTheme(style,next.snapshot.context);
     const section=document.createElement('details'); const summary=document.createElement('summary');summary.textContent='来源资料';
     const feedback=document.createElement('p');feedback.setAttribute('role','status');feedback.textContent='正在保存来源资料…';
     const values=document.createElement('dl'); const retry=document.createElement('button');retry.type='button';retry.textContent='重试保存资料';retry.hidden=true;

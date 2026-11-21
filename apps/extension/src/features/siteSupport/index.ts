@@ -10,4 +10,5 @@ export { javdbAdapter, classifyJavdbRoute, collectJavdbListRecordIds } from './a
 export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
 export { unsupportedPage } from './domain/types';
+export { applyPanelLightTheme } from './lightPanelTheme';
 export type { SiteAdapter, SiteContext, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';

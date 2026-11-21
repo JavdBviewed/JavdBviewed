@@ -7,6 +7,7 @@ import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
  */
 import { createMovieListPicker } from './movieListPicker';
 import { createNativeFavoriteSection } from './nativeFavoriteSection';
+import { applyPanelLightTheme } from '../../siteSupport/lightPanelTheme';
 import { createSharedMovieInfo } from './sharedMovieInfo';
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
 import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
@@ -38,7 +39,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
     const autoRecordViewed = page.snapshot.context.autoRecordViewedOnDetail === true && (options.isAutoRecordViewedEnabled?.() ?? true);
     const host = document.createElement('div'); host.dataset.siteMovieStatus = ''; host.dataset.javdbExtensionOwned = '';
     const shadow = host.attachShadow({ mode: 'open' });
-    const style = document.createElement('style'); style.textContent = styles; shadow.append(style);
+    const style = document.createElement('style'); style.textContent = styles; applyPanelLightTheme(style, page.snapshot.context); shadow.append(style);
     const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态'); shadow.append(section);
     const header = document.createElement('header'); header.textContent = '拓展影片状态'; section.append(header);
     const description = document.createElement('p'); description.textContent = '正在读取…'; section.append(description);
@@ -47,7 +48,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
     const favorite = document.createElement('button'); favorite.type = 'button'; favorite.textContent = '收藏到拓展'; favorite.dataset.favorite = ''; favorite.setAttribute('aria-label', '拓展收藏'); actions.append(favorite);
     const listPicker = createMovieListPicker({ ref, ...(movie.title?.value ? { title: movie.title.value } : {}), onSaved: next => { if (valid()) { readSerial += 1; render(next); feedback.textContent = '清单状态已更新'; } } });
     section.append(listPicker.host);
-    const nativeSection = createNativeFavoriteSection();
+    const nativeSection = createNativeFavoriteSection(page.snapshot.context);
     nativeSection.update(ref);
     section.append(nativeSection.host);
     const feedback = document.createElement('p'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
