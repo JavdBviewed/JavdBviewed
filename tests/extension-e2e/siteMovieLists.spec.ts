@@ -8,7 +8,10 @@ const options = (profile: string) => resolveExtensionHarnessOptions({ ...process
 async function send(page: Page, request: Record<string, unknown>): Promise<any> { return page.evaluate(body => new Promise((resolve, reject) => chrome.runtime.sendMessage(body, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), request); }
 async function setup(context: BrowserContext) {
  await context.route(/^https?:\/\//, route => route.request().url().startsWith('https://www.javbus.com/') ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div class="container"><h3>ABC-001 Synthetic movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>ABC-001</span></p></div></div></div></body></html>' }) : route.abort());
- await suppressReleaseAnnouncementForTest(context);const dash = await context.newPage();await dash.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`);await expect(dash.locator('[data-source-library-page]')).toBeVisible();return dash;
+ await suppressReleaseAnnouncementForTest(context);const dash = await context.newPage();await dash.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`);await expect(dash.locator('[data-source-library-page]')).toBeVisible();
+ // 关闭访问录入：详情页进入即录入会把新行写成 browsed（ad2ce25ea），本 spec 验证「清单绑定不改状态」，须先排除自动录入时序，令 :23/:39 的 untracked 断言只测绑定纯度
+ await dash.evaluate(() => new Promise<void>(resolve => chrome.storage.local.get('settings', (stored) => { const next = ((stored && stored.settings) || {}) as Record<string, any>; next.userExperience = { ...(next.userExperience || {}), enableVisitRecording: false }; chrome.storage.local.set({ settings: next }, () => resolve()); })));
+return dash;
 }
 test('uses existing lists from content and Dashboard, preserves independent choices through binding and restart', async ({}, info) => {
  const profile=info.outputPath('profile');let context=await launchExtensionContext(options(profile), { headless: true });

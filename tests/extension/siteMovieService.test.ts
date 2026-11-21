@@ -193,6 +193,11 @@ describe('local list memberships', () => {
     await call('UNBIND', { expectedBindingRevision: 1 });
     expect((await call('GET')).movie?.listIds).toEqual(['local-a']);
   });
+  it('keeps untracked status while persisting categories carried by a list binding', async () => {
+    const bound = await call('SET_LIST', { listId: 'local-a', included: true, categories: ['hd', 'single_work'], expectedBindingRevision: 0 });
+    expect(bound.movie).toMatchObject({ status: 'untracked', listIds: ['local-a'], categories: ['hd', 'single_work'] });
+    expect((await call('GET')).movie).toMatchObject({ status: 'untracked', categories: ['hd', 'single_work'] });
+  });
   it('rejects stale binding and absent, deleted or nonlocal lists without writing', async () => {
     for (const listId of ['missing', 'deleted', 'remote']) await expect(call('SET_LIST', { listId, included: true, expectedBindingRevision: 0 })).rejects.toThrow('清单');
     expect(rows.size).toBe(0);
