@@ -4,6 +4,7 @@
  * @module apps/background
  */
 import { handleAlarmAsync, compensateOnStartup, INSIGHTS_ALARM, registerMonthlyAlarm } from './scheduler';
+import { handleSiteDataSyncAlarm, SITE_DATA_SYNC_ALARM } from '../../features/siteData/siteDataRuntime';
 import { newWorksManager, newWorksScheduler } from '../../features/newWorks';
 import { handleTelemetryAlarm, syncTelemetryHeartbeatAlarm, TELEMETRY_HEARTBEAT_ALARM } from '../../features/telemetry';
 import { getSettings } from '../../utils/storage';
@@ -175,6 +176,19 @@ export function registerBackgroundAlarmRouter(): void {
             return true;
           },
           () => 'cloud-auto-sync',
+        ).catch(() => {});
+        return;
+      }
+
+      // site-data 新域同步循环（P7b）：bootstrap/changes 拉取 + outbox flush
+      if (name === SITE_DATA_SYNC_ALARM) {
+        void withAlarmDiagnostics(
+          name,
+          async () => {
+            await handleSiteDataSyncAlarm();
+            return true;
+          },
+          () => 'site-data-sync',
         ).catch(() => {});
         return;
       }

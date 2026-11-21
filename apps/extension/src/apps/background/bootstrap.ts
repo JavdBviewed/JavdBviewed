@@ -34,6 +34,7 @@ import { registerSiteMovieMessageRouter } from './siteMovieMessageRouter';
 import { registerSourceSubscriptionMessageRouter } from './sourceSubscriptionMessageRouter';
 import { registerSourceMovieMessageRouter } from './sourceMovieMessageRouter';
 import { registerSiteDataMessageRouter } from './siteDataMessageRouter';
+import { setupSiteDataSyncAlarm } from '../../features/siteData/siteDataRuntime';
 import {
   registerDynamicContentScripts,
   registerEmbyDynamicContentScriptsOnStartup,
@@ -126,6 +127,7 @@ if (shouldRunBootstrapStep('route-auto-update')) initializeRouteAutoUpdate();
 if (shouldRunBootstrapStep('webdav-router')) registerWebDAVRouter();
 if (shouldRunBootstrapStep('db-router')) { registerDbMessageRouter(); registerSiteMovieMessageRouter(); registerSourceMovieMessageRouter(); registerSourceSubscriptionMessageRouter(); }
 if (shouldRunBootstrapStep('site-data-router')) registerSiteDataMessageRouter();
+if (shouldRunBootstrapStep('site-data-sync')) setupSiteDataSyncAlarm();
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 
