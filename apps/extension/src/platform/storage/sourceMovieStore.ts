@@ -3,6 +3,7 @@ import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 import { summarizeSourceMovie, type SourceMovieQuery, type SourceMoviePage } from '../../shared/protocols/sourceMovieQuery';
 import { openMultisiteDatabase } from './multisiteDatabase';
 import { sourceMovieKey, type SourceMovieHead, type SourceMovieInput } from '../../shared/protocols/sourceMovie';
+import { noteSourceHeadCaptured } from '../../features/siteData/siteDataWriteHook';
 export async function captureSourceMovies(inputs: SourceMovieInput[], advance: (previous: SourceMovieHead | undefined, input: SourceMovieInput) => SourceMovieHead | undefined): Promise<(SourceMovieHead | null)[]> {
   return withSourceMovieRelationWrite(() => captureLocked(inputs, advance));
 }
@@ -10,6 +11,7 @@ async function captureLocked(inputs: SourceMovieInput[], advance: (previous: Sou
   const tx = (await openMultisiteDatabase()).transaction(['sourceHeads', 'sourceObservations'], 'readwrite');
   const heads = tx.objectStore('sourceHeads'); const observations = tx.objectStore('sourceObservations');
   const results: (SourceMovieHead | null)[] = [];
+  const changed: SourceMovieHead[] = [];
   try {
     for (const input of inputs) {
       const key = sourceMovieKey(input); const previous = await heads.get(key);
@@ -18,10 +20,14 @@ async function captureLocked(inputs: SourceMovieInput[], advance: (previous: Sou
         if (next.key !== key || next.revision !== (previous?.revision ?? 0) + 1) throw new Error('来源资料版本无效');
         await observations.add({ key: [key, next.revision], headKey: key, revision: next.revision, observedAt: next.observedAt, input });
         await heads.put(next);
+        changed.push(next);
       }
       results.push(next ?? null);
     }
-    await tx.done; return results;
+    await tx.done;
+    /* P7b 写钩子：新来源 head 逐字段 observe 入队（fire-and-forget，不影响返回值语义）。 */
+    for (const head of changed) void noteSourceHeadCaptured(head).catch(() => {});
+    return results;
   } catch (error) {
     try { tx.abort(); } catch { /* 已失败/完成的事务不能再次abort。 */ }
     await tx.done.catch(() => {}); throw error;

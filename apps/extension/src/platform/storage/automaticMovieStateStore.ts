@@ -5,6 +5,7 @@ import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroupResolver } from '../.
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../shared/protocols/siteMovie';
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
 import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMovieState';
+import { noteAutomaticGroupTransitions } from '../../features/siteData/siteDataWriteHook';
 type Transaction<Mode extends 'readonly' | 'readwrite'> = IDBPTransaction<MultisiteDatabase, ['sourceHeads', 'movieStates'], Mode>;
 function reader<Mode extends 'readonly' | 'readwrite'>(tx: Transaction<Mode>, resolve: SourceWorkGroupResolver) {
   const subjects = new Map<string, Promise<{ heads: SourceMovieHead[]; state?: SiteMovieRecord }>>();
@@ -47,6 +48,8 @@ export async function writeAutomaticMovieSnapshot(ref: SiteMovieRef, resolve: So
     if (!current || next.length !== current.members.length || next.some((row, i) => row.key !== siteMovieKey(current.members[i].ref))) throw new Error('作品来源或状态已变化，请刷新后重新选择');
     for (const row of next) await tx.objectStore('movieStates').put(row);
     await tx.done;
+    /* P7b 写钩子：快照落库后逐成员比对状态跃迁入队（fire-and-forget，不影响返回值语义）。 */
+    void noteAutomaticGroupTransitions(ref, next, current).catch(() => {});
     return { ...current, members: current.members.map((member, i) => ({ ref: member.ref, state: next[i] })), ...(current.subjects ? { subjects: current.subjects.map(subject => ({ ...subject, state: next.find(row => row.key === siteMovieKey(subject.ref)) ?? subject.state })) } : {}) };
   } catch (error) { try { tx.abort(); } catch { /* 已结束事务。 */ } await tx.done.catch(() => {}); throw error; }
 }
