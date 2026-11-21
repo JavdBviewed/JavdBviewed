@@ -39,6 +39,8 @@ export function changeLocalMovieChoice(previous: SiteMovieRecord, request: Local
     next.listIds = [...choices].filter(([, value]) => value).map(([id]) => id).sort(compareSourceKeys);
   }
   if (request.title && siteMovieKey(request.ref) === previous.key) next.title = request.title;
+  // 类别随写请求捎带入库（与 title 同口径）：空数组=显式清空，缺省=保留旧值（老页面不发该字段时不洗数据）。
+  if (request.categories && siteMovieKey(request.ref) === previous.key) next.categories = request.categories;
   return next;
 }
 /** 只用作本机快照比较；hash在事务外完成，事务内比较该规范正文。 */

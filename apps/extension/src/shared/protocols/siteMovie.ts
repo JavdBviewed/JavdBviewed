@@ -21,6 +21,8 @@ export interface SiteMovieRecord {
   legacyRecordId?: string;
   sourceTarget?: SiteMovieRef;
   title?: string;
+  /** 站点详情采集的类别实体 externalId（JavBus genre slug）；老记录缺字段=不参与类别过滤，零误伤。 */
+  categories?: string[];
 }
 export type SiteMovieMedia = ({ state: 'ready'; inLibrary: boolean; realWatched: boolean } | { state: 'unavailable' }) & {
   pinned?: { inLibrary?: boolean; realWatched?: boolean };
@@ -39,6 +41,8 @@ export interface SiteMovieView {
   status: VideoStatus | null;
   isFavorite?: boolean | null;
   listIds?: string[] | null;
+  /** 本地记录已采集的类别实体 externalId；缺省=未采集，调用方不得据此判定命中。 */
+  categories?: string[];
   updatedAt: number;
   bindingRevision: number;
   identityConflict?: true;
@@ -101,9 +105,9 @@ export function parseNativeWriteJournalEntry(value: unknown): NativeWriteJournal
 export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:GET_LISTS' }
-  | { type: 'SITE_MOVIE:SET_LIST'; listId: string; included: boolean; expectedBindingRevision: number; title?: string }
-  | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string }
-  | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string }
+  | { type: 'SITE_MOVIE:SET_LIST'; listId: string; included: boolean; expectedBindingRevision: number; title?: string; categories?: string[] }
+  | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string; categories?: string[] }
+  | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string; categories?: string[] }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
   | { type: 'SITE_MOVIE:SEARCH_SOURCES'; query: string }
   | { type: 'SITE_MOVIE:BIND_SOURCE'; targetRef: SiteMovieRef; expectedTargetBindingRevision: number; expectedBindingRevision: number }
@@ -136,6 +140,10 @@ function validateRef(value: unknown): void {
   if (Object.keys(ref).some(k => !['siteId', 'kind', 'externalId'].includes(k)) ||
       !text(ref.siteId, 64) || !/^[a-z][a-z0-9-]*$/.test(ref.siteId) || ref.kind !== 'movie' || !text(ref.externalId, 512)) throw new Error('影片身份无效');
 }
+/** 类别数组口径：≤256 项、逐项非空控制字符安全文本、去重；空数组=显式清空。 */
+function categoryList(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= 256 && value.every(item => text(item, 128)) && new Set(value).size === value.length;
+}
 export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   const input = object(value);
   if (input.type === 'SITE_MOVIE:GET_MANY') {
@@ -145,8 +153,8 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   }
   validateRef(input.ref);
   const fields: Record<string, string[]> = {
-    'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title'],
-    'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title'],
+    'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title', 'categories'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title', 'categories'],
+    'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title', 'categories'],
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:SEARCH_SOURCES': ['query'],
     'SITE_MOVIE:BIND_SOURCE': ['targetRef', 'expectedTargetBindingRevision', 'expectedBindingRevision'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
@@ -182,6 +190,7 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   if (input.type === 'SITE_MOVIE:SET_LIST' && (!text(input.listId, 512) || typeof input.included !== 'boolean')) throw new Error('清单参数无效');
   if (input.type === 'SITE_MOVIE:SET_FAVORITE' && typeof input.isFavorite !== 'boolean') throw new Error('收藏状态无效');
   if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');
+  if (Object.hasOwn(input, 'categories') && !categoryList(input.categories)) throw new Error('影片類別參數無效');
   if ((input.type === 'SITE_MOVIE:SEARCH' || input.type === 'SITE_MOVIE:SEARCH_SOURCES') && !text(input.query, 256)) throw new Error('请输入影片番号或标题');
   if (input.type === 'SITE_MOVIE:BIND' && !text(input.legacyRecordId, 512)) throw new Error('关联记录无效');
   if (input.type === 'SITE_MOVIE:BIND_SOURCE') {

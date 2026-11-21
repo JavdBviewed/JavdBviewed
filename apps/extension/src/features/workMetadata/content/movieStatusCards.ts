@@ -37,7 +37,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     for (const [root, mount] of mounts) {
       if (mount.state !== state) continue;
       const view = state.view;
-      filtering.set(root, display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref)) ? movieCardFilterReasons(view, display) : []);
+      filtering.set(root, display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref)) ? movieCardFilterReasons(view, display, settings.categoryFilter) : []);
       mount.badge.textContent = view ? (view.status ? labels[view.status] : view.group?.conflicts.status ? '状态有分歧' : '关联不可用') + (view.isFavorite ? ' · 收藏' : '') : '正在读取…';
       mount.badge.dataset.movieStatus = view?.status ?? '';
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
@@ -139,9 +139,9 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     root.append(host); mounts.set(root, { host, state, badge, media, buttons, feedback, retry, restorePosition }); render(state);
   }
   function update(page: SitePage): void {
-    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
+    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display, settings.categoryFilter)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
     if (pageUrl !== location.href) { clear(); pageUrl = location.href; }
-    filtering.update(page.bindings.list, hasMovieCardFilters(display));
+    filtering.update(page.bindings.list, hasMovieCardFilters(display, settings.categoryFilter));
     const movies = new Map(page.snapshot.movies.filter(movie => movie.ref.kind === 'movie').map(movie => [siteMovieKey(movie.ref as SiteMovieRef), movie]));
     const roots = new Set<Element>(); const keys = new Set<string>();
     for (const binding of page.bindings.movies) {

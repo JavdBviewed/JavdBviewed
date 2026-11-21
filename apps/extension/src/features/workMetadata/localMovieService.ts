@@ -61,7 +61,7 @@ export function createLocalMovieService(deps: Dependencies) {
     const result: SiteMovieView[] = effective.map((record, index) => {
       const derived = !records[index].legacyRecordId && !!record.legacyRecordId;
       const base = { ref: record.ref, bindingRevision: record.bindingRevision, updatedAt: record.updatedAt, ...(sources.get(record.key) === null && canResolveExactSource(records[index]) ? { identityConflict: true as const } : {}) };
-      if (!record.legacyRecordId) return { ...base, status: record.status, listIds: record.listIds ?? [], isFavorite: record.isFavorite === true, authority: { kind: 'local' } };
+      if (!record.legacyRecordId) return { ...base, status: record.status, listIds: record.listIds ?? [], isFavorite: record.isFavorite === true, ...(record.categories && record.categories.length ? { categories: [...record.categories] } : {}), authority: { kind: 'local' } };
       const old = known.get(record.legacyRecordId);
       return legacyMovieView(base, record.legacyRecordId, old, media.get(record.legacyRecordId), includeDetails, derived ? 'same-source' : undefined);
     });

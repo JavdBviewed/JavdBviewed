@@ -120,6 +120,13 @@ export function createMovieStatusController(options: MovieStatusControllerOption
         if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
       } finally { if (valid()) setBusy(false); }
     }
+    /** WP-1 类别捎带：详情页 genres 实体 externalId（genre slug）随状态/收藏写入；未解析出类别时不发字段，保留库内旧值。 */
+    const detailCategories = (): { categories?: string[] } => {
+      const entities = mounted?.movie.genres?.value;
+      if (!Array.isArray(entities)) return {};
+      const ids = [...new Set(entities.map(entity => entity.ref.externalId))].filter(id => typeof id === 'string' && id.length > 0 && id.length <= 128).slice(0, 256);
+      return ids.length ? { categories: ids } : {};
+    };
     /** 进入即录入（站点能力位声明）：仅本机持有且从未写过的行（虚拟初始态 updatedAt=0）自动标一次「已浏览」；手动标记过或共用既有记录的来源不动。 */
     function autoRecordViewedOnce(): void {
       if (!autoRecordViewed || autoCaptured) return;
@@ -129,7 +136,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       const serial = readSerial;
       const title = mounted?.movie.title?.value;
       void requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'browsed', ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
-        ...(title && title.length <= 4096 ? { title } : {}) })
+        ...(title && title.length <= 4096 ? { title } : {}), ...detailCategories() })
         .then(response => { if (valid() && serial === readSerial && response.movie) { render(response.movie); if (response.statusUpdated) options.onStatusUpdated?.(); } })
         .catch(() => { /* 自动录入失败不打扰用户；下次进入本页再判。 */ });
     }
@@ -140,13 +147,13 @@ export function createMovieStatusController(options: MovieStatusControllerOption
         if (!current) return;
         const title = mounted?.movie.title?.value;
         void change({ type: 'SITE_MOVIE:SET_STATUS', ref, status: value as keyof typeof labels, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision,
-          ...(title && title.length <= 4096 ? { title } : {}) });
+          ...(title && title.length <= 4096 ? { title } : {}), ...detailCategories() });
       }); actions.append(button);
     }
     favorite.addEventListener('click', () => {
       if (!current) return;
       const title = mounted?.movie.title?.value;
-      void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}) });
+      void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}), ...detailCategories() });
     });
     retry.addEventListener('click', () => { void load(); });
     unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision }); });

@@ -3,13 +3,19 @@ import type { ExtensionSettings } from '../../../types';
 import type { PageBindings } from '../../siteSupport';
 import type { SiteMovieView } from '../../../shared/protocols/siteMovie';
 import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
+import { decideCategoryHide } from '../../listEnhancement/application/actorHidingWorkflow';
 import styles from './movieCardFiltering.css?inline';
 type Display = ExtensionSettings['display'];
+/** WP-1 类别黑名单配置面（listEnhancement.categoryFilter）；black 为类别实体 externalId 集合，JavDB entryKey 形态与 JavBus genre slug 天然不相交。 */
+export type MovieCardCategoryFilter = { enabled?: boolean; black?: string[] };
 const marker = 'data-site-movie-filter-hidden';
-export function hasMovieCardFilters(display?: Display): boolean {
-  return !!display && !!(display.hideViewed || display.hideBrowsed || display.hideWant || display.hideInMediaLibrary || display.hideRealWatched);
+export function hasActiveCategoryFilter(category?: MovieCardCategoryFilter): boolean {
+  return !!category?.enabled && !!category.black && category.black.length > 0;
 }
-export function movieCardFilterReasons(view: SiteMovieView | undefined, display: Display): string[] {
+export function hasMovieCardFilters(display?: Display, category?: MovieCardCategoryFilter): boolean {
+  return (!!display && !!(display.hideViewed || display.hideBrowsed || display.hideWant || display.hideInMediaLibrary || display.hideRealWatched)) || hasActiveCategoryFilter(category);
+}
+export function movieCardFilterReasons(view: SiteMovieView | undefined, display: Display, category?: MovieCardCategoryFilter): string[] {
   if (!view || view.authority.kind === 'unavailable') return [];
   const reasons: string[] = [];
   if (display.hideViewed && view.status === 'viewed') reasons.push('已看');
@@ -18,6 +24,8 @@ export function movieCardFilterReasons(view: SiteMovieView | undefined, display:
   const media = view.authority.kind === 'legacy' ? view.media : undefined;
   if (display.hideInMediaLibrary && (media?.pinned?.inLibrary ?? (media?.state === 'ready' && media.inLibrary))) reasons.push('已入库');
   if (display.hideRealWatched && (media?.pinned?.realWatched ?? (media?.state === 'ready' && media.realWatched))) reasons.push('真实已看');
+  // 库记录未采集类别时不判定（老数据零误伤）；命中口径与 JavDB 类别过滤共用 decideCategoryHide。
+  if (view.categories?.length && hasActiveCategoryFilter(category) && decideCategoryHide(view.categories, new Set(category?.black))) reasons.push('类别黑名单');
   return reasons;
 }
 interface HiddenStyle { display: string; priority: string; marker: string | null }
