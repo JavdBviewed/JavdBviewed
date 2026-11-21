@@ -41,7 +41,9 @@ export class SiteDataFetchTransport implements SiteDataTransport, SiteDataPullTr
   private readonly timeoutMs: number;
 
   constructor(private readonly opts: SiteDataFetchTransportOptions) {
-    this.fetchFn = opts.fetchImpl ?? globalThis.fetch;
+    // fetch 必须保持原生 receiver 调用：解绑存引用再以实例为 this 调用会
+    // TypeError: Illegal invocation（旧域 requestScheduler.ts:55-57 同坑先例）。
+    this.fetchFn = opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.timeoutMs = opts.timeoutMs ?? 15000;
   }
 
@@ -91,7 +93,8 @@ export class SiteDataFetchTransport implements SiteDataTransport, SiteDataPullTr
       const res = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
       const bytes = new Uint8Array(await res.arrayBuffer());
       return { status: res.status, bodyBytes: bytes };
-    } catch {
+    } catch (err) {
+      console.warn('[site-data] transport request failed:', url, err instanceof Error ? err.name + ': ' + err.message : String(err));
       return { status: 0, bodyBytes: EMPTY_BODY, outcomeUnknown: true };
     } finally {
       clearTimeout(timer);
