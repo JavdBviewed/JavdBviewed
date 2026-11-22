@@ -1,7 +1,7 @@
 /** Actual MV3 capture, latest evidence, rollback and backup; all source content is synthetic. */
 import { test, expect, type BrowserContext, type Page, type Worker } from '@playwright/test';
 import { rm, writeFile } from 'node:fs/promises';
-import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
+import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl, seedExtensionStorage } from '../../scripts/extensionHarness';
 import { options, send, exported, fixtureProxy } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { sourceMovieKey } from '../../apps/extension/src/shared/protocols/sourceMovie';
@@ -36,6 +36,7 @@ test('captures current-work evidence, tracks P→Q→P, preserves it across part
   let context=await launchExtensionContext(options(a),{headless:true,extraArgs:[`--proxy-server=${proxy.proxy}`]});
   try {
     await routes(context);await suppressReleaseAnnouncementForTest(context);
+    await seedExtensionStorage(context,{settings:{userExperience:{enableSourceInfoPanel:true}}}); // 2026-11-22 面板默认关；本测试全程断言面板注入/重试，显式开
     const page=await context.newPage();await page.goto('https://www.javbus.com/ABC-001');await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');
     let dashboard=await panel(context);
     await dashboard.getByRole('button',{name:'ABC-001 · Synthetic classification',exact:true}).click();

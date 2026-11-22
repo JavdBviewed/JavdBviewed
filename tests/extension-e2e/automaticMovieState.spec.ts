@@ -1,7 +1,7 @@
 /** 合成来源验证真实组状态事务、UI和备份；不替代真实跨站profile验收。 */
 import { test, expect, type Page, type Worker, type BrowserContext } from '@playwright/test';
 import { rm, writeFile } from 'node:fs/promises';
-import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
+import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl, seedExtensionStorage } from '../../scripts/extensionHarness';
 import { options, send } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
@@ -118,6 +118,7 @@ test('normal content capture refreshes both open pages and a changed proof stops
   const profile = info.outputPath('profile-content'); const context = await launchExtensionContext(options(profile), { headless: true });
   try {
     const dashboard = await open(context);
+    await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } }); // 2026-11-22 面板默认关；本测试断言来源面板注入，显式开
     await context.route('https://www.javbus.com/**', route => {
       const id = new URL(route.request().url()).pathname.slice(1);
       if (!['ABC-001','abc-001'].includes(id)) return route.abort();

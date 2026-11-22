@@ -1,7 +1,7 @@
 /** @file sourceMovieCapture.spec.ts @description 来源资料真实IDB升级、历史、原子失败和重启 @module tests/extension-e2e */
 import { test, expect, type BrowserContext, type Worker } from '@playwright/test';
 import path from 'node:path';
-import { launchExtensionContext, resolveExtensionHarnessOptions, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { launchExtensionContext, resolveExtensionHarnessOptions, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 const ref = { siteId:'javbus',kind:'movie',externalId:'ABC-001' };
 const detail = '<!doctype html><html><body><div class="container"><h3>ABC-001 Complete fixture title</h3><div class="movie"><a class="bigImage"><img src="/cover.jpg"></a><div class="info"><p><span class="header">ID:</span> ABC-001</p></div></div></div></body></html>';
 const list = '<!doctype html><html><body><div id="waterfall"><div class="item"><a class="movie-box" href="/ABC-001"><div class="photo-info"><date>ABC-001</date></div><div class="photo-frame"><img title="Short…"></div></a></div></div></body></html>';
@@ -27,6 +27,7 @@ test('source capture upgrades only the new database, preserves status and comple
   const config=options(info.outputPath('profile'));let context=await launchExtensionContext(config,{headless:true});
   try {
     await suppressReleaseAnnouncementForTest(context);await fixture(context);
+    await seedExtensionStorage(context,{settings:{userExperience:{enableSourceInfoPanel:true}}}); // 2026-11-22 面板默认关；本文件断言面板注入/采集，显式开
     let worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
     // Seed the previous unreleased local-state schema before any new-site page opens it.
     await worker.evaluate(async ref=>{
@@ -59,6 +60,7 @@ test('a failed source-head write rolls back its new observation and permits expl
   const context=await launchExtensionContext(options(info.outputPath('profile')),{headless:true});
   try {
     await suppressReleaseAnnouncementForTest(context);await fixture(context);
+    await seedExtensionStorage(context,{settings:{userExperience:{enableSourceInfoPanel:true}}}); // 2026-11-22 面板默认关；显式开
     const page=await context.newPage();await page.goto('https://www.javbus.com/ABC-001');await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');
     const worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');const before=await records(worker);
     await worker.evaluate(()=>{
@@ -77,6 +79,7 @@ test('both site entrypoints save typed metadata without adding duplicate JavDB s
   const context=await launchExtensionContext(options(info.outputPath('profile')),{headless:true});
   try {
     await suppressReleaseAnnouncementForTest(context);
+    await seedExtensionStorage(context,{settings:{userExperience:{enableSourceInfoPanel:true}}}); // 2026-11-22 面板默认关；本文件断言双站面板注入，显式开
     const row=(label:string,value:string)=>`<div class="panel-block"><strong>${label}</strong><span class="value">${value}</span></div>`;
     const dbDetail=`<!doctype html><html><head><meta charset="utf-8"></head><body><h2 class="title is-4"><strong>ABC-001</strong><span class="current-title">JavDB fixture title</span></h2><div class="movie-panel-info">${row('Released Date:','2024-02-29')+row('Duration:','120 minute(s)')+row('Maker:','<a href="/makers/same?f=download">Same studio</a>')+row('Actor(s):','<a href="/actors/same">Same actor</a>')+row('Tags:','<a href="/tags?c2=14">Category A</a><a href="/tags?c4=14">Category B</a>')}</div></body></html>`;
     const busDetail=detail.replace('</div></div></div></body>','<p><span class="header">發行日期:</span>2024-02-29</p><p><span class="header">長度:</span>120分鐘</p><p><span class="header">製作商:</span><a href="/studio/same">Same studio</a></p><p class="header">類別:</p><p><a href="/genre/14">Category A</a></p><div class="star-box"><a href="/star/same">Same actor</a></div></div></div></div></body>');

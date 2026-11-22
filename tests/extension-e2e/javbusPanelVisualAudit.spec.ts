@@ -105,7 +105,7 @@ test('captures and measures javbus injected panels under light/dark and desktop/
     const dash = await context.newPage();
     await dash.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`);
     await expect(dash.locator('[data-source-library-page]')).toBeVisible();
-    await dash.evaluate(async () => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, display: { ...settings.display, hideViewed: true }, listEnhancement: { ...settings.listEnhancement, enabled: true } } }); });
+    await dash.evaluate(async () => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, display: { ...settings.display, hideViewed: true }, listEnhancement: { ...settings.listEnhancement, enabled: true }, userExperience: { ...settings.userExperience, enableSourceInfoPanel: true } } }); }); // 2026-11-22 面板默认关；巡检含来源面板宿主，显式开
     expect((await send(dash, { type: 'SITE_MOVIE:SET_STATUS', ref: ref('ABC-001'), status: 'viewed', expectedBindingRevision: 0 })).success).toBe(true);
     expect((await send(dash, { type: 'SITE_MOVIE:SET_STATUS', ref: ref('DEF-002'), status: 'want', expectedBindingRevision: 0 })).success).toBe(true);
     expect((await send(dash, { type: 'SITE_MOVIE:SET_FAVORITE', ref: ref('GHI-003'), isFavorite: true, expectedBindingRevision: 0 })).success).toBe(true);

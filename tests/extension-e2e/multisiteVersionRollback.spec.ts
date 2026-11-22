@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { fixtureProxy, fulfill, actor, actorUrl, origin as actorOrigin, send, exported } from './helpers/sourceSubscriptionFixture';
 import { missavDetail } from '../fixtures/missav';
 import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
@@ -141,6 +141,7 @@ test('published 2.x and multisite code preserve both databases through upgrade, 
     });
     browser.setDefaultTimeout(15000); browser.setDefaultNavigationTimeout(25000);
     await suppressReleaseAnnouncementForTest(browser);
+    await seedExtensionStorage(browser, { settings: { userExperience: { enableSourceInfoPanel: true } } }); // 2026-11-22 面板默认关；本场景站点页断言面板注入（旧版本读 `!==false` 同为开），显式开
     await expect.poll(async () => (await workerFor(browser)).evaluate(() => chrome.runtime.onMessage.hasListeners())).toBe(true);
     const expectedScript = (await readFile(path.join(installed, 'service-worker-loader.js'), 'utf8')).match(/assets\/(background\.ts-[^']+\.js)/)?.[1];
     expect(expectedScript).toBeTruthy();

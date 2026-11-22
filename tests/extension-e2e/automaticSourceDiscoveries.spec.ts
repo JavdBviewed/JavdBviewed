@@ -1,7 +1,7 @@
 /** 合成详情证据驱动真实MV3发现分组；不作为实站或跨设备验收。 */
 import { test, expect, type Page, type Worker, type BrowserContext } from '@playwright/test';
 import { rm, writeFile } from 'node:fs/promises';
-import { launchExtensionContext, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { launchExtensionContext, suppressReleaseAnnouncementForTest, seedExtensionStorage } from '../../scripts/extensionHarness';
 import { options, dashboard, send, exported, fixtureProxy } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { changeSubscription, mergeDiscovery, changeDiscoveryState } from '../../apps/extension/src/features/sourceSubscriptions/state';
@@ -171,6 +171,7 @@ test('ordinary actor scanning and actual detail capture converge into one discov
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body><div class="container"><h3>ABC-001 Synthetic</h3><div class="movie"><a class="bigImage"><img src="/cover.jpg"></a><div class="info"><p><span class="header">ID:</span> ABC-001</p></div></div></div><script id="proof">var gid = 123; var uc = 0; var img = 'http://www.javbus.com/cover.jpg';</script></body></html>` });
     });
     await suppressReleaseAnnouncementForTest(context); const page = await dashboard(context);
+    await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } }); // 2026-11-22 面板默认关；本测试详情页断言面板注入，显式开
     const actorPage = await context.newPage(); await actorPage.goto('http://www.javbus.com/star/synthetic-a');
     await actorPage.locator('[data-source-subscription]').getByRole('button', { name: '订阅演员', exact: true }).click();
     await expect(actorPage.locator('[data-source-subscription]').getByRole('button', { name: '暂停订阅' })).toBeVisible();

@@ -2,7 +2,7 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import path from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
-import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { missavCard, missavDetail } from '../fixtures/missav';
 const origin = 'https://missav.ws'; const id = 'abc-001-uncensored-leak';
 const ref = { siteId: 'missav', kind: 'movie', externalId: id };
@@ -28,7 +28,9 @@ test('MissAV delayed lists and details share local services, exact variant ident
  const profile = info.outputPath('profile'), restored = info.outputPath('restored');
  let context = await launchExtensionContext(options(profile), { headless: true }); const mutations: string[] = [];
  try {
-  await routes(context, mutations); await suppressReleaseAnnouncementForTest(context); let dash = await dashboard(context);
+  await routes(context, mutations); await suppressReleaseAnnouncementForTest(context);
+  await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } }); // 2026-11-22 面板默认关；详情页断言面板注入（同 profile 重启沿用本 seed），显式开
+  let dash = await dashboard(context);
   const list = await context.newPage(); await list.goto(`${origin}/dm247/cn`);
   await expect(list.locator('[data-site-movie-card]')).toHaveCount(2);
   await expect.poll(async () => (await send(dash, { type: 'SOURCE_MOVIE:QUERY', query: '', limit: 50, siteId: 'missav' })).page.items.length).toBe(2);
