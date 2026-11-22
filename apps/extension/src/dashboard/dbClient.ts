@@ -36,7 +36,10 @@ export interface MagnetCacheRecord {
 
 function getDefaultTimeoutMs(type: string): number {
   switch (type) {
+    // BUG2 配套：VIEWED_PAGE 与 VIEWED_QUERY 同款单遍游标扫描口径（大库深页需要扫到
+    // 表尾拿过滤后 total），对齐豁免避免大库用户「番号库信息加载异常」超时假象。
     case 'DB:VIEWED_QUERY':
+    case 'DB:VIEWED_PAGE':
       return 22000;
     case 'DB:LOGS_QUERY':
     case 'DB:MAGNET_PUSH_LOGS_QUERY':

@@ -1201,26 +1201,21 @@ export async function viewedPage(params: ViewedPageParams): Promise<{ items: Vid
       favoriteOnly,
     });
 
-    let total = 0;
-    try {
-      total = range ? await source.count(range as any) : await store.count();
-    } catch {
-      total = 0;
-    }
-
+    // BUG2 修复：total 与 items 由同一次有序游标扫描取得，口径统一为「过滤墓碑后」的计数。
+    // 方案说明（二选一权衡后取「单遍扫描同得」）：
+    //  - 旧实现 total=store/index.count() 含墓碑（viewedDelete 只立 deletedAt、status 不变，
+    //    索引 count 无法表达 deletedAt 过滤——schema 无 deletedAt 索引，见 indexedDbConnection.ts:34-37），
+    //    且主路径 offset 逐条 skip 为独立 O(offset) 成本；
+    //  - 「keyRange+游标 seek」在复合时间索引上不可按 rank 定位，省不掉全扫；「缓存 total」引入失效
+    //    复杂度（删除/恢复/写入多点失效）。total 本就需要扫到尾才可信，故单遍扫描一次拿到
+    //    窗口 + 精确 total；扫到 offset+limit 后仍需累计剩余行做 total，不再单独 count。
     const items: VideoRecord[] = [];
-    let skipped = 0;
-    let collected = 0;
+    let total = 0;
     for (let cursor = await source.openCursor(range as any, dir); cursor; cursor = await cursor.continue()) {
       const record = cursor.value as VideoRecord;
-      if (record.deletedAt) continue; // 跳过已删除记录
-      if (skipped < offset) {
-        skipped++;
-        continue;
-      }
-      items.push(record);
-      collected++;
-      if (collected >= limit) break;
+      if (record.deletedAt) continue; // 跳过已删除记录（墓碑不计 total、不进窗口）
+      total++;
+      if (total > offset && items.length < limit) items.push(record);
     }
 
     return { items, total };
@@ -1261,23 +1256,37 @@ export async function viewedStats(): Promise<ViewedStats> {
   const db = await initDB();
   const tx = db.transaction('viewedRecords');
   const store = tx.store;
-  const idxStatus = store.index('by_status');
-  const idxCreated = store.index('by_createdAt');
 
-  const total = await store.count();
-
-  let viewed = 0, browsed = 0, want = 0;
-  try { /* @ts-ignore */ viewed = await idxStatus.count(IDBKeyRange.only('viewed')); } catch {}
-  try { /* @ts-ignore */ browsed = await idxStatus.count(IDBKeyRange.only('browsed')); } catch {}
-  try { /* @ts-ignore */ want = await idxStatus.count(IDBKeyRange.only('want')); } catch {}
-
+  // BUG1 修复：全部计数改「单遍游标扫描 + deletedAt 过滤」。
+  // 旧实现用 store.count()/idxStatus.count()/idxCreated.lowerBound 计数，而 viewedDelete
+  // （见 :1042 附近）只写 deletedAt 墓碑、status 字段不变——墓碑在 by_status/by_createdAt
+  // 索引上与活记录完全同键同位，索引 count 无法表达过滤（schema 亦无 deletedAt 索引），
+  // 导致回收站记录持续计入首页总/已看/浏览/想看/7 日/30 日。正确性优先：单遍 O(n)
+  // 全表游标一次算完所有口径（与 viewedPage 兜底路径同款遍历），代价是失去索引 count 的
+  // O(1)，换来与列表侧 viewedPage「过滤墓碑」口径一致。大库（数万条）单次扫描仍在
+  // dbClient 8s 超时预算内（见 dom 回归 tests/dom/viewedStatsTombstone.test.ts 5200 条计时用例）。
   const now = Date.now();
   const last7 = now - 7 * 24 * 60 * 60 * 1000;
   const last30 = now - 30 * 24 * 60 * 60 * 1000;
+
+  let total = 0;
+  let viewed = 0;
+  let browsed = 0;
+  let want = 0;
   let last7Days = 0;
   let last30Days = 0;
-  try { /* @ts-ignore */ last7Days = await idxCreated.count(IDBKeyRange.lowerBound(last7)); } catch {}
-  try { /* @ts-ignore */ last30Days = await idxCreated.count(IDBKeyRange.lowerBound(last30)); } catch {}
+
+  for (let cursor = await store.openCursor(); cursor; cursor = await cursor.continue()) {
+    const record = cursor.value as VideoRecord;
+    if (!record || record.deletedAt) continue; // 墓碑不进任何统计
+    total++;
+    if (record.status === 'viewed') viewed++;
+    else if (record.status === 'browsed') browsed++;
+    else if (record.status === 'want') want++;
+    const createdAt = Number(record.createdAt || 0);
+    if (createdAt >= last7) last7Days++;
+    if (createdAt >= last30) last30Days++;
+  }
 
   return {
     total,
