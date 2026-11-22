@@ -14,8 +14,8 @@
  *  - 拉取失败分诊：bootstrap-required→快照；cursor-reset-required/epoch-mismatch→repair；
  *    auth→recoverCloudAuthSession 尽力恢复（下次闹钟续跑）；transport-unknown→静默等下轮；
  *  - 写路径可见性：runSiteDataSyncCycle 成功后置 in-memory context；无 context（未配置/
- *    未登录/capabilities 不可得）时写钩子静默跳过——离线期间的本地写不回填（4b 之后由
- *    siteDataLocalBackup 承接，报告标注）。
+ *    未登录/capabilities 不可得）时写钩子静默跳过——离线/接线前的本地写由
+ *    localBackupBackfill（4b）在闹钟循环中一次性回填，site-data-sync 分支触发。
  * @module features/siteData
  */
 import { type JcsValue } from '@javdb/sync-protocol';

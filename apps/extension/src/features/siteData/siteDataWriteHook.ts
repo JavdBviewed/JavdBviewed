@@ -32,7 +32,8 @@ import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
 import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext } from './siteDataRuntime';
 import { getSiteDataRecord } from '../../platform/storage/siteDataDatabase';
 
-const SITE_DATA_MAX_OPS_PER_ACTION = 16;
+/** 单 action 最大 op 数（4a §6.2 批量上限口径）；导出供本地历史回填器复用同一分批形状。 */
+export const SITE_DATA_MAX_OPS_PER_ACTION = 16;
 const SOURCE_FIELD_TO_PROTOCOL: Partial<Record<SourceFieldName, string>> = {
   code: 'code', title: 'title', coverUrl: 'coverImage', releaseDate: 'releaseDate', durationMinutes: 'durationMinutes',
   actors: 'actors', directors: 'directors', makers: 'makers', publishers: 'publishers', series: 'series', genres: 'genres',
@@ -42,7 +43,8 @@ function siteRefArray(ref: { siteId: string; kind: string; externalId: string })
   return ['site', 1, ref.siteId, ref.kind, ref.externalId];
 }
 
-function workKeyArray(ref: SiteMovieRef): JcsValue[] {
+/** work 逻辑键（协议数组形状）；导出供回填器构造与实时钩子逐字同键的 discovery-state 记录键。 */
+export function workKeyArray(ref: SiteMovieRef): JcsValue[] {
   return ['work', 1, siteRefArray(ref)];
 }
 
@@ -58,7 +60,8 @@ export function siteDataLocaleFromHint(hint: string): string {
   return 'und';
 }
 
-async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): Promise<Record<string, unknown> | null> {
+/** 构造 set-discovery-state(read) 单 op（含 baseRevision 读取）；导出供本地历史回填器复用，保证与实时写钩子逐字同形状。 */
+export async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): Promise<Record<string, unknown> | null> {
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) return null;
   const workKey = workKeyArray(ref);
@@ -124,12 +127,18 @@ function typedFieldValue(head: SourceMovieHead, field: SourceFieldName, src: Sou
   return null;
 }
 
+/** 回填器回传：'done' 已处理；'skipped-no-stream' observe 挂起；'skipped-no-context' 未接线。 */
+export type SourceHeadHookResult = 'done' | 'skipped-no-context' | 'skipped-no-stream';
+
 /** 来源资料 capture 写成功钩子（sourceMovieStore.captureSourceMovies）：每个新 head 逐字段 observe。 */
-export async function noteSourceHeadCaptured(head: SourceMovieHead): Promise<void> {
+export async function noteSourceHeadCaptured(
+  head: SourceMovieHead,
+  opts: { surfaceCapacityError?: boolean } = {},
+): Promise<SourceHeadHookResult> {
   const ctx = peekSiteDataRuntimeContext();
-  if (!ctx) return;
+  if (!ctx) return 'skipped-no-context';
   const sender = getSiteDataSenderForWrite();
-  if (!sender || !ctx.streamId) return; // stream 未注册：observe 挂起（母本§4.1 注册前不发观察）。
+  if (!sender || !ctx.streamId) return 'skipped-no-stream'; // stream 未注册：observe 挂起（母本§4.1 注册前不发观察）。
   const proofCapable = ctx.capabilities.includes(CAPABILITY_IDENTITY_PROOF_FACTS);
   for (const [field, src] of Object.entries(head.fields) as [SourceFieldName, SourceField][]) {
     const protoField = SOURCE_FIELD_TO_PROTOCOL[field];
@@ -161,8 +170,11 @@ export async function noteSourceHeadCaptured(head: SourceMovieHead): Promise<voi
         observedAt: head.observedAt,
         capabilities: ctx.capabilities,
       });
-    } catch {
+    } catch (error) {
       // outbox-capacity/stream-retired/endpoint-missing：本地写已成功，队列问题下轮自愈（报告项）。
+      // 回填器传入 surfaceCapacityError 时上抛 outbox-capacity，由调用方保存断点续跑。
+      if (opts.surfaceCapacityError && (error as { code?: string })?.code === 'outbox-capacity') throw error;
     }
   }
+  return 'done';
 }

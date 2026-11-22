@@ -5,6 +5,7 @@
  */
 import { handleAlarmAsync, compensateOnStartup, INSIGHTS_ALARM, registerMonthlyAlarm } from './scheduler';
 import { handleSiteDataSyncAlarm, SITE_DATA_SYNC_ALARM } from '../../features/siteData/siteDataRuntime';
+import { runLocalBackupBackfill } from '../../features/siteData/localBackupBackfill';
 import { newWorksManager, newWorksScheduler } from '../../features/newWorks';
 import { handleTelemetryAlarm, syncTelemetryHeartbeatAlarm, TELEMETRY_HEARTBEAT_ALARM } from '../../features/telemetry';
 import { getSettings } from '../../utils/storage';
@@ -186,6 +187,8 @@ export function registerBackgroundAlarmRouter(): void {
           name,
           async () => {
             await handleSiteDataSyncAlarm();
+            // 4b 历史回填：接线前写下的本地记录一次性补入队（幂等/断点续跑；未接线零副作用）。
+            void runLocalBackupBackfill().catch(() => {});
             return true;
           },
           () => 'site-data-sync',
