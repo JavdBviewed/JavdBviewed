@@ -13,6 +13,7 @@ import { handleLogMessage } from './dbLogMessageHandlers';
 import { handleMagnetPushLogMessage } from './dbMagnetPushLogMessageHandlers';
 import { handleGetAllTags, getLegacyViewedRecordsFromStorage } from './dbTagsMessageHandlers';
 import { migrateViewedBatch } from '../../platform/storage/migrations';
+import { mergeSiteStatusIntoViewedSummaries } from '../../platform/storage/viewedStatusSiteMerge';
 
 export function registerDbMessageRouter(): void {
   try { initDB().catch(() => {}); } catch {}
@@ -71,13 +72,18 @@ export function registerDbMessageRouter(): void {
       }
       if (message.type === 'DB:VIEWED_STATUS_GET_MANY') {
         const ids = Array.isArray(message?.payload?.ids) ? message.payload.ids : [];
-        idbViewedStatusGetMany(ids).then((records) => sendResponse({ success: true, records }))
+        // BUG3 逻辑合并第 2 批：旧库摘要返回前并入新库 movieStates 状态（只读；降级=纯旧库）。
+        idbViewedStatusGetMany(ids)
+          .then((records) => mergeSiteStatusIntoViewedSummaries(ids, records))
+          .then((records) => sendResponse({ success: true, records }))
           .catch((e) => sendResponse({ success: false, error: e?.message || 'idb viewed status batch get failed' }));
         return true;
       }
       if (message.type === 'DB:VIEWED_STATUS_GET_MANY_FOLDED') {
         const ids = Array.isArray(message?.payload?.ids) ? message.payload.ids : [];
-        idbViewedStatusGetManyFolded(ids).then((records) => sendResponse({ success: true, records }))
+        idbViewedStatusGetManyFolded(ids)
+          .then((records) => mergeSiteStatusIntoViewedSummaries(ids, records))
+          .then((records) => sendResponse({ success: true, records }))
           .catch((e) => sendResponse({ success: false, error: e?.message || 'idb viewed status folded get failed' }));
         return true;
       }
