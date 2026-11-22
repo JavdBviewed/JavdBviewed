@@ -13,12 +13,12 @@ import {
   filterSiteRecords,
   paginateSiteRecords,
   siteDisplayName,
+  siteRecordRowHtml,
   sortSiteRecordsByUpdatedDesc,
   type LegacyBadgeRecord,
   type SiteMergeIndex,
 } from './siteRecordsModel';
 import { fetchLegacyCodeEntries, fetchSiteMovieRecords, setSiteMovieFavorite, setSiteMovieStatus } from './siteRecordsClient';
-import { RECORDS_STATUS_ENTRIES } from './recordsStatusDictionary';
 import type { ToastType } from '../../ui/toast';
 import type { SiteMovieRecord } from '../../../shared/protocols/siteMovie';
 
@@ -42,16 +42,8 @@ export interface SiteRecordsSectionOptions {
   getRecordsPerPage: () => number;
   /** 站点数据变化后重渲旧库列表（补/撤旧库行来源徽标） */
   refreshLegacy: () => void;
-}
-
-const STORED_STATUS_OPTIONS = RECORDS_STATUS_ENTRIES.filter((entry) => entry.kind === 'stored');
-
-function formatSiteDate(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  /** 统一读视图（逻辑合并第 1 批）：独立站点行已并入主表时置 true，段落仅保留提示不重复渲染行。 */
+  isStandaloneMergedIntoTable?: () => boolean;
 }
 
 export interface SiteRecordsSectionController {
@@ -101,23 +93,8 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
   }
 
   function renderRow(record: SiteMovieRecord): string {
-    const site = siteDisplayName(record.ref?.siteId);
-    const externalId = String(record.ref?.externalId || '');
-    const statusOptions = STORED_STATUS_OPTIONS.map((entry) =>
-      `<option value="${escapeSiteHtml(entry.value)}"${entry.value === record.status ? ' selected' : ''}>${escapeSiteHtml(entry.label)}</option>`).join('');
-    const currentStatus = STORED_STATUS_OPTIONS.some((entry) => entry.value === record.status)
-      ? ''
-      : `<option value="${escapeSiteHtml(record.status)}" selected>${escapeSiteHtml(record.status)}</option>`;
-    const title = record.title || '';
-    const favoriteLabel = record.isFavorite ? '★' : '☆';
-    return `<li class="site-record-row" data-site-key="${escapeSiteHtml(record.key)}" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 2px;border-bottom:1px solid rgba(128,128,128,.18);list-style:none;">`
-      + `<span class="video-status site-source-badge site-source-badge-${escapeSiteHtml(String(record.ref?.siteId || ''))}" style="padding:1px 8px;border:1px solid rgba(128,128,128,.45);border-radius:10px;font-size:12px;" title="来自站点记录（不写入旧库）">${escapeSiteHtml(site)}</span>`
-      + `<strong style="font-size:14px;">${escapeSiteHtml(externalId)}</strong>`
-      + `<span class="site-record-title" style="flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeSiteHtml(title)}">${escapeSiteHtml(title)}</span>`
-      + `<span class="site-record-updated" style="font-size:12px;opacity:.75;">${escapeSiteHtml(formatSiteDate(Number(record.updatedAt)))}</span>`
-      + `<button type="button" class="site-record-favorite" data-site-key="${escapeSiteHtml(record.key)}" title="${record.isFavorite ? '取消收藏' : '收藏'}" style="border:none;background:none;cursor:pointer;font-size:15px;">${favoriteLabel}</button>`
-      + `<select class="site-record-status" data-site-key="${escapeSiteHtml(record.key)}" title="站点状态（走 SITE_MOVIE 写路径）">${currentStatus}${statusOptions}</select>`
-      + `</li>`;
+    // 单一模板源在 siteRecordsModel.siteRecordRowHtml（主表合并行共用同形态，输出逐字节不变）
+    return siteRecordRowHtml(record);
   }
 
   function buildNote(state: SiteMergeFilterState): string {
@@ -146,6 +123,14 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
       status: state.status,
       favoritesActive: state.favoritesActive,
     }));
+    // 逻辑合并第 1 批：独立站点行已并入上方主表时，段落折叠为提示，避免重复展示。
+    if (options.isStandaloneMergedIntoTable?.()) {
+      const mergedNote = `<p class="site-records-note site-records-merged-note" style="margin:6px 0;font-size:13px;opacity:.85;">共 ${filtered.length} 条站点独立记录已并入上方番号库列表（统一读视图，kill-switch 关闭后回到本段展示）。</p>`
+        + (truncated ? '<p class="site-records-note" style="margin:6px 0 0;font-size:12px;opacity:.8;">站点记录超过 20000 条扫描上限，仅并入已读取部分。</p>' : '');
+      el.innerHTML = `<header style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${headerHtml(filtered.length)}</header>${mergedNote}`;
+      pageRows = [];
+      return;
+    }
     const perPage = Math.max(1, options.getRecordsPerPage());
     totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
     page = Math.min(Math.max(1, page), totalPages);

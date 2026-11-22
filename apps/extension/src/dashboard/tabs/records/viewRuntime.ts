@@ -62,6 +62,8 @@ export interface CreateRecordsViewRuntimeOptions {
   exportController: RecordsExportController;
   renderPage: () => void;
   createListViewController?: typeof createRecordsListViewController;
+  /** 统一读视图：覆盖行元素工厂（站点合并行走站点模板；未注入=旧链行为不变）。 */
+  createItemElement?: (itemOptions: import('./itemController').CreateRecordsItemElementOptions) => HTMLLIElement;
   createPaginationRuntime?: typeof createRecordsPaginationRuntime;
   createExportRuntime?: typeof createRecordsExportRuntime;
 }
@@ -107,6 +109,7 @@ export function createRecordsViewRuntime(options: CreateRecordsViewRuntimeOption
     refreshLists: options.refreshLists,
     actionCallbacks: options.actionCallbacks,
     onRenderRecordError: options.onRenderRecordError,
+    createItemElement: options.createItemElement,
   });
 
   const paginationRuntime = createPagination({

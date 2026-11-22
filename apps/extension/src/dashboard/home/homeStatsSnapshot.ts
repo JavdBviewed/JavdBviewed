@@ -1,4 +1,8 @@
 import { dbActorsStats, dbNewWorksStats, dbViewedStats } from '../dbClient';
+// 逻辑合并第 1 批：首页统计走统一读视图网关（旧库计数 + 站点新域按番号去重合并）。
+// kill-switch（unifiedReadGateway.UNIFIED_READ_ENABLED / localStorage 逃生阀）关闭或
+// 站点侧读失败时，网关内部回退 dbViewedStats 旧链口径；再经既有 catch 兜底为 0。
+import { loadUnifiedStats } from '../tabs/records/unifiedReadGateway';
 
 export type HomeStatsSnapshot = {
   viewedStats: Awaited<ReturnType<typeof dbViewedStats>>;
@@ -44,7 +48,7 @@ export function createHomeStatsSnapshotLoader(loaders: HomeStatsSnapshotLoaders)
 }
 
 const homeStatsSnapshotLoader = createHomeStatsSnapshotLoader({
-  viewedStats: () => dbViewedStats().catch(() => ({
+  viewedStats: () => loadUnifiedStats({ loadLegacyStats: dbViewedStats }).catch(() => ({
     total: 0,
     byStatus: {},
     last7Days: 0,

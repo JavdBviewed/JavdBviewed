@@ -43,6 +43,19 @@ import { createRecordsBatchOperationsRuntime, type RecordsBatchOperationsRuntime
 import { createRecordsFilterRuntime, type RecordsFilterRuntime } from './records/filterRuntime';
 import { createRecordsViewRuntime, type RecordsViewRuntime } from './records/viewRuntime';
 import { createSiteRecordsSectionController, type SiteRecordsSectionController } from './records/siteRecordsSection';
+import { createRecordsItemElement } from './records/itemController';
+import { isUnifiedSiteRow, siteRecordRowHtml } from './records/siteRecordsModel';
+import {
+    createUnifiedServerPageProvider,
+    invalidateUnifiedReadCache,
+    isUnifiedPageMergeActive,
+    isUnifiedReadEnabled,
+    loadUnifiedStats,
+    getUnifiedStandaloneRecords,
+} from './records/unifiedReadGateway';
+import { setSiteMovieFavorite, setSiteMovieStatus } from './records/siteRecordsClient';
+import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import { invalidateHomeStatsSnapshot } from '../home/homeStatsSnapshot';
 import { createRecordsLifecycleRuntime } from './records/lifecycleRuntime';
 import { shouldRenderRecordsOnRestore } from './records/restorePolicy';
 import { type RecordsAdvancedCondition as AdvCondition } from './records/advancedConditionModel';
@@ -343,7 +356,9 @@ export function initRecordsTab(): void {
         },
         getRecords: () => STATE.records,
         isServerModeActive: () => serverModeActive,
-        loadServerStats: dbViewedStats,
+        // 统一读视图（逻辑合并第 1 批）：番号库页统计与主表同源（旧库+站点去重合并）；
+        // kill-switch 关闭或站点读失败时 loadUnifiedStats 自动回退 dbViewedStats 旧链口径。
+        loadServerStats: () => loadUnifiedStats({ loadLegacyStats: dbViewedStats }),
         isActive: () => recordsActive,
     });
     const batchSelectionController = createRecordsBatchSelectionController({
@@ -482,6 +497,8 @@ export function initRecordsTab(): void {
         isFavoritesFilterActive: () => favoritesFilterActive,
         queryRecords: dbViewedQuery,
         pageRecords: dbViewedPage,
+        // 统一读视图：PAGE 游标路径合并站点独立行（搜索/标签/清单/高级/收藏等 QUERY 路径原样走旧链）。
+        loadServerPage: createUnifiedServerPageProvider(),
         setServerModeActive: (active) => {
             serverModeActive = active;
             viewToolbarController.update();
@@ -887,6 +904,21 @@ export function initRecordsTab(): void {
         },
         // W5b-WP1：站点记录来源徽标注入旧库行（数据未就绪/无关联时为空串，旧库 DOM 不变）。
         getSiteBadgeHtml: (record) => siteRecordsController ? siteRecordsController.getBadgeHtml(record) : '',
+        // 统一读视图：主表合并行渲染——站点假行（unifiedSource='site'）走站点行模板（与独立段同形态），
+        // 旧库行走原 createRecordsItemElement，DOM 逐字节不变。
+        createItemElement: (itemOptions) => {
+            const record = itemOptions.record;
+            if (isUnifiedSiteRow(record)) {
+                const host = document.createElement('ul');
+                host.innerHTML = siteRecordRowHtml(record.unifiedSiteRecord);
+                const li = host.firstElementChild as HTMLLIElement | null;
+                if (li) {
+                    li.classList.add('unified-site-row');
+                    return li;
+                }
+            }
+            return createRecordsItemElement(itemOptions);
+        },
         onFilterChanged: handleFilterSelectionChanged,
         refreshTags: () => tagsFilterController.refresh(),
         refreshLists: () => listsFilterController.refresh(),
@@ -930,6 +962,8 @@ export function initRecordsTab(): void {
         showMessage,
         getRecordsPerPage: () => recordsPerPage,
         refreshLegacy: () => { render(); },
+        // 独立站点行已并入主表（统一读开+server 分页模式+上次加载确实合并）时段落折叠为提示，防重复展示。
+        isStandaloneMergedIntoTable: () => isUnifiedReadEnabled() && serverModeActive && isUnifiedPageMergeActive(),
         getMergeFilterState: () => {
             const parsed = parseMediaStateSelectValue(filterSelect?.value);
             let reason = '';
@@ -947,6 +981,37 @@ export function initRecordsTab(): void {
         },
     });
     void siteRecordsController.load();
+    // 统一读视图：主表站点合并行的行内操作委托（沿用 siteRecordsClient 既有 SITE_MOVIE 写通道，写实现零改动；
+    // 旧库行 action 走原 itemActionsRuntime，互不影响——站点假行 id 带 site: 前缀且无 .video-item，不会被旧库链路误触）。
+    const runUnifiedSiteWrite = async (write: () => Promise<unknown>): Promise<void> => {
+        try {
+            await write();
+        } catch (error: any) {
+            showMessage?.(error?.message || '站点记录写入失败', 'error');
+        }
+        invalidateUnifiedReadCache();
+        invalidateHomeStatsSnapshot();
+        void siteRecordsController?.load();
+        if (serverModeActive) void queryRuntime?.renderServerPage();
+    };
+    const findUnifiedSiteRecord = (key: string): SiteMovieRecord | undefined =>
+        getUnifiedStandaloneRecords().find((item) => item.key === key);
+    videoList?.addEventListener('click', (event) => {
+        const target = event.target as HTMLElement | null;
+        const btn = target?.closest?.('.site-record-favorite') as HTMLElement | null;
+        if (!btn || !videoList.contains(btn)) return;
+        const record = findUnifiedSiteRecord(btn.dataset.siteKey || '');
+        if (!record) return;
+        void runUnifiedSiteWrite(() => setSiteMovieFavorite(record.ref, !record.isFavorite, Number(record.bindingRevision ?? 0)));
+    });
+    videoList?.addEventListener('change', (event) => {
+        const target = event.target as HTMLElement | null;
+        const select = target?.classList?.contains('site-record-status') ? (target as HTMLSelectElement) : null;
+        if (!select) return;
+        const record = findUnifiedSiteRecord(select.dataset.siteKey || '');
+        if (!record) return;
+        void runUnifiedSiteWrite(() => setSiteMovieStatus(record.ref, select.value, Number(record.bindingRevision ?? 0)));
+    });
     // 已移除：精确查询事件监听器
 
     // Advanced search 切换使用文档级事件委托（见前文注入），此处不再重复绑定
