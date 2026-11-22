@@ -22,8 +22,16 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function isValidMagnetUrl(url: string): boolean {
-  return /^magnet:\?xt=urn:btih:/i.test(String(url || '').trim());
+/**
+ * 校验是否为支持的离线下载链接：磁力链接或 ed2k 文件链接。
+ * 115 官方离线接口支持所有下载链接格式，这里只做前端基本格式防呆。
+ * ed2k 最低要求 |file|文件名|大小|哈希| 四段（大小为数字，哈希为 32 位十六进制）。
+ */
+export function isSupportedOfflineUrl(url: string): boolean {
+  const value = String(url || '').trim();
+  if (!value) return false;
+  if (/^magnet:\?xt=urn:btih:/i.test(value)) return true;
+  return /^ed2k:\/\/\|file\|[^|]+\|\d+\|[a-fA-F0-9]{32}\|/i.test(value);
 }
 
 function isVideoLikeFile(name: string): boolean {
@@ -105,7 +113,8 @@ export class Drive115AppService {
     }
 
     const logger = getDrive115AppLogger();
-    const magnetUrl = String(params.urls || '').trim();
+    // 离线链接（磁力或 ed2k），字段名沿用 magnetUrl 以兼容日志结构
+    const offlineUrl = String(params.urls || '').trim();
     const context: Drive115PushContext = {
       ...params.context,
       wpPathId: params.context?.wpPathId ?? params.wp_path_id,
@@ -122,37 +131,38 @@ export class Drive115AppService {
 
     traceDrive115App('app:addTaskUrls:start', {
       ...traceBase,
-      hasMagnet: !!magnetUrl,
-      isValidMagnet: isValidMagnetUrl(magnetUrl),
+      hasUrl: !!offlineUrl,
+      isSupportedUrl: isSupportedOfflineUrl(offlineUrl),
     });
 
-    if (!isValidMagnetUrl(magnetUrl)) {
-      const errorMessage = '磁链格式无效';
-      await logger.logPushFailed({ ...context, magnetUrl, error: errorMessage });
-      traceDrive115App('app:addTaskUrls:invalid-magnet', { ...traceBase, error: errorMessage });
+    if (!isSupportedOfflineUrl(offlineUrl)) {
+      const errorMessage = '不支持的链接格式（当前支持磁力链接与 ed2k）';
+      // 日志字段名保留 magnetUrl，值可为磁力或 ed2k 链接
+      await logger.logPushFailed({ ...context, magnetUrl: offlineUrl, error: errorMessage });
+      traceDrive115App('app:addTaskUrls:unsupported-url', { ...traceBase, error: errorMessage });
       throw new Error(errorMessage);
     }
 
-    await logger.logPushStart({ ...context, magnetUrl });
+    await logger.logPushStart({ ...context, magnetUrl: offlineUrl });
     traceDrive115App('app:addTaskUrls:log-start-written', traceBase);
 
     const svc = getDrive115V2Service();
     const vt = await svc.getValidAccessToken();
     if (!vt.success) {
       const errorMessage = (vt as any).message || '获取 access_token 失败';
-      await logger.logPushFailed({ ...context, magnetUrl, error: errorMessage, response: vt });
+      await logger.logPushFailed({ ...context, magnetUrl: offlineUrl, error: errorMessage, response: vt });
       traceDrive115App('app:addTaskUrls:token-error', { ...traceBase, error: errorMessage });
       throw new Error(errorMessage);
     }
 
     const res = await svc.addTaskUrls({
       accessToken: vt.accessToken,
-      urls: magnetUrl,
+      urls: offlineUrl,
       wp_path_id: params.wp_path_id,
     });
 
     if (res.success) {
-      await logger.logPushSuccess({ ...context, magnetUrl, response: res.raw ?? res });
+      await logger.logPushSuccess({ ...context, magnetUrl: offlineUrl, response: res.raw ?? res });
       traceDrive115App('app:addTaskUrls:success-log-written', {
         ...traceBase,
         returned: Array.isArray(res.data) ? res.data.length : 0,
@@ -160,7 +170,7 @@ export class Drive115AppService {
     } else {
       await logger.logPushFailed({
         ...context,
-        magnetUrl,
+        magnetUrl: offlineUrl,
         error: res.message || '添加离线任务失败',
         response: res.raw ?? res,
       });
@@ -189,8 +199,8 @@ export class Drive115AppService {
     const taskId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
-      if (!isValidMagnetUrl(magnetUrl)) {
-        throw new Error('磁链格式无效');
+      if (!isSupportedOfflineUrl(magnetUrl)) {
+        throw new Error('不支持的链接格式（当前支持磁力链接与 ed2k）');
       }
 
       await logger.logOfflineStart(videoId, magnetUrl);

@@ -3,7 +3,8 @@
 /** 单条磁力搜索结果 */
 export interface MagnetResult {
   name: string;                                       // 资源名称
-  magnet: string;                                     // 磁力链接
+  magnet: string;                                     // 磁力链接（仅 ed2k 条目可为空串）
+  ed2k?: string;                                      // ed2k 下载链接（JavDB/Sukebei 源站提供时填充）
   size: string;                                       // 文件大小（人类可读，如 "1.2GB"）
   sizeBytes: number;                                  // 文件大小（字节）
   date: string;                                       // 发布日期

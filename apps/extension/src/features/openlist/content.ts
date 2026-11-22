@@ -13,39 +13,56 @@ export async function initOpenListPush(documentRef: Document = document): Promis
   observers.delete(container);
   if (!settings.baseUrl || !settings.token) return;
 
+  const rawHref = (el: HTMLAnchorElement): string => {
+    // ed2k 等非特殊协议用 getAttribute 读取，避免 href 属性被 URL 规范化编码
+    const attr = el.getAttribute('href') || '';
+    return /^ed2k:/i.test(attr.trim()) ? attr.trim() : el.href;
+  };
+
+  const createPushButton = (link: HTMLAnchorElement, label: string, extraClass: string): HTMLButtonElement => {
+    const button = documentRef.createElement('button');
+    button.type = 'button';
+    button.className = `button is-success is-small openlist-push-btn${extraClass ? ` ${extraClass}` : ''}`;
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      void getSettings().then(current => {
+        const latest = normalizeOpenListSettings(current.openlist);
+        if (!latest.baseUrl || !latest.token) throw new Error('请先配置 OpenList 服务器地址和令牌');
+        return addOfflineDownload({ ...latest, urls: [rawHref(link)] });
+      }).then((result) => {
+        if (!result.success) {
+          showToast(result.message || 'OpenList 推送失败', 'error');
+          return;
+        }
+        showToast(`已推送 OpenList${result.tasks?.[0]?.id ? ` · ${result.tasks[0].id}` : ''}`, 'success');
+      }).catch((error: unknown) => {
+        showToast(error instanceof Error ? error.message : 'OpenList 推送失败', 'error');
+      }).finally(() => { button.disabled = false; });
+    });
+    return button;
+  };
+
   const addButtons = () => {
     for (const item of container.querySelectorAll<HTMLElement>('.item')) {
-      if (item.querySelector('.openlist-push-btn')) continue;
       const magnet = item.querySelector<HTMLAnchorElement>('a[href^="magnet:"]');
-      if (!magnet) continue;
+      const ed2k = item.querySelector<HTMLAnchorElement>('a[href^="ed2k://"]');
+      if (!magnet && !ed2k) continue;
       let buttons = item.querySelector<HTMLElement>('.buttons');
       if (!buttons) {
         buttons = documentRef.createElement('div');
         buttons.className = 'buttons column';
         item.appendChild(buttons);
       }
-      const button = documentRef.createElement('button');
-      button.type = 'button';
-      button.className = 'button is-success is-small openlist-push-btn';
-      button.textContent = '推送 OpenList';
-      button.addEventListener('click', () => {
-        if (button.disabled) return;
-        button.disabled = true;
-        void getSettings().then(current => {
-          const latest = normalizeOpenListSettings(current.openlist);
-          if (!latest.baseUrl || !latest.token) throw new Error('请先配置 OpenList 服务器地址和令牌');
-          return addOfflineDownload({ ...latest, urls: [magnet.href] });
-        }).then((result) => {
-          if (!result.success) {
-            showToast(result.message || 'OpenList 推送失败', 'error');
-            return;
-          }
-          showToast(`已推送 OpenList${result.tasks?.[0]?.id ? ` · ${result.tasks[0].id}` : ''}`, 'success');
-        }).catch((error: unknown) => {
-          showToast(error instanceof Error ? error.message : 'OpenList 推送失败', 'error');
-        }).finally(() => { button.disabled = false; });
-      });
-      buttons.appendChild(button);
+      // 主按钮：磁力优先，仅 ed2k 的条目回退到 ed2k
+      if (!item.querySelector('.openlist-push-btn:not(.jdb-ed2k-openlist-btn)')) {
+        buttons.appendChild(createPushButton(magnet || ed2k!, '推送 OpenList', ''));
+      }
+      // 磁力 + ed2k 双链接条目：追加独立 ed2k 推送按钮
+      if (magnet && ed2k && !item.querySelector('.jdb-ed2k-openlist-btn')) {
+        buttons.appendChild(createPushButton(ed2k, 'OpenList ed2k', 'jdb-ed2k-openlist-btn'));
+      }
     }
   };
   addButtons();

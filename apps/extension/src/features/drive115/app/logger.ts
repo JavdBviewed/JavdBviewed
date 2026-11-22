@@ -155,6 +155,7 @@ export class Drive115AppLogger {
     }
   }
 
+  // 日志字段名 magnetUrl 保留，值可为磁力链接或 ed2k 链接
   async logPushStart(context: Drive115PushContext & { magnetUrl: string }): Promise<void> {
     const videoId = String(context.videoId || '').trim();
     await this.log('push_start', videoId, `开始推送到115: ${videoId || 'unknown'}`, {

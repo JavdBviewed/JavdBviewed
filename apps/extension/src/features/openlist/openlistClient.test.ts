@@ -79,6 +79,33 @@ describe('OpenList client', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it('rejects an ed2k link for the HTTP-only SimpleHttp downloader', async () => {
+    const request = vi.fn();
+    const result = await addOfflineDownload({
+      ...params,
+      tool: 'SimpleHttp',
+      urls: ['ed2k://|file|ABC-123.mp4|2147483648|0123456789ABCDEF0123456789ABCDEF|/'],
+    }, request as unknown as typeof fetch);
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('ed2k');
+    expect(result.message).toContain('aria2');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('still posts ed2k to downloaders that support it (aria2)', async () => {
+    const fetchMock = vi.fn(async () => json({ code: 200, data: { tasks: [{ id: 'ed2k-task' }] } }));
+    const result = await addOfflineDownload({
+      ...params,
+      tool: 'aria2',
+      urls: ['ed2k://|file|ABC-123.mp4|2147483648|0123456789ABCDEF0123456789ABCDEF|/'],
+    }, fetchMock);
+    expect(result).toMatchObject({ success: true, tasks: [{ id: 'ed2k-task' }] });
+    const postCall = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+    expect(postCall).toBeDefined();
+    const body = JSON.parse(String((postCall![1] as RequestInit).body));
+    expect(body.urls[0]).toMatch(/^ed2k:\/\/\|file\|/);
+  });
+
   it('reports the failed API probe stage and status without including credentials', async () => {
     const fetchMock = vi.fn(async () => new Response('<html>Sign in</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
     const result = await testConnection({ baseUrl: params.baseUrl, token: 'secret-no-log' }, fetchMock);
