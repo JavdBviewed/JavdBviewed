@@ -20,6 +20,7 @@ vi.mock('../../../../platform/browser/runtimeMessages', () => ({
 }));
 
 import { useDrive115Cover } from './useDrive115Cover';
+import { setImageDisplayEnabled } from '../../imageDisplay';
 
 type ObserverCallback = (entries: Array<{ isIntersecting: boolean; intersectionRatio: number }>) => void;
 
@@ -166,5 +167,49 @@ describe('useDrive115Cover', () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it('图片显示闸关：不解析封面（零 runtime 消息）、coverUrl 为空；重开即时解析', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+
+    try {
+      // 先关闸再挂载：挂载时即不解析（零 runtime 消息）
+      setImageDisplayEnabled(false);
+      await act(async () => {
+        root.render(createElement(CoverHarness, { pickCode: 'gated-pick' }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(sendRuntimeMessage).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-cover-url]')?.getAttribute('data-cover-url')).toBe('');
+
+      // 重开闸：同页面（不刷新）即时恢复解析
+      await act(async () => {
+        setImageDisplayEnabled(true);
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(sendRuntimeMessage).toHaveBeenCalledWith({
+        type: 'DRIVE115_MEDIA_LIBRARY_RESOLVE_COVER_URL',
+        pickCode: 'gated-pick',
+      });
+      expect(host.querySelector('[data-cover-url]')?.getAttribute('data-cover-url'))
+        .toBe('https://115.example/cover.jpg');
+    } finally {
+      setImageDisplayEnabled(true);
+      await act(async () => {
+        root.unmount();
+      });
+    }
   });
 });

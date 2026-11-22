@@ -4,6 +4,7 @@
  * @module apps/dashboard/pages/settings/emby
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDashboardImagesEnabled } from '../../../imageDisplay';
 import { Button } from '../../../../../ui/primitives/Button/Button';
 import { Modal } from '../../../../../ui/primitives/Modal/Modal';
 import { Input } from '../../../../../ui/primitives/Input/Input';
@@ -1040,6 +1041,8 @@ function LibrarySyncServerResultsList({ results }: { results: LibrarySyncServerR
 }
 
 function LibraryCheckResultPanel({ status }: { status: LibraryCheckUiState }) {
+  // 图片显示闸（设备本地）：关=命中条目封面不渲染 <img>（零请求），切换即时生效
+  const imagesEnabled = useDashboardImagesEnabled();
   if (status.kind === 'idle') {
     return (
       <div
@@ -1104,7 +1107,7 @@ function LibraryCheckResultPanel({ status }: { status: LibraryCheckUiState }) {
             rel="noopener noreferrer"
             className="flex flex-wrap items-center gap-3 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[var(--color-fg)] no-underline hover:border-[var(--color-primary)]"
           >
-            {entry.coverImageUrl ? (
+            {imagesEnabled && entry.coverImageUrl ? (
               <img
                 className="h-14 w-10 rounded object-cover"
                 src={entry.coverImageUrl}

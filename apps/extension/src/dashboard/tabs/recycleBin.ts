@@ -5,6 +5,7 @@
  */
 
 import type { VideoRecord, ActorRecord } from '../../types';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
 import {
   dbViewedQueryRecycleBin,
   dbViewedRestore,
@@ -140,7 +141,7 @@ async function loadRecordsRecycleBin(page: number): Promise<void> {
           </label>
           <div class="recycle-video-cover">
             ${coverUrl
-              ? `<img src="${coverUrl}" alt="${escapeHtml(r.id)}" loading="lazy" />`
+              ? `<img ${isDashboardImagesEnabled() ? `src="${coverUrl}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${coverUrl}" alt="${escapeHtml(r.id)}" loading="lazy" />`
               : '<div class="recycle-video-cover-placeholder"><i class="fas fa-image"></i></div>'
             }
           </div>
@@ -269,7 +270,7 @@ async function loadActorsRecycleBin(page: number): Promise<void> {
           </label>
           <div class="recycle-actor-avatar">
             ${a.avatarUrl
-              ? `<img src="${a.avatarUrl}" alt="${escapeHtml(a.name)}" loading="lazy" />`
+              ? `<img ${isDashboardImagesEnabled() ? `src="${a.avatarUrl}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${a.avatarUrl}" alt="${escapeHtml(a.name)}" loading="lazy" />`
               : '<div class="recycle-actor-avatar-placeholder"><i class="fas fa-user"></i></div>'
             }
           </div>

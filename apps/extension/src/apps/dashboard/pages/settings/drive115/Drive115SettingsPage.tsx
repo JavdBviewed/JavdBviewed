@@ -14,6 +14,7 @@ import { Button } from '../../../../../ui/primitives/Button/Button';
 import { Input } from '../../../../../ui/primitives/Input/Input';
 import { OpenListSettingsSection } from './OpenListSettingsSection';
 import { DriveSettingsTabs } from './DriveSettingsTabs';
+import { useDashboardImagesEnabled } from '../../../imageDisplay';
 import { sendRuntimeMessage } from '../../../../../platform/browser/runtimeMessages';
 import { STORAGE_KEYS } from '../../../../../utils/config';
 import { getValue } from '../../../../../utils/storage';
@@ -508,6 +509,8 @@ function authKindClass(kind: AuthStatusKind): string {
  * 115 网盘设置完整页面
  */
 export function Drive115SettingsPage() {
+  // 图片显示闸（设备本地）：关=账号头像等远程图不加载，占位盒保留避免布局塌陷
+  const imagesEnabled = useDashboardImagesEnabled();
   const [form, setForm] = useState<Drive115SettingsFormState>(DEFAULT_DRIVE115_SETTINGS_FORM);
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -1560,11 +1563,15 @@ export function Drive115SettingsPage() {
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-3">
                       {userDisplay.avatar ? (
-                        <img
-                          src={userDisplay.avatar}
-                          alt="avatar"
-                          className="h-12 w-12 rounded-full object-cover shadow-sm"
-                        />
+                        imagesEnabled ? (
+                          <img
+                            src={userDisplay.avatar}
+                            alt="avatar"
+                            className="h-12 w-12 rounded-full object-cover shadow-sm"
+                          />
+                        ) : (
+                          <div className="h-12 w-12 rounded-full shadow-sm" aria-hidden="true" />
+                        )
                       ) : null}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">

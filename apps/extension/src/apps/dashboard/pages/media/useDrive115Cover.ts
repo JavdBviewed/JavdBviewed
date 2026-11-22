@@ -6,12 +6,14 @@
 import { useCallback, useRef, useState } from 'react';
 import { observeWhenVisible } from '../../../../ui/lib/sharedIntersectionObserver';
 import { resolveDrive115CoverUrl } from './drive115CoverCache';
+import { useDashboardImagesEnabled } from '../../imageDisplay';
 import type { MediaBrowseItem } from './mediaBrowseModel';
 
 /**
  * 返回挂到卡片根节点的 ref 与已解析的封面直链。
  * - 仅 source==='115' 且有 coverPickCode 时才解析。
  * - IntersectionObserver 门控：进入可视区（含 200px 预取边距）才请求。
+ * - 图片显示闸关：不观察、不解析、coverUrl 恒空（零请求）；重新开启经 ref 重挂载恢复懒加载。
  */
 export function useDrive115Cover(item: Pick<MediaBrowseItem, 'source' | 'coverPickCode'>): {
   ref: (node: HTMLElement | null) => void;
@@ -20,6 +22,7 @@ export function useDrive115Cover(item: Pick<MediaBrowseItem, 'source' | 'coverPi
   const [coverUrl, setCoverUrl] = useState('');
   const coverUrlRef = useRef('');
   const cleanupRef = useRef<(() => void) | null>(null);
+  const imagesEnabled = useDashboardImagesEnabled();
   const pickCode = item.source === '115' ? item.coverPickCode : undefined;
 
   const ref = useCallback((node: HTMLElement | null) => {
@@ -29,7 +32,7 @@ export function useDrive115Cover(item: Pick<MediaBrowseItem, 'source' | 'coverPi
       coverUrlRef.current = '';
       setCoverUrl('');
     }
-    if (!node || !pickCode) return;
+    if (!node || !pickCode || !imagesEnabled) return;
 
     let cancelled = false;
     let loaded = false;
@@ -72,6 +75,6 @@ export function useDrive115Cover(item: Pick<MediaBrowseItem, 'source' | 'coverPi
       cancelled = true;
       stopObserving();
     };
-  }, [pickCode]);
+  }, [pickCode, imagesEnabled]);
   return { ref, coverUrl };
 }

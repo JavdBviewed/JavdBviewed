@@ -3,6 +3,7 @@
 
 import { actorManager } from '../../features/actors';
 import { showMessage } from '../ui/toast';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
 import type { ActorRecord } from '../../types';
 
 export class ActorSelector {
@@ -211,7 +212,7 @@ export class ActorSelector {
                 </div>
                 <div class="actor-avatar" data-avatar-url="${actor.avatarUrl || ''}">
                     ${actor.avatarUrl
-                        ? `<img src="${actor.avatarUrl}" alt="${actor.name}" />`
+                        ? `<img ${isDashboardImagesEnabled() ? `src="${actor.avatarUrl}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${actor.avatarUrl}" alt="${actor.name}" />`
                         : `<div class="avatar-placeholder"><i class="fas fa-user"></i></div>`
                     }
                 </div>
@@ -333,7 +334,7 @@ export class ActorSelector {
             <div class="selected-actor-item">
                 <div class="selected-actor-avatar">
                     ${actor.avatarUrl
-                        ? `<img src="${actor.avatarUrl}" alt="${actor.name}" />`
+                        ? `<img ${isDashboardImagesEnabled() ? `src="${actor.avatarUrl}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${actor.avatarUrl}" alt="${actor.name}" />`
                         : `<div class="avatar-placeholder-small"><i class="fas fa-user"></i></div>`
                     }
                 </div>
@@ -474,12 +475,14 @@ export class ActorSelector {
                 let isHovering = false;
                 
                 const showPreview = () => {
+                    // 图片显示闸关：不创建悬浮大图（零请求）
+                    if (!isDashboardImagesEnabled()) return;
                     isHovering = true;
                     
                     // 创建预览元素并添加到body
                     preview = document.createElement('div');
                     preview.className = 'actor-avatar-preview show';
-                    preview.innerHTML = `<img src="${avatarUrl}" alt="预览" />`;
+                    preview.innerHTML = `<img src="${avatarUrl}" ${DASH_REMOTE_SRC_ATTR}="${avatarUrl}" alt="预览" />`;
                     document.body.appendChild(preview);
                     
                     const rect = avatar.getBoundingClientRect();

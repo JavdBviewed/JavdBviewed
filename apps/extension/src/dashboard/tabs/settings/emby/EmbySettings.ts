@@ -12,6 +12,7 @@ import type { SettingsValidationResult, SettingsSaveResult } from '../types';
 import type { ExtensionSettings } from '../../../../types';
 import type { EmbyLibraryIndexEntry, EmbyMediaServer } from '../../../../features/embyLibrary/types';
 import { hasUsableServerCredentials } from '../../../../apps/dashboard/pages/settings/emby/embySettingsModel';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../../../apps/dashboard/imageDisplay';
 
 interface LibrarySyncServerResult {
     serverId?: string;
@@ -1108,8 +1109,9 @@ export class EmbySettings extends BaseSettingsPanel {
 
     private renderLibraryCheckMatch(code: string, entry: EmbyLibraryIndexEntry): string {
         const href = buildMediaItemUrl(entry);
+        // 图片显示闸关：封面只标 marker 不写 src（零请求，容器占位保留），重开时 hydrate 补挂
         const coverHtml = entry.coverImageUrl
-            ? `<img class="emby-library-check-cover" src="${this.escapeHtml(entry.coverImageUrl)}" alt="" loading="lazy">`
+            ? `<img class="emby-library-check-cover" ${isDashboardImagesEnabled() ? `src="${this.escapeHtml(entry.coverImageUrl)}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${this.escapeHtml(entry.coverImageUrl)}" alt="" loading="lazy">`
             : '';
         const matchClass = entry.coverImageUrl ? 'emby-library-check-match has-cover' : 'emby-library-check-match';
         return `

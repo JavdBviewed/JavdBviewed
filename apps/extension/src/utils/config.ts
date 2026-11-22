@@ -95,6 +95,9 @@ export const STORAGE_KEYS = {
 
     // Dashboard 上次关闭页面（完整 hash 恢复提示）
     DASHBOARD_LAST_PAGE: 'dashboard_last_page',
+
+    // Dashboard「图片显示」开关（设备本地语义，未注册 assetRegistry → 不进云同步）
+    DASHBOARD_IMAGE_DISPLAY: 'dashboard_image_display_v1',
 } as const;
 
 export const VIDEO_STATUS = {

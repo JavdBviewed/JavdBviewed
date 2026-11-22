@@ -251,6 +251,14 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     { sensitive: true },
   ),
   chromeStorage(
+    'storage.dashboardImageDisplay',
+    STORAGE_KEYS.DASHBOARD_IMAGE_DISPLAY,
+    'runtime',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '控制面板图片显示开关是设备本地偏好：只影响本机浏览器面板，禁止跨端同步或备份。',
+  ),
+  chromeStorage(
     'storage.privacySession',
     STORAGE_KEYS.PRIVACY_SESSION,
     'runtime',

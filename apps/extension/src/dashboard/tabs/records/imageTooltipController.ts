@@ -1,3 +1,5 @@
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../../apps/dashboard/imageDisplay';
+
 export interface BindRecordsImageTooltipOptions {
   target: HTMLElement;
   tooltip: HTMLDivElement | null;
@@ -25,11 +27,14 @@ function positionRecordsImageTooltip(tooltip: HTMLDivElement, x: number, y: numb
 }
 
 function showRecordsImageTooltipContent(tooltip: HTMLDivElement, imageUrl: string, title: string): void {
+  // 图片显示闸关：不构建 tooltip 大图（零请求）
+  if (!isDashboardImagesEnabled()) return;
   const tooltipContent = document.createElement('div');
   tooltipContent.className = 'image-tooltip-content';
 
   const image = document.createElement('img');
   image.src = imageUrl;
+  image.setAttribute(DASH_REMOTE_SRC_ATTR, imageUrl);
   image.alt = title;
   image.style.opacity = '0';
 

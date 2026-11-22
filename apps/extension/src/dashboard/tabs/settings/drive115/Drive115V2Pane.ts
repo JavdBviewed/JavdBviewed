@@ -10,6 +10,7 @@ import { getSettings, saveSettings } from '../../../../utils/storage';
 import { describe115Error } from '../../../../features/drive115/v2/errorCodes';
 import { showToast } from '../../../../platform/browser/toast';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../../../apps/dashboard/imageDisplay';
 import { addLogV2 } from '../../../../features/drive115/v2/logs';
 import { openDrive115FolderPicker } from '../../../components/drive115FolderPicker';
 import {
@@ -1603,7 +1604,7 @@ export class Drive115V2Pane implements IDrive115Pane {
     // 渲染卡片
     boxEl.innerHTML = `
       <div style="display:flex; align-items:center; gap:12px;">
-        ${avatar ? `<img src="${avatar}" alt="avatar" style="width:48px; height:48px; border-radius:50%; object-fit:cover; box-shadow:0 1px 3px rgba(0,0,0,.15);">` : ''}
+        ${avatar ? `<img ${isDashboardImagesEnabled() ? `src="${avatar}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${avatar}" alt="avatar" style="width:48px; height:48px; border-radius:50%; object-fit:cover; box-shadow:0 1px 3px rgba(0,0,0,.15);">` : ''}
         <div style="flex:1; min-width:0;">
           <div style="display:flex; align-items:center; gap:8px;">
             <div style="font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-primary);">${this.escapeHtml(name)}</div>

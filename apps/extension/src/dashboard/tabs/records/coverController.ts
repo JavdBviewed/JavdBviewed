@@ -1,4 +1,5 @@
 import { bindRecordsImageTooltip, type BindRecordsImageTooltipOptions } from './imageTooltipController';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../../apps/dashboard/imageDisplay';
 
 export interface CreateRecordsCoverElementOptions {
   title: string;
@@ -18,7 +19,11 @@ export function createRecordsCoverElement(options: CreateRecordsCoverElementOpti
   image.alt = options.title;
 
   if (options.coverUrl) {
-    image.setAttribute('data-src', options.coverUrl);
+    // marker 常驻（闸关→hydrate 重开补挂、已载图被 CSS 隐藏）；闸关时不写 data-src→不进懒加载观察，零请求
+    image.setAttribute(DASH_REMOTE_SRC_ATTR, options.coverUrl);
+    if (isDashboardImagesEnabled()) {
+      image.setAttribute('data-src', options.coverUrl);
+    }
   } else {
     image.src = options.fallbackUrl;
     image.classList.add('loaded');

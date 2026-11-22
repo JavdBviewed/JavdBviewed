@@ -10,6 +10,7 @@ export type ShellStructure = {
   sectionNavId: string;
   userMenuRootId: string;
   starBtnId: string;
+  imageToggleBtnId: string;
   tabContentIds: readonly string[];
   hasTopbar: boolean;
   hasBrandText: boolean;
@@ -24,6 +25,7 @@ export function getDashboardShellStructure(): ShellStructure {
     sectionNavId: 'dashboard-section-nav',
     userMenuRootId: 'dashboard-user-menu-root',
     starBtnId: 'topbar-star-btn',
+    imageToggleBtnId: 'topbar-image-toggle-btn',
     tabContentIds: DASHBOARD_TAB_CONTENT_IDS,
     hasTopbar: true,
     hasBrandText: true,
@@ -44,6 +46,7 @@ export function assertShellHostsPresent(doc: ParentNode): string[] {
     structure.sectionNavId,
     structure.userMenuRootId,
     structure.starBtnId,
+    structure.imageToggleBtnId,
     ...structure.tabContentIds,
   ];
   for (const id of required) {

@@ -26,6 +26,8 @@ import { ensureMounted } from '../../dashboard/loaders/partialsLoader';
 import { bindInsightsListeners } from '../../dashboard/listeners/insights';
 import { initTopbarIcons } from '../../dashboard/topbar/icons';
 import { bindTopbarStarButton } from '../../dashboard/topbar/starButton';
+import { bindTopbarImageToggleButton } from '../../dashboard/topbar/imageToggleButton';
+import { bindImageDisplayDom, initImageDisplay } from './imageDisplay';
 import { initVersionBadge } from '../../dashboard/topbar/versionChecker';
 import { updateSyncStatus as updateSyncStatusModule } from '../../dashboard/backup/syncStatus';
 import { runQASelfCheck as runQASelfCheckModule } from '../../dashboard/qa/selfCheck';
@@ -60,6 +62,11 @@ function loadHomeChartsModule(): Promise<typeof import('../../dashboard/home/cha
 
 initializeDashboardThemeEarly();
 installDashboardConsoleProxy();
+
+// 图片显示开关（设备本地）：先绑 DOM 协调器再异步播种存储；数据渲染远晚于此 promise，
+// init 前默认开启，init 读到关时经订阅即时回写根属性（首屏竞态仅多默认态一瞬，不发多余请求之外的口子由消费点闸住）。
+bindImageDisplayDom();
+void initImageDisplay();
 
 // 首页聚合工具已迁移到 ./home/charts
 
@@ -131,6 +138,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             await ensureMounted('#layout-tabs-nav-root', 'layout/tabs-nav.html');
             // React 壳失败走 legacy partial：星星按钮为静态 HTML，此处补一次点击绑定（幂等）
             bindTopbarStarButton();
+            // 图片开关同理：静态按钮补点击绑定 + 订阅刷新（返回解绑函数，页面级单例无需持有）
+            bindTopbarImageToggleButton();
         } catch {}
     }
 

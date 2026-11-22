@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NewWorkRecord } from '../../types';
+import { setImageDisplayEnabled } from '../../apps/dashboard/imageDisplay';
 import {
   buildNewWorkItemHtml,
   buildNewWorksEmptyHtml,
@@ -54,6 +55,21 @@ describe('new works list view model', () => {
     expect(html).toContain('<div class="new-work-cover"></div>');
     expect(html).not.toContain('data-action="mark-read"');
     expect(html).not.toContain('new-work-tags');
+  });
+
+  it('图片显示闸关：封面渲染 marker 无 src（零请求）；无封面占位分支不受影响', () => {
+    setImageDisplayEnabled(false);
+    try {
+      const html = buildNewWorkItemHtml(work(), { selected: false });
+      expect(html).toContain('data-dash-remote-src="https://img.example.com/cover.jpg"');
+      // ' src="' 带前导空格：marker 属性 remote-src=" 会裸子串误匹配，须排除
+      expect(html).not.toContain(' src="https://img.example.com/cover.jpg"');
+
+      const placeholder = buildNewWorkItemHtml(work({ coverImage: undefined, tags: [] }), { selected: false });
+      expect(placeholder).toContain('<div class="new-work-cover"></div>');
+    } finally {
+      setImageDisplayEnabled(true);
+    }
   });
 
   it('builds loading, empty and error states', () => {

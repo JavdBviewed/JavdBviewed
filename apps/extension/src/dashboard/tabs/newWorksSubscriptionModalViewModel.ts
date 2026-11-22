@@ -1,4 +1,5 @@
 import type { ActorSubscription } from '../../types';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
 
 function escapeHtml(value: string): string {
   return value
@@ -24,10 +25,11 @@ function renderSubscriptionCard(sub: ActorSubscription): string {
   const statusLabel = enabled ? '订阅中' : '已关闭';
   const name = escapeHtml(sub.actorName || '未知演员');
   const actorId = escapeHtml(sub.actorId);
+  // 图片显示闸关：头像只标 marker 不写 src（零请求），重开时 hydrate 补挂
   const avatar = sub.avatarUrl
     ? `
       <div class="subscription-avatar-wrapper">
-        <img src="${escapeHtml(sub.avatarUrl)}" alt="${name}" class="subscription-avatar">
+        <img ${isDashboardImagesEnabled() ? `src="${escapeHtml(sub.avatarUrl)}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${escapeHtml(sub.avatarUrl)}" alt="${name}" class="subscription-avatar">
       </div>`
     : `<div class="subscription-avatar-placeholder" aria-hidden="true"><i class="fas fa-user"></i></div>`;
 

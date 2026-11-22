@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react
 import { requestImageLoad } from '../../lib/imageLoadGate';
 import { observeWhenVisible } from '../../lib/sharedIntersectionObserver';
 import { cn } from '../../lib/cn';
+import { useDashboardImagesEnabled } from '../../../apps/dashboard/imageDisplay';
 
 export type LazyRemoteImageProps = {
   url?: string | null;
@@ -35,7 +36,9 @@ export function LazyRemoteImage({
   const [src, setSrc] = useState('');
   // 加载失败（如 Emby 离线）后静默停止：不再换 src 重试，避免控制台 ERR_ 刷屏。
   const [failed, setFailed] = useState(false);
-  const want = url ? String(url).trim() : '';
+  // 控制面板图片显示闸（设备本地）：关=不发请求，与无 url 同形（背景模式回退底色）；切换即时重渲染
+  const imagesEnabled = useDashboardImagesEnabled();
+  const want = imagesEnabled && url ? String(url).trim() : '';
 
   useEffect(() => {
     if (!lazy) {

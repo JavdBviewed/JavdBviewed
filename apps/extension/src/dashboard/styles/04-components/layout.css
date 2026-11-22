@@ -348,6 +348,62 @@
     justify-content: center;
 }
 
+/* 「图片显示」顶栏眼睛开关（视觉对齐 .topbar-star-btn；pressed=已隐藏图片） */
+.topbar-image-toggle-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--border-primary);
+    background: var(--surface-primary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    padding: 0;
+    box-shadow: var(--shadow-sm);
+}
+
+.topbar-image-toggle-btn[aria-pressed="true"] {
+    color: var(--text-muted);
+}
+
+.topbar-image-toggle-btn:hover {
+    background: var(--surface-secondary);
+    border-color: var(--primary);
+    transform: scale(1.05);
+    box-shadow: var(--shadow-md);
+}
+
+.topbar-image-toggle-btn:active {
+    transform: scale(0.95);
+    box-shadow: var(--shadow-sm);
+}
+
+.topbar-image-toggle-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--ring);
+}
+
+.topbar-image-toggle-btn i {
+    font-size: 18px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* 图片显示闸关：legacy DOM 已带 marker 的远程图整体隐藏（保留占位盒不塌布局；
+   React 消费点由 useDashboardImagesEnabled 直接重渲染为占位，不走此规则）。
+   重新开启时 imageDisplay.bindImageDisplayDom 把 marker 补挂回 src。 */
+html[data-dashboard-images="off"] img[data-dash-remote-src] {
+    visibility: hidden;
+}
+
 @media (max-width: 768px) {
     .topbar-star-btn {
         width: 32px;
@@ -357,6 +413,17 @@
     }
 
     .topbar-star-btn i {
+        font-size: 16px;
+    }
+
+    .topbar-image-toggle-btn {
+        width: 32px;
+        height: 32px;
+        min-width: 32px;
+        min-height: 32px;
+    }
+
+    .topbar-image-toggle-btn i {
         font-size: 16px;
     }
 }

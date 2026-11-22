@@ -23,6 +23,8 @@ export function shouldReceiveStorageItemKey(key: string): boolean {
 
 const DEVICE_PRIVACY_KEYS = new Set<string>([
   STORAGE_KEYS.PRIVACY_STATE, STORAGE_KEYS.PRIVACY_SESSION, 'privacy_encryption_key',
+  // 控制面板图片显示开关：设备本地语义，永久排除出同步实体（未注册 assetRegistry 已默认不同步，此为双保险）
+  STORAGE_KEYS.DASHBOARD_IMAGE_DISPLAY,
 ]);
 
 /** 阻挡历史pending与入站别名，防止id和payload.key互相绕过。 */

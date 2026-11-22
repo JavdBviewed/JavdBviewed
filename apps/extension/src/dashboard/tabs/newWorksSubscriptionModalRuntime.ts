@@ -1,5 +1,6 @@
 import type { ActorSubscription } from '../../types';
 import { buildSubscriptionManagementModalHtml } from './newWorksSubscriptionModalViewModel';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
 
 type MessageType = 'success' | 'error' | 'info' | 'warn' | 'warning';
 
@@ -192,10 +193,12 @@ function attachAvatarPreview(item: HTMLElement, doc: Document, win: Window): voi
   let preview: HTMLElement | null = null;
   let isHovering = false;
   const showPreview = () => {
+    // 图片显示闸关：不创建悬浮大图（零请求）
+    if (!isDashboardImagesEnabled()) return;
     isHovering = true;
     preview = doc.createElement('div');
     preview.className = 'subscription-avatar-preview show';
-    preview.innerHTML = `<img src="${avatarUrl}" alt="预览" />`;
+    preview.innerHTML = `<img src="${avatarUrl}" ${DASH_REMOTE_SRC_ATTR}="${avatarUrl}" alt="预览" />`;
     doc.body.appendChild(preview);
 
     const rect = avatarWrapper.getBoundingClientRect();

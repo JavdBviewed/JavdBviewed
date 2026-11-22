@@ -18,6 +18,7 @@ import { LazyRemoteImage } from '../../../../ui/patterns/LazyRemoteImage/LazyRem
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
 import { NFO_SUMMARY_SCHEMA_VERSION } from '../../../../features/drive115/mediaLibrary/parseEntryMeta';
 import { resolveDrive115CoverUrl } from './drive115CoverCache';
+import { useDashboardImagesEnabled } from '../../imageDisplay';
 import type { MediaBrowseItem, MediaSourceCopy } from './mediaBrowseModel';
 import {
   formatMediaSourceCopyLabel,
@@ -245,18 +246,21 @@ export const MediaItemDetailPanel = memo(function MediaItemDetailPanel({
     };
   }, [is115Detail, item.libraryKey, item.nfoSummary]);
 
-  // 115 详情封面：现取直链（缓存复用），失败回退色块
+  // 图片显示闸（设备本地）：关=详情封面/背景不发远程图请求，backdrop 退回 CSS 底色
+  const imagesEnabled = useDashboardImagesEnabled();
+
+  // 115 详情封面：现取直链（缓存复用），失败回退色块；图片显示闸关→不解析、清零
   useEffect(() => {
     let cancelled = false;
     setD115Cover('');
-    if (!is115Detail || !item.coverPickCode) return undefined;
+    if (!imagesEnabled || !is115Detail || !item.coverPickCode) return undefined;
     void resolveDrive115CoverUrl(item.coverPickCode).then((url) => {
       if (!cancelled && url) setD115Cover(url);
     });
     return () => {
       cancelled = true;
     };
-  }, [is115Detail, item.coverPickCode]);
+  }, [imagesEnabled, is115Detail, item.coverPickCode]);
 
   const title = detail?.name || (is115Detail ? nfo115?.title : '') || item.title;
   const nfoOriginalTitle =
@@ -264,7 +268,9 @@ export const MediaItemDetailPanel = memo(function MediaItemDetailPanel({
       ? nfo115.originalTitle
       : '';
   const primary = detail?.primaryImageUrl || d115Cover || fallbackCover.url;
-  const backdrop = detail?.backdropImageUrl || (is115Detail ? primary : undefined);
+  const backdrop = imagesEnabled
+    ? (detail?.backdropImageUrl || (is115Detail ? primary : undefined))
+    : undefined;
   const people = detail?.people || [];
   const chapters = detail?.chapters || [];
   const similar = detail?.similar || [];

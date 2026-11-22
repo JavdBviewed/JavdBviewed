@@ -1,3 +1,5 @@
+import { isDashboardImagesEnabled } from '../../../apps/dashboard/imageDisplay';
+
 export interface CreateRecordsCoverRuntimeControllerOptions {
   fallbackUrl: string;
   rootSelector?: string;
@@ -43,6 +45,8 @@ export function createRecordsCoverRuntimeController(
   };
 
   const loadImage = (image: HTMLImageElement, src: string) => {
+    // 图片显示闸关：不发请求（保留 data-src 与 marker，重开时 hydratePendingDashboardImages 补挂）
+    if (!isDashboardImagesEnabled()) return;
     image.src = src;
     image.onload = () => {
       image.classList.add('loaded');

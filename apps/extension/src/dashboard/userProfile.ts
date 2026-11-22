@@ -5,6 +5,7 @@ import { userService } from './services/userService';
 import { emit } from './services/eventBus';
 import { getSettings, saveSettings, getValue } from '../utils/storage';
 import { STORAGE_KEYS } from '../utils/config';
+import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../apps/dashboard/imageDisplay';
 import { saveSettingsSectionDelta } from '../utils/settingsDelta';
 import type { Drive115V2UserInfo, Drive115V2QuotaInfo } from '../features/drive115/v2';
 // getDrive115V2Service 改为调用点动态 import：115 v2 客户端不再进 dashboard 入口闭包
@@ -805,7 +806,7 @@ function render115User(u: Drive115V2UserInfo, updatedAtMs?: number) {
     container.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px;">
         ${avatar
-          ? `<img src="${avatar}" alt="avatar" data-sensitive style="width:40px; height:40px; border-radius:50%; object-fit:cover;">`
+          ? `<img ${isDashboardImagesEnabled() ? `src="${avatar}" ` : ''}${DASH_REMOTE_SRC_ATTR}="${avatar}" alt="avatar" data-sensitive style="width:40px; height:40px; border-radius:50%; object-fit:cover;">`
           : `<div data-sensitive style=\"width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:600;\">${(name||'U').toString().trim().slice(0,2).toUpperCase()}</div>`}
         <div style="flex:1; min-width:0;">
           <div style="display:flex; align-items:center; gap:8px;">

@@ -5,6 +5,7 @@
  * @module apps/dashboard/pages/media
  */
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
+import { isDashboardImagesEnabled } from '../../imageDisplay';
 
 /** 直链缓存有效期（ms）：取保守值，短于 115 直链实际有效期，避免用到过期直链 */
 const COVER_URL_TTL_MS = 3 * 60 * 1000;
@@ -47,10 +48,13 @@ function writeCache(pickCode: string, url: string): void {
 /**
  * 解析 115 封面直链：先查内存缓存（未过期即复用），未命中则现取一次直链。
  * 在途请求按 pickCode 去重。失败/无直链返回空串。
+ * 图片显示闸关时直接返回空串（缓存与在途请求均绕过，零 runtime 消息；防御式兜底，
+ * 消费点自身另有闸判断避免无效调用）。
  */
 export async function resolveDrive115CoverUrl(pickCode: string): Promise<string> {
   const code = String(pickCode || '').trim();
   if (!code) return '';
+  if (!isDashboardImagesEnabled()) return '';
 
   const cached = readCache(code);
   if (cached) return cached;

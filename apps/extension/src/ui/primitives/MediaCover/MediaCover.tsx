@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { cn } from '../../lib/cn';
 import { requestImageLoad } from '../../lib/imageLoadGate';
 import { observeWhenVisible } from '../../lib/sharedIntersectionObserver';
+import { useDashboardImagesEnabled } from '../../../apps/dashboard/imageDisplay';
 import './MediaCover.css';
 
 export type MediaCoverProps = {
@@ -65,6 +66,9 @@ export function MediaCover({
 }: MediaCoverProps) {
   const primary = imageUrl ? String(imageUrl).trim() : '';
   const secondary = fallbackImageUrl ? String(fallbackImageUrl).trim() : '';
+  // 控制面板图片显示闸（设备本地）：关=远程封面不发请求，按无封面渲染占位；切换即时重渲染
+  const imagesEnabled = useDashboardImagesEnabled();
+  const wantedPrimary = imagesEnabled ? primary : '';
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(!lazy);
   const [activeSrc, setActiveSrc] = useState('');
@@ -87,20 +91,20 @@ export function MediaCover({
     });
   }, [lazy]);
 
-  // 可见后经全局限流再挂 src
+  // 可见后经全局限流再挂 src（图片显示闸关时 wantedPrimary 为空 → 保持占位，不发请求）
   useEffect(() => {
     setFailedPrimary(false);
     setActiveSrc('');
     if (!inView) return undefined;
 
-    const want = primary;
+    const want = wantedPrimary;
     if (!want) return undefined;
 
     const ticket = requestImageLoad(() => {
       setActiveSrc(want);
     });
     return () => ticket.cancel();
-  }, [inView, primary]);
+  }, [inView, wantedPrimary]);
 
   const showImg = Boolean(activeSrc);
 
