@@ -3,6 +3,8 @@
  *
  * 三态锁定：存量无键=开（`!== false` 语义，零迁移）/ 显式 false=关 / 显式 true=开；
  * 右键后台开新标签读 listEnhancement 域（既有键新增门函数）。
+ * 例外：来源资料面板 2026-11-22 改默认关闭（`=== true`：无键=关 / 显式 true=开），
+ * 单列锁定，不进 ALL_GATES。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -23,11 +25,25 @@ const ALL_GATES = [
   ['isNavbarBadgeEnabled', isNavbarBadgeEnabled],
   ['isEntityQuickCollectionEnabled', isEntityQuickCollectionEnabled],
   ['isActorSubscriptionPanelEnabled', isActorSubscriptionPanelEnabled],
-  ['isSourceInfoPanelEnabled', isSourceInfoPanelEnabled],
   ['isFavoriteImportPanelEnabled', isFavoriteImportPanelEnabled],
   ['isPageExportToolbarEnabled', isPageExportToolbarEnabled],
   ['isInsightsCollectionEnabled', isInsightsCollectionEnabled],
 ] as const;
+
+describe('来源资料面板门控（2026-11-22 默认关闭例外）', () => {
+  it('无 settings / 缺键 = 关', () => {
+    expect(isSourceInfoPanelEnabled(undefined)).toBe(false);
+    expect(isSourceInfoPanelEnabled(null)).toBe(false);
+    expect(isSourceInfoPanelEnabled({})).toBe(false);
+    expect(isSourceInfoPanelEnabled({ userExperience: {} })).toBe(false);
+    expect(isSourceInfoPanelEnabled({ userExperience: { enableStatusTitleSuffix: false } })).toBe(false);
+  });
+
+  it('显式 false = 关 / 显式 true = 开', () => {
+    expect(isSourceInfoPanelEnabled({ userExperience: { enableSourceInfoPanel: false } })).toBe(false);
+    expect(isSourceInfoPanelEnabled({ userExperience: { enableSourceInfoPanel: true } })).toBe(true);
+  });
+});
 
 describe('内置升格门控：存量无键=开（零迁移语义）', () => {
   it.each(ALL_GATES)('%s 缺 settings 仍开', (_name, gate) => {

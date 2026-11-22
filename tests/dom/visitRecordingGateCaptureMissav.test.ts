@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   document.head.innerHTML = ''; document.documentElement.lang = 'zh-Hans';
   settings = structuredClone(DEFAULT_SETTINGS);
+  settings.userExperience.enableSourceInfoPanel = true; // 2026-11-22 面板默认关；本文件锁访问录入主开关粒度，显式开面板
   settings.routes.missav = { primary: 'https://missav.ws', alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
   settings.emby.recognitionEnabled = false;

@@ -191,7 +191,8 @@ export type EnhancementSettingsFormState = {
   enableVisitRecording: boolean;
   enableVisitRecordingDetail: boolean;
   enableStatusFavicon: boolean;
-  // 内置升格 9 项（2026-11-19 Batch B，默认开；右键后台复用 listEnhancement 既有键）
+  // 内置升格 9 项（2026-11-19 Batch B，默认开；右键后台复用 listEnhancement 既有键；
+  // 例外：enableSourceInfoPanel 2026-11-22 改默认关，读侧 `=== true`）
   enableStatusTitleSuffix: boolean;
   enableNavbarBadge: boolean;
   enableEntityQuickCollection: boolean;
@@ -447,7 +448,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableNavbarBadge: true,
   enableEntityQuickCollection: true,
   enableActorSubscriptionPanel: true,
-  enableSourceInfoPanel: true,
+  enableSourceInfoPanel: false, // 2026-11-22 默认关闭（无键=关，仅显式 true 开）
   enableFavoriteImportPanel: true,
   enablePageExportToolbar: true,
   enableInsightsCollection: true,
@@ -796,7 +797,7 @@ export function mapSettingsToEnhancementForm(
     enableNavbarBadge: ux.enableNavbarBadge !== false,
     enableEntityQuickCollection: ux.enableEntityQuickCollection !== false,
     enableActorSubscriptionPanel: ux.enableActorSubscriptionPanel !== false,
-    enableSourceInfoPanel: ux.enableSourceInfoPanel !== false,
+    enableSourceInfoPanel: ux.enableSourceInfoPanel === true,
     enableFavoriteImportPanel: ux.enableFavoriteImportPanel !== false,
     enablePageExportToolbar: ux.enablePageExportToolbar !== false,
     enableInsightsCollection: ux.enableInsightsCollection !== false,

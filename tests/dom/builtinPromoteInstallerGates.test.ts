@@ -83,16 +83,22 @@ describe('installer 门控：演员订阅入口', () => {
     });
 });
 
-describe('installer 门控：来源资料面板', () => {
+describe('installer 门控：来源资料面板（2026-11-22 默认关闭，无键=关）', () => {
     beforeEach(() => { events.length = 0; });
 
-    it('存量无键=开：update 正常触达', () => {
+    it('无键=不注入面板：update 仅释放不装配', () => {
         const handle = installerById('sourceMovies').create(ctxStub, uxSettings('enableSourceInfoPanel', undefined));
+        handle.update({ snapshot: { kind: 'detail' } } as any);
+        expect(events).toEqual(['SM.dispose']);
+    });
+
+    it('显式 true=注入：update 正常触达', () => {
+        const handle = installerById('sourceMovies').create(ctxStub, uxSettings('enableSourceInfoPanel', true));
         handle.update({ snapshot: { kind: 'detail' } } as any);
         expect(events).toEqual(['SM.update']);
     });
 
-    it('关=update 仅释放不采集；reconfigure 开后再 update 恢复装配', () => {
+    it('显式 false=update 仅释放不采集；reconfigure 开后再 update 恢复装配', () => {
         const handle = installerById('sourceMovies').create(ctxStub, uxSettings('enableSourceInfoPanel', false));
         handle.update({ snapshot: { kind: 'detail' } } as any);
         expect(events).toEqual(['SM.dispose']);

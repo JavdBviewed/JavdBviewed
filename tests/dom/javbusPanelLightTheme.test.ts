@@ -42,6 +42,7 @@ function parseWith(adapter: typeof javbusAdapter, origins: string[], url: string
 beforeEach(() => {
   vi.useFakeTimers();
   settings = structuredClone(DEFAULT_SETTINGS);
+  settings.userExperience.enableSourceInfoPanel = true; // 2026-11-22 面板默认关；本文件锁主题注入，显式开面板
   settings.routes.javbus = { primary: location.origin, alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
   settings.emby.recognitionEnabled = false;

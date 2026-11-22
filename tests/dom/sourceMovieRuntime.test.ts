@@ -10,7 +10,7 @@ let fail: boolean;
 const panel = () => document.querySelector('[data-site-movie-source]')?.shadowRoot;
 async function tick() { await vi.advanceTimersByTimeAsync(0); }
 function start() {
-  const settings = structuredClone(DEFAULT_SETTINGS); settings.routes.javbus = { primary: location.origin, alternatives: [] }; settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] }; settings.emby.recognitionEnabled = false;
+  const settings = structuredClone(DEFAULT_SETTINGS); settings.userExperience.enableSourceInfoPanel = true; /* 2026-11-22 面板默认关，显式开 */ settings.routes.javbus = { primary: location.origin, alternatives: [] }; settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] }; settings.emby.recognitionEnabled = false;
   const target = selectContentRuntime(settings, { url: location.href, document, pageInstanceId: 'source' });
   if (target.kind !== 'site') throw new Error('Expected content'); dispose = startSiteContent(settings, target);
 }
@@ -54,7 +54,7 @@ it('restores saved feedback when the native detail nodes are replaced with ident
 it('runs source-only mode on JavDB while retaining its existing status ownership', async () => {
   history.replaceState(null,'','/v/opaque');
   document.body.innerHTML='<h2 class="title is-4"><strong>ABC-001</strong><span class="current-title">JavDB title</span></h2><div class="movie-panel-info"><div class="panel-block"><strong>Released Date:</strong><span class="value">2024-02-29</span></div><div class="panel-block"><strong>Duration:</strong><span class="value">120 minute(s)</span></div></div>';
-  const settings=structuredClone(DEFAULT_SETTINGS);settings.routes.javdb={primary:location.origin,alternatives:[]};settings.routes.javbus={primary:'https://www.javbus.com',alternatives:[]};settings.emby.recognitionEnabled=false;
+  const settings=structuredClone(DEFAULT_SETTINGS);settings.userExperience.enableSourceInfoPanel=true;settings.routes.javdb={primary:location.origin,alternatives:[]};settings.routes.javbus={primary:'https://www.javbus.com',alternatives:[]};settings.emby.recognitionEnabled=false;
   const { createContentSiteRegistry } = await import('../../apps/extension/src/apps/shared/siteRegistry');
   const parsed=createContentSiteRegistry(settings).parse({url:location.href,document,pageInstanceId:'javdb-source'});
   dispose=startSiteContent(settings,{kind:'site',page:parsed},{stateControls:false});await tick();

@@ -751,24 +751,38 @@ const BUILTIN_PROMOTE_UX_KEYS = [
   'enableInsightsCollection',
 ] as const;
 
+// 2026-11-22 例外：来源资料面板默认关闭（无键=关，仅显式 true 开），其余 7 键维持默认开
+const SOURCE_INFO_PANEL_KEY = 'enableSourceInfoPanel';
+const DEFAULT_ON_PROMOTE_UX_KEYS = BUILTIN_PROMOTE_UX_KEYS.filter((k) => k !== SOURCE_INFO_PANEL_KEY);
+
 describe('内置升格 9 项默认开与存量语义', () => {
-  it('DEFAULT 表单九键显式为开', () => {
+  it('DEFAULT 表单：7 键默认开 / 来源资料面板默认关 / 右键开', () => {
     const d = DEFAULT_ENHANCEMENT_SETTINGS_FORM as any;
-    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(d[key]).toBe(true);
+    for (const key of DEFAULT_ON_PROMOTE_UX_KEYS) expect(d[key]).toBe(true);
+    expect(d[SOURCE_INFO_PANEL_KEY]).toBe(false);
     expect(d.enableRightClickBackground).toBe(true);
   });
 
-  it('存量 storage 无新键时读取视为开（空 settings / 有节但无键）', () => {
+  it('存量 storage 无新键时：默认开键视为开，来源资料面板视为关', () => {
     const blank = mapSettingsToEnhancementForm({} as any) as any;
-    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(blank[key]).toBe(true);
+    for (const key of DEFAULT_ON_PROMOTE_UX_KEYS) expect(blank[key]).toBe(true);
+    expect(blank[SOURCE_INFO_PANEL_KEY]).toBe(false);
     expect(blank.enableRightClickBackground).toBe(true);
 
     const legacy = mapSettingsToEnhancementForm({
       userExperience: { enableVisitRecording: true, enableStatusFavicon: false },
       listEnhancement: { enableClickEnhancementList: true },
     } as any) as any;
-    for (const key of BUILTIN_PROMOTE_UX_KEYS) expect(legacy[key]).toBe(true);
+    for (const key of DEFAULT_ON_PROMOTE_UX_KEYS) expect(legacy[key]).toBe(true);
+    expect(legacy[SOURCE_INFO_PANEL_KEY]).toBe(false);
     expect(legacy.enableRightClickBackground).toBe(true);
+  });
+
+  it('存量 storage 无键时「显式 true 视为开」（默认关翻转的补锁）', () => {
+    const on = mapSettingsToEnhancementForm({
+      userExperience: { [SOURCE_INFO_PANEL_KEY]: true },
+    } as any) as any;
+    expect(on[SOURCE_INFO_PANEL_KEY]).toBe(true);
   });
 
   it('显式 false 读为关（含右键在 listEnhancement 节）', () => {

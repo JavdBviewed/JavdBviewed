@@ -4,6 +4,8 @@
  * 背景：考证清单 2026-11-19-builtin-not-in-enhancements.md 的 9 项内置行为升格进增强设置页。
  * 口径与 basicParityGates（访问录入/网页图标）一致：`!== false` 语义——存量用户没有键也视为开启，
  * 零迁移；仅显式 false 关闭。执行点禁止绕过本模块直接读键。
+ * 例外：「来源资料面板」enableSourceInfoPanel 于 2026-11-22 拍板改为默认关闭，
+ * 门函数翻为 `=== true`（无键/缺 settings=关，仅显式 true 开），其余 8 项语义不变。
  *
  * 域归属：前 8 项走 userExperience；「右键后台开新标签」复用 listEnhancement 既有键
  * enableRightClickBackground（DEFAULT_SETTINGS.listEnhancement 已默认 true），本模块只做读门归一，不新增键。
@@ -51,9 +53,12 @@ export function isActorSubscriptionPanelEnabled(settings: MaybeBuiltinSettings):
   return readUserExperienceFlag(settings, 'enableActorSubscriptionPanel');
 }
 
-/** 来源资料面板（详情/合集页「来源资料」采集面板，三站） */
+/**
+ * 来源资料面板（详情/合集页「来源资料」采集面板，三站）。
+ * 2026-11-22 默认关闭：不走 `!== false` 缺键=开语义，仅显式 true 开启（无键=关）。
+ */
 export function isSourceInfoPanelEnabled(settings: MaybeBuiltinSettings): boolean {
-  return readUserExperienceFlag(settings, 'enableSourceInfoPanel');
+  return settings?.userExperience?.enableSourceInfoPanel === true;
 }
 
 /** 原站收藏导入面板（合集页「导入原站收藏」按钮） */

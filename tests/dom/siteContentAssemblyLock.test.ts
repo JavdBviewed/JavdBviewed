@@ -85,6 +85,7 @@ function settings(primarySite: 'javbus' | 'missav' | 'javdb') {
     for (const key of ['javbus', 'javdb', 'missav'] as const) value.routes[key] = { primary: key === primarySite ? origin : hosts[key], alternatives: [] };
     value.emby.recognitionEnabled = false;
     value.userExperience.enableMagnetSearch = true;
+    value.userExperience.enableSourceInfoPanel = true; // 2026-11-22 面板默认关；本文件锁全局装配序列，显式开面板
     return value;
 }
 
