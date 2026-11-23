@@ -65,6 +65,13 @@ describe('extension manifest contract', () => {
     expect(manifest.host_permissions).toEqual([
       '*://*.javbus.com/*',
       'https://missav.ws/*',
+      'https://missav.ai/*',
+      'https://missav.cm/*',
+      'https://missav.cyou/*',
+      'https://missav.vip/*',
+      'https://missav.run/*',
+      'https://missav.chat/*',
+      'https://missav.cloud/*',
       '*://*.javdb.com/*',
       '*://javdb.com/*',
       '*://javdb570.com/*',
