@@ -11,6 +11,7 @@ import archiver from 'archiver';
 import { execSync } from 'child_process';
 import { formatArtifactVersion } from './versioning';
 import { assertManifestKeyGate, loadFixedExtensionIdentity } from './extensionIdentity';
+import { assertSwStaticImportGate } from './swStaticImportGate';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -78,6 +79,9 @@ async function main() {
             }
         }
         console.log('[build] MV3 modulepreload compatibility gate passed.');
+
+        // MV3 service worker 不支持运行时 import()：图外懒加载 chunk 在 SW 里会静默失效，构建期直接拦掉。
+        assertSwStaticImportGate(distDir);
 
         // Gate: 1.x must not ship manifest.key; 2.0.0+ must ship the locked fixed ID key
         const distManifestPath = resolve(distDir, 'manifest.json');
