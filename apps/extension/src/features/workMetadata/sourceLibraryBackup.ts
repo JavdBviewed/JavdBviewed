@@ -15,6 +15,62 @@ function object(value: unknown, required: string[], optional: string[] = []): Re
 }
 function integer(value: unknown, minimum = 0): void { if (!Number.isSafeInteger(value) || Number(value) < minimum) invalid(); }
 function unique(map: Set<string>, key: string): void { if (map.has(key)) invalid(); map.add(key); }
+/**
+ * movieStates 备份行「可选键」分层白名单（导出侧 sourceBackupStore.readSourceLibraryBackup
+ * 是 getAll() 逐字导出——SiteMovieRecord（shared/protocols/siteMovie.ts:8-64）新增/删除可选
+ * 字段必须**同批**同步这里，否则用户自导的备份无法导回（4a92d6a1e 抬 version 6 未跟白名单的
+ * 教训；漂移闸=tests/extension/sourceLibraryBackupShape.test.ts a2 双向锁死）。
+ * - base：所有备份版本放行；
+ * - byVersion[gate]：version ≥ gate 起累计放行（4=自动组/原站面板字段 statusChoice/
+ *   listChoices/stateRevision + categories；5=BIND_SOURCE 的 sourceTarget）；version 1/2/3
+ *   维持历史严格语义（带这些键照旧抛）；
+ * - sv2Only：3a 继承行（schemaVersion=2）专属键，仅 version===6 的备份放行。
+ */
+export const SITE_MOVIE_BACKUP_OPTIONAL_KEYS: { base: string[]; byVersion: Record<number, string[]>; sv2Only: string[] } = {
+  base: ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt', 'listIds'],
+  byVersion: { 4: ['statusChoice', 'listChoices', 'stateRevision', 'categories'], 5: ['sourceTarget'] },
+  sv2Only: ['inheritedAt', 'tags', 'userTags', 'userNotes', 'userRating', 'mediaStateOverrides', 'sourceType', 'sourceId', 'positionMs', 'durationMs', 'completed', 'actors', 'createdAt'],
+};
+function optionalKeysFor(version: number, schemaVersion: number): string[] {
+  const keys = [...SITE_MOVIE_BACKUP_OPTIONAL_KEYS.base];
+  for (const [gate, gateKeys] of Object.entries(SITE_MOVIE_BACKUP_OPTIONAL_KEYS.byVersion)) {
+    if (version >= Number(gate)) keys.push(...gateKeys);
+  }
+  if (schemaVersion === 2 && version === 6) keys.push(...SITE_MOVIE_BACKUP_OPTIONAL_KEYS.sv2Only);
+  return keys;
+}
+/** categories 等价 siteMovie.ts:172 categoryList（私有）：≤256 项、每项非空无控制符 ≤128、去重。 */
+function validateBackupCategories(value: unknown): void {
+  if (!Array.isArray(value)) invalid();
+  const items = value as unknown[]; // invalid 为 const 箭头 never，不触发 narrowing（文件既有风格同为显式 cast）
+  if (items.length > 256 || new Set(items).size !== items.length) invalid();
+  for (const item of items) {
+    if (typeof item !== 'string' || item.trim().length === 0 || item.length > 128 || /[\u0000-\u001f\u007f]/.test(item)) invalid();
+  }
+}
+const VIDEO_RECORD_SOURCE_WIRE_VALUES: readonly string[] = ['emby', 'jellyfin', 'm115drive'];
+/** sv2（3a 继承行）专属键逐键类型闸——白名单只放行键名，这里管键值形状。 */
+function validateSchemaVersionTwoKeys(row: Record<string, unknown>): void {
+  if (Object.hasOwn(row, 'inheritedAt')) integer(row.inheritedAt);
+  if (Object.hasOwn(row, 'createdAt')) integer(row.createdAt);
+  if (Object.hasOwn(row, 'positionMs')) integer(row.positionMs);
+  if (Object.hasOwn(row, 'durationMs')) integer(row.durationMs);
+  if (Object.hasOwn(row, 'completed') && typeof row.completed !== 'boolean') invalid();
+  if (Object.hasOwn(row, 'userRating') && (typeof row.userRating !== 'number' || !Number.isFinite(row.userRating))) invalid();
+  if (Object.hasOwn(row, 'userNotes') && (typeof row.userNotes !== 'string' || row.userNotes.length === 0)) invalid();
+  if (Object.hasOwn(row, 'sourceId') && (typeof row.sourceId !== 'string' || row.sourceId.trim().length === 0)) invalid();
+  if (Object.hasOwn(row, 'sourceType') && !VIDEO_RECORD_SOURCE_WIRE_VALUES.includes(String(row.sourceType))) invalid();
+  for (const name of ['tags', 'userTags', 'actors']) {
+    if (!Object.hasOwn(row, name)) continue;
+    const list = row[name];
+    if (!Array.isArray(list) || list.some(item => typeof item !== 'string')) invalid();
+  }
+  if (Object.hasOwn(row, 'mediaStateOverrides')) {
+    const overrides = object(row.mediaStateOverrides, [], ['inLibrary', 'realWatched']);
+    if (Object.hasOwn(overrides, 'inLibrary') && typeof overrides.inLibrary !== 'boolean') invalid();
+    if (Object.hasOwn(overrides, 'realWatched') && typeof overrides.realWatched !== 'boolean') invalid();
+  }
+}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
@@ -32,9 +88,12 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
     for (const name of sections) if (!Array.isArray(backup[name])) invalid();
     const states = new Set<string>(); const heads = new Map<string, SourceMovieHead>();
     for (const raw of backup.movieStates as unknown[]) {
-      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], ['title', 'legacyRecordId', 'isFavorite', 'favoritedAt', 'listIds', ...((version === 4 || version === 5) ? ['statusChoice', 'listChoices', 'stateRevision'] : []), ...(version === 5 ? ['sourceTarget'] : [])]);
+      const preSv = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>).schemaVersion : undefined;
+      if (preSv !== 1 && preSv !== 2) invalid();
+      if (preSv === 2 && version !== 6) invalid(); // 3a 继承行只可能出现在 version:6 导出（导出侧恒 6）
+      const row = object(raw, ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'], optionalKeysFor(Number(version), Number(preSv)));
       const request = parseSiteMovieRequest({ type: 'SITE_MOVIE:SET_STATUS', ref: row.ref, status: row.status, expectedBindingRevision: row.bindingRevision, ...(Object.hasOwn(row, 'title') ? { title: row.title } : {}) });
-      if (request.type !== 'SITE_MOVIE:SET_STATUS' || row.key !== siteMovieKey(request.ref) || row.schemaVersion !== 1) invalid();
+      if (request.type !== 'SITE_MOVIE:SET_STATUS' || row.key !== siteMovieKey(request.ref)) invalid();
       integer(row.updatedAt); integer(row.bindingRevision);
       if (Object.hasOwn(row, 'stateRevision')) integer(row.stateRevision, 1);
       if (Object.hasOwn(row, 'statusChoice') && row.statusChoice !== row.status) invalid();
@@ -48,8 +107,13 @@ export function validateSourceLibraryBackup(value: unknown): SourceLibraryBackup
       if (Object.hasOwn(row, 'isFavorite') && typeof row.isFavorite !== 'boolean') invalid();
       if (Object.hasOwn(row, 'listIds')) validateSiteMovieListIds(row.listIds);
       if (Object.hasOwn(row, 'favoritedAt')) integer(row.favoritedAt);
+      if (Object.hasOwn(row, 'categories')) validateBackupCategories(row.categories);
+      if (preSv === 2) validateSchemaVersionTwoKeys(row);
       if (Object.hasOwn(row, 'legacyRecordId')) {
-        integer(row.bindingRevision, 1);
+        // sv1=BIND 行（人工/自动组关联）：照旧要求 bindingRevision≥1；
+        // sv2=3a 继承行：legacyRecordId 是溯源指针，bindingRevision=0 为其正常形状；
+        // 值形状仍走 SITE_MOVIE:BIND 解析（text(legacyRecordId,512) 同族规则）。
+        if (preSv === 1) integer(row.bindingRevision, 1);
         parseSiteMovieRequest({ type: 'SITE_MOVIE:BIND', ref: row.ref, legacyRecordId: row.legacyRecordId, expectedBindingRevision: row.bindingRevision });
       }
       if (Object.hasOwn(row, 'sourceTarget')) {
