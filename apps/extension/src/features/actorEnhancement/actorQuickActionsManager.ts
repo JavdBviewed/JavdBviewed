@@ -676,12 +676,12 @@ class ActorQuickActionsManager {
     if (this.initedPage === pageType) return;
     this.initedPage = pageType;
 
-    console.log(`🎬 演员快速操作增强已启用（${pageType} 页）`);
+    console.debug(`🎬 演员快速操作增强已启用（${pageType} 页）`);
 
     this.injectStyles();
 
     const actorLinks = document.querySelectorAll<HTMLAnchorElement>('a[href*="/actors/"]');
-    console.log(`找到 ${actorLinks.length} 个演员链接`);
+    console.debug(`找到 ${actorLinks.length} 个演员链接`);
     actorLinks.forEach(link => this.enhanceActorLink(link));
 
     if (this.observer) return; // 已有监听器（另一类型先 init）则复用
@@ -731,7 +731,7 @@ class ActorQuickActionsManager {
     this.initedPage = null;
     this.hideTooltip();
 
-    console.log('🎬 演员快速操作增强已销毁');
+    console.debug('🎬 演员快速操作增强已销毁');
   }
 }
 

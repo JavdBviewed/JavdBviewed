@@ -4,16 +4,16 @@
  * @module features/rankings
  */
 import { bgFetchJSON } from '../../platform/network/clientFetch';
+import { contentLog } from '../../platform/logging/verbosity';
 import { ReviewBreakerService } from '../reviewUnlock';
 
 type JavdbTheme = 'dark' | 'light';
 
 const log = (...args: any[]) => {
   try {
-    const verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE;
-    if (verbose !== false) console.log('[JavDB Ext]', ...args);
+    contentLog(...args);
   } catch {
-    console.log('[JavDB Ext]', ...args);
+    // 日志面不得影响业务
   }
 };
 

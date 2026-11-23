@@ -84,6 +84,9 @@ async function setup(visibility: DocumentVisibilityState, labels: string[]) {
   vi.useFakeTimers({ toFake: [...FAKE_TARGETS] });
   // 退避抖动固定为 0 → delay = min(30s, 1200 × 2^n) × 0.8
   vi.spyOn(Math, 'random').mockReturnValue(0);
+  // 生命周期流水自 2026-11-23 起默认降级 DEBUG（见 initOrchestrator.verbose），
+  // 本文件靠 console.log 抽退避序列，故显式打开 verbose。
+  (window as unknown as Record<string, unknown>).__JDB_VERBOSE = true;
   vi.spyOn(console, 'log').mockImplementation(() => {});
   (globalThis as Record<string, unknown>).chrome = {
     runtime: {

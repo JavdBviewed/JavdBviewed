@@ -30,7 +30,7 @@ export class ManualLockButton {
             return;
         }
 
-        console.log('Manual lock button element found');
+        console.debug('Manual lock button element found');
 
         // 绑定点击事件
         this.buttonElement.addEventListener('click', () => {
@@ -56,11 +56,11 @@ export class ManualLockButton {
      * 更新按钮可见性
      */
     private async updateVisibility(): Promise<void> {
-        console.log('Updating manual lock button visibility...');
+        console.debug('Updating manual lock button visibility...');
         
         try {
             const settings = await getSettings();
-            console.log('Settings loaded:', {
+            console.debug('Settings loaded:', {
                 privateModeEnabled: settings.privacy.privateMode.enabled
             });
 
@@ -71,7 +71,7 @@ export class ManualLockButton {
             }
 
             const state = privacyManager.getState();
-            console.log('Privacy state:', {
+            console.debug('Privacy state:', {
                 isAuthenticated: state.isAuthenticated,
                 isLocked: state.isLocked
             });
@@ -81,7 +81,7 @@ export class ManualLockButton {
                              state.isAuthenticated && 
                              !state.isLocked;
 
-            console.log('Should show manual lock button:', shouldShow);
+            console.debug('Should show manual lock button:', shouldShow);
 
             if (this.buttonElement) {
                 this.buttonElement.style.display = shouldShow ? 'inline-flex' : 'none';
@@ -136,7 +136,7 @@ export function getManualLockButton(): ManualLockButton {
  * 初始化手动锁定按钮
  */
 export async function initializeManualLockButton(): Promise<void> {
-    console.log('Initializing manual lock button...');
+    console.debug('Initializing manual lock button...');
     const button = getManualLockButton();
     await button.initialize();
 
@@ -145,17 +145,17 @@ export async function initializeManualLockButton(): Promise<void> {
         const privacyManager = getPrivacyManager();
         
         privacyManager.addEventListener('authenticated', () => {
-            console.log('Privacy authenticated event - showing button');
+            console.debug('Privacy authenticated event - showing button');
             button.show();
         });
 
         privacyManager.addEventListener('locked', () => {
-            console.log('Privacy locked event - hiding button');
+            console.debug('Privacy locked event - hiding button');
             button.hide();
         });
 
         privacyManager.addEventListener('unlocked', () => {
-            console.log('Privacy unlocked event - showing button');
+            console.debug('Privacy unlocked event - showing button');
             button.show();
         });
     } catch (error) {

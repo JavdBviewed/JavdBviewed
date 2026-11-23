@@ -129,7 +129,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // layout.css 已由 dashboard.css @import，勿再 ensureStylesLoaded 二次注入（会改变 cascade / 加重闪变）。
     try {
         mountDashboardShell('#app-root');
-        console.log('[Dashboard] React shell mounted');
+        console.debug('[Dashboard] React shell mounted');
     } catch (error) {
         console.error('[Dashboard] React shell mount failed, falling back to HTML skeleton', error);
         try {

@@ -1300,7 +1300,7 @@ class ActorEnhancementManager {
     // 保存当前状态
     this.saveCurrentTagFilter();
     // 清理事件监听器等资源
-    console.log('🎭 演员页增强功能已销毁');
+    console.debug('🎭 演员页增强功能已销毁');
     if (this.listObserver) {
       try { this.listObserver.disconnect(); } catch {}
       this.listObserver = null;

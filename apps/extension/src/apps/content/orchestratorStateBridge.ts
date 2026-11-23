@@ -6,7 +6,7 @@
 export function installOrchestratorStateBridge(): void {
     try {
         if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
-            console.log('[Content] Registering orchestrator:getState listener', {
+            console.debug('[Content] Registering orchestrator:getState listener', {
                 url: window.location.href,
                 readyState: document.readyState,
             });

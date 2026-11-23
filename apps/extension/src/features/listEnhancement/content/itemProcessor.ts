@@ -289,7 +289,9 @@ function processItem(item: HTMLElement): string | null {
             const record = getContentRecord(videoId);
 
             if (record) {
-                log(`Found record for ${videoId}: status=${record.status}`);
+                // 逐卡诊断走 console.debug：consoleProxy 只持久化 INFO/WARN/ERROR，
+                // 这条按「每张卡 × 每次渲染」触发，且消息里带用户看的番号，不该进日志中心。
+                console.debug('[JavDB Ext]', `Found record for ${videoId}: status=${record.status}`);
                 switch (record.status) {
                     case VIDEO_STATUS.VIEWED:
                         addTag(tagContainer, '已观看', 'is-success');
@@ -358,7 +360,8 @@ function processItem(item: HTMLElement): string | null {
         const statusSource = getStatusHideSource(videoId);
         if (statusSource) {
             setHidingSource(item, statusSource, true);
-            log(`Marked status source ${statusSource} for: ${videoId}`);
+            // 逐卡写入走 console.debug：consoleProxy 只持久化 INFO/WARN/ERROR，这条按卡片频次触发且带番号。
+            console.debug('[JavDB Ext]', `Marked status source ${statusSource} for: ${videoId}`);
         }
         // 09-30-media-library-hide-filter：资料库来源同步侧（Emby/JF 索引内存判定；
         // 两开关全关时内部直接返回，零成本；搜索页/聚合页豁免在函数内复核）

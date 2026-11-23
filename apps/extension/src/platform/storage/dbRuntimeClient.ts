@@ -6,6 +6,7 @@
  * 所有数据库操作都通过消息代理在 background 执行，content 端只发消息不直接操作 IDB。
  */
 
+import { contentLog } from '../logging/verbosity';
 import type { VideoRecord, ViewedStatusSummary } from '../../types';
 
 type DbMessageOptions = {
@@ -13,9 +14,8 @@ type DbMessageOptions = {
 };
 
 function log(...args: any[]): void {
-  try {
-    console.log('[JavDB Ext]', ...args);
-  } catch {}
+  // 此前无条件 console.log：每一次 DB 往返都往日志中心灌两条，仪表盘轮询时量更大
+  contentLog(...args);
 }
 
 function sendMessage<T = any>(

@@ -41,8 +41,11 @@ async function applyConsoleSettingsFromStorage(): Promise<void> {
 }
 
 export function installContentConsoleSettingsBridge(): () => void {
+    // 展示阈值与入库阈值是两回事：代理在 shouldPrint 不通过时连原生 console 都不调用，
+    // 所以这里必须是 DEBUG，否则 console.debug 降级掉的开发流水会在 DevTools 里彻底消失。
+    // 入库阈值由 consoleProxy 内部的 `level !== 'DEBUG'` 把守，DEBUG 不落日志中心。
     installConsoleProxy({
-        level: 'INFO',
+        level: 'DEBUG',
         format: { showTimestamp: true, timestampStyle: 'hms', timeZone: 'Asia/Shanghai', showSource: true, color: true },
         categories: {
             general: { enabled: true, match: () => true, label: 'CS', color: '#27ae60' },

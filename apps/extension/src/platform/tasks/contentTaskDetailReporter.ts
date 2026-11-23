@@ -1,3 +1,4 @@
+import { contentLog } from '../logging/verbosity';
 import { getPageContext } from '../browser/pageContext';
 import { resolveTaskBucket } from './taskPolicy';
 
@@ -38,12 +39,9 @@ export interface ContentTaskDetailReporterOptions {
 
 function defaultLog(...args: any[]): void {
   try {
-    const verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE;
-    if (verbose !== false) {
-      console.log('[JavDB Ext]', ...args);
-    }
+    contentLog(...args);
   } catch {
-    console.log('[JavDB Ext]', ...args);
+    // 日志面不得影响业务
   }
 }
 

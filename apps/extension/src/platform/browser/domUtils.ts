@@ -3,17 +3,8 @@
  * @description DOM 工具集 —— 安全的 DOM 查询、元素等待、元素移除等通用操作
  * @module platform/browser
  */
-function contentLog(...args: any[]): void {
-    try {
-        const verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE;
-        if (verbose !== false) {
-            console.log('[JavDB Ext]', ...args);
-        }
-    } catch {
-        console.log('[JavDB Ext]', ...args);
-    }
-}
 
+import { contentLog } from '../logging/verbosity';
 export function setFavicon(url: string): void {
     // 移除所有现有的favicon链接
     document.querySelectorAll('link[rel*="icon"]').forEach(link => link.remove());

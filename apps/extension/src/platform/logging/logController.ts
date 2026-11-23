@@ -25,6 +25,8 @@ export interface LogConsole {
   log: (...args: any[]) => void;
   warn: (...args: any[]) => void;
   error: (...args: any[]) => void;
+  /** 可选：生命周期类噪声走这里（consoleProxy 不持久化 DEBUG）。 */
+  debug?: (...args: any[]) => void;
 }
 
 export interface LogControllerOptions {
@@ -67,7 +69,7 @@ export class LogController {
       const loadedConfig = loadConfig ? await loadConfig() : {};
       this.config = normalizeLogControllerConfig(loadedConfig);
       this.initialized = true;
-      this.console.log('[LogController] Initialized with config:', JSON.stringify(this.config));
+      this.console.debug?.('[LogController] Initialized with config:', JSON.stringify(this.config));
     } catch {
       this.initialized = true;
       this.console.warn('Failed to initialize log controller, using defaults');

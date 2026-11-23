@@ -4,17 +4,24 @@
  * @module platform/tasks
  */
 
+import { contentLog } from '../logging/verbosity';
 import { countContentPerformanceEvent } from './contentPerformanceDiagnostics';
 
 const log = (...args: any[]) => {
   try {
-    const verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE;
-    if (verbose !== false) {
-      console.log('[JavDB Ext]', ...args);
-    }
+    contentLog(...args);
   } catch {
-    console.log('[JavDB Ext]', ...args);
+    // 日志面不得影响业务
   }
+};
+
+// 心跳类诊断走 console.debug：日志中心只持久化 INFO/WARN/ERROR，DEBUG 不落库。
+// 本模块的清理定时器在内容脚本里是 20s 一轮（contentLifecycle.ts:73），
+// 按 log 记会把保留窗口（5000 条）几乎全部吃光，真事件几天内就被挤出去。
+const debug = (...args: any[]) => {
+  try {
+    console.debug('[JavDB Ext]', ...args);
+  } catch { /* 无控制台上下文 */ }
 };
 
 export interface PerformanceConfig {
@@ -188,17 +195,20 @@ export class PerformanceOptimizer {
     try {
       // P1 FIX: 清理前先 flush 到 storage，而不是直接截断丢失工作
       this.flushQueuesToStorage();
+      let truncated = 0;
 
       // 清理请求队列中的过期请求（保留更多缓冲空间）
       if (this.requestQueue.length > 20) {
         log('[PerformanceOptimizer] Truncating request queue:', this.requestQueue.length, '-> 10');
         this.requestQueue = this.requestQueue.slice(0, 10);
+        truncated += 1;
       }
 
       // 清理DOM操作队列（不再截断，改为保留更多操作）
       if (this.domOperationQueue.length > 200) {
         log('[PerformanceOptimizer] Truncating DOM operation queue:', this.domOperationQueue.length, '-> 80');
         this.domOperationQueue = this.domOperationQueue.slice(0, 80);
+        truncated += 1;
       }
 
       // 强制垃圾回收（如果可用）
@@ -206,7 +216,12 @@ export class PerformanceOptimizer {
         window.gc();
       }
 
-      log('[PerformanceOptimizer] Memory cleanup completed');
+      // 只有真丢了工作才进日志中心，纯心跳留给 console.debug。
+      if (truncated > 0) {
+        log('[PerformanceOptimizer] Memory cleanup completed', { truncated });
+      } else {
+        debug('[PerformanceOptimizer] Memory cleanup completed');
+      }
     } catch (error) {
       log('[PerformanceOptimizer] Memory cleanup error:', error);
     }

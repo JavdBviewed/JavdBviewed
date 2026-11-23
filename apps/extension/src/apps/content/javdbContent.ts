@@ -310,13 +310,13 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
         endRecordStateSpan();
     }
     log(`Loaded ${Object.keys(STATE.records).length} full records and ${Object.keys(STATE.recordSummaries).length} summaries.`);
-    log('Display settings:', STATE.settings.display);
+    console.debug('[JavDB Ext]', 'Display settings:', STATE.settings.display);
 
     // 提前保存原始 favicon，供后续状态切换使用（优先级最高的 UI 反馈）
     const earlyFaviconLink = document.querySelector<HTMLLinkElement>(SELECTORS.FAVICON);
     if (earlyFaviconLink) {
         STATE.originalFaviconUrl = earlyFaviconLink.href;
-        log(`Original favicon URL saved (early): ${STATE.originalFaviconUrl}`);
+        console.debug('[JavDB Ext]', `Original favicon URL saved (early): ${STATE.originalFaviconUrl}`);
     } else {
         log('No favicon link found (early)');
     }
@@ -416,9 +416,9 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
             targetLanguage: 'zh-CN',
         });
 
-        console.log('[JavDB Extension] AI translator configuration updated');
+        console.debug('[JavDB Extension] AI translator configuration updated');
     } else {
-        console.log('[JavDB Extension] AI translator not initialized:', {
+        console.debug('[JavDB Extension] AI translator not initialized:', {
             enableTranslation: settings.dataEnhancement.enableTranslation,
             provider: settings.translation?.provider,
             reason: !settings.dataEnhancement.enableTranslation ? 'Translation disabled' : 'Provider not AI'

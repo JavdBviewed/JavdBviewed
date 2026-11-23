@@ -13,14 +13,12 @@
  */
 
 import { extractVideoId as extractSharedVideoId } from '../../shared/utils/videoId';
+import { contentLog } from '../logging/verbosity';
 import { getFirstVideoCodeFromText } from '../../shared/utils/videoCodeExtractor';
 
 function logVideoId(...args: any[]): void {
     try {
-        const verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE;
-        if (verbose !== false) {
-            console.log('[JavDB Ext]', ...args);
-        }
+        contentLog(...args);
     } catch {
         console.log('[JavDB Ext]', ...args);
     }

@@ -62,7 +62,12 @@ class InitOrchestrator {
   private started = false;
   private timeline: Array<{ phase: InitPhase; label: string; status: 'scheduled' | 'running' | 'done' | 'error'; ts: number; detail?: any; durationMs?: number }>= [];
   private t0: number | null = null; // run() 开始时刻，用于相对时间
-  private verbose = true; // 统一开关，控制是否打印详细日志
+  /**
+   * 生命周期流水开关，默认关闭：一次页面加载会打出 60~100 条 scheduled/running/done，
+   * 而 console 代理把 INFO 及以上全量写进日志中心（保留 5000 条），等于把中心刷成流水账。
+   * 需要逐条排查时把 window.__JDB_VERBOSE 置 true 即恢复 INFO 入库。
+   */
+  private verbose = typeof window !== 'undefined' && (window as any).__JDB_VERBOSE === true;
   private listeners: Record<string, Array<(payload: any) => void>> = {};
   private blueprintDescriptors = new Map<string, GlobalTaskDescriptor>();
   private registeredBlueprintTaskKeys = new Set<string>();
@@ -185,7 +190,7 @@ class InitOrchestrator {
             // S1-14 A1: 退避定时器持有该任务时不得强制抢跑（会击穿指数退避、
             // 重演弹跳风暴）；其重跑由退避定时器 / 回前台 / SW prompt 驱动
             if (!this.isTaskInBackoffOwnership(phase as InitPhase, st)) {
-              this.log('stall: forcing lease retry', { phase, label, waitMs: now - registeredAt });
+              this.warn('stall: forcing lease retry', { phase, label, waitMs: now - registeredAt });
               this.runTask(phase as InitPhase, st).catch(() => {});
             }
           }
@@ -263,7 +268,7 @@ class InitOrchestrator {
       for (const [taskId, hiddenAt] of this.hiddenLeaseTasks.entries()) {
         if (now - hiddenAt > this.hiddenLeaseReleaseMs) {
           this.hiddenLeaseTasks.delete(taskId);
-          this.log('hidden-leak: background cleanup expected', { taskId, hiddenMs: now - hiddenAt });
+          this.warn('hidden-leak: background cleanup expected', { taskId, hiddenMs: now - hiddenAt });
         }
       }
     }, 30_000);
@@ -275,9 +280,17 @@ class InitOrchestrator {
     return Math.max(0, cur - base);
   }
 
+  /** 生命周期流水：verbose 开=INFO（入库），关=DEBUG（DevTools 可见、不入库）。 */
   private log(...args: any[]) {
-    if (!this.verbose) return;
-    try { console.log('[Orchestrator]', ...args); } catch {}
+    try {
+      if (this.verbose) console.log('[Orchestrator]', ...args);
+      else console.debug('[Orchestrator]', ...args);
+    } catch {}
+  }
+
+  /** 异常信号（卡住、失败、超时、预算耗尽）始终按 WARN 入库，不受 verbose 影响。 */
+  private warn(...args: any[]) {
+    try { console.warn('[Orchestrator]', ...args); } catch {}
   }
 
   private clearDeferredRetry(phase: InitPhase, label: string): void {
@@ -352,7 +365,7 @@ class InitOrchestrator {
       && !isLeaseAvailabilityWaitReason(waitReason);
 
     if (usesLocalRetryBudget && taskId && isRetryBudgetExhausted(taskId)) {
-      this.log('retry: budget exhausted, giving up', { phase, label, taskId });
+      this.warn('retry: budget exhausted, giving up', { phase, label, taskId });
       clearTaskRetryBudget(taskId);
       return;
     }
@@ -442,14 +455,14 @@ class InitOrchestrator {
         this.registeredBlueprintTaskKeys.add(entry.taskKey);
       });
     } catch (error) {
-      this.log('blueprint batch pre-register failed', { error: String(error) });
+      this.warn('blueprint batch pre-register failed', { error: String(error) });
       for (const entry of descriptors) {
         try {
           const registered = await ensureManagedTaskRegistered(entry.descriptor);
           this.blueprintDescriptors.set(entry.taskKey, registered);
           this.registeredBlueprintTaskKeys.add(entry.taskKey);
         } catch (registrationError) {
-          this.log('blueprint pre-register task failed', { label: entry.label, error: String(registrationError) });
+          this.warn('blueprint pre-register task failed', { label: entry.label, error: String(registrationError) });
         }
       }
     }
@@ -526,7 +539,7 @@ class InitOrchestrator {
           metrics,
         }, (response) => {
           if (chrome.runtime.lastError) {
-            this.log('metrics save callback closed', { error: chrome.runtime.lastError.message });
+            this.warn('metrics save callback closed', { error: chrome.runtime.lastError.message });
           } else {
             this.log('Metrics saved successfully:', response);
           }
@@ -697,7 +710,7 @@ class InitOrchestrator {
         managedScheduledTask.managedDescriptor = registered;
         managedScheduledTask.managedDescriptorRegistered = true;
       } catch (error) {
-        this.log(this.started ? 'post-start pre-register task failed' : 'add-time pre-register task failed', {
+        this.warn(this.started ? 'post-start pre-register task failed' : 'add-time pre-register task failed', {
           label: options.label,
           error: String(error),
         });
@@ -712,13 +725,13 @@ class InitOrchestrator {
     if (!this.started) return;
     if (phase === 'critical') {
       void this.runTask('critical', managedScheduledTask).catch((error) => {
-        this.log('post-start critical task failed', { label, error: String(error) });
+        this.warn('post-start critical task failed', { label, error: String(error) });
       });
       return;
     }
     if (phase === 'high') {
       void this.runHighTasksWithConcurrencyControl().catch((error) => {
-        this.log('post-start high-phase-error', { label, error: String(error) });
+        this.warn('post-start high-phase-error', { label, error: String(error) });
       });
       return;
     }
@@ -749,7 +762,7 @@ class InitOrchestrator {
         st.managedDescriptor = registered;
         st.managedDescriptorRegistered = true;
       } catch (error) {
-        this.log('pre-register task failed', { label: st.options.label, error: String(error) });
+        this.warn('pre-register task failed', { label: st.options.label, error: String(error) });
       }
     }
   }
@@ -822,7 +835,7 @@ class InitOrchestrator {
       } finally {
         if (timeoutId !== undefined) clearTimeout(timeoutId);
         if (timeoutReported) {
-          this.log('timeout-diagnostic-complete', { phase, label, timeout, durationMs: Math.round(performance.now() - startAbs) });
+          this.warn('timeout-diagnostic-complete', { phase, label, timeout, durationMs: Math.round(performance.now() - startAbs) });
         }
       }
     };
@@ -903,7 +916,7 @@ class InitOrchestrator {
         // high work after that data completes instead of leaving it registered.
         if (phase !== 'high') {
           void this.runHighTasksWithConcurrencyControl().catch((error) => {
-            this.log('high-phase-recheck-error', { label, error: String(error) });
+            this.warn('high-phase-recheck-error', { label, error: String(error) });
           });
         }
         // 保存任务详细信息
@@ -952,7 +965,7 @@ class InitOrchestrator {
         this.timeline.push({ phase, label, status: 'error', ts: errAbs, detail: String(e), durationMs });
         console.warn(`[InitOrchestrator] task ${isTimeout ? 'timeout' : 'failed'}: phase=${phase} label=${label}`, e);
         this.emit('task:error', { phase, label, ts: errAbs, relativeTs: this.relTs(errAbs), error: String(e), durationMs, isTimeout });
-        this.log('error', { phase, label, ts: Math.round(errAbs), relative: Math.round(this.relTs(errAbs)), error: String(e), durationMs: durationMs && Math.round(durationMs), isTimeout });
+        this.warn('error', { phase, label, ts: Math.round(errAbs), relative: Math.round(this.relTs(errAbs)), error: String(e), durationMs: durationMs && Math.round(durationMs), isTimeout });
         // 更新性能指标
         if (durationMs !== undefined) {
           this.updateMetrics(durationMs, false, isTimeout, label);
@@ -1124,7 +1137,7 @@ class InitOrchestrator {
     // P0 FIX: high 阶段改为后台并发跑，不再阻塞 deferred/idle
     // 用 fire-and-forget 启动，所有 high 任务进入任务中心竞争 lease
     this.runHighTasksWithConcurrencyControl().catch((e) => {
-      this.log('high-phase-error', { error: String(e) });
+      this.warn('high-phase-error', { error: String(e) });
     });
 
     // deferred / idle 立刻进入调度，不等 high 全部完成

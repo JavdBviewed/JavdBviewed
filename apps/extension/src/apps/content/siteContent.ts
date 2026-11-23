@@ -10,10 +10,14 @@ import { getPageInstanceId } from '../../platform/browser/pageContext';
 import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
+import { installContentConsoleSettingsBridge } from './consoleSettingsBridge';
 import { createEnhancementRuntime } from './installers';
 
 export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget, options: { stateControls?: boolean } = {}): () => void {
     if (target.page.snapshot.kind === 'unsupported') throw new Error('A content page is required to start the site runtime');
+    // 站点域入口此前没装 console 代理（只有 javdbContent 装了），导致 JavBus/MissAV 上扩展自身的
+    // 日志一条都不进日志中心，排查只能靠外部 CDP 探针；这里与 javdbContent 对齐。
+    const disposeConsoleSettingsBridge = installContentConsoleSettingsBridge();
     const siteId = target.page.snapshot.context.siteId;
     const pageInstanceId = getPageInstanceId();
     let disposed = false;
@@ -124,6 +128,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onStorageChanged);
         navigationObserver.disconnect();
+        disposeConsoleSettingsBridge();
         session.dispose();
     }
 }
