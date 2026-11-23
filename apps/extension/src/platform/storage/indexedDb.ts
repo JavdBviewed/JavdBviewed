@@ -13,6 +13,12 @@ import { getSettings } from '../../utils/storage';
 import { normalizeListRecordForUse } from '../../shared/utils/listRecordHelpers';
 import { cleanVideoRecordInjectedSourceTags } from '../../shared/utils/tagFilter';
 import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
+// 3a 防复活桥：**必须静态 import**。运行时 `import()` 在 MV3 service worker 里被直接拒绝
+// （容器实测 Chromium 156：`import() is disallowed on ServiceWorkerGlobalScope by the HTML
+// specification`），懒 import 等于静默不生效——单测在 Node 下跑，照不出这条。
+// 本文件早已静态引用 features/cloudSync/enqueueLocalChange，不构成新的层级依赖；
+// legacyWriteBridge 只依赖 multisiteDatabase + shared 协议 + types，与本文件无模块环。
+import { legacyInheritOnDeleted, legacyInheritOnPatched } from '../../features/siteData/legacyWriteBridge';
 import type { ViewsDaily, ReportMonthly } from '../../types/insights';
 import { initDB, resetDBConnection } from './indexedDbConnection';
 import { buildLogsIndexedCursorSource, deriveLogCategory, deriveLogSource } from './indexedDbLogFields';
@@ -852,6 +858,9 @@ async function patchExistingViewedRecord(id: string, change: (previous: VideoRec
     await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), previous, next);
     await tx.done;
     scheduleEnqueue(() => enqueueVideoChange(next));
+    // 3a 防复活：status/收藏变更跟进继承行（bindingRevision≥1 的 BIND 行由桥的与门排除）。
+    // fire-and-forget，不影响事务与返回值（同 viewedDelete 纪律）。
+    legacyInheritOnPatched(next).catch(() => {});
     return next;
   } catch (error) {
     try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
@@ -1051,6 +1060,9 @@ export async function viewedDelete(videoId: string): Promise<void> {
       const { scheduleEnqueue, enqueueVideoChange } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChange(tombstone));
     } catch { /* Cloud 可选 */ }
+    // 3a 防复活：fire-and-forget 继承联动桥（静态 import，理由见文件头），吞掉一切，
+    // 绝不影响本函数返回值与旧库事务。
+    legacyInheritOnDeleted([videoId]).catch(() => {});
   }
 }
 
@@ -1073,6 +1085,8 @@ export async function viewedBulkDelete(videoIds: string[]): Promise<void> {
       const { scheduleEnqueue, enqueueVideoChanges } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChanges(tombstones));
     } catch { /* Cloud 可选 */ }
+    // 3a 防复活：同 viewedDelete 接线纪律（静态 import + fire-and-forget + 吞异常）。
+    legacyInheritOnDeleted(videoIds).catch(() => {});
   }
 }
 

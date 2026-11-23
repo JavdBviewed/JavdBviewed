@@ -6,6 +6,7 @@
 import { handleAlarmAsync, compensateOnStartup, INSIGHTS_ALARM, registerMonthlyAlarm } from './scheduler';
 import { handleSiteDataSyncAlarm, SITE_DATA_SYNC_ALARM } from '../../features/siteData/siteDataRuntime';
 import { runLocalBackupBackfill } from '../../features/siteData/localBackupBackfill';
+import { runLegacyInheritanceOnce } from '../../features/siteData/legacyInheritance';
 import { newWorksManager, newWorksScheduler } from '../../features/newWorks';
 import { handleTelemetryAlarm, syncTelemetryHeartbeatAlarm, TELEMETRY_HEARTBEAT_ALARM } from '../../features/telemetry';
 import { getSettings } from '../../utils/storage';
@@ -189,6 +190,10 @@ export function registerBackgroundAlarmRouter(): void {
             await handleSiteDataSyncAlarm();
             // 4b 历史回填：接线前写下的本地记录一次性补入队（幂等/断点续跑；未接线零副作用）。
             void runLocalBackupBackfill().catch(() => {});
+            // 3a 旧库存量继承：搭 site-data-sync 低频闹钟顺带跑（不新建闹钟=最小改动；闹钟注册沿用
+            // bootstrap 既有 site-data-sync 分支）。fire-and-forget 不 await，避免拖住既有 await；
+            // 未登录可跑（纯本地）；done 后零副作用直接返回；kill-switch 见 legacyInheritance。
+            void runLegacyInheritanceOnce().catch(() => {});
             return true;
           },
           () => 'site-data-sync',

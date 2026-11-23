@@ -3,11 +3,12 @@
  * @description 多站点影片的本地状态消息；与Cloud传输协议分离
  * @module shared/protocols
  */
-import type { ListRecord, VideoStatus } from '../../types';
+import type { ListRecord, VideoRecordSourceWire, VideoStatus } from '../../types';
 export interface SiteMovieRef { siteId: string; kind: 'movie'; externalId: string }
 export interface SiteMovieRecord {
   key: string;
-  schemaVersion: 1;
+  /** 1=站点行原形状；2=第3批 3a 旧库继承扩形（新字段全部可选，DB v8 不建索引不重排）。 */
+  schemaVersion: 1 | 2;
   ref: SiteMovieRef;
   status: VideoStatus;
   statusChoice?: VideoStatus;
@@ -23,6 +24,33 @@ export interface SiteMovieRecord {
   title?: string;
   /** 站点详情采集的类别实体 externalId（JavBus genre slug）；老记录缺字段=不参与类别过滤，零误伤。 */
   categories?: string[];
+  /**
+   * 继承时间戳（schemaVersion=2 行的唯一判据）：存在=由旧库 javdb_v1.viewedRecords 继承而来，
+   * 回滚按它批删（features/siteData/legacyInheritance.resetLegacyInheritance）；缺失=手工/绑定/派生行。
+   * 刻意不加 IDB 索引：量级为单机存量、回滚走游标扫描即可，少一处 schema 风险。
+   */
+  inheritedAt?: number;
+  // ==== 以下为 3a 继承面：语义对齐 types/index.ts VideoRecord 同名字段，形状原样搬运（不做归一化）。 ====
+  /** 用户标签（旧库 tags 原样）。 */
+  tags?: string[];
+  /** 用户自定义标签（旧库 userTags 原样）。 */
+  userTags?: string[];
+  /** 用户备注（旧库 userNotes 原样）。 */
+  userNotes?: string;
+  /** 用户评分（旧库 userRating 原样）。 */
+  userRating?: number;
+  /** 媒体人工覆盖（旧库同形状；第2批 viewedStatusSiteMerge 透传的同源概念）。 */
+  mediaStateOverrides?: { inLibrary?: boolean; realWatched?: boolean };
+  /** 播放来源与进度（旧库同名字段；三值线协议枚举）。 */
+  sourceType?: VideoRecordSourceWire;
+  sourceId?: string;
+  positionMs?: number;
+  durationMs?: number;
+  completed?: boolean;
+  /** 演员名称列表（旧库 actors 原样，非 ID）。 */
+  actors?: string[];
+  /** 旧库创建时间（继承保持原值；新域行不写此字段）。 */
+  createdAt?: number;
 }
 export type SiteMovieMedia = ({ state: 'ready'; inLibrary: boolean; realWatched: boolean } | { state: 'unavailable' }) & {
   pinned?: { inLibrary?: boolean; realWatched?: boolean };

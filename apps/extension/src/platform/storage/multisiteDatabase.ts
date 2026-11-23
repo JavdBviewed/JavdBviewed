@@ -14,7 +14,7 @@ export interface MultisiteDatabase extends DBSchema {
 let database: Promise<IDBPDatabase<MultisiteDatabase>> | undefined;
 export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>> {
   if (!database) {
-    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 7, {
+    database = openDB<MultisiteDatabase>('javdb_multisite_v1', 8, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) db.createObjectStore('movieStates', { keyPath: 'key' });
         if (oldVersion < 2) {
@@ -32,6 +32,8 @@ export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>
         if (oldVersion < 5) tx.objectStore('sourceHeads').createIndex('by-identity-code', ['identity.scheme', 'identity.code']);
         if (oldVersion < 6) tx.objectStore('movieStates').createIndex('by-source-target', ['sourceTarget.siteId', 'sourceTarget.kind', 'sourceTarget.externalId']);
         if (oldVersion < 7) db.createObjectStore('nativeWriteJournal', { keyPath: 'id' });
+        // v8（第3批 3a）：SiteMovieRecord 仅扩可选字段（inheritedAt 等），不建索引、不重排数据；
+        // 继承行的回滚/清点走游标扫描（legacyInheritance.resetLegacyInheritance），避免 schema 风险。
       },
       blocking() { void closeMultisiteDatabase(); },
       terminated() { database = undefined; },
