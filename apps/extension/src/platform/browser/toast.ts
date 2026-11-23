@@ -6,6 +6,9 @@
  * 支持 success/error/warning/info 四种类型，自动淡出，最多同时显示 3 条。
  */
 
+import { enqueuePersistentLog } from '../logging/persistentLogQueue';
+import { redactCodeTokens } from '../logging/codeRedaction';
+
 /** Toast 配置常量 */
 const TOAST_CONFIG = {
     FADE_DURATION: 500,                               // 淡出动画时长（毫秒）
@@ -55,6 +58,25 @@ function createToastContainer(): HTMLElement {
 // 以 message+type 为 key 的活动 toast 映射，用于合并与续命
 const activeToasts = new Map<string, { el: HTMLElement; count: number; timeoutId: number | null }>();
 
+// 落库副本统一走 platform/logging/codeRedaction 的番号规则（与存储边界同一把尺，避免两套正则漂移）。
+// UI 原文不动，只脱敏写进日志中心的那份。
+/**
+ * Toast 是一次性 DOM，淡出后现场就没了；测试与排障需要它留下痕迹。
+ * 这里直接进日志中心（DB:LOGS_BULK 批量队列），不走 console，避免与 consoleProxy 互相触发。
+ * 面板/内容脚本都可用；无 chrome.runtime.id 的上下文由队列自身降级为丢弃。
+ */
+function recordToastForLog(message: string, type: 'info' | 'success' | 'error' | 'warning', count: number): void {
+    try {
+        const level = type === 'error' ? 'ERROR' : type === 'warning' ? 'WARN' : 'INFO';
+        enqueuePersistentLog({
+            timestamp: new Date().toISOString(),
+            level,
+            message: `[Toast] ${redactCodeTokens(message)}`,
+            data: { kind: 'toast', type, count },
+        });
+    } catch { /* 日志中心不可用不影响提示本身 */ }
+}
+
 export function showToast(message: string, type: 'info' | 'success' | 'error' | 'warning' = 'info'): void {
     // 确保Font Awesome已加载
     loadFontAwesome();
@@ -65,6 +87,8 @@ export function showToast(message: string, type: 'info' | 'success' | 'error' | 
     // 若已有同类 toast，合并并续命
     const existing = activeToasts.get(key);
     if (existing) {
+        // 合并态只在失败类提示上补记一条（含累计次数），信息/成功类不重复落库，免得刷屏。
+        if (type === 'error' || type === 'warning') recordToastForLog(message, type, existing.count + 1);
         existing.count += 1;
         const countEl = existing.el.querySelector('.javdb-ext-toast-count') as HTMLElement | null;
         if (countEl) {
@@ -183,6 +207,7 @@ export function showToast(message: string, type: 'info' | 'success' | 'error' | 
 
     // 记录到映射
     activeToasts.set(key, { el: toast, count: 1, timeoutId });
+    recordToastForLog(message, type, 1);
 }
 
 function fadeOutToast(toast: HTMLElement): void {

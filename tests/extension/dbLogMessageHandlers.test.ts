@@ -22,6 +22,48 @@ describe('db log message handlers', () => {
     expect(response.value).toEqual({ success: true, id: 7 });
   });
 
+  it('落库前把番号形换成「番号」，并且不动 data', async () => {
+    const deps = {
+      add: vi.fn(async () => 1),
+    };
+
+    await runHandler({
+      type: 'DB:LOGS_ADD',
+      payload: {
+        entry: { level: 'INFO', message: '[JavDB Ext] Found record for ALDN-628: status=viewed', data: { videoId: 'ALDN-628' } },
+      },
+    }, deps);
+
+    const arg = deps.add.mock.calls[0][0];
+    expect(arg.message).toBe('[JavDB Ext] Found record for 番号: status=viewed');
+    expect(arg.data).toEqual({ videoId: 'ALDN-628' });
+    expect(arg.level).toBe('INFO');
+  });
+
+  it('批量入口逐条脱敏，且不误伤裸数字与无番号条目', async () => {
+    const deps = {
+      bulkAdd: vi.fn(async () => undefined),
+    };
+
+    await runHandler({
+      type: 'DB:LOGS_BULK',
+      payload: {
+        entries: [
+          { level: 'INFO', message: 'request took 12345 ms' },
+          { level: 'INFO', message: '已复制番号: 774412' },
+          { level: 'INFO', message: '无码 111426_001 已入库' },
+          { level: 'INFO', message: '普通消息' },
+        ],
+      },
+    }, deps);
+
+    const arg = deps.bulkAdd.mock.calls[0][0];
+    expect(arg[0].message).toBe('request took 12345 ms');
+    expect(arg[1].message).toBe('已复制番号: 番号');
+    expect(arg[2].message).toBe('无码 番号 已入库');
+    expect(arg[3].message).toBe('普通消息');
+  });
+
   it('queries logs and forwards result data', async () => {
     const deps = {
       query: vi.fn(async () => ({ items: [{ id: 1, message: 'hello' }], total: 1 })),

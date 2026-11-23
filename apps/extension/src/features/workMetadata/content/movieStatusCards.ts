@@ -28,6 +28,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
   const filtering = createMovieCardFiltering();
   let generation = 0;
   let pageUrl = '';
+  let zeroMountWarnUrl = '';
   let running = false;
   const states = new Map<string, State>();
   const mounts = new Map<Element, Mount>();
@@ -170,6 +171,12 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     }
     for (const [root, entry] of mounts) if (!roots.has(root)) remove(root, entry);
     for (const key of states.keys()) if (!keys.has(key)) { states.delete(key); dirty.delete(key); }
+    // 站点适配器认出了卡片却一张状态面都没挂上＝静默失效（形状不匹配、被 <a> 包住、快照与绑定不交）。
+    // 这类问题过去只能靠外部 CDP 探针数 DOM 才发现，这里按页落一条 WARN（consoleProxy 会持久化 WARN，只记计数不记番号）。
+    if (page.bindings.movies.length > 0 && mounts.size === 0 && zeroMountWarnUrl !== pageUrl) {
+      zeroMountWarnUrl = pageUrl;
+      console.warn('[MovieStatusCards] 卡片绑定存在但状态面零挂载', { bindings: page.bindings.movies.length, snapshotMovies: movies.size, url: pageUrl });
+    }
     schedule();
   }
   return {

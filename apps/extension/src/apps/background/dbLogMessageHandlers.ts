@@ -3,6 +3,7 @@
  * @description 日志数据的消息处理器 —— 响应 DB:LOGS_* 系列消息
  * @module apps/background
  */
+import { redactCodeTokens } from '../../platform/logging/codeRedaction';
 import {
   logsAdd as defaultLogsAdd,
   logsBulkAdd as defaultLogsBulkAdd,
@@ -26,6 +27,20 @@ export interface LogMessageDependencies {
  * @returns 返回 true 表示保持异步响应通道
  */
 
+/**
+ * 落库前把番号形片段换成「番号」。日志中心长期保留且可一键导出（用户会把它贴给别人排障），
+ * 不该退化成浏览记录。守在所有写入口的公共边界，因此任何上下文写进来都覆盖到；
+ * 只改 message 不动 data（实测历史 data 里没有番号形），也不影响控制台原文。
+ */
+function redactLogEntry<T>(entry: T): T {
+  if (!entry || typeof entry !== 'object') return entry;
+  const record = entry as { message?: unknown };
+  if (typeof record.message !== 'string' || !record.message) return entry;
+  const masked = redactCodeTokens(record.message);
+  if (masked === record.message) return entry;
+  return { ...(entry as object), message: masked } as T;
+}
+
 export function handleLogMessage(
   message: any,
   sendResponse: SendResponse,
@@ -38,14 +53,15 @@ export function handleLogMessage(
   const exportJSON = deps.exportJSON ?? defaultLogsExportJSON;
 
   if (message.type === 'DB:LOGS_ADD') {
-    const entry = message?.payload?.entry;
+    const entry = redactLogEntry(message?.payload?.entry);
     add(entry).then((id) => sendResponse({ success: true, id }))
       .catch((e) => sendResponse({ success: false, error: e?.message || 'logs add failed' }));
     return true;
   }
 
   if (message.type === 'DB:LOGS_BULK') {
-    const entries = message?.payload?.entries || [];
+    const raw = message?.payload?.entries || [];
+    const entries = raw.map(redactLogEntry);
     bulkAdd(entries).then(() => sendResponse({ success: true }))
       .catch((e) => sendResponse({ success: false, error: e?.message || 'logs bulk failed' }));
     return true;
