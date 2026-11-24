@@ -33,7 +33,7 @@ describe('enhancementSettingsModel', () => {
     expect(d.enableVideoEnhancement).toBe(true);
     expect(d.veEnableWantSync).toBe(true);
     expect(d.veEnableExternalEntryPanel).toBe(true);
-    expect(d.enableMagnetSearch).toBe(false);
+    expect(d.enableMagnetSearch).toBe(true);
     expect(d.magnetSourceSukebei).toBe(true);
     expect(d.enableActorEnhancement).toBe(true);
     expect(d.aeEnableActionButtons).toBe(true);

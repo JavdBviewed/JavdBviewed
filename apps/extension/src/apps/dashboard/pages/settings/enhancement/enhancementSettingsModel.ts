@@ -409,7 +409,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableAnchorOptimization: false,
   anchorButtonPosition: 'right-center',
   showPreviewButton: true,
-  enableMagnetSearch: false,
+  enableMagnetSearch: true,
   enableMagnetCommentQuickSearch: false,
   magnetSourceSukebei: true,
   magnetSourceBtdig: true,
