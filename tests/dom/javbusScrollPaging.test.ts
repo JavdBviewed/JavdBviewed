@@ -107,7 +107,10 @@ describe('javbus scroll paging spike', () => {
   });
 
   it('stays inactive when scroll paging is disabled', async () => {
-    start(settings());
+    const current = settings();
+    // 滚动翻页默认已翻为开，关闭场景必须显式构造，否则用例实际在测默认值
+    current.listEnhancement.enableScrollPaging = false;
+    start(current);
     window.dispatchEvent(new Event('scroll'));
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).not.toHaveBeenCalled();

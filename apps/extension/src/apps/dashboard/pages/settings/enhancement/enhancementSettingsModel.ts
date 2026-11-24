@@ -373,7 +373,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enablePopularityEffects: false,
   popularityMinRating: 4,
   popularityMinRatingCount: 350,
-  enableScrollPaging: false,
+  enableScrollPaging: true,
 
   videoEnhancementSchedulingMode: 'smart',
   enableTranslation: true,

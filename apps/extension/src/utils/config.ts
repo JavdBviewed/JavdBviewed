@@ -639,7 +639,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         enableClickEnhancementList: true,
         enableClickEnhancementDetail: true,
         enableVideoPreview: true,
-        enableScrollPaging: false, // 默认关闭滚动翻页
+        enableScrollPaging: true, // WP-3 默认开启滚动翻页（原默认关闭）
         enableListOptimization: true,
         previewDelay: 1000,
         previewVolume: 0.2,
