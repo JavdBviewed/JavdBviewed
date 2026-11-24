@@ -24,6 +24,12 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('../../platform/storage/indexedDb', () => spies);
 
+// batch-4 同族定责（同 libraryReconcileCloudWiring 顶注，判例 77a3eb29e/d2250e133/80d842233）：
+// 无 resetModules，首用例体内 import 付整图冷 transform → 超时并级联出
+// `expected "spy" to be called 1 times, but got 2 times`。
+// collect 预热，体内 import 命中同一实例，语义不变。断言零改动。
+await import('../cloudSync/extensionEntityStore');
+
 describe('applyRemote video 分支：sourceType/sourceId 整记录替换存活', () => {
   beforeEach(() => {
     vi.clearAllMocks();

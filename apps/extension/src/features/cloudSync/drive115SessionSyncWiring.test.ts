@@ -22,6 +22,11 @@ const dbSpies = vi.hoisted(() => ({
 
 vi.mock('../../platform/storage/indexedDb', () => dbSpies);
 
+// batch-4 同族定责（同 libraryReconcileCloudWiring 顶注，判例 77a3eb29e/d2250e133/80d842233）：
+// 无 resetModules，首用例体内 import 付整图冷 transform → 5000ms 超时+级联。
+// collect 预热，体内 import 命中同一实例，语义不变。断言零改动。
+await import('./extensionEntityStore');
+
 function makeChromeStub(initial: Record<string, unknown>): { getStore: () => Record<string, unknown> } {
   let store: Record<string, unknown> = structuredClone(initial);
   const local = {

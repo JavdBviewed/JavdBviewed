@@ -30,6 +30,12 @@ const handlersMock = vi.hoisted(() => ({
 vi.mock('../../platform/storage/indexedDb', () => dbSpies);
 vi.mock('../embyLibrary/background/handlers', () => handlersMock);
 
+// batch-4 同族定责（台账 quality.md:71-74，判例 77a3eb29e/d2250e133/80d842233）：本文件无
+// resetModules，首用例体内 `await import('./extensionEntityStore')` 要在 5000ms 用例预算内
+// 付整张 cloudSync 图冷 transform——4/5 路并发实测超时；超时续体再级联污染后续断言。
+// collect 阶段（无预算）预热，体内 import 命中同一实例，语义与修前完全一致。断言零改动。
+await import('./extensionEntityStore');
+
 type ChromeStub = {
   getStore: () => Record<string, unknown>;
 };

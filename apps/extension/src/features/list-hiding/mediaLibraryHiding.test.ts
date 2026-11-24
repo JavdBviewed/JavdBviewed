@@ -36,7 +36,14 @@ type FreshModules = {
 };
 
 /** 每用例拿一份全新模块图（mediaLibraryHiding 与 contentState/listHiding 同图） */
+let prepared: FreshModules | null = null;
+
 async function loadFreshModules(): Promise<FreshModules> {
+  if (prepared) {
+    const ready = prepared;
+    prepared = null;
+    return ready;
+  }
   vi.resetModules();
   const [mlh, cs] = await Promise.all([import('./mediaLibraryHiding'), import('../contentState')]);
   return {
@@ -48,6 +55,19 @@ async function loadFreshModules(): Promise<FreshModules> {
     STATE: cs.STATE,
   };
 }
+
+// batch-4 同族定责（判例 77a3eb29e/d2250e133/80d842233，口径同 itemProcessorMediaLibrary 顶注）：
+// resetModules 后整图重求值移入文件级 beforeEach（hookTimeout 10000ms），体内
+// `await loadFreshModules()` 领取钩子结果；每用例 fresh 图语义保留，只换预算域。
+// 外层钩子先于各 describe 的 beforeEach（mockReset/innerHTML）执行——图求值不读这些
+// 运行时 mock 实现（调用发生在用例体阶段），顺序变化无行为影响。断言零改动。
+async function preloadFreshModules(): Promise<void> {
+  prepared = await loadFreshModules();
+}
+
+beforeEach(async () => {
+  await preloadFreshModules();
+});
 
 const SERVERS = [
   { id: 's1', type: 'emby', name: 'Home', url: 'http://emby.local:8096', enabled: true, apiKey: 'k' },

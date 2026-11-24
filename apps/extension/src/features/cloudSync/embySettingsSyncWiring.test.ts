@@ -25,6 +25,15 @@ const dbSpies = vi.hoisted(() => ({
 
 vi.mock('../../platform/storage/indexedDb', () => dbSpies);
 
+// batch-4 同族定责（同 libraryReconcileCloudWiring 顶注，判例 77a3eb29e/d2250e133/80d842233）：
+// 无 resetModules，首用例付整图冷 transform 超时并级联。collect 预热；本文件后段用例还直导
+// enqueueLocalChange/chromePendingStore/utils-storage（:231/:237/:249，均在图内，显式列出防图外
+// 新图首用）。体内 import 全部命中同一实例，语义不变。断言零改动。
+await import('./extensionEntityStore');
+await import('./enqueueLocalChange');
+await import('./chromePendingStore');
+await import('../../utils/storage');
+
 type ChromeStub = {
   getStore: () => Record<string, unknown>;
 };

@@ -36,7 +36,7 @@ describe('createExtensionEntityStore().applyRemote pending watched refresh (G4-9
   let failWrites: boolean;
   let storageSet: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
     idbRecords.clear();
@@ -59,6 +59,10 @@ describe('createExtensionEntityStore().applyRemote pending watched refresh (G4-9
       runtime: { get lastError() { return failWrites ? { message: 'storage unavailable' } : undefined; } },
       storage: { local: { get: storageGet, set: storageSet } },
     });
+    // batch-4 同族定责（判例 77a3eb29e/d2250e133/80d842233）：本用例 resetModules 后重求值
+    // 整张 cloudSync 图，5000ms 体预算在 4/5 路并发下实测超时并级联。移入钩子
+    // （hookTimeout 10000ms，chrome 桩已就位=与体内求值环境一致），体内 import 命中缓存。断言零改动。
+    await import('./extensionEntityStore');
   });
 
   afterEach(() => {

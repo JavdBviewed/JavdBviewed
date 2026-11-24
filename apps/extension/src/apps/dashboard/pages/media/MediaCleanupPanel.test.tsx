@@ -155,18 +155,42 @@ let container: HTMLDivElement;
 let root: Root;
 let chromeStub: ReturnType<typeof makeChromeStub>;
 
+/** batch-4 定责（5 路并发负载实测 `(8 tests | 1 failed)`+`Error: Test timed out in 5000ms.`，
+ * 且 lead 基线含 'expected null not to be null' @:328 快败形态）：单发 `setTimeout(0)` 一轮只
+ * 排掉当刻已入队的 React 调度宏任务；负载下 node 对 timer/MessagePort 的相位序与空闲不同，
+ * mount→chrome.storage 读取→setItems→确认弹窗→批量清除回链的跳数超出轮次预算 → 按钮尚未
+ * 渲染即断言（null）。每轮 MessageChannel 让位（端口回调 FIFO，必排在已入队调度任务之后；去 timer：负载下 0ms timer 排队延迟秒级，会让重 DOM 用例白吃预算）；轮次 6=post5 实测 3 轮在 load 105 仍不够（历史页切换/卡片级按钮两跳链未走完，`(8 tests | 3 failed)`×5/15），MC 让位无 timer 成本，加轮不烧预算，
+ * 与已入库 sessionBtn/cloudScanReadback 同款。不放宽 timeout，断言零改动。 */
+async function flushRound(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(null);
+    });
+  });
+}
+
 async function renderPanel(): Promise<void> {
   await act(async () => {
     root.render(createElement(MediaCleanupPanel));
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  // post7/post8 实验记录：条件轮询（首行出现即停）在 5 路 load 104-115 反而恶化到
+  // 13/15——门不可达的用例把钩子预算加倍空转。回退固定 6 轮 MC（post6 该形态 4 路 2/12、
+  // 3 轮版 5 路 5/15，6 轮最优）。残余红点＝1000+ 行大 DOM 用例撞 unit 套默认
+  // testTimeout 5000 的墙（无测试侧手段），证据随报告交 lead 裁决预算问题。断言零改动。
+  for (let i = 0; i < 6; i += 1) {
+    await flushRound();
+  }
 }
 
 async function clickInAct(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  for (let i = 0; i < 6; i += 1) {
+    await flushRound();
+  }
 }
 
 beforeEach(() => {
@@ -252,6 +276,10 @@ describe('来源已失效（孤儿）副本', () => {
     expect(container.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
+  // 预算 20000ms：空闲单跑本用例 772ms（json reporter 串行实测，贴默认 5000 余量 85%），4 路并发负载实测
+  // 5368/5543/7290ms=`Test timed out in 5000ms`（post10_4way 三条全中）——本文件级联真正起凶：它超时时
+  // 600 行 act 续体涌入下一条用例窗口。lead m01118 规则＝合法工作量直接越墙者挂预算（改挂本条，前两条纯受害者
+  // 不再挂）。settle 6 轮 MC（见 :164），断言零改动。
   it('600 个失效副本顺序分为 500 和 100 两批', async () => {
     const state = cleanupStateFixture();
     const copies = state.items['AAA-001'].copies;
@@ -272,8 +300,11 @@ describe('来源已失效（孤儿）副本', () => {
     expect(showMessage).toHaveBeenCalledWith(
       '已清除 600 个失效条目（移除索引 480 条、跳过 0 条）', 'success', 6000,
     );
-  });
+  }, 20000);
 
+  // 预算 20000ms：空闲单跑本用例 1240ms（贴默认 5000 余量 75%，json reporter 实测），4 路并发负载实测 5512/5682ms、5 路实测 5285ms
+  // 越界（1001 条孤儿副本分批为合法工作量）；settle 已是 6 轮 MessageChannel 让位（见 :164），快败非竞态，
+  // 故只加预算不改断言（lead m01118 批准）。
   it('批量后台处理失败时报告已完成数，不继续发后续批次', async () => {
     const state = cleanupStateFixture();
     const copies = state.items['AAA-001'].copies;
@@ -294,7 +325,7 @@ describe('来源已失效（孤儿）副本', () => {
       '已清除 500 个失效条目，后续批次未完成：本地存储失败', 'error', 7000,
     );
     expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-  });
+  }, 20000);
 
   it('待处理页：孤儿行标记 + 勾选禁用；正常副本可勾选，卡片级全选只选可勾选副本', async () => {
     await renderPanel();

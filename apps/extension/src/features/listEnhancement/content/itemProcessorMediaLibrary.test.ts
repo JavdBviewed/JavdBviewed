@@ -24,6 +24,12 @@ vi.mock('../../drive115/mediaLibrary', () => ({
   },
 }));
 
+// batch-4 加压证据（pre4b 5 路 load 116）：仅把 resetModules 重求值移进 beforeEach 钩子仍出
+// `Error: Hook timed out in 10000ms.`——itemProcessor 全图首求值太重，钩子预算也吃满。
+// collect 阶段先做一次冷求值（无预算约束），钩子里的每用例重求值只余热缓存 eval
+// （同 extensionEntityStore describe3/4 形态，pre4b r2/r3 该形态 0 红）。断言零改动。
+await Promise.all([import('./itemProcessor'), import('../../contentState')]);
+
 import { VIDEO_STATUS } from '../../../utils/config';
 import type { EmbyLibraryIndexEntry } from '../../embyLibrary/types';
 
@@ -33,10 +39,25 @@ type FreshModules = {
 };
 
 /** 每用例拿一份全新模块图（itemProcessor 与 contentState 来自同一新图） */
+let prepared: FreshModules | null = null;
+
 async function loadFreshModules(): Promise<FreshModules> {
+  if (prepared) {
+    const ready = prepared;
+    prepared = null;
+    return ready;
+  }
   vi.resetModules();
   const [ip, cs] = await Promise.all([import('./itemProcessor'), import('../../contentState')]);
   return { processListItems: ip.processListItems, STATE: cs.STATE };
+}
+
+// batch-4 同族定责（判例 77a3eb29e/d2250e133/80d842233 + 顶注 11-15 排障记录）：resetModules 后
+// 整图重求值在 4/5 路并发下实测吃满体预算（连 20000ms 覆写的首用例都超时，续体再级联后续用例）。
+// 求值移入 beforeEach 钩子（hookTimeout 10000ms），体内 `await loadFreshModules()` 领取钩子预热结果；
+// 每用例 fresh 图语义保留，只换预算域。断言零改动。
+async function preloadFreshModules(): Promise<void> {
+  prepared = await loadFreshModules();
 }
 
 const SERVERS = [
@@ -71,11 +92,12 @@ const watchedUser = { played: true, positionTicks: 0, runtimeTicks: 0, percent: 
 const inProgressUser = { played: false, positionTicks: 1, runtimeTicks: 0, percent: 50, lastPlayedAt: 1 };
 
 describe('processListItems 媒体库隐藏来源（09-30-media-library-hide-filter）', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     document.body.innerHTML = '';
     loadDrive115LibraryStateMock.mockReset();
     // 默认 115 索引为空；115 专项用例自行覆盖
     loadDrive115LibraryStateMock.mockResolvedValue({ entries: [], updatedAt: 0 });
+    await preloadFreshModules();
   });
 
   afterEach(() => {

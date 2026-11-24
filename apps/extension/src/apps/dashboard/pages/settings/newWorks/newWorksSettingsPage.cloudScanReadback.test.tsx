@@ -99,11 +99,20 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/** 真定时器 settle：冲刷微任务链与 0ms 定时器 */
+/** 真定时器 settle：冲刷微任务链与 0ms 定时器。
+ * batch-4 定责同 sessionBtn 顶注（负载下 timer/MessagePort 相位序变化致 3 轮 flush 不足，链未走完
+ * → `expected "spy" to be called 1 times, but got 0 times` 快败）。每轮 MessageChannel 让位（去 timer，理由同 sessionBtn）+轮次
+ * 预算 6；不放宽 timeout，断言零改动。 */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 3; i += 1) {
+  // post6 实验记录：DOM 稳定自适应版空闲即红（回读断言看 spy 计数，DOM 稳定信号会提前
+  // 截断链）——回退固定 6 轮 MC。断言零改动。
+  for (let i = 0; i < 6; i += 1) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve();
+        channel.port2.postMessage(null);
+      });
     });
   }
 }
@@ -115,6 +124,9 @@ function mount(): void {
 }
 
 describe('NewWorksSettingsPage 云扫描回读提示（运行时）', () => {
+  // 预算 20000ms：空闲单跑本用例 321ms（贴默认 5000 余量 94%），5 路并发负载实测 6609/6913/5597ms 越界
+  // （本文件唯一直接超时用例，post6 报告口径中的 `identity-changed/session-conflict` 实指 sessionBtn 文件用例名）；
+  // settle 已是 6 轮 MessageChannel 让位（见 :106），快败非竞态，故只加预算不改断言（lead m01118 批准）。
   it('未存云凭据 → 不发回读请求，云扫描区块隐藏', async () => {
     setCloudCredentials(false);
     mount();
@@ -122,7 +134,7 @@ describe('NewWorksSettingsPage 云扫描回读提示（运行时）', () => {
     expect(mocks.getCloudScanConfig).not.toHaveBeenCalled();
     expect(document.getElementById('new-works-cloud-scan')).toBeNull();
     expect(document.getElementById('nwCloudScanConfigReadback')).toBeNull();
-  });
+  }, 20000);
 
   it('source=admin → 提示行在位（文案+生效值+附注），初拉恰一次', async () => {
     setCloudCredentials(true);

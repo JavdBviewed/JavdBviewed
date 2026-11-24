@@ -94,12 +94,31 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/** 真定时器 settle：冲刷微任务链与 0ms 定时器 */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 3; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+/** 真定时器 settle：冲刷微任务链与 0ms 定时器。
+ * batch-4 定责（5 路并发负载 116 实测：15 tests | 13 failed，file 仅 ~8s=快速断言失败非超时）：
+ * 页面挂载链每跳 setState→React 调度器 MessageChannel 任务，`setTimeout(0)` 轮次只排掉当刻已入队
+ * 的宏任务一跳；负载下 node 对 timer/MessagePort 的相位序与空闲不同，3 轮不够把
+ * loadForm/loadCloudSettings/sessionStatus/readback 链推到按钮渲染，`expected null to be an
+ * instance of HTMLButtonElement` 系「链路未走完」非「等太短」。每轮用 MessageChannel 让位（去 timer：负载下 0ms timer 排队延迟可达秒级、MC 让位仍 FIFO 秒回）
+ * （端口回调严格 FIFO，排在已入队调度任务之后）并加轮次预算；空跑单用例成本 <10ms 量级，
+ * 不引入放宽 timeout。断言零改动。 */
+async function flushRound(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(null);
     });
+  });
+}
+
+async function settle(): Promise<void> {
+  // post6 实验记录：改「连续两轮 DOM 稳定即停」的自适应版在空闲即红
+  // （toast/状态行断言依赖回链跳数而非 DOM 稳定信号，提前退出截断链路）——已回退固定轮次。
+  // 残余 1/12 爆窗口（file 10s=10 秒级事件循环 stall）非 flush 形态可解，属预算问题，
+  // 证据随报告交 lead 裁决。
+  for (let i = 0; i < 6; i += 1) {
+    await flushRound();
   }
 }
 
@@ -127,6 +146,8 @@ async function clickAndSettle(el: HTMLElement): Promise<void> {
 }
 
 describe('NewWorksSettingsPage 设置登录态按钮反馈（运行时，10-28）', () => {
+  // 预算 20000ms：空闲单跑本用例 503ms（贴默认 5000 余量 89%），4 路并发负载实测 6169ms、5 路实测 7934ms
+  // 越界；settle 已是 6 轮 MessageChannel 让位（见 :105/:115），快败非竞态，故只加预算不改断言（lead m01118 批准）。
   it('ok → success toast「登录态已更新（N 个 cookie）」+ 结束后刷新状态行 + 按钮恢复', async () => {
     setCloudCredentials(true);
     mount();
@@ -137,7 +158,7 @@ describe('NewWorksSettingsPage 设置登录态按钮反馈（运行时，10-28�
     expect(mocks.fetchJavdbSessionVaultStatus.mock.calls.length).toBeGreaterThan(before);
     expect(setBtn().disabled).toBe(false);
     expect(setBtn().textContent).toBe('设置登录态');
-  });
+  }, 20000);
 
   it('cloud-scan-disabled → warning「请先启用云扫描，再设置登录态」', async () => {
     setCloudCredentials(true);
