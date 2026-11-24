@@ -6,7 +6,7 @@
 import type { SyncEntity } from '@javdb/sync-protocol';
 import { CLOUD_SESSION_STORAGE_KEY } from './chromeTokenStore';
 import { CLOUD_SETTINGS_STORAGE_KEY } from './cloudSettingsStorage';
-import { CLOUD_CURSORS_STORAGE_KEY } from './chromeCursorStore';
+import { readCloudCursors } from './chromeCursorStore';
 
 export const CLOUD_PENDING_STORAGE_KEY = 'cloud_sync_pending_v1';
 export const CLOUD_PENDING_DELTA_STORAGE_KEY = 'cloud_sync_pending_delta_v1';
@@ -221,16 +221,14 @@ export async function clearCloudPending(
  * 有游标 = 已与当前云账号完成过同步，不再是「首次同步」。
  */
 export async function hasSyncCursors(): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      chrome.storage.local.get([CLOUD_CURSORS_STORAGE_KEY], (res) => {
-        const v = res?.[CLOUD_CURSORS_STORAGE_KEY];
-        resolve(!!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0);
-      });
-    } catch {
-      resolve(false);
-    }
-  });
+  // 走 readCloudCursors：归属不符（同地址换库）时按「无游标」处理，
+  // 从而重新播种全量快照，而不是拿旧库的 seq 去要求新库。
+  try {
+    const cursors = await readCloudCursors();
+    return Object.keys(cursors).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

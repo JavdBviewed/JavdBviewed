@@ -19,6 +19,13 @@ vi.mock('../../platform/storage/indexedDb', () => ({
 const KEY = 'local_media_library_state';
 const DONE = 'cloud_local_media_index_migration_v1';
 const CURSORS = 'cloud_sync_cursors_v1';
+
+/** 归属信封解包：本文件断言关心的是游标内容，不是持久化形态 */
+const cursorMapOf = (v: unknown): Record<string, number> => {
+  const rec = v as { __cv?: number; cursors?: Record<string, number> } | undefined;
+  if (rec && rec.__cv === 1) return { ...(rec.cursors ?? {}) };
+  return { ...((rec ?? {}) as Record<string, number>) };
+};
 const pending: SyncEntity = { type: 'storage_item', id: 'settings', updatedAt: 2, payload: { key: 'settings', value: {} } };
 const file = (producerId = 'device-a', sourceId = 'source-a', relativePath = 'ABC-123.mp4') => ({
   serverType: 'local', serverName: 'Movies', relativePath, fileName: relativePath.split('/').pop(),
@@ -195,9 +202,10 @@ describe('upgrade replay through the real adapter, engine and persisted cursors'
     await runCloudSyncNow();
     expect(storage[KEY]).toEqual(index());
     expect(storage[DONE]).toBe(true);
-    expect(storage[CURSORS]).toEqual({ storage_item: 100, video: 41 });
+    expect(cursorMapOf(storage[CURSORS])).toEqual({ storage_item: 100, video: 41 });
+    expect((storage[CURSORS] as { userId?: string }).userId).toBe('u');
     expect(mocks.session).toHaveBeenCalledTimes(1);
-    expect(writes.filter((write) => (write[CURSORS] as Record<string, number> | undefined)?.storage_item === 0)).toHaveLength(1);
+    expect(writes.filter((write) => cursorMapOf(write[CURSORS]).storage_item === 0)).toHaveLength(1);
   });
 
   it('accepts empty entries as complete and never replays on the following sync', async () => {
@@ -213,7 +221,7 @@ describe('upgrade replay through the real adapter, engine and persisted cursors'
     storage[KEY] = value;
     await runCloudSyncNow();
     expect(mocks.session.mock.calls[0][0].cursors.storage_item).toBe(80);
-    expect(writes.some((write) => (write[CURSORS] as Record<string, number> | undefined)?.storage_item === 0)).toBe(false);
+    expect(writes.some((write) => cursorMapOf(write[CURSORS]).storage_item === 0)).toBe(false);
   });
 
   it('keeps incremental cursors when the completion mark exists even after the index is removed', async () => {
@@ -228,7 +236,7 @@ describe('upgrade replay through the real adapter, engine and persisted cursors'
     expect(mocks.session).toHaveBeenCalledTimes(1);
     expect(storage[DONE]).toBeUndefined();
     // 会话失败不回写游标（引擎先 apply 后 set），下一轮天然从 0 全量重试，无需二次回拨
-    expect(storage[CURSORS]).toMatchObject({ storage_item: 0 });
+    expect(cursorMapOf(storage[CURSORS])).toMatchObject({ storage_item: 0 });
     mocks.session.mockResolvedValue(response([remote(index([]))]));
     await runCloudSyncNow();
     expect(mocks.session.mock.calls.map(([request]) => request.cursors.storage_item)).toEqual([0, 0]);
