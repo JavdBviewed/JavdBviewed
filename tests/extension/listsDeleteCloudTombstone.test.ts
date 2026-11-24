@@ -12,9 +12,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListRecord } from '../../apps/extension/src/types';
 
-const CONN = '../../apps/extension/src/platform/storage/indexedDbConnection';
-const PENDING = '../../apps/extension/src/features/cloudSync/chromePendingStore';
 const INDEXED_DB = '../../apps/extension/src/platform/storage/indexedDb';
+
+// 假库/捕获器经可变 holder 注入：模块图本文件只加载一次（见下方 top-level import），
+// 每个用例只换 holder 内容，不再 doMock/resetModules 重导入。
+let currentFakeDb: unknown = null;
+let captured: Array<Record<string, unknown>> = [];
+
+// vi.mock 会被提升至模块顶端，路径必须是字面量（同 legacyInheritance.test.ts 写法）
+vi.mock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({ initDB: vi.fn(async () => currentFakeDb) }));
+vi.mock('../../apps/extension/src/features/cloudSync/chromePendingStore', () => ({
+  upsertCloudPending: vi.fn(async (entities: unknown[]) => {
+    captured.push(...(entities as Array<Record<string, unknown>>));
+  }),
+}));
+
+// 模块图在收集阶段（setup/chrome.ts:276 全局 vi.useFakeTimers() 之前的真实定时器窗口、
+// 且不吃 testTimeout）一次性加载。历史写法是每个 it 里 doMock+resetModules+await import，
+// 每次重导入需对 indexedDb 整图做数十次 worker→vite-server 往返；全量高负载下往返排队
+// 被拉长，单个 it 的 await import 可超 60000ms → 「Test timed out」且位置漂移（同族先例：
+// legacyInheritance.test.ts:143-145 的「先静态加载」注释；recycleBin/miscMessageRouter 超时同源）。
+// 单实例加载不影响被测语义：lists 链路无模块级可变状态，用例隔离由 per-test makeFakeDb + captured 重置保证。
+const mod = await import(INDEXED_DB);
+
+/** 微任务冲刷：scheduleEnqueue 是 fire-and-forget，captured 落数依赖其 promise 链；
+ * 全局 fake timers 下不得依赖真实定时器（写法同 legacyInheritance.test.ts:223）。 */
+async function flushMicrotasks(turns = 300): Promise<void> {
+  for (let i = 0; i < turns; i++) await Promise.resolve();
+}
+
+function useFakeDb(records: Array<Partial<ListRecord>>) {
+  const { fakeDb, state } = makeFakeDb(records);
+  currentFakeDb = fakeDb;
+  captured = [];
+  return { fakeDb, state };
+}
 
 /** 极简 IDBKeyRange 垫片（node 环境无全局）：only(v) 形态足够 listsGetBySource 使用 */
 class FakeIDBKeyRange {
@@ -60,24 +92,9 @@ function makeFakeDb(records: Array<Partial<ListRecord>>) {
   return { fakeDb, state };
 }
 
-async function loadWithMocks(fakeDb: unknown) {
-  const captured: Array<Record<string, unknown>> = [];
-  vi.doMock(CONN, () => ({ initDB: vi.fn(async () => fakeDb) }));
-  vi.doMock(PENDING, () => ({
-    upsertCloudPending: vi.fn(async (entities: unknown[]) => {
-      captured.push(...(entities as Array<Record<string, unknown>>));
-    }),
-  }));
-  const mod = await import(INDEXED_DB);
-  return { mod, captured };
-}
-
 describe('listsDelete 软删 + 云墓碑（10-25）', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.resetModules();
-    vi.doUnmock(CONN);
-    vi.doUnmock(PENDING);
   });
 
   it('软删：保留记录补 deletedAt 并抬 updatedAt，零硬删，入队带顶层 deletedAt 的墓碑实体', async () => {
@@ -91,10 +108,10 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
       createdAt: 100,
       updatedAt: 200,
     };
-    const { fakeDb, state } = makeFakeDb([record]);
-    const { mod, captured } = await loadWithMocks(fakeDb);
+    const { fakeDb, state } = useFakeDb([record]);
 
     await mod.listsDelete('series:abc123');
+    await flushMicrotasks();
 
     // 本地软删：记录仍在、补 deletedAt、抬 updatedAt（服务端 LWW 确定性）
     expect(state).toHaveLength(1);
@@ -125,10 +142,10 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
   });
 
   it('删除不存在的 id = no-op：零写入零入队', async () => {
-    const { fakeDb, state } = makeFakeDb([]);
-    const { mod, captured } = await loadWithMocks(fakeDb);
+    const { fakeDb, state } = useFakeDb([]);
 
     await mod.listsDelete('label:NOT-EXIST');
+    await flushMicrotasks();
 
     expect(state).toHaveLength(0);
     expect(fakeDb.put).not.toHaveBeenCalled();
@@ -138,15 +155,16 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
   it('重复删除已软删记录 = 幂等再墓碑（刷新时间戳、重推同键实体）', async () => {
     let t = 1_760_000_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => t);
-    const { fakeDb, state } = makeFakeDb([
+    const { fakeDb, state } = useFakeDb([
       { id: 'maker:m-1', name: 'M', type: 'maker', source: 'javdb', createdAt: 1, updatedAt: 10, deletedAt: 50 },
     ]);
-    const { mod, captured } = await loadWithMocks(fakeDb);
 
     await mod.listsDelete('maker:m-1');
+    await flushMicrotasks();
 
     t = 1_760_000_000_500;
     await mod.listsDelete('maker:m-1');
+    await flushMicrotasks();
 
     expect(state).toHaveLength(1);
     expect(state[0]).toMatchObject({ id: 'maker:m-1', deletedAt: 1_760_000_000_500, updatedAt: 1_760_000_000_500 });
@@ -158,14 +176,14 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
   it('listsClear 逐条软删 + 批量入队（含既有墓碑一并刷新），零 db.clear', async () => {
     const now = 1_760_000_010_000;
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    const { fakeDb, state } = makeFakeDb([
+    const { fakeDb, state } = useFakeDb([
       { id: 'mine-1', name: 'L1', type: 'mine', source: 'javdb', createdAt: 1, updatedAt: 2 },
       { id: 'label:XXX', name: 'L2', type: 'label', source: 'javdb', createdAt: 3, updatedAt: 4, deletedAt: 40 },
       { id: 'local-9', name: 'L3', type: 'local', source: 'local', createdAt: 5, updatedAt: 6 },
     ]);
-    const { mod, captured } = await loadWithMocks(fakeDb);
 
     await mod.listsClear();
+    await flushMicrotasks();
 
     expect(fakeDb.clear).not.toHaveBeenCalled();
     expect(state).toHaveLength(3);
@@ -182,10 +200,10 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
   });
 
   it('listsClear 空 store = no-op 零入队', async () => {
-    const { fakeDb } = makeFakeDb([]);
-    const { mod, captured } = await loadWithMocks(fakeDb);
+    const { fakeDb } = useFakeDb([]);
 
     await mod.listsClear();
+    await flushMicrotasks();
 
     expect(fakeDb.put).not.toHaveBeenCalled();
     expect(captured).toHaveLength(0);
@@ -195,17 +213,13 @@ describe('listsDelete 软删 + 云墓碑（10-25）', () => {
 describe('lists 读面 deletedAt 过滤（10-25）', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.resetModules();
-    vi.doUnmock(CONN);
-    vi.doUnmock(PENDING);
   });
 
   const live = { id: 'mine-1', name: '活', type: 'mine' as const, source: 'javdb', createdAt: 1, updatedAt: 2 };
   const ghost = { id: 'mine-2', name: '鬼', type: 'favorite' as const, source: 'javdb', createdAt: 3, updatedAt: 4, deletedAt: 50 };
 
   it('listsGetAllNormalized 过滤软删记录；raw listsGetAll 保留（真相源不滤）', async () => {
-    const { fakeDb } = makeFakeDb([live, ghost]);
-    const { mod } = await loadWithMocks(fakeDb);
+    useFakeDb([live, ghost]);
 
     const normalized = await mod.listsGetAllNormalized();
     expect(normalized.map((r) => r.id)).toEqual(['mine-1']);
@@ -215,8 +229,7 @@ describe('lists 读面 deletedAt 过滤（10-25）', () => {
   });
 
   it('listsGetNormalized 墓碑 id 返回 undefined，活记录正常返回', async () => {
-    const { fakeDb } = makeFakeDb([live, ghost]);
-    const { mod } = await loadWithMocks(fakeDb);
+    useFakeDb([live, ghost]);
 
     await expect(mod.listsGetNormalized('mine-2')).resolves.toBeUndefined();
     await expect(mod.listsGetNormalized('mine-1')).resolves.toMatchObject({ id: 'mine-1', source: 'javdb' });
@@ -225,8 +238,7 @@ describe('lists 读面 deletedAt 过滤（10-25）', () => {
 
   it('listsGetBySource 过滤软删记录', async () => {
     (globalThis as Record<string, unknown>).IDBKeyRange = FakeIDBKeyRange;
-    const { fakeDb } = makeFakeDb([live, ghost]);
-    const { mod } = await loadWithMocks(fakeDb);
+    useFakeDb([live, ghost]);
 
     const bySource = await mod.listsGetBySource('javdb');
     expect(bySource.map((r) => r.id)).toEqual(['mine-1']);
