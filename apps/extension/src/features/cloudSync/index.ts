@@ -31,7 +31,7 @@ export {
   type CloudAuthRecoveryResult,
   type CloudAuthRecoveryBackoff,
 } from './cloudAuthRecovery';
-export { createChromeCursorStore, CLOUD_CURSORS_STORAGE_KEY } from './chromeCursorStore';
+export { createChromeCursorStore, clearCloudSyncCursors, CLOUD_CURSORS_STORAGE_KEY } from './chromeCursorStore';
 export {
   createExtensionEntityStore,
   collectLocalSyncEntities,
@@ -59,7 +59,16 @@ export {
   type ExtensionCloudFacadeOptions,
 } from './extensionCloudFacade';
 export {
+  clearCloudAutoSyncFailure,
+  loadCloudAutoSyncFailure,
+  recordCloudAutoSyncFailure,
+  writeCloudAutoSyncFailure,
+  CLOUD_AUTO_SYNC_LAST_FAILURE_KEY,
+  type CloudAutoSyncFailure,
+} from './autoSyncFailureStore';
+export {
   countByType,
+  fillTypeCounts,
   formatTypeCounts,
   humanizeCloudError,
   SYNC_TYPE_LABELS,

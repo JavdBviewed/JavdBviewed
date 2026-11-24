@@ -35,6 +35,25 @@ export function countByType(entities: readonly SyncEntity[]): TypeCountMap {
   return out;
 }
 
+/**
+ * 以 primary 为值、primary∪sources 的键为宇宙做零填充：
+ * 参与统计但本方向计数为 0 的类型显示 0 而不是缺席（可观测性缺口 B）。
+ * primary 为空/未上报时宇宙随之为空（老版 Cloud 不误报 0）。
+ */
+export function fillTypeCounts(
+  primary: TypeCountMap | undefined,
+  sources: Array<TypeCountMap | undefined>,
+): TypeCountMap {
+  const universe = new Set<string>();
+  if (primary) for (const key of Object.keys(primary)) universe.add(key);
+  for (const map of sources) {
+    if (map) for (const key of Object.keys(map)) universe.add(key);
+  }
+  const out: TypeCountMap = {};
+  for (const key of Array.from(universe).sort()) out[key] = primary?.[key] ?? 0;
+  return out;
+}
+
 export function formatTypeCounts(counts: TypeCountMap): string {
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (!entries.length) return '无';

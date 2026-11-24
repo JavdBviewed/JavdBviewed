@@ -6,6 +6,11 @@
 import { loadCloudAutoSyncSettings } from './autoSyncSettings';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import {
+  clearCloudAutoSyncFailure,
+  recordCloudAutoSyncFailure,
+  writeCloudAutoSyncFailure,
+} from './autoSyncFailureStore';
+import {
   enqueueStorageItemChange,
   enqueueStorageItemDeletion,
   scheduleEnqueue,
@@ -61,7 +66,32 @@ export async function setupCloudAutoSyncAlarm(): Promise<void> {
 export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
   if (name !== CLOUD_AUTO_SYNC_ALARM) return false;
   try {
-    if (!await ensureCloudSessionFromSavedCredentials()) return true;
+    const session = await recoverCloudAuthSession('ensure-session');
+    if (session.outcome === 'credentials-invalid') {
+      // 403/改密类断链：落盘留痕（成功前不会清除），面板警示「密码可能已变更」
+      await writeCloudAutoSyncFailure({
+        code: 'AUTH',
+        message: '云凭据无效或密码已变更，自动同步已停止，请重新登录',
+      });
+      return true;
+    }
+    if (session.outcome === 'identity-changed') {
+      // vault 身份变更会无限期挡住自动同步，必须落盘留痕（固定文案，不带 detail/番号）
+      await writeCloudAutoSyncFailure({
+        code: 'IDENTITY',
+        message: '云会话身份已变更，自动同步已停止，请重新登录',
+      });
+      return true;
+    }
+    if (session.outcome === 'network-error') {
+      // 瞬态退避：面板可见（下次成功即清除），但不按闹钟节奏灌日志中心 ERROR
+      await writeCloudAutoSyncFailure(
+        { code: 'NETWORK', message: 'Cloud 服务暂不可达，本次自动同步跳过，稍后自动重试' },
+        { logToCenter: false },
+      );
+      return true;
+    }
+    if (session.outcome !== 'already-authenticated' && session.outcome !== 'recovered') return true;
     const auto = await loadCloudAutoSyncSettings();
     if (!auto.enabled) return true;
     // openlist-bidir 增量A：settings 快照到期重播（初始回填缺口自愈，随既有闹钟链路捎带，失败仅 warn 不断同步）
@@ -71,10 +101,14 @@ export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
       console.warn('[CloudSync] settings replay seed failed', e);
     }
     await runCloudSyncExclusive();
+    // 闹钟成功链路自清最近失败留痕（runCloudSyncNow 内部收口另覆盖手动/排空链路，双保险幂等）
+    await clearCloudAutoSyncFailure();
     // site-cookie-sync：定时链路随既有自动同步做会话 vault 的随推与下行恢复（门控内零动作，失败仅 warn）
     void pushSiteSessionsIfEnabled('auto-sync');
     void restoreSiteSessionsIfEnabled('auto-sync');
   } catch (e) {
+    // SW 内 console.warn 不可见且不入日志中心；失败必须落盘 + 投递持久日志，供面板与日志中心追溯
+    await recordCloudAutoSyncFailure(e);
     console.warn('[CloudSync] auto sync failed', e);
   }
   return true;

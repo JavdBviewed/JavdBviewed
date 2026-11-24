@@ -20,9 +20,13 @@ import { showConfirm } from '../../../../../dashboard/components/confirmModal';
 import type { SettingsSectionNavItem } from '../shared/SettingsSectionNav';
 import {
   createExtensionCloudFacade,
+  clearCloudSyncCursors,
+  CLOUD_AUTO_SYNC_LAST_FAILURE_KEY,
+  loadCloudAutoSyncFailure,
   formatTypeCounts,
   humanizeCloudError,
   normalizeCloudBaseUrl,
+  type CloudAutoSyncFailure,
   type CloudAutoSyncSettings,
   type CloudConnectionSettings,
   type CloudHealthAuthState,
@@ -128,6 +132,7 @@ export function CloudSettingsPage() {
   });
   const autoConnectAttemptRef = useRef('');
   const syncAbortControllerRef = useRef<AbortController | null>(null);
+  const [autoSyncFailure, setAutoSyncFailure] = useState<CloudAutoSyncFailure | null>(null);
 
   const facade = useMemo(() => createExtensionCloudFacade(), []);
   const busy = busyAction != null;
@@ -149,6 +154,44 @@ export function CloudSettingsPage() {
 
   const setStatus = useCallback((text: string, tone: StatusTone) => {
     setBanner({ text, tone });
+  }, []);
+
+  // 自动同步最近失败留痕：挂载时读一次，之后经 storage.onChanged 实时刷新（SW 写入）
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (value: CloudAutoSyncFailure | null) => {
+      if (!cancelled) setAutoSyncFailure(value);
+    };
+    void loadCloudAutoSyncFailure().then(apply).catch(() => apply(null));
+    const onStorageChanged = (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !(CLOUD_AUTO_SYNC_LAST_FAILURE_KEY in changes)) return;
+      const raw = changes[CLOUD_AUTO_SYNC_LAST_FAILURE_KEY]?.newValue as
+        | CloudAutoSyncFailure
+        | undefined
+        | null;
+      const valid =
+        raw
+        && typeof raw.at === 'number'
+        && typeof raw.code === 'string'
+        && typeof raw.message === 'string';
+      setAutoSyncFailure(valid ? raw : null);
+    };
+    try {
+      chrome.storage.onChanged.addListener(onStorageChanged);
+    } catch {
+      // chrome 不可用时仅保留挂载时读取
+    }
+    return () => {
+      cancelled = true;
+      try {
+        chrome.storage.onChanged.removeListener(onStorageChanged);
+      } catch {
+        // ignore
+      }
+    };
   }, []);
 
   const withBusy = useCallback(async (key: string, fn: () => Promise<void>) => {
@@ -521,6 +564,35 @@ export function CloudSettingsPage() {
     });
   };
 
+  // 可观测性 C：显式「游标归零并重拉」——唯一的与云对账自愈入口，严禁任何自动路径调用
+  const onResetCursors = async () => {
+    if (busy) return;
+    const confirmed = await showConfirm({
+      title: '游标归零并重拉',
+      message:
+        '将清除本地全部类型同步游标，并立即执行一次全量同步：云端会把全部历史条目重新下发一遍。'
+        + '数据量大时耗时与流量明显升高，仅在怀疑本地与云端数据不一致时使用。确定继续吗？',
+      type: 'danger',
+      confirmText: '归零并重拉',
+    });
+    if (!confirmed) return;
+    await withBusy('sync', async () => {
+      try {
+        await clearCloudSyncCursors();
+        await runSyncWithProgress(true, { full: true });
+        void toast('已清除游标并触发全量重拉', 'success');
+      } catch (e) {
+        if (isAbortError(e)) {
+          setStatus('同步已取消（游标已清除，下次同步仍会全量下发）', 'warn');
+          return;
+        }
+        const msg = humanizeCloudError(e);
+        setStatus(msg, 'err');
+        setSyncProgress({ open: true, stage: 'error', error: msg });
+      }
+    });
+  };
+
   const onSyncNow = () => {
     if (!loggedIn || busy) return;
     void withBusy('sync', async () => {
@@ -686,6 +758,17 @@ export function CloudSettingsPage() {
         </div>
       ) : null}
 
+      {autoSyncFailure ? (
+        <Callout tone="warn" title="自动同步最近失败">
+          <p className="m-0 text-[var(--color-fg)]">
+            {formatTime(autoSyncFailure.at)} · 原因码 <code>{autoSyncFailure.code || 'AUTO_SYNC'}</code>：{autoSyncFailure.message}
+          </p>
+          <p className="cloud-sync-hint mt-1.5 mb-0">
+            自动同步已静默停摆。下次同步成功后本提示自动消失；怀疑与云端不一致可用下方「游标归零并重拉」自愈。
+          </p>
+        </Callout>
+      ) : null}
+
       {/* 同步设置 */}
       {loggedIn ? (
         <SettingSection
@@ -711,6 +794,23 @@ export function CloudSettingsPage() {
               onChange={(v) => onChangeInterval(v)}
             />
           </SettingField>
+
+          <div className="cloud-sync-span flex min-w-0 flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void onResetCursors()}
+              >
+                游标归零并重拉
+              </Button>
+              <span className="cloud-sync-hint">仅手动自愈用；不会自动触发</span>
+            </div>
+            <p className="cloud-sync-hint m-0">
+              清除本地全部类型同步游标后立即执行一次全量同步，云端将重新下发全部历史条目；数据量大时耗时与流量明显升高。
+            </p>
+          </div>
 
           <CloudSyncHelp />
 
@@ -1397,6 +1497,8 @@ function EmptySyncHint() {
 function SyncResultPanel({ report }: { report: SyncReport }) {
   const serverByType: TypeCountMap = report.stats?.byType ?? {};
   const hasServerTypes = Object.keys(serverByType).length > 0;
+  const downloadedTypes: TypeCountMap = report.downloadedByType ?? {};
+  const uploadedTypes: TypeCountMap = report.uploadedByType ?? {};
   const partial = report.code === 'SYNC_PARTIAL';
 
   return (
@@ -1443,7 +1545,17 @@ function SyncResultPanel({ report }: { report: SyncReport }) {
       <p className="mt-1.5 mb-0 text-[11px] text-[var(--color-fg-muted)]">请求会优先使用 gzip 压缩传输；实际传输 {formatBytes(report.requestBytes)}，压缩前 JSON 大小 {formatBytes(report.uncompressedRequestBytes)}。会话平均速率包含 Cloud 处理与响应等待，用于定位同步瓶颈，并非纯网络带宽。</p>
       <p className="mt-2 mb-0 text-[12px] leading-relaxed text-[var(--color-fg-muted)]">
         <span className="font-semibold text-[var(--color-fg)]">下载类型：</span>
-        {hasServerTypes ? formatTypeCounts(serverByType) : '无'}
+        {Object.keys(downloadedTypes).length > 0
+          ? formatTypeCounts(downloadedTypes)
+          : hasServerTypes
+            ? formatTypeCounts(serverByType)
+            : '无'}
+      </p>
+      <p className="mt-1 mb-0 text-[12px] leading-relaxed text-[var(--color-fg-muted)]">
+        <span className="font-semibold text-[var(--color-fg)]">上传类型：</span>
+        {Object.keys(uploadedTypes).length > 0
+          ? formatTypeCounts(uploadedTypes)
+          : 'Cloud 未上报（升级 Cloud 后可见）'}
       </p>
       <details className="mt-1.5 text-[12px] text-[var(--color-fg-muted)]">
         <summary className="cursor-pointer select-none font-semibold text-[var(--color-fg)]">

@@ -36,7 +36,10 @@ vi.mock('./extensionEntityStore', () => ({
   createExtensionEntityStore: mocks.createEntityStore,
   preparePushQueueStats: mocks.prepareQueue,
 }));
-vi.mock('./syncStats', () => ({ countByType: mocks.countByType }));
+vi.mock('./syncStats', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  countByType: mocks.countByType,
+}));
 
 import { runCloudSyncNow } from './runCloudSyncNow';
 

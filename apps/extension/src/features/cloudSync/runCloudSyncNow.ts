@@ -17,7 +17,8 @@ import {
 import { loadCloudSession } from './chromeTokenStore';
 import { CREDENTIALS_INVALID_MESSAGE, recoverCloudAuthSession } from './cloudAuthRecovery';
 import { loadCloudSettings } from './cloudSettingsStorage';
-import { countByType, type TypeCountMap } from './syncStats';
+import { countByType, fillTypeCounts, type TypeCountMap } from './syncStats';
+import { clearCloudAutoSyncFailure } from './autoSyncFailureStore';
 import { flushIndexReportOutbox, INDEX_REPORT_FAILURE_MESSAGE, INDEX_REPORT_TERMINATED_MESSAGE } from './indexReportOutbox';
 import { prepareLocalMediaIndexReplay } from './localMediaIndexSync';
 import { filterOutgoingSyncEntities } from './storageItemPolicy';
@@ -36,6 +37,10 @@ export type CloudSyncNowResult = {
   enqueuedNow: number;
   localByType: TypeCountMap;
   pendingByType: TypeCountMap;
+  /** 本次下行 per-type 计数（零填充：参与统计的类型 0 也出现） */
+  downloadedByType: TypeCountMap;
+  /** 本次上行 per-type 计数（零填充；Cloud 未上报 per-type 时为空对象） */
+  uploadedByType: TypeCountMap;
   /** Server-authoritative fields */
   stats: SyncSessionStats;
   code: SyncSessionCode;
@@ -190,6 +195,14 @@ export async function runCloudSyncNow(
     enqueuedNow: prep.enqueuedNow,
     localByType,
     pendingByType,
+    downloadedByType: fillTypeCounts(response.stats.downloadedByType, [
+      response.stats.uploadedByType,
+      response.stats.rejectedByType,
+    ]),
+    uploadedByType: fillTypeCounts(response.stats.uploadedByType, [
+      response.stats.downloadedByType,
+      response.stats.rejectedByType,
+    ]),
     stats: response.stats,
     code: response.code,
     message: reportFlush.failed ? `${response.message}；${reportFlush.terminated ? INDEX_REPORT_TERMINATED_MESSAGE : INDEX_REPORT_FAILURE_MESSAGE}` : response.message,
@@ -209,5 +222,7 @@ export async function runCloudSyncNow(
     uploaded: response.stats.uploaded,
     downloaded: response.stats.downloaded,
   });
+  // 同步成功（含手动/排空链路）统一在此清除最近失败留痕；失败路径不落此步
+  await clearCloudAutoSyncFailure();
   return output;
 }
