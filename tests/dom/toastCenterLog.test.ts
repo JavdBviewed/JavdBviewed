@@ -60,4 +60,49 @@ describe('showToast 落日志中心', () => {
     expect(last.data).toEqual({ kind: 'toast', type: 'error', count: 2 });
     expect(enqueue.mock.calls.length).toBe(3);
   });
+
+  // —— 定时器生命周期回归（timer-lifecycle-debt）：淡出摘除表已收编句柄，迟到淡出撞已拆环境须早退 ——
+  it('fadeOut 后拆容器再推进时钟：DOM 无残留、不抛、同键可重建；淡出撞已拆环境则早退', async () => {
+    vi.useFakeTimers();
+    try {
+      const showToast = await load();
+      showToast('复制完成', 'success');
+      const container = document.getElementById('javdb-ext-toast-container');
+      expect(container?.textContent).toContain('复制完成');
+
+      vi.advanceTimersByTime(3000); // 自动消失表到期 → fadeOutToast 起淡出，摘除表挂起中
+      container?.remove();          // 用例在 fadeOut 之后拆掉现场（原缺陷的撞车姿势）
+      expect(() => vi.advanceTimersByTime(600)).not.toThrow();
+      expect(document.getElementById('javdb-ext-toast-container')).toBeNull();
+
+      // 摘除回调必须完成「清 activeToasts 记录」：若记录残留，同键重建会合并进已拆的鬼影节点，
+      // 新提示将不会出现在 document 上（此处正是 !isConnected 替代方案会泄漏的路径）
+      showToast('复制完成', 'success');
+      const again = document.getElementById('javdb-ext-toast-container');
+      expect(again).not.toBeNull();
+      expect(again?.textContent).toContain('复制完成');
+      vi.advanceTimersByTime(3600); // 跑完新一巡自动消失+摘除，不留活定时器出本幕
+    } finally {
+      vi.useRealTimers();
+      document.body.innerHTML = '';
+    }
+
+    // 第二幕：自动消失表迟到时环境已拆（document/setTimeout 全局没了）——
+    // 修复前 fadeOutToast 首步无守卫，裸 setTimeout 在已拆全局上必抛；修复后入口早退。
+    vi.useFakeTimers();
+    const descDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const descST = Object.getOwnPropertyDescriptor(globalThis, 'setTimeout');
+    try {
+      const showToast = await load();
+      showToast('延迟拆除', 'success');
+      Object.defineProperty(globalThis, 'document', { value: undefined, configurable: true, writable: true });
+      Object.defineProperty(globalThis, 'setTimeout', { value: undefined, configurable: true, writable: true });
+      expect(() => vi.advanceTimersByTime(3600)).not.toThrow();
+    } finally {
+      if (descDoc) Object.defineProperty(globalThis, 'document', descDoc);
+      if (descST) Object.defineProperty(globalThis, 'setTimeout', descST);
+      vi.useRealTimers();
+      document.body.innerHTML = '';
+    }
+  });
 });

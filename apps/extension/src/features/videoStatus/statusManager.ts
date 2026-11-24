@@ -17,6 +17,18 @@ import { statusFaviconStateFor, statusFaviconUrlFor } from './statusFavicon';
 let cachedVideoId: string | null = null;
 let lastPathname: string = '';
 
+// 标题兜底重写定时器句柄：此前为裸 setTimeout（100ms），句柄即抛——用例拆环境后
+// 迟到触发时无法从任何路径取消，回调里的裸 document 访问直接 ReferenceError。
+// 收编为模块级可变引用，所有撤销入口统一走 clearPendingTitleRetry（既有剥离/重贴路径）。
+let titleRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearPendingTitleRetry(): void {
+    if (titleRetryTimer !== null) {
+        clearTimeout(titleRetryTimer);
+        titleRetryTimer = null;
+    }
+}
+
 // --- Status Check and Visual Feedback ---
 
 export function checkAndUpdateVideoStatus(): void {
@@ -54,6 +66,7 @@ export function checkAndUpdateVideoStatus(): void {
         updatePageTitleWithStatus(videoId, record.status);
     } else {
         // 如果没有记录，确保标题没有状态标记
+        clearPendingTitleRetry(); // 无记录还原同属销毁路径：撤销待触发的兜底重写
         if (currentTitleStatus !== null) {
             const currentTitle = document.title;
             if (currentTitle.includes('[已观看]') || currentTitle.includes('[我想看]') || currentTitle.includes('[已浏览]')) {
@@ -133,6 +146,7 @@ export function resyncStatusTitleForCurrentPage(): void {
     if (record && record.status) {
         updatePageTitleWithStatus(videoId, record.status);
     } else if (currentTitleStatus !== null) {
+        clearPendingTitleRetry(); // 同上：剥离后缀前撤销待触发的兜底重写
         document.title = document.title.replace(/ \[.*?\]$/, '');
         setCurrentTitleStatus(null);
     }
@@ -141,6 +155,8 @@ export function resyncStatusTitleForCurrentPage(): void {
 export function updatePageTitleWithStatus(_videoId: string, status: string): void {
     // 「标签页标题状态后缀」门控（内置升格 2026-11-19）：关=不贴后缀，本轮已贴的剥离还原。
     if (!isStatusTitleSuffixEnabled(STATE.settings)) {
+        // 关闸剥离属既有销毁路径：待触发的兜底重写一并撤销，防止旧后缀 100ms 后回写
+        clearPendingTitleRetry();
         if (currentTitleStatus !== null) {
             document.title = document.title.replace(/ \[.*?\]$/, '');
             setCurrentTitleStatus(null);
@@ -178,11 +194,18 @@ export function updatePageTitleWithStatus(_videoId: string, status: string): voi
         setCurrentTitleStatus(status);
 
         // 确保标题真的被设置了
-        setTimeout(() => {
+        clearPendingTitleRetry(); // 换状态重贴时先撤销上一枚待触发兜底，保证最后一次写入生效
+        titleRetryTimer = setTimeout(() => {
+            // 存活判定：句柄已收编但拆环境时仍可能有已排队回调迟到执行（vitest teardown 与
+            // 真定时器竞态），document 不在了直接早退，杜绝裸访问 ReferenceError。
+            if (typeof document === 'undefined') {
+                return;
+            }
             if (document.title !== newTitle) {
                 log(`Title not set correctly, retrying...`);
                 document.title = newTitle;
             }
+            titleRetryTimer = null;
         }, 100);
     }
 }

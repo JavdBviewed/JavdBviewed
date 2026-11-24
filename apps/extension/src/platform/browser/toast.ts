@@ -55,8 +55,11 @@ function createToastContainer(): HTMLElement {
 }
 
 
-// 以 message+type 为 key 的活动 toast 映射，用于合并与续命
-const activeToasts = new Map<string, { el: HTMLElement; count: number; timeoutId: number | null }>();
+// 以 message+type 为 key 的活动 toast 映射，用于合并与续命。
+// fadeTimeoutId：fadeOutToast 里「淡出后摘 DOM」定时器的句柄——此前不记句柄、也无任何
+// clearTimeout，用例在 fadeOut 之后结束时该表迟到触发会撞已拆掉的 document（定时器生命周期缺陷）。
+// 收编进记录后，续命/淘汰/重入淡出三条既有清理路径都能撤掉在途摘除表。
+const activeToasts = new Map<string, { el: HTMLElement; count: number; timeoutId: number | null; fadeTimeoutId: number | null }>();
 
 // 落库副本统一走 platform/logging/codeRedaction 的番号规则（与存储边界同一把尺，避免两套正则漂移）。
 // UI 原文不动，只脱敏写进日志中心的那份。
@@ -99,6 +102,12 @@ export function showToast(message: string, type: 'info' | 'success' | 'error' | 
         if (existing.timeoutId != null) {
             clearTimeout(existing.timeoutId);
         }
+        if (existing.fadeTimeoutId != null) {
+            // 淡出已在途也要撤掉在途摘除表：摘除动作改由新一轮 fadeOutToast 统管，
+            // 保证任一时刻每条记录至多一枚活定时器，不再存在无人持有的浮表。
+            clearTimeout(existing.fadeTimeoutId);
+            existing.fadeTimeoutId = null;
+        }
         existing.timeoutId = window.setTimeout(() => {
             fadeOutToast(existing.el);
         }, TOAST_CONFIG.DISPLAY_DURATION);
@@ -113,6 +122,11 @@ export function showToast(message: string, type: 'info' | 'success' | 'error' | 
             if (oldKey && activeToasts.has(oldKey)) {
                 const rec = activeToasts.get(oldKey)!;
                 if (rec.timeoutId != null) clearTimeout(rec.timeoutId);
+                if (rec.fadeTimeoutId != null) {
+                    // 淘汰即销毁路径：在途摘除表一并撤销，防止旧定时器稍后摘错同键新 toast 的记录
+                    clearTimeout(rec.fadeTimeoutId);
+                    rec.fadeTimeoutId = null;
+                }
                 activeToasts.delete(oldKey);
             }
             oldest.remove();
@@ -206,21 +220,48 @@ export function showToast(message: string, type: 'info' | 'success' | 'error' | 
     }, TOAST_CONFIG.DISPLAY_DURATION);
 
     // 记录到映射
-    activeToasts.set(key, { el: toast, count: 1, timeoutId });
+    activeToasts.set(key, { el: toast, count: 1, timeoutId, fadeTimeoutId: null });
     recordToastForLog(message, type, 1);
 }
 
 function fadeOutToast(toast: HTMLElement): void {
+    // 首行早退守卫：用例在 fadeOut 之后结束（dom 套件用真定时器）时，自动消失表会在环境
+    // 拆除后迟到调入本函数——此时继续往下摸 window.setTimeout 排摘除表就是在已拆的现场上
+    // 续命，撞 undefined 全局。生产上下文 document 恒在，正常淡出路径零影响。
+    if (typeof document === 'undefined') {
+        return;
+    }
     toast.style.opacity = '0';
     toast.style.transform = 'translateX(100%)';
 
-    setTimeout(() => {
-        const key = toast.getAttribute('data-toast-key') || '';
+    // 「淡出后摘 DOM」定时器收编进 activeToasts 记录句柄（此前是裸 setTimeout：句柄即抛、
+    // 全文件无任何 clearTimeout，用例在 fadeOut 之后结束就撞到已拆环境——生命周期缺陷本体）。
+    const key = toast.getAttribute('data-toast-key') || '';
+    const rec = key ? activeToasts.get(key) : undefined;
+    const live = rec && rec.el === toast ? rec : undefined;
+    if (live && live.fadeTimeoutId != null) {
+        clearTimeout(live.fadeTimeoutId); // 重入防护：重复淡出先撤旧摘除表，活定时器至多一枚
+    }
+    const fadeTimeoutId = window.setTimeout(() => {
+        // 存活判定选 typeof document 而非 toast.isConnected：用例在 fadeOut 之后拆掉容器时
+        // isConnected 已为 false，若据此早退会拦下「摘 DOM + 清记录」的收尾，反把记录泄漏在
+        // activeToasts；摘除对脱离节点本就是安全 no-op。真正要挡的是环境整体拆除后的迟到触发
+        // ——裸全局已不存在，早退即可。生产内容脚本上下文 document 恒在，行为不变。
+        if (typeof document === 'undefined') {
+            return;
+        }
+        if (live && live.fadeTimeoutId === fadeTimeoutId) {
+            live.fadeTimeoutId = null; // 本表已触发，句柄作废
+        }
         if (toast.parentNode) {
             toast.parentNode.removeChild(toast);
         }
-        if (key) {
+        // 仅当记录仍指向本 toast 才删，防止旧定时器把同键新记录冒名清掉
+        if (key && activeToasts.get(key)?.el === toast) {
             activeToasts.delete(key);
         }
     }, TOAST_CONFIG.FADE_DURATION);
+    if (live) {
+        live.fadeTimeoutId = fadeTimeoutId;
+    }
 }
