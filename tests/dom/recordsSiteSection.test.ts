@@ -19,6 +19,7 @@ vi.mock('../../apps/extension/src/dashboard/tabs/records/siteRecordsClient', () 
 const modalMock = vi.hoisted(() => ({ showConfirmationModal: vi.fn() }));
 vi.mock('../../apps/extension/src/dashboard/ui/modal', () => modalMock);
 
+import { siteRecordRowHtml } from '../../apps/extension/src/dashboard/tabs/records/siteRecordsModel';
 import {
   createSiteRecordsSectionController,
   type SiteMergeFilterState,
@@ -211,5 +212,94 @@ describe('site records section', () => {
     const note = mountParent.querySelector('.site-records-note');
     expect(note?.textContent).toContain('站点记录读取失败');
     expect(note?.querySelector('.site-records-reload')).toBeTruthy();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// 统一读视图合并行：主表里的站点行不在段落容器子树内，段落委托覆盖不到。
+// 这批用例锁「逐行接线」这条唯一可用路径：收藏/状态/删除都能落写，且宿主收到刷新通知。
+// ---------------------------------------------------------------------------
+describe('unified merged row actions', () => {
+  function createMergedHarness(record: SiteMovieRecord) {
+    document.body.innerHTML = '<div class="records-page"><div class="pagination-controls"><div class="pagination"></div></div></div>';
+    const showMessage = vi.fn();
+    const onSiteMutated = vi.fn();
+    const controller = createSiteRecordsSectionController({
+      mountParent: document.querySelector('.records-page') as HTMLElement,
+      mountAfter: document.querySelector('.pagination') as HTMLElement,
+      showMessage,
+      getMergeFilterState: () => defaultState(),
+      getRecordsPerPage: () => 20,
+      refreshLegacy: vi.fn(),
+      onSiteMutated,
+    });
+    clientMock.fetchSiteMovieRecords.mockResolvedValue({ success: true, records: [], truncated: false });
+    clientMock.fetchLegacyCodeEntries.mockResolvedValue([]);
+    // 合并行由主表渲染器提供，段落自己的 rowsByKey 里并没有这条记录。
+    const host = document.createElement('ul');
+    host.innerHTML = siteRecordRowHtml(record, { withDeleteAction: true });
+    const li = host.firstElementChild as HTMLLIElement;
+    document.body.appendChild(li);
+    controller.bindMergedRowActions(li, record);
+    return { controller, li, onSiteMutated, showMessage };
+  }
+
+  it('favorite click writes through the passed record and notifies the host', async () => {
+    const record = siteRecord('javbus', 'MERGE-FAV', { isFavorite: false });
+    const { controller, li, onSiteMutated } = createMergedHarness(record);
+    clientMock.setSiteMovieFavorite.mockResolvedValue({ isFavorite: true, bindingRevision: 4 });
+    (li.querySelector('.site-record-favorite') as HTMLElement).click();
+    await flush();
+    expect(clientMock.setSiteMovieFavorite).toHaveBeenCalledWith(record.ref, true, 3);
+    expect(onSiteMutated).toHaveBeenCalledTimes(1);
+    expect(record.isFavorite).toBe(true);
+    controller.dispose();
+  });
+
+  it('status change writes through the passed record and notifies the host', async () => {
+    const record = siteRecord('javbus', 'MERGE-STATUS', { status: 'browsed' });
+    const { controller, li, onSiteMutated } = createMergedHarness(record);
+    clientMock.setSiteMovieStatus.mockResolvedValue({ status: 'viewed', bindingRevision: 4 });
+    const select = li.querySelector('.site-record-status') as HTMLSelectElement;
+    select.value = 'viewed';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(clientMock.setSiteMovieStatus).toHaveBeenCalledWith(record.ref, 'viewed', 3);
+    expect(onSiteMutated).toHaveBeenCalledTimes(1);
+    expect(record.status).toBe('viewed');
+    controller.dispose();
+  });
+
+  it('delete click opens the confirmation modal and the confirmed write notifies the host', async () => {
+    const record = siteRecord('javbus', 'MERGE-DEL');
+    const { controller, li, onSiteMutated } = createMergedHarness(record);
+    let captured: any = null;
+    modalMock.showConfirmationModal.mockImplementation((opts: any) => { captured = opts; });
+    clientMock.deleteSiteMovieRecord.mockResolvedValue(undefined);
+    (li.querySelector('.site-record-delete') as HTMLElement).click();
+    expect(modalMock.showConfirmationModal).toHaveBeenCalledTimes(1);
+    expect(captured?.title).toBe('删除站点记录');
+    expect(clientMock.deleteSiteMovieRecord).not.toHaveBeenCalled();
+    captured.onConfirm();
+    await flush();
+    expect(clientMock.deleteSiteMovieRecord).toHaveBeenCalledWith(record.ref);
+    expect(onSiteMutated).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('bound merged row renders no delete button; a hand-injected one is still inert', async () => {
+    const record = siteRecord('javbus', 'MERGE-BOUND', { legacyRecordId: 'v1' });
+    const { controller, li, onSiteMutated } = createMergedHarness(record);
+    expect(li.querySelector('.site-record-delete')).toBeNull();
+    const injected = document.createElement('button');
+    injected.className = 'site-record-delete';
+    li.appendChild(injected);
+    injected.click();
+    await flush();
+    expect(modalMock.showConfirmationModal).not.toHaveBeenCalled();
+    expect(clientMock.deleteSiteMovieRecord).not.toHaveBeenCalled();
+    expect(onSiteMutated).not.toHaveBeenCalled();
+    controller.dispose();
   });
 });

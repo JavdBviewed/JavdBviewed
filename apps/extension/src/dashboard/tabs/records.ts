@@ -910,10 +910,12 @@ export function initRecordsTab(): void {
             const record = itemOptions.record;
             if (isUnifiedSiteRow(record)) {
                 const host = document.createElement('ul');
-                host.innerHTML = siteRecordRowHtml(record.unifiedSiteRecord);
+                host.innerHTML = siteRecordRowHtml(record.unifiedSiteRecord, { withDeleteAction: true });
                 const li = host.firstElementChild as HTMLLIElement | null;
                 if (li) {
                     li.classList.add('unified-site-row');
+                    // 合并行渲染在 videoList 内，段落容器的委托覆盖不到 ⇒ 逐行接线，否则控件是死的。
+                    siteRecordsController?.bindMergedRowActions(li, record.unifiedSiteRecord);
                     return li;
                 }
             }
@@ -962,6 +964,8 @@ export function initRecordsTab(): void {
         showMessage,
         getRecordsPerPage: () => recordsPerPage,
         refreshLegacy: () => { render(); },
+        // 站点行写后：快照失效 + 重渲当前页，主表合并行才不会再显示已删/旧状态。
+        onSiteMutated: () => { invalidateUnifiedReadCache(); render(); },
         // 独立站点行已并入主表（统一读开+server 分页模式+上次加载确实合并）时段落折叠为提示，防重复展示。
         isStandaloneMergedIntoTable: () => isUnifiedReadEnabled() && serverModeActive && isUnifiedPageMergeActive(),
         getMergeFilterState: () => {

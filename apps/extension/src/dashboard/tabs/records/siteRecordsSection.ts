@@ -45,6 +45,8 @@ export interface SiteRecordsSectionOptions {
   refreshLegacy: () => void;
   /** 统一读视图（逻辑合并第 1 批）：独立站点行已并入主表时置 true，段落仅保留提示不重复渲染行。 */
   isStandaloneMergedIntoTable?: () => boolean;
+  /** 站点行发生任意写（状态/收藏/删除）后通知宿主：主表合并行需据此失效快照并重渲。 */
+  onSiteMutated?: () => void;
 }
 
 export interface SiteRecordsSectionController {
@@ -53,6 +55,8 @@ export interface SiteRecordsSectionController {
   refreshFilterState: () => void;
   /** 旧库行来源徽标；数据未就绪或无关联时返回空串（旧库 DOM 零变化） */
   getBadgeHtml: (record: LegacyBadgeRecord) => string;
+  /** 主表合并行的行内动作接线（统一读视图下删除/收藏/状态入口的唯一可用路径） */
+  bindMergedRowActions: (li: HTMLElement, record: SiteMovieRecord) => void;
   dispose: () => void;
 }
 
@@ -196,14 +200,20 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     if (typeof movie?.updatedAt === 'number') record.updatedAt = movie.updatedAt;
   }
 
+  /** 写后收口：段落自刷 + 通知宿主刷新主表（统一读视图下同一份数据两处渲染）。 */
+  function afterSiteWrite(): void {
+    refreshFilterState();
+    options.onSiteMutated?.();
+  }
+
   async function applyStatus(record: SiteMovieRecord, status: string): Promise<void> {
     try {
       const movie = await setSiteMovieStatus(record.ref, status, Number(record.bindingRevision ?? 0));
       applyRowUpdate(record, movie);
-      refreshFilterState();
+      afterSiteWrite();
     } catch (error: any) {
       options.showMessage?.(error?.message || '站点状态写入失败', 'error');
-      refreshFilterState();
+      afterSiteWrite();
     }
   }
 
@@ -211,10 +221,10 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     try {
       const movie = await setSiteMovieFavorite(record.ref, !record.isFavorite, Number(record.bindingRevision ?? 0));
       applyRowUpdate(record, movie);
-      refreshFilterState();
+      afterSiteWrite();
     } catch (error: any) {
       options.showMessage?.(error?.message || '站点收藏写入失败', 'error');
-      refreshFilterState();
+      afterSiteWrite();
     }
   }
 
@@ -232,10 +242,10 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
       await deleteSiteMovieRecord(record.ref);
       standalone = standalone.filter((entry) => entry.key !== record.key);
       options.showMessage?.('已删除本机这条站点记录，其他设备将在同步后移除', 'success');
-      refreshFilterState();
+      afterSiteWrite();
     } catch (error: any) {
       options.showMessage?.(error?.message || '站点记录删除失败', 'error');
-      refreshFilterState();
+      afterSiteWrite();
     }
   }
 
@@ -278,5 +288,24 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     pageRows = [];
   }
 
-  return { load, refreshFilterState, getBadgeHtml, dispose };
+  /**
+   * 统一读视图合并行接线：段落委托只挂在自己的容器（el）上，主表里的合并行不在其子树内，
+   * 导致「收藏/状态/删除」三个控件渲染出来却没有任何处理器。这里按行绑定同一套动作，
+   * 记录对象由调用方（主表渲染器）直接给出，不走段落自己的 rowsByKey 索引。
+   */
+  function bindMergedRowActions(li: HTMLElement, record: SiteMovieRecord): void {
+    li.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      if (target.closest('.site-record-favorite')) { void applyFavorite(record); return; }
+      if (target.closest('.site-record-delete') && !record.legacyRecordId) confirmDelete(record);
+    });
+    li.addEventListener('change', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || !target.classList || !target.classList.contains('site-record-status')) return;
+      void applyStatus(record, (target as HTMLSelectElement).value);
+    });
+  }
+
+  return { load, refreshFilterState, getBadgeHtml, bindMergedRowActions, dispose };
 }
