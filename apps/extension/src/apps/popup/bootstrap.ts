@@ -4,6 +4,7 @@
  * @module apps/popup
  */
 import { getSettings, saveSettings } from '../../utils/storage';
+import { DEFAULT_SETTINGS } from '../../utils/config';
 import type { ExtensionSettings } from '../../types';
 import { getDisplayVersionInfo } from '../../shared/utils/versionInfo';
 import { resolveSiteLine } from '../../shared/siteLines';
@@ -493,16 +494,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return;
             }
             if (!settings.listEnhancement) {
-                settings.listEnhancement = {
-                    enabled: true,
-                    enableClickEnhancement: true,
-                    enableVideoPreview: true,
-                    enableScrollPaging: false,
-                    enableListOptimization: true,
-                    previewDelay: 1000,
-                    previewVolume: 0.2,
-                    enableRightClickBackground: true,
-                } as any;
+                settings.listEnhancement = structuredClone(DEFAULT_SETTINGS.listEnhancement!);
             }
             const currentVal = !!(settings.listEnhancement as any)[key];
             (settings.listEnhancement as any)[key] = !currentVal;
@@ -658,16 +650,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
-                    currentSettings.listEnhancement = {
-                        enabled: true,
-                        enableClickEnhancement: true,
-                        enableVideoPreview: true,
-                        enableScrollPaging: false,
-                        enableListOptimization: true,
-                        previewDelay: 1000,
-                        previewVolume: 0.2,
-                        enableRightClickBackground: true
-                    };
+                    currentSettings.listEnhancement = structuredClone(DEFAULT_SETTINGS.listEnhancement!);
                 }
                 currentSettings.listEnhancement.previewVolume = volume / 100;
 
@@ -759,16 +742,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
-                    currentSettings.listEnhancement = {
-                        enabled: true,
-                        enableClickEnhancement: true,
-                        enableVideoPreview: true,
-                        enableScrollPaging: false,
-                        enableListOptimization: true,
-                        previewDelay: 1000,
-                        previewVolume: 0.2,
-                        enableRightClickBackground: true
-                    };
+                    currentSettings.listEnhancement = structuredClone(DEFAULT_SETTINGS.listEnhancement!);
                 }
                 if (!currentSettings.listEnhancement.listDisplayControl) {
                     currentSettings.listEnhancement.listDisplayControl = {
@@ -847,16 +821,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
-                    currentSettings.listEnhancement = {
-                        enabled: true,
-                        enableClickEnhancement: true,
-                        enableVideoPreview: true,
-                        enableScrollPaging: false,
-                        enableListOptimization: true,
-                        previewDelay: 1000,
-                        previewVolume: 0.2,
-                        enableRightClickBackground: true
-                    };
+                    currentSettings.listEnhancement = structuredClone(DEFAULT_SETTINGS.listEnhancement!);
                 }
                 if (!currentSettings.listEnhancement.listDisplayControl) {
                     currentSettings.listEnhancement.listDisplayControl = {
@@ -908,16 +873,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
-                    currentSettings.listEnhancement = {
-                        enabled: true,
-                        enableClickEnhancement: true,
-                        enableVideoPreview: true,
-                        enableScrollPaging: false,
-                        enableListOptimization: true,
-                        previewDelay: 1000,
-                        previewVolume: 0.2,
-                        enableRightClickBackground: true
-                    };
+                    currentSettings.listEnhancement = structuredClone(DEFAULT_SETTINGS.listEnhancement!);
                 }
                 if (!currentSettings.listEnhancement.listDisplayControl) {
                     currentSettings.listEnhancement.listDisplayControl = {
