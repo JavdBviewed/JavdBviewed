@@ -4,6 +4,7 @@
  * @module apps/background
  */
 import { redactCodeTokens } from '../../platform/logging/codeRedaction';
+import { setLogSink, type LogSink } from '../../platform/logging/persistentLogQueue';
 import {
   logsAdd as defaultLogsAdd,
   logsBulkAdd as defaultLogsBulkAdd,
@@ -41,6 +42,17 @@ function redactLogEntry<T>(entry: T): T {
   return { ...(entry as object), message: masked } as T;
 }
 
+/**
+ * 落库前转换的单一口径：raw（消息 payload.entries 或 SW sink 的 PersistentLogEntry[]）
+ * → redactLogEntry 掩码数组。原 DB:LOGS_BULK 分支的内联转换提取于此，语义逐字不变：
+ * `|| []` 兜底 + 逐条掩码；timestamp ISO→数值与 level/source/category 缺省仍由
+ * logsBulkAdd 内部 normalizeLog 处理，这里不重复造尺子。
+ */
+export function toLogEntries(raw: unknown): any[] {
+  const entries: any = raw || [];
+  return entries.map(redactLogEntry);
+}
+
 export function handleLogMessage(
   message: any,
   sendResponse: SendResponse,
@@ -60,8 +72,7 @@ export function handleLogMessage(
   }
 
   if (message.type === 'DB:LOGS_BULK') {
-    const raw = message?.payload?.entries || [];
-    const entries = raw.map(redactLogEntry);
+    const entries = toLogEntries(message?.payload?.entries);
     bulkAdd(entries).then(() => sendResponse({ success: true }))
       .catch((e) => sendResponse({ success: false, error: e?.message || 'logs bulk failed' }));
     return true;
@@ -92,4 +103,20 @@ export function handleLogMessage(
   }
 
   return false;
+}
+
+/**
+ * SW 直写 sink：SW 自身的 console 输出与 enqueuePersistentLog 条目到不了日志中心——
+ * SW 里 chrome.runtime.sendMessage 不会投递回自己（发送方被排除，实测 build48 坐实为静默丢失），
+ * 因此 SW 启动路径注册此 sink 直接走 logsBulkAdd，与 DB:LOGS_BULK 消息路径共用 toLogEntries 口径。
+ * bulkAdd 可注入，供测试与消息路径对表。
+ */
+export function createDbLogSink(bulkAdd: typeof defaultLogsBulkAdd = defaultLogsBulkAdd): LogSink {
+  return async (entries) => {
+    await bulkAdd(toLogEntries(entries));
+  };
+}
+
+export function registerDbLogSink(): void {
+  setLogSink(createDbLogSink());
 }

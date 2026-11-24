@@ -21,6 +21,7 @@ import { registerWebDAVRouter } from '../../features/webdavSync/background/contr
 import { globalTaskCenter } from '../../background/globalTaskCenter';
 import { registerNetProxyRouter } from '../../platform/network/backgroundFetchRouter';
 import { installConsoleProxyWithSettings } from '../../platform/logging/backgroundConsole';
+import { registerDbLogSink } from './dbLogMessageHandlers';
 import { ensureWebDAVClientIdentity } from '../../features/webdavSync';
 import {
   handleTelemetryRuntimeMessage,
@@ -64,6 +65,9 @@ if (skippedBootstrapSteps.length > 0) {
   });
 }
 
+// 必须在 console 代理之前注册：SW 自身的 runtime.sendMessage 不会投递回自己，
+// 没有这个 sink，SW 内 consoleProxy 与直接 enqueuePersistentLog 的条目整条静默丢失。
+registerDbLogSink();
 installConsoleProxyWithSettings();
 if (shouldRunBootstrapStep('drive115-proxy')) installDrive115V2Proxy();
 if (shouldRunBootstrapStep('openlist-proxy')) installOpenListProxy();
