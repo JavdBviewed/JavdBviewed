@@ -1,7 +1,7 @@
 /**
  * @file siteRecordsSection.ts
  * @description W5b-WP1 番号库「站点记录」独立段：挂载于旧库分页之后，展示未被旧库同号记录吸收的
- *              JavBus/MissAV 记录；行内操作只走 SITE_MOVIE:SET_STATUS / SET_FAVORITE，不跨域写旧库。
+ *              JavBus/MissAV 记录；行内操作只走 SITE_MOVIE:SET_STATUS / SET_FAVORITE / DELETE，不跨域写旧库。
  *              partials 不在允许路径内，本段 DOM 全部由此模块动态创建、样式走行内。
  * @module dashboard/tabs/records
  */
@@ -18,7 +18,8 @@ import {
   type LegacyBadgeRecord,
   type SiteMergeIndex,
 } from './siteRecordsModel';
-import { fetchLegacyCodeEntries, fetchSiteMovieRecords, setSiteMovieFavorite, setSiteMovieStatus } from './siteRecordsClient';
+import { deleteSiteMovieRecord, fetchLegacyCodeEntries, fetchSiteMovieRecords, setSiteMovieFavorite, setSiteMovieStatus } from './siteRecordsClient';
+import { showConfirmationModal } from '../../ui/modal';
 import type { ToastType } from '../../ui/toast';
 import type { SiteMovieRecord } from '../../../shared/protocols/siteMovie';
 
@@ -93,8 +94,8 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
   }
 
   function renderRow(record: SiteMovieRecord): string {
-    // 单一模板源在 siteRecordsModel.siteRecordRowHtml（主表合并行共用同形态，输出逐字节不变）
-    return siteRecordRowHtml(record);
+    // 单一模板源在 siteRecordsModel.siteRecordRowHtml；主表合并行不传 withDeleteAction，输出逐字节不变
+    return siteRecordRowHtml(record, { withDeleteAction: true });
   }
 
   function buildNote(state: SiteMergeFilterState): string {
@@ -170,6 +171,13 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     if (favorite) {
       const record = rowsByKey().get(favorite.dataset.siteKey || '');
       if (record) void applyFavorite(record);
+      return;
+    }
+    const remove = target.closest('.site-record-delete') as HTMLElement | null;
+    if (remove) {
+      const record = rowsByKey().get(remove.dataset.siteKey || '');
+      // 绑定行本就不渲染删除按钮（口径统一在 siteRecordsModel），这里只是兜住手改 DOM 的极端情况。
+      if (record && !record.legacyRecordId) confirmDelete(record);
     }
   }
 
@@ -206,6 +214,27 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
       refreshFilterState();
     } catch (error: any) {
       options.showMessage?.(error?.message || '站点收藏写入失败', 'error');
+      refreshFilterState();
+    }
+  }
+
+  // 删除确认走本页旧库删除先例（tabs/records.ts 的 showConfirmationModal），不用原生 confirm。
+  function confirmDelete(record: SiteMovieRecord): void {
+    showConfirmationModal({
+      title: '删除站点记录',
+      message: '删除这条站点记录？本机与其他设备的这条记录都会删除，无法恢复。',
+      onConfirm: () => { void applyDelete(record); },
+    });
+  }
+
+  async function applyDelete(record: SiteMovieRecord): Promise<void> {
+    try {
+      await deleteSiteMovieRecord(record.ref);
+      standalone = standalone.filter((entry) => entry.key !== record.key);
+      options.showMessage?.('已删除本机这条站点记录，其他设备将在同步后移除', 'success');
+      refreshFilterState();
+    } catch (error: any) {
+      options.showMessage?.(error?.message || '站点记录删除失败', 'error');
       refreshFilterState();
     }
   }

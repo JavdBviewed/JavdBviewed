@@ -141,6 +141,7 @@ export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:BIND_SOURCE'; targetRef: SiteMovieRef; expectedTargetBindingRevision: number; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:BIND'; legacyRecordId: string; expectedBindingRevision: number }
   | { type: 'SITE_MOVIE:UNBIND'; expectedBindingRevision: number }
+  | { type: 'SITE_MOVIE:DELETE' }
   | { type: 'SITE_MOVIE:WRITE_NATIVE_FAVORITE'; capability: NativeWriteCapability; journal: NativeWriteJournalEntry }
   | { type: 'SITE_MOVIE:READ_NATIVE_JOURNAL' }
 );
@@ -198,6 +199,7 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:SEARCH_SOURCES': ['query'],
     'SITE_MOVIE:BIND_SOURCE': ['targetRef', 'expectedTargetBindingRevision', 'expectedBindingRevision'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
     'SITE_MOVIE:UNBIND': ['expectedBindingRevision'],
+    'SITE_MOVIE:DELETE': [],
     'SITE_MOVIE:WRITE_NATIVE_FAVORITE': ['capability', 'journal'],
     'SITE_MOVIE:READ_NATIVE_JOURNAL': [],
   };

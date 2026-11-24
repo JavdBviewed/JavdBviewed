@@ -10,9 +10,14 @@ const clientMock = vi.hoisted(() => ({
   fetchLegacyCodeEntries: vi.fn(),
   setSiteMovieStatus: vi.fn(),
   setSiteMovieFavorite: vi.fn(),
+  deleteSiteMovieRecord: vi.fn(),
 }));
 
 vi.mock('../../apps/extension/src/dashboard/tabs/records/siteRecordsClient', () => clientMock);
+
+// 删除确认与本页旧库删除先例一致走 ui/modal 的 showConfirmationModal；替身记录参数供用例驱动 onConfirm。
+const modalMock = vi.hoisted(() => ({ showConfirmationModal: vi.fn() }));
+vi.mock('../../apps/extension/src/dashboard/ui/modal', () => modalMock);
 
 import {
   createSiteRecordsSectionController,
@@ -55,7 +60,7 @@ function createHarness(standaloneRows: SiteMovieRecord[], legacyEntries: any[] =
   });
   clientMock.fetchSiteMovieRecords.mockResolvedValue({ success: true, records: standaloneRows, truncated: false });
   clientMock.fetchLegacyCodeEntries.mockResolvedValue(legacyEntries);
-  return { controller, mountParent, setState: (next: Partial<SiteMergeFilterState>) => { state = defaultState(next); } };
+  return { controller, mountParent, showMessage, setState: (next: Partial<SiteMergeFilterState>) => { state = defaultState(next); } };
 }
 
 describe('site records section', () => {
@@ -121,6 +126,38 @@ describe('site records section', () => {
     setState({ searchText: 'nope' });
     controller.refreshFilterState();
     expect(mountParent.querySelector('.site-records-empty')?.textContent).toContain('没有匹配');
+  });
+
+  it('row delete: click opens the page-precedent confirmation modal, onConfirm deletes and drops the row', async () => {
+    const row = siteRecord('javbus', 'BBTU-999');
+    const { controller, mountParent, showMessage } = createHarness([row]);
+    await controller.load();
+    const button = mountParent.querySelector('.site-record-delete') as HTMLElement;
+    expect(button).toBeTruthy();
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(modalMock.showConfirmationModal).toHaveBeenCalledTimes(1);
+    const opts = modalMock.showConfirmationModal.mock.calls[0][0];
+    expect(opts.title).toBe('删除站点记录');
+    expect(opts.message).toBe('删除这条站点记录？本机与其他设备的这条记录都会删除，无法恢复。');
+    expect(clientMock.deleteSiteMovieRecord).not.toHaveBeenCalled();
+    clientMock.deleteSiteMovieRecord.mockResolvedValue(undefined);
+    opts.onConfirm();
+    await flush();
+    expect(clientMock.deleteSiteMovieRecord).toHaveBeenCalledWith({ siteId: 'javbus', kind: 'movie', externalId: 'BBTU-999' });
+    expect(mountParent.querySelector('.site-record-row')).toBeNull();
+    expect(showMessage).toHaveBeenCalledWith('已删除本机这条站点记录，其他设备将在同步后移除', 'success');
+  });
+
+  it('bound rows render no delete action — the legacy library stays the only authority', async () => {
+    // 带 legacyRecordId 的行是旧库在本域的镜像：给它删除入口等于绕开单一权威，
+    // 要删得走旧库自己的删除（那里已有墓碑与跨端传播）。
+    const row = siteRecord('javbus', 'BBTU-998', { legacyRecordId: 'legacy-1' });
+    const { controller, mountParent } = createHarness([row]);
+    await controller.load();
+    expect(mountParent.querySelector('.site-record-row')).toBeTruthy();
+    expect(mountParent.querySelector('.site-record-delete')).toBeNull();
+    expect(clientMock.deleteSiteMovieRecord).not.toHaveBeenCalled();
   });
 
   it('hides the list with a hint when an unsupported legacy-only filter is active', async () => {

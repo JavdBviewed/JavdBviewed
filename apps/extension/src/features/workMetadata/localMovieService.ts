@@ -25,6 +25,8 @@ interface Dependencies {
   getLegacyMany(ids: string[]): Promise<(VideoRecord | undefined)[]>;
   read(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined>;
   update(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord): Promise<SiteMovieRecord>;
+  /** 记录页行内删除（SITE_MOVIE:DELETE）：物理删行；上行墓碑由存储层默认分支负责。可选以兼容既有仅读/写替身 */
+  remove?(ref: SiteMovieRef): Promise<boolean>;
   getLegacy(id: string): Promise<VideoRecord | undefined>;
   searchLegacy(query: string): Promise<VideoRecord[]>;
   setLegacyFavorite(id: string, isFavorite: boolean): Promise<VideoRecord>;
@@ -78,6 +80,12 @@ export function createLocalMovieService(deps: Dependencies) {
     }
     // 原站写与日志由路由在后台单独处理，不进入本地状态写路径。
     if (request.type === 'SITE_MOVIE:WRITE_NATIVE_FAVORITE' || request.type === 'SITE_MOVIE:READ_NATIVE_JOURNAL') return {};
+    // 删除只作用于站点行本身，必须在绑定断言之前返回（DELETE 不带 expectedBindingRevision，落到下面会被误拒）。
+    if (request.type === 'SITE_MOVIE:DELETE') {
+      if (!deps.remove) throw new Error('站点记录删除暂不可用');
+      await deps.remove(request.ref);
+      return {};
+    }
     const current = (await deps.read(request.ref)) ?? initial(request.ref);
     if (request.type === 'SITE_MOVIE:GET_LISTS') return { movie: await view(current, undefined, includeDetails), lists: (await deps.getLists()).filter(isLocalMovieList).map(({ id, name }) => ({ id, name })) };
     if (request.type === 'SITE_MOVIE:GET') return { movie: await view(current, undefined, includeDetails) };

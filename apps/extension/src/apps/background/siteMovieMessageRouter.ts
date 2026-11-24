@@ -14,7 +14,7 @@ import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
 import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
 import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWriteHandler';
 import { createLocalMovieService } from '../../features/workMetadata';
-import { readSiteMovie, readSiteMovies, updateSiteMovie, scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
+import { readSiteMovie, readSiteMovies, updateSiteMovie, deleteSiteMovieRow, scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
 import { parseSiteMovieRequest, type SiteMovieRecord, type SiteMovieRef, type SiteMovieResponse , statusUpdatedEcho } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
@@ -25,7 +25,7 @@ const service = createLocalMovieService({
   findSourceLegacy, patchSourceLegacy, withRelationWrite: withSourceMovieRelationWrite,
   getLists: listsGetAll, setLegacyList: patchLocalLegacyList,
   readMedia: readSiteMovieMedia,
-  readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus, setLegacyFavorite: viewedPatchFavorite,
+  readMany: readSiteMovies, getLegacyMany: viewedGetMany, read: readSiteMovie, update: updateSiteMovie, remove: deleteSiteMovieRow, getLegacy: viewedGet, setLegacyStatus: viewedPatchStatus, setLegacyFavorite: viewedPatchFavorite,
   searchLegacy: async query => (await viewedQuery({ search: query, includeVideoCode: true, offset: 0, limit: 20 })).items,
 });
 export function isSiteMovieSenderAllowed(sender: chrome.runtime.MessageSender, ref: SiteMovieRef, settings: ContentRuntimeSettings, currentTabUrl?: string): boolean {
@@ -87,7 +87,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const includeShared = senderUrl.protocol === ownUrl.protocol && senderUrl.host === ownUrl.host
       || !('snapshot' in target) && target.adapter.classifyRoute(senderUrl)?.kind === 'detail';
     const result = await service.execute(request, { includeShared });
-    if (['SITE_MOVIE:SET_LIST', 'SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE', 'SITE_MOVIE:BIND', 'SITE_MOVIE:BIND_SOURCE', 'SITE_MOVIE:UNBIND'].includes(request.type)) {
+    if (['SITE_MOVIE:SET_LIST', 'SITE_MOVIE:SET_STATUS', 'SITE_MOVIE:SET_FAVORITE', 'SITE_MOVIE:BIND', 'SITE_MOVIE:BIND_SOURCE', 'SITE_MOVIE:UNBIND', 'SITE_MOVIE:DELETE'].includes(request.type)) {
       // 通知只携带失效信号，不在其他网页分发影片/账号内容。
       notifyOtherMovieTabs(sender);
     }
