@@ -4,6 +4,7 @@
  * @module apps/background
  */
 import { redactCodeTokens } from '../../platform/logging/codeRedaction';
+import { runLogsHistoryRedaction } from '../../platform/logging/logsHistoryRedaction';
 import { setLogSink, type LogSink } from '../../platform/logging/persistentLogQueue';
 import {
   logsAdd as defaultLogsAdd,
@@ -21,6 +22,7 @@ export interface LogMessageDependencies {
   query?: typeof defaultLogsQuery;       // 查询日志
   clear?: typeof defaultLogsClear;       // 清理日志
   exportJSON?: typeof defaultLogsExportJSON;  // 导出日志JSON
+  redactHistory?: typeof runLogsHistoryRedaction;  // 历史行番号脱敏回填（只改不删）
 }
 
 /**
@@ -63,6 +65,7 @@ export function handleLogMessage(
   const query = deps.query ?? defaultLogsQuery;
   const clear = deps.clear ?? defaultLogsClear;
   const exportJSON = deps.exportJSON ?? defaultLogsExportJSON;
+  const redactHistory = deps.redactHistory ?? runLogsHistoryRedaction;
 
   if (message.type === 'DB:LOGS_ADD') {
     const entry = redactLogEntry(message?.payload?.entry);
@@ -93,6 +96,14 @@ export function handleLogMessage(
     const beforeMs = message?.payload?.beforeMs;
     clear(beforeMs).then(() => sendResponse({ success: true }))
       .catch((e) => sendResponse({ success: false, error: e?.message || 'logs clear failed' }));
+    return true;
+  }
+
+  // 历史行番号脱敏回填：只改不删、幂等、可续跑。**不挂任何闹钟**——清理历史日志是隐私决策，
+  // 只有调用方显式发这条消息才动库（见 platform/logging/logsHistoryRedaction.ts 头注释）。
+  if (message.type === 'DB:LOGS_REDACT_HISTORY') {
+    redactHistory().then((result) => sendResponse({ success: true, ...result }))
+      .catch((e) => sendResponse({ success: false, error: e?.message || 'logs history redact failed' }));
     return true;
   }
 
