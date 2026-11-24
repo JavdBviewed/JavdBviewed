@@ -27,16 +27,26 @@ type MessageListener = (
 
 let messageListener: MessageListener;
 
-beforeAll(async () => {
-  vi.stubGlobal('chrome', {
-    runtime: {
-      onMessage: {
-        addListener: testState.addListener,
-        removeListener: testState.removeListener,
-      },
+/**
+ * 抖动根因（判例见 .trellis/spec/frontend/quality.md:71-73 同族，形态为「钩子超时」而非「每 it 重导入」）：
+ * 原 beforeAll 内 `await import('./miscMessageRouter')`——该模块静态引入 30+ 后台图（indexedDb/embyLibrary/
+ * drive115/alarmRouter 等），首次 vite transform/IPC 可跨宏任务；unit 套（vitest.unit.config.cjs）未覆写
+ * hookTimeout，默认 10000ms。全量并发负载下 beforeAll 排队超 10s →「Hook timed out in 10000ms」，整个
+ * describe 的 5 个用例连坐跳过；且超时后续体迟到执行 registerMiscRouter()，监听器泄漏进后续用例窗口。
+ * 修复：chrome 桩与整图加载挪到顶层（collect 阶段执行，不吃钩子预算），stub→import 的相对顺序不变；
+ * beforeAll 只做同步的 registerMiscRouter() 与监听器捕获，断言零增删。
+ */
+vi.stubGlobal('chrome', {
+  runtime: {
+    onMessage: {
+      addListener: testState.addListener,
+      removeListener: testState.removeListener,
     },
-  });
-  const { registerMiscRouter } = await import('./miscMessageRouter');
+  },
+});
+const { registerMiscRouter } = await import('./miscMessageRouter');
+
+beforeAll(() => {
   registerMiscRouter();
   messageListener = testState.listeners[0];
 });

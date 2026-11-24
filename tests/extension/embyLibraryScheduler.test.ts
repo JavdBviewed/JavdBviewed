@@ -7,9 +7,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, STORAGE_KEYS } from '../../apps/extension/src/utils/config';
 import { getTabsMessages, setChromeStorage } from '../setup/chrome';
 
+/**
+ * 抖动根因（同族判例：legacyInheritance.test.ts:143-145、listsDeleteCloudTombstone.test.ts 2026-11-24 改造）：
+ * 原「每个 it 内 await import(…/scheduler)」的写法，首个用例要吃下整张 scheduler 图的冷 transform/IPC
+ * （可跨宏任务，见 setup/chrome.ts:275 全局假 timers 注释），高并发全量下该 await 排队逼近/顶破
+ * testTimeout=60000（vitest.extension.config.cjs:11）→「Test timed out in 60000ms」；超时后用例续体
+ * 迟到执行，把 chrome.alarms.create 泄漏进下一条用例 →「expected spy to not be called at all, but
+ * actually been called 1 times」。修复：两张图在 collect 阶段（真实定时器、不吃用例预算）各加载一次，
+ * 用例内改为从顶层命名空间同步解构，断言与注册时机完全不变。
+ */
+const schedulerMod = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+const alarmRouterMod = await import('../../apps/extension/src/apps/background/alarmRouter');
+
 describe('Emby library scheduler', () => {
   it('schedules automatic library sync when library status has an enabled server', async () => {
-    const { EMBY_LIBRARY_SYNC_ALARM, syncEmbyLibrarySyncAlarmFromSettings } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { EMBY_LIBRARY_SYNC_ALARM, syncEmbyLibrarySyncAlarmFromSettings } = schedulerMod;
 
     syncEmbyLibrarySyncAlarmFromSettings({
       emby: {
@@ -35,7 +47,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('clears automatic library sync when library status is disabled', async () => {
-    const { EMBY_LIBRARY_SYNC_ALARM, syncEmbyLibrarySyncAlarmFromSettings } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { EMBY_LIBRARY_SYNC_ALARM, syncEmbyLibrarySyncAlarmFromSettings } = schedulerMod;
 
     syncEmbyLibrarySyncAlarmFromSettings({
       emby: {
@@ -58,7 +70,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('runs automatic sync and notifies content tabs when the alarm fires', async () => {
-    const { EMBY_LIBRARY_SYNC_ALARM, handleEmbyLibraryAlarm } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { EMBY_LIBRARY_SYNC_ALARM, handleEmbyLibraryAlarm } = schedulerMod;
     setChromeStorage({
       [STORAGE_KEYS.SETTINGS]: {
         ...DEFAULT_SETTINGS,
@@ -101,7 +113,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('does not notify content tabs when automatic sync is skipped by interval', async () => {
-    const { EMBY_LIBRARY_SYNC_ALARM, handleEmbyLibraryAlarm } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { EMBY_LIBRARY_SYNC_ALARM, handleEmbyLibraryAlarm } = schedulerMod;
     const syncLibrary = vi.fn(async () => ({ success: true, skipped: true, synced: 0, failed: 0 }));
 
     const handled = await handleEmbyLibraryAlarm(EMBY_LIBRARY_SYNC_ALARM, { syncLibrary });
@@ -111,7 +123,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('notifies content tabs when the library state changes in local storage', async () => {
-    const { handleEmbyLibraryStateStorageChange } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { handleEmbyLibraryStateStorageChange } = schedulerMod;
     vi.mocked(chrome.tabs.query).mockResolvedValueOnce([
       { id: 1, url: 'https://javdb.com/' } as chrome.tabs.Tab,
       { id: 2, url: 'https://javdb.com/v/abc' } as chrome.tabs.Tab,
@@ -132,7 +144,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('单 tab 广播失败不阻塞其余 tab 且留 warn 日志（A1-3）', async () => {
-    const { handleEmbyLibraryStateStorageChange } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { handleEmbyLibraryStateStorageChange } = schedulerMod;
     vi.mocked(chrome.tabs.query).mockResolvedValueOnce([
       { id: 1, url: 'https://javdb.com/' } as chrome.tabs.Tab,
       { id: 2, url: 'https://javdb.com/' } as chrome.tabs.Tab,
@@ -162,7 +174,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('does not notify content tabs for ordinary settings changes', async () => {
-    const { handleEmbyLibraryStateStorageChange } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { handleEmbyLibraryStateStorageChange } = schedulerMod;
 
     handleEmbyLibraryStateStorageChange({
       [STORAGE_KEYS.SETTINGS]: {
@@ -177,7 +189,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('coalesces rapid library state storage changes into one broadcast', async () => {
-    const { handleEmbyLibraryStateStorageChange } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    const { handleEmbyLibraryStateStorageChange } = schedulerMod;
     vi.mocked(chrome.tabs.query).mockResolvedValue([
       { id: 1, url: 'https://javdb.com/' } as chrome.tabs.Tab,
     ]);
@@ -204,7 +216,7 @@ describe('Emby library scheduler', () => {
       EMBY_LIBRARY_SYNC_ALARM,
       handleEmbyLibraryAlarm,
       handleEmbyLibraryStateStorageChange,
-    } = await import('../../apps/extension/src/features/embyLibrary/background/scheduler');
+    } = schedulerMod;
     vi.mocked(chrome.tabs.query).mockResolvedValue([
       { id: 1, url: 'https://javdb.com/' } as chrome.tabs.Tab,
     ]);
@@ -224,7 +236,7 @@ describe('Emby library scheduler', () => {
   });
 
   it('registers the background storage listener for direct library state changes', async () => {
-    const { registerBackgroundSettingsChangeRouter } = await import('../../apps/extension/src/apps/background/alarmRouter');
+    const { registerBackgroundSettingsChangeRouter } = alarmRouterMod;
     vi.mocked(chrome.tabs.query).mockResolvedValueOnce([
       { id: 1, url: 'https://javdb.com/' } as chrome.tabs.Tab,
     ]);

@@ -35,6 +35,19 @@ vi.mock('../../apps/extension/src/utils/storage', async (importOriginal) => {
 const processVisibleItemsMock = processVisibleItems as unknown as ReturnType<typeof vi.fn>;
 const getValueMock = getValue as unknown as ReturnType<typeof vi.fn>;
 
+/**
+ * 抖动根因（同族判例：legacyInheritance.test.ts:143-145、listsDeleteCloudTombstone.test.ts 2026-11-24 改造）：
+ * 原 beforeEach 内 `await import('…/contentMessageRouter')` 首次需 vite 冷 transform/IPC（可跨宏任务），
+ * 而 extension 套只覆写了 testTimeout=60000（vitest.extension.config.cjs:11），hookTimeout 仍是默认 10000——
+ * 高并发全量下该 import 排队超 10s →「Hook timed out in 10000ms」；且钩子超时后 import 续体稍后仍会执行，
+ * 把 installContentMessageRouter() 泄漏到后续用例 → onMessage 双监听 → 下一条用例计数翻倍（AssertionError）。
+ * 修复：整图挪到顶层 await import（collect 阶段，真实定时器、不吃 hook 预算）。
+ * installContentMessageRouter() 本身必须留在 beforeEach——setup/chrome.ts:275 的 resetChromeMock 每个用例清空监听器。
+ */
+const { installContentMessageRouter } = await import(
+  '../../apps/extension/src/apps/content/contentMessageRouter'
+);
+
 const EMBY_STATE = { entries: { 'AAA-001': [{ itemId: 'emby-item-1' }] }, updatedAt: 1 };
 
 let recomputeSpy: ReturnType<typeof vi.spyOn>;
@@ -45,9 +58,6 @@ beforeEach(async () => {
   recomputeSpy = vi
     .spyOn(listEnhancementManager, 'recomputeAllListHiding')
     .mockImplementation(() => undefined);
-  const { installContentMessageRouter } = await import(
-    '../../apps/extension/src/apps/content/contentMessageRouter'
-  );
   installContentMessageRouter();
   setChromeStorage({ [STORAGE_KEYS.EMBY_LIBRARY_STATE]: EMBY_STATE });
 });
