@@ -329,7 +329,7 @@ function defaultOnlineAvailabilitySites(): OnlineAvailabilitySitesMap {
 }
 
 export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
-  enableContentFilter: false,
+  enableContentFilter: true,
   filterRules: [],
   hideViewed: false,
   hideBrowsed: false,
