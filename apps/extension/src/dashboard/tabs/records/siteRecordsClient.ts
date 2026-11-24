@@ -1,8 +1,8 @@
 /**
  * @file siteRecordsClient.ts
  * @description W5b-WP1 番号库站点记录的 dashboard 侧消息封装：两个只读消息型 +
- *              写侧直发既有 SITE_MOVIE:SET_STATUS / SET_FAVORITE / DELETE（router 已放行扩展页 sender；
- *              DELETE 与只读消息同为平铺线形，SET_STATUS/SET_FAVORITE 的信封线形不在本次改动范围）。
+ *              写侧直发既有 SITE_MOVIE:SET_STATUS / SET_FAVORITE / DELETE（router 已放行扩展页 sender，
+ *              三者一律平铺线形 { type, ref, … }，原因见 executeSiteMovieWrite 上方注释）。
  *              禁止在本文件出现任何旧库写消息（viewedPut/viewedBulkPut/viewedAddMissingMediaRecords 均无新调用方）。
  * @module dashboard/tabs/records
  */
@@ -24,12 +24,14 @@ function dispatch<T extends { success?: boolean; error?: string }>(message: Reco
       clearTimeout(timer);
       reject(error instanceof Error ? error : new Error(String(error)));
     };
+    // 失败路径必须交给 fail 去落 settled：先置 settled 会让 fail 的守卫直接 return，
+    // 背景回 success:false 时这个 Promise 永不落定（调用方 await 挂住，界面既不报错也不更新）。
     const done = (response: T | undefined) => {
       if (settled) return;
+      if (!response || response.success !== true) { fail(new Error(response?.error || `${label} 请求失败`)); return; }
       settled = true;
       clearTimeout(timer);
-      if (!response || response.success !== true) fail(new Error(response?.error || `${label} 请求失败`));
-      else resolve(response);
+      resolve(response);
     };
     try {
       chrome.runtime.sendMessage(message, (response: T | undefined) => {
@@ -67,20 +69,23 @@ export async function fetchLegacyCodeEntries(): Promise<LegacyCodeEntry[]> {
   return Array.isArray(response.entries) ? response.entries : [];
 }
 
-async function executeSiteMovieWrite(type: string, payload: Record<string, unknown>): Promise<SiteMovieView | undefined> {
+// SITE_MOVIE 写侧只能平铺 { type, ref, … }：parseSiteMovieRequest 读的是顶层 type/ref，
+// 并把未登记的键判「影片参数无效」，所以信封形 { type, payload } 一定被拒。
+// 2026-11-25 真容器实测：信封线形让记录页行内状态与收藏写一直失败（只读消息型由各自处理器接，不受影响）。
+async function executeSiteMovieWrite(message: Record<string, unknown>, label: string): Promise<SiteMovieView | undefined> {
   await ensureBackgroundReady();
-  const response = await request<{ success: boolean; movie?: SiteMovieView }>(type, payload, 10000);
+  const response = await dispatch<{ success: boolean; movie?: SiteMovieView }>(message, label, 10000);
   return response.movie;
 }
 
 /** 站点行状态写回：与网页端状态面板同一条 SITE_MOVIE:SET_STATUS 链路。 */
 export function setSiteMovieStatus(ref: SiteMovieRef, status: string, expectedBindingRevision: number): Promise<SiteMovieView | undefined> {
-  return executeSiteMovieWrite('SITE_MOVIE:SET_STATUS', { ref, status, expectedBindingRevision });
+  return executeSiteMovieWrite({ type: 'SITE_MOVIE:SET_STATUS', ref, status, expectedBindingRevision }, 'SITE_MOVIE:SET_STATUS');
 }
 
 /** 站点行收藏写回：SITE_MOVIE:SET_FAVORITE。 */
 export function setSiteMovieFavorite(ref: SiteMovieRef, isFavorite: boolean, expectedBindingRevision: number): Promise<SiteMovieView | undefined> {
-  return executeSiteMovieWrite('SITE_MOVIE:SET_FAVORITE', { ref, isFavorite, expectedBindingRevision });
+  return executeSiteMovieWrite({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite, expectedBindingRevision }, 'SITE_MOVIE:SET_FAVORITE');
 }
 
 /**
