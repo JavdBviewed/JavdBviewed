@@ -21,6 +21,7 @@ import type { LoadRecordsServerPageInput, LoadRecordsServerPageResult } from './
 /** queryRuntime.loadServerPage 注入面同款函数型 */
 export type UnifiedServerPageLoader = (input: LoadRecordsServerPageInput) => Promise<LoadRecordsServerPageResult>;
 import { buildRecordsViewedPageParams, shouldUseRecordsQueryMode } from './queryModel';
+import type { ShouldUseRecordsQueryModeInput } from './queryModel';
 import { parseRecordsSearchTokens } from './searchQueryModel';
 import {
   buildSiteMergeIndex,
@@ -189,10 +190,23 @@ export interface CreateUnifiedServerPageProviderOptions {
  * 已满足深页 8s 预算（见 viewedStatsTombstone 深页计时用例）。
  * QUERY 路径（搜索/标签/清单/高级/收藏/id-title 排序）与 kill-switch 关闭：原样透传旧链。
  */
+/**
+ * 本次筛选下，站点独立行是否会被并入主表分页。分页 provider 与站点段落折叠判定必须共用的唯一真源。
+ * 段落若改读「上一次分页的副作用变量」，结论会滞后一轮：切走筛选再切回时站点行在段落与主表各显示一遍。
+ * 入参字段与 queryRuntime.ts:86-95 交给 provider 的逐项对应，调用方须传同源取值。
+ */
+export function wouldMergeSiteRecordsIntoPage(
+  input: ShouldUseRecordsQueryModeInput & { mergeAllowed?: boolean },
+): boolean {
+  if (!isUnifiedReadEnabled()) return false;
+  if (input.mergeAllowed === false) return false;
+  return !shouldUseRecordsQueryMode(input);
+}
+
 export function createUnifiedServerPageProvider(options: CreateUnifiedServerPageProviderOptions = {}): UnifiedServerPageLoader {
   return async (input: LoadRecordsServerPageInput): Promise<LoadRecordsServerPageResult> => {
     const parsed = parseRecordsSearchTokens(input.searchText);
-    const queryMode = shouldUseRecordsQueryMode({
+    const mergeOn = wouldMergeSiteRecordsIntoPage({
       searchTerm: parsed.text,
       selectedTags: input.selectedTags,
       selectedListIds: input.selectedListIds,
@@ -200,8 +214,8 @@ export function createUnifiedServerPageProvider(options: CreateUnifiedServerPage
       advancedConditions: input.advancedConditions,
       sort: input.sort,
       favoritesFilterActive: input.favoritesFilterActive,
+      mergeAllowed: options.mergeAllowed?.() !== false,
     });
-    const mergeOn = isUnifiedReadEnabled() && !queryMode && options.mergeAllowed?.() !== false;
     if (!mergeOn) {
       pageMergeActive = false;
       const base = options.base;
