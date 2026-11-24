@@ -521,7 +521,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         enableMagnetSearch: true, // WP-3 默认开启（原 false）
         // 磁力区「短評」评论区选文快速搜索（09-29 新增，默认关闭=不注册 selectionchange 监听，零开销）
         enableMagnetCommentQuickSearch: false,
-        enableAnchorOptimization: false,
+        enableAnchorOptimization: true, // WP-3 默认开启（原 false）
         enableListEnhancement: true, // 默认启用列表增强
         enableActorEnhancement: false,
         enableSuperRanking: true,

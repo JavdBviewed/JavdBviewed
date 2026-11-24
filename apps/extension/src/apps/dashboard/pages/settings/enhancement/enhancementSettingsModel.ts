@@ -406,7 +406,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   veEnableReviewMagnetLinkify: true,
   veEnableReviewPush115: true,
   veEnableFC2Breaker: false,
-  enableAnchorOptimization: false,
+  enableAnchorOptimization: true,
   anchorButtonPosition: 'right-center',
   showPreviewButton: true,
   enableMagnetSearch: true,
