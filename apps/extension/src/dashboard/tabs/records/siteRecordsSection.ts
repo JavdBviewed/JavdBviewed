@@ -176,7 +176,8 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     const remove = target.closest('.site-record-delete') as HTMLElement | null;
     if (remove) {
       const record = rowsByKey().get(remove.dataset.siteKey || '');
-      if (record) confirmDelete(record);
+      // 绑定行本就不渲染删除按钮（口径统一在 siteRecordsModel），这里只是兜住手改 DOM 的极端情况。
+      if (record && !record.legacyRecordId) confirmDelete(record);
     }
   }
 

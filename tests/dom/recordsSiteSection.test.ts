@@ -149,6 +149,17 @@ describe('site records section', () => {
     expect(showMessage).toHaveBeenCalledWith('已删除本机这条站点记录，其他设备将在同步后移除', 'success');
   });
 
+  it('bound rows render no delete action — the legacy library stays the only authority', async () => {
+    // 带 legacyRecordId 的行是旧库在本域的镜像：给它删除入口等于绕开单一权威，
+    // 要删得走旧库自己的删除（那里已有墓碑与跨端传播）。
+    const row = siteRecord('javbus', 'BBTU-998', { legacyRecordId: 'legacy-1' });
+    const { controller, mountParent } = createHarness([row]);
+    await controller.load();
+    expect(mountParent.querySelector('.site-record-row')).toBeTruthy();
+    expect(mountParent.querySelector('.site-record-delete')).toBeNull();
+    expect(clientMock.deleteSiteMovieRecord).not.toHaveBeenCalled();
+  });
+
   it('hides the list with a hint when an unsupported legacy-only filter is active', async () => {
     const { controller, mountParent, setState } = createHarness([siteRecord('javbus', 'BBTU-999')]);
     await controller.load();
