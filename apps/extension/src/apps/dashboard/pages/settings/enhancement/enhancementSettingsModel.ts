@@ -376,7 +376,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableScrollPaging: false,
 
   videoEnhancementSchedulingMode: 'smart',
-  enableTranslation: false,
+  enableTranslation: true,
   translationProvider: 'traditional',
   traditionalApiKey: '',
   translateCurrentTitle: true,

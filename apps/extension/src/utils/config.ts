@@ -494,7 +494,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     dataEnhancement: {
         enableMultiSource: false, // 仍未启用
         enableVideoPreview: true, // 启用：视频预览增强
-        enableTranslation: false,
+        enableTranslation: true, // WP-3 默认开启（原 false）
     },
 
     // 新增：翻译服务默认配置
