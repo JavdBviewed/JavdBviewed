@@ -145,6 +145,14 @@ describe('popup 音量变更实时更新影片页预览', () => {
     expect(preview?.volume).toBe(0.65);
 
     rejectPlay?.(new Error('Autoplay requires muted playback'));
+    // 定责（2026-11-24 测试债 batch-3）：静音重试链（nativeJavdbPreview.ts:89-92 play().catch→muted=true→play#2）
+    // 是纯微任务；vi.waitFor 却按真实 50ms 轮询，多路并发下单轮间隔被拉长到秒级，
+    // 真实窗口内模块级预览 watcher/迟到事件（previewVolumeControl.ts:156 window.setInterval、
+    // click 分支 :96-98 真 setTimeout）会重刷 muted → `AssertionError: expected false to be true`（:149，
+    // 基线 4/5 复现）。修=断言前先用微任务排空重试链，waitFor 首轮即命中、真实窗口≈0。断言原文不动。
+    for (let i = 0; i < 300 && (HTMLMediaElement.prototype.play as unknown as ReturnType<typeof vi.fn>).mock.calls.length < 2; i++) {
+      await Promise.resolve();
+    }
     await vi.waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2));
     expect(preview?.muted).toBe(true);
     preview?.dispatchEvent(new Event('playing'));

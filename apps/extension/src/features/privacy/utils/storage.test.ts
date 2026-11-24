@@ -9,11 +9,9 @@ let failRead: boolean;
 let failWrite: boolean;
 let failRemove: boolean;
 let warnings: ReturnType<typeof vi.spyOn>;
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules(); failRead = failWrite = failRemove = false; runtime = {};
   data = { privacy_encryption_key: 'device-local-key', settings: { privacy: { privateMode: { passwordHash: 'unchanged' } } }, privacy_config_security_questions: 'retain' };
-  warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('chrome', { runtime, storage: { local: {
     get(keys: string[], callback: (value: unknown) => void) {
       if (failRead) runtime.lastError = { message: 'storage unavailable' };
@@ -31,6 +29,18 @@ beforeEach(() => {
       callback(); delete runtime.lastError;
     },
   } } });
+  // 定责（2026-11-24 测试债 batch-3）：utils/logController.ts:32 模块求值即 fire-and-forget
+  // logController.initialize(loadLogControllerConfig)，失败路径 console.warn
+  // 'Failed to initialize log controller, using defaults'（platform/logging/logController.ts:75）。
+  // 本文件每个 resetModules+重导入都会再触发一次；原 beforeEach 先装 spy 后 stub chrome，
+  // 体内首 import 求值图，stray 的迟到 reject 在负载下漂进 it.each 的计数窗口 →
+  // `expected "warn" to be called once, but got 2 times`（基线 5/5，4 条全红；round-trips 无 warn 断言故绿）。
+  // 修=stub 先行、钩子内预热整图并排空 stray（微任务+250ms 真实窗），再装 spy；stray 永不计数。断言原文不动。
+  await import('./storage');
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function storage() { return (await import('./storage')).getPrivacyStorage(); }

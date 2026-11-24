@@ -3,7 +3,7 @@
  * @description GlobalTaskCenter scheduling 测试
  * @module tests/tests
  */
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GlobalTaskDescriptor } from '../apps/extension/src/shared/taskCenterTypes.ts';
 import { GlobalTaskCenter } from '../apps/extension/src/platform/tasks/globalTaskCenter.ts';
@@ -82,6 +82,33 @@ function handle(center: GlobalTaskCenter, message: any, sender: chrome.runtime.M
     response = value;
   });
   return response;
+}
+
+// 定责（2026-11-24 测试债 batch-3）：GlobalTaskCenter 无 dispose/清理 API（源码 grep 证实），
+// 前序用例创建的 center 留下真实时钟合并窗（leaseGrantCoalesceMs=150 :328、persistDebounceMs=500 :378、
+// persistBurstWindowMs=3000 :230——探针栈 Timeout._onTimeout(globalTaskCenter.ts:328-329) <<node:internal/timers，
+// 孤儿写 dedupeKeys 含 drive115:push/smart-prewarm 等别用例数据）。空闲时孤儿落在无害窗口；
+// 高负载下迟到落进计数用例窗口 → `expected "set" to be called 1 times, but got 9 times` /
+// `expected 6 to be 1`。首版把固定 sleep(3200) 放用例体内，实测反噬成 `Test timed out in 5000ms.`
+// （post3 run1）→ 改为 beforeEach 钩子（10000ms 预算）内『静默期排空』：临时接管 set，连续 800ms
+// 无孤儿写入即结束（上限 8000ms），孤儿写全落临时无害桩。断言原文零改动。
+async function drainRealClockOrphanWrites(maxMs: number) {
+  vi.useRealTimers();
+  const local = (globalThis as any).chrome.storage.local;
+  const previous = local.set;
+  const start = Date.now();
+  let last = start;
+  local.set = (..._args: unknown[]) => {
+    last = Date.now();
+    return Promise.resolve();
+  };
+  try {
+    while (Date.now() - last < 800 && Date.now() - start < maxMs) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    local.set = previous;
+  }
 }
 
 describe('GlobalTaskCenter scheduling', () => {
@@ -1268,6 +1295,13 @@ describe('GlobalTaskCenter shareScope / dedupe (P0-3/4/5)', () => {
 
 
 describe('GlobalTaskCenter multi pageInstance pressure (P2 R3)', () => {
+  // batch-3：按名门控，仅计数用例付钩子排空成本（定责见 drainRealClockOrphanWrites 注释）。
+  // 注意这是**名字耦合**：该用例改名后此处会静默不排空、负载下重新出红 —— 改名字必须同步改这行。
+  beforeEach(async (ctx) => {
+    if (!ctx.task.name.startsWith('batches task snapshot writes')) return;
+    await drainRealClockOrphanWrites(8000);
+  });
+
   it('serializes source-page-heavy work across independent page instances', () => {
     const center = new GlobalTaskCenter();
     center.updateVisibility(1, true);
@@ -1644,6 +1678,7 @@ describe('GlobalTaskCenter multi pageInstance pressure (P2 R3)', () => {
   });
 
   it('batches task snapshot writes while completion state remains immediately available', async () => {
+    // 真实时钟孤儿已在 describe 顶部 beforeEach 排空（batch-3 定责，见 drainRealClockOrphanWrites）。
     vi.useFakeTimers();
     const storageSet = vi.spyOn((globalThis as any).chrome.storage.local, 'set');
     const center = new GlobalTaskCenter();
@@ -1676,6 +1711,10 @@ describe('GlobalTaskCenter multi pageInstance pressure (P2 R3)', () => {
 });
 
 describe('GlobalTaskCenter snapshot persistence (B5 双写合并/进度合并)', () => {
+  // batch-3：本 describe 四个用例全部是 storage.set 计数断言（合并写/防抖窗/稳态预算），
+  // 均暴露于真实时钟孤儿 flush → 钩子里无条件排空，不设门控（定责见 drainRealClockOrphanWrites）。
+  beforeEach(() => drainRealClockOrphanWrites(8000));
+
   it('lease 授予把 snapshot 与 dedupeIndex 合并为单次 storage.set（150ms 合并窗后）', async () => {
     const previousSet = (globalThis as any).chrome.storage.local.set;
     const writes: Array<Record<string, unknown>> = [];

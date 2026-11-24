@@ -130,6 +130,30 @@ afterEach(() => {
   delete (globalThis as Record<string, unknown>).chrome;
 });
 
+// 定责（2026-11-24 测试债 batch-3）：unit 配置 testTimeout 默认 5000ms；本文件每用例 setup() 内
+// `await import('./initOrchestrator')`，首用例付编排器全图冷 transform/eval（多路并发实测数秒），
+// 超时原文 `Error: Test timed out in 5000ms.` 在 :161/:184/:196/:216 间漂移（基线 5/5 复现）。
+// 修=collect 阶段（无时间预算）预热 transform 缓存。注意 RM 的 leasePromptListenerInstalled
+// （platform/tasks/runtimeMessaging.ts:165-168）先置位再 try 注册：预热时若无 chrome 桩，
+// 注册静默失败但标志已消耗，且该 RM 实例经 importOriginal mock 跨 resetModules 存活 →
+// 后续所有用例都拿不到 prompt dispatcher（唤醒类断言全挂）。故预热必须先装与 setup() :91-98
+// 同款 chrome 桩 + resetChromeMocks()，让 dispatcher 真实注册进 allChromeListeners。
+// 断言零改动。
+{
+  (globalThis as Record<string, unknown>).chrome = {
+    runtime: {
+      sendMessage: chromeSendMessage,
+      onMessage: { addListener: onMessageAddListener },
+      lastError: null,
+    },
+  };
+  resetChromeMocks();
+  const warm = await import('./initOrchestrator');
+  warm.initOrchestrator.dispose();
+  delete (globalThis as Record<string, unknown>).chrome;
+}
+vi.resetModules();
+
 describe('InitOrchestrator SW 租约 prompt 唤醒（S1-14 A3/C1）', () => {
   it('C1: prompt 距上次尝试 <15s → 门控跳过，退避链与 denials 语义不受影响', async () => {
     const A = 'preview:bgA';

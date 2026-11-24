@@ -23,6 +23,17 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('../../platform/storage/indexedDb', () => spies);
 
+// 定责（2026-11-24 测试债 batch-3）：unit 配置未覆写 testTimeout（默认 5000ms）。多路并发全量下，
+// 首用例体内的 `await import('./extensionEntityStore')` 要付整张 cloudSync/sync-client 图的
+// 冷 transform + eval（负载实测可达数秒至 30s，file duration 20547–31102ms），直接烧穿 5s 预算：
+// `Error: Test timed out in 5000ms.`（基线在 :32/:72/:89 间漂移）；超时用例的续体随后迟到的
+// bulkPut 落进下一用例（clearAllMocks 后）的计数窗口，表现为
+// `AssertionError: expected "spy" to be called 1 times, but got 2 times`（级联，非独立缺陷）。
+// 修法对齐台账先例（legacyInheritance:143-145、listsDelete 2026-11-24）：collect 阶段（无预算）预热图，
+// describe1/2 的体内 import 命中同一实例；describe3/4 因 resetModules 需重求值，改为在各自 beforeEach
+// 钩子（hookTimeout 10000ms 预算）内 await import 预热，用例体内只命中实例缓存。断言零改动。
+await import('./extensionEntityStore');
+
 describe('createExtensionEntityStore().applyRemote', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -151,7 +162,7 @@ describe('countLocalSyncEntities（10-24 风险 A 轻量计数）', () => {
   let storageGetKeys: ReturnType<typeof vi.fn>;
   let countFn: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
     storedValues = {
@@ -186,6 +197,10 @@ describe('countLocalSyncEntities（10-24 风险 A 轻量计数）', () => {
       queueMicrotask(() => cb(['settings', 'emby_library_state', 'cloud_sync_session_v1', 'unknown_cache']));
     });
     vi.stubGlobal('chrome', { storage: { local: { get: storageGet, getKeys: storageGetKeys } } });
+    // batch-3：resetModules 后图的重求值在体内要付 5000ms 用例预算（post run2 实测：负载>90 时
+    // countLocal/storage_item 用例超时并级联 got-2）。移入钩子（hookTimeout 10000ms）求值，
+    // 用例体内 import 命中实例缓存。断言零改动。
+    await import('./extensionEntityStore');
   });
 
   afterEach(() => {
@@ -231,7 +246,7 @@ describe('storage_item 未知键兼容', () => {
   let storageSet: ReturnType<typeof vi.fn>;
   let storageRemove: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
     storageValues = {
@@ -265,6 +280,11 @@ describe('storage_item 未知键兼容', () => {
       },
       runtime: { lastError: undefined },
     });
+    // batch-3：同 describe3——本组用例体内逐个 import，钩子里统一预热（定责见 describe3 注释）。断言零改动。
+    await import('./extensionEntityStore');
+    await import('./storageChangeGate');
+    await import('./chromeCursorStore');
+    await import('@javdb/sync-client');
   });
 
   afterEach(() => {
