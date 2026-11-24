@@ -60,6 +60,7 @@ vi.mock('../../apps/extension/src/features/contentFilter', async importOriginal 
         updateKeywordRules: vi.fn(() => events.push('contentFilter.updateKeywordRules')),
         initialize: vi.fn(() => { events.push('contentFilter.initialize'); return Promise.resolve(); }),
         destroy: vi.fn(() => events.push('contentFilter.destroy')),
+        cancelInitialization: vi.fn(() => events.push('contentFilter.cancelInitialization')),
     },
 }; });
 vi.mock('../../apps/extension/src/features/detailEntryPanel', async importOriginal => { const actual = await importOriginal<Record<string, unknown>>(); return { ...actual,
@@ -86,6 +87,7 @@ function settings(primarySite: 'javbus' | 'missav' | 'javdb') {
     value.emby.recognitionEnabled = false;
     value.userExperience.enableMagnetSearch = true;
     value.userExperience.enableSourceInfoPanel = true; // 2026-11-22 面板默认关；本文件锁全局装配序列，显式开面板
+    value.userExperience.enableContentFilter = false; // 本文件锁的是主干既有装配序列；内容过滤默认开启后的新装配支路由下面那条用例单独锁
     return value;
 }
 
@@ -139,7 +141,23 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
         ].map((e, i) => (i === 1 || i === 2 || i === 5 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         dispose?.();
-        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose', 'DEP.dispose']);
+        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose', 'contentFilter.cancelInitialization', 'DEP.dispose']);
+    });
+
+    it('javbus：内容过滤默认开启时走引擎装配支路（WP-3 翻默认）', async () => {
+        const current = settings('javbus');
+        current.userExperience.enableContentFilter = true;
+        vi.mocked(getSettings).mockResolvedValue(current as never);
+        history.replaceState(null, '', '/'); document.body.innerHTML = busMarkup;
+        const page = createContentSiteRegistry(current).parse({ url: location.href, document, pageInstanceId: 'lock-filter-on' });
+        expect(page.snapshot.kind).not.toBe('unsupported');
+        dispose = startSiteContent(current as never, { kind: 'site', page });
+        await vi.advanceTimersByTimeAsync(0);
+        const seq = events.slice();
+        expect(seq).not.toContain('contentFilter.destroy');
+        const order = ['contentFilter.updateConfig', 'contentFilter.updateKeywordRules', 'contentFilter.initialize', 'create:collectionFavorites'];
+        expect(order.map(name => seq.indexOf(name))).toEqual(order.map((_, i) => seq.indexOf(order[0]) + i));
+        expect(seq.indexOf('contentFilter.initialize')).toBeLessThan(seq.length);
     });
 
     it('missav：与 javbus 同序列但无去广告环节', async () => {

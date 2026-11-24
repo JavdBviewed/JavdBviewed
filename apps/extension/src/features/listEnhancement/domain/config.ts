@@ -106,7 +106,7 @@ export function createDefaultListEnhancementConfig(): ListEnhancementConfig {
     enableVideoPreviewList: true,
     enableVideoPreviewDetail: true,
     enableListOptimization: true,
-    enableScrollPaging: false,
+    enableScrollPaging: true,
     enableHighQualityCover: true,
     previewDelay: 1000,
     previewVolume: 0.2,

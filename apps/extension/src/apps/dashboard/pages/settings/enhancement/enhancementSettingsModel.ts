@@ -329,7 +329,7 @@ function defaultOnlineAvailabilitySites(): OnlineAvailabilitySitesMap {
 }
 
 export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
-  enableContentFilter: false,
+  enableContentFilter: true,
   filterRules: [],
   hideViewed: false,
   hideBrowsed: false,
@@ -373,10 +373,10 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enablePopularityEffects: false,
   popularityMinRating: 4,
   popularityMinRatingCount: 350,
-  enableScrollPaging: false,
+  enableScrollPaging: true,
 
   videoEnhancementSchedulingMode: 'smart',
-  enableTranslation: false,
+  enableTranslation: true,
   translationProvider: 'traditional',
   traditionalApiKey: '',
   translateCurrentTitle: true,
@@ -406,10 +406,10 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   veEnableReviewMagnetLinkify: true,
   veEnableReviewPush115: true,
   veEnableFC2Breaker: false,
-  enableAnchorOptimization: false,
+  enableAnchorOptimization: true,
   anchorButtonPosition: 'right-center',
   showPreviewButton: true,
-  enableMagnetSearch: false,
+  enableMagnetSearch: true,
   enableMagnetCommentQuickSearch: false,
   magnetSourceSukebei: true,
   magnetSourceBtdig: true,

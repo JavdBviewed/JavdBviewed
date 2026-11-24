@@ -27,7 +27,8 @@ beforeEach(() => {
   settings = structuredClone(DEFAULT_SETTINGS);
   settings.routes.javbus = { primary: location.origin, alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
-  settings.emby.recognitionEnabled = false; settings.listEnhancement.enableStatusQuickAction = true;
+  settings.emby.recognitionEnabled = false;
+  settings.listEnhancement.enableStatusQuickAction = true;
   vi.mocked(getSettings).mockResolvedValue(settings);
   history.replaceState(null, '', '/'); document.body.innerHTML = `<div id="waterfall">${card('ABC-001')}${card('XYZ-002')}${card('ABC-001')}</div>`;
   vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(fn => { listener = fn; });

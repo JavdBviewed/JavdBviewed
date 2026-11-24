@@ -212,8 +212,10 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             return {
                 update: (_page: SitePage) => {},
                 reconfigure: (next: ExtensionSettings) => apply(next),
-                // 原主干未在释放时销毁引擎（页面生命周期内单例），保持一致。
-                dispose: () => {},
+                // 原主干未在释放时销毁引擎（页面生命周期内单例），这条保持一致；
+                // 但引擎的分批初始化会跨多个让出点，页面释放后必须停下，否则会在
+                // 已判定「不装配」的页面上重挂 MutationObserver 并继续改 DOM。
+                dispose: () => { contentFilterManager.cancelInitialization(); },
             };
         },
     },
@@ -403,7 +405,10 @@ export const ENHANCEMENT_LIFECYCLE_ORDER = {
     plainUpdate: ['sourceMovies', 'nativeMagnets'],
     refresh: ['movieStatus', 'movieCards', 'actorSubscriptions'],
     reconfigure: ['collectionFavorites', 'movieCards', 'nativeMagnets', 'contentFilter', 'siteAdRemoval'],
-    dispose: ['movieStatus', 'movieCards', 'sourceMovies', 'nativeMagnets', 'siteAdRemoval', 'collectionFavorites', 'actorSubscriptions'],
+    // contentFilter 排在末尾：引擎本体仍是页面生命周期单例（不销毁、不撤销已完成的装配），
+    // 释放时只作废「在途初始化」——分批初始化跨多个让出点，不拦的话会在已释放的页面上
+    // 继续改 DOM 并留下一枚让出点计时器（见 2026-11-25 工单）。
+    dispose: ['movieStatus', 'movieCards', 'sourceMovies', 'nativeMagnets', 'siteAdRemoval', 'collectionFavorites', 'actorSubscriptions', 'contentFilter'],
 } as const;
 
 export interface EnhancementRuntime {
