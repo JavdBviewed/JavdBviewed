@@ -65,7 +65,7 @@ async function isViewedStatusSiteMergeEnabled(): Promise<boolean> {
 }
 
 /** 新库一次事务全量读（一次 getAll，禁逐号 get；上限与 SITE_MOVIE:SCAN 20000 封顶同量级，超出截断行不参与合并并告警）。 */
-const SITE_MOVIE_MERGE_SCAN_LIMIT = 20000;
+export const SITE_MOVIE_MERGE_SCAN_LIMIT = 20000;
 async function readAllSiteMovieRecords(): Promise<SiteMovieRecord[]> {
   const db = await openMultisiteDatabase();
   const tx = db.transaction('movieStates', 'readonly');

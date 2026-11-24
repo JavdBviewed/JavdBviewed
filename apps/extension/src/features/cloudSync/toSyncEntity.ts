@@ -7,6 +7,7 @@ import type { SyncEntity } from '@javdb/sync-protocol';
 import type { ActorRecord, ListRecord, NewWorkRecord, VideoRecord } from '../../types';
 import type { ReportMonthly, ViewsDaily } from '../../types/insights';
 import type { MagnetCacheRecord, NewWorksDailyStat } from '../../platform/storage/indexedDb';
+import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
 
 export function toSyncEntity(
   type: string,
@@ -42,6 +43,25 @@ export function videoToSyncEntity(v: VideoRecord): SyncEntity | null {
       Number(v.updatedAt) || Number(v.createdAt) || Date.now(),
     ),
     v,
+  );
+}
+
+/**
+ * 3b：新域站点影片行 → site_movie 实体。id 直接复用既有 canonical key（siteMovieKey(ref)），
+ * payload＝整条行对象（含 sv2 全字段与 inheritedAt，服务端不透明存储不裁剪）；墓碑与 video 同形（顶层 deletedAt）。
+ * 带 legacyRecordId 的行（3a 继承行 / BIND 行）返回 null：其全字段已整条走 video 实体上云，
+ * 再发 site_movie＝同一作品云上两条权威（双写+管理端双计），单一权威归 video。
+ */
+export function siteMovieToSyncEntity(row: SiteMovieRecord): SyncEntity | null {
+  if (!row?.key || !row.ref || row.legacyRecordId) return null;
+  return withTombstone(
+    toSyncEntity(
+      'site_movie',
+      String(row.key),
+      row,
+      Number(row.updatedAt) || Number(row.createdAt) || Date.now(),
+    ),
+    row as SiteMovieRecord & { deletedAt?: number },
   );
 }
 

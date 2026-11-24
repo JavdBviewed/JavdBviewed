@@ -131,6 +131,15 @@ export const ASSET_MATRIX: readonly AssetMatrixRow[] = [
     webdavAlign: false,
   },
   {
+    // 站点新域的纯站点行（不带 legacyRecordId）；带 legacyRecordId 的行权威在 video 实体，由扩展侧工厂过滤。服务端不解释 payload。
+    asset: 'site_movies',
+    storage: 'IDB javdb_multisite_v1 movieStates (pure site rows only)',
+    cloudClass: 'account',
+    entityType: 'site_movie',
+    conflict: 'LWW-record',
+    webdavAlign: false,
+  },
+  {
     asset: 'storage_items',
     storage: 'chrome.storage.local keys not covered by structured entities',
     cloudClass: 'account',

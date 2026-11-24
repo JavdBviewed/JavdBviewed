@@ -7,6 +7,9 @@ import { openMultisiteDatabase as open } from './multisiteDatabase';
 export { closeMultisiteDatabase as closeSiteMovieStore } from './multisiteDatabase';
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../shared/protocols/siteMovie';
 import { noteSiteMovieStateChange } from '../../features/siteData/siteDataWriteHook';
+/* 3b 实体通道钩子：静态 import（MV3 SW 禁运行时 import()，见 chrome-extension-patterns 规约）；
+ * enqueueLocalChange 不反向依赖本模块，无循环。 */
+import { scheduleEnqueue, enqueueSiteMovieChange, enqueueSiteMovieDeletion } from '../../features/cloudSync/enqueueLocalChange';
 export async function readSiteMovie(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined> {
   return (await open()).get('movieStates', siteMovieKey(ref));
 }
@@ -17,7 +20,8 @@ export async function readSiteMovies(refs: SiteMovieRef[]): Promise<(SiteMovieRe
   return records;
 }
 /** mutate必须同步：读取、版本检查和写入在同一IDB事务里完成。 */
-export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord): Promise<SiteMovieRecord> {
+export interface SiteMovieWriteOptions { /** 下行回声抑制：远端应用写回时跳过实体入队（旧库 viewedBulkPut 同姿势） */ skipCloudEnqueue?: boolean }
+export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord, options: SiteMovieWriteOptions = {}): Promise<SiteMovieRecord> {
   const tx = (await open()).transaction('movieStates', 'readwrite');
   try {
     const previous: SiteMovieRecord | undefined = await tx.store.get(siteMovieKey(ref));
@@ -26,7 +30,23 @@ export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: Site
     await tx.store.put(next); await tx.done;
     /* P7b 写钩子：本地写成功后入队 site-data（fire-and-forget，异常不影响返回值语义）。 */
     void noteSiteMovieStateChange({ ref, previous, next }).catch(() => {});
+    /* 3b 实体通道钩子：同位挂 site_movie pending（legacy 行由工厂过滤为 null，不入队）。 */
+    if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueSiteMovieChange(next));
     return next;
+  } catch (error) {
+    try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
+    await tx.done.catch(() => {}); throw error;
+  }
+}
+/** 物理删行（新库无行内墓碑）：删除成功后上行墓碑实体；下行回声用 skipCloudEnqueue 抑制。 */
+export async function deleteSiteMovieRow(ref: SiteMovieRef, options: SiteMovieWriteOptions = {}): Promise<boolean> {
+  const tx = (await open()).transaction('movieStates', 'readwrite');
+  try {
+    const existed: SiteMovieRecord | undefined = await tx.store.get(siteMovieKey(ref));
+    if (existed === undefined) { await tx.done; return false; }
+    await tx.store.delete(siteMovieKey(ref)); await tx.done;
+    if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueSiteMovieDeletion(ref));
+    return true;
   } catch (error) {
     try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
     await tx.done.catch(() => {}); throw error;

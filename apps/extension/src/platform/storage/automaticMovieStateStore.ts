@@ -6,6 +6,8 @@ import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../sha
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
 import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMovieState';
 import { noteAutomaticGroupTransitions } from '../../features/siteData/siteDataWriteHook';
+/* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
+import { scheduleEnqueue, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
 type Transaction<Mode extends 'readonly' | 'readwrite'> = IDBPTransaction<MultisiteDatabase, ['sourceHeads', 'movieStates'], Mode>;
 function reader<Mode extends 'readonly' | 'readwrite'>(tx: Transaction<Mode>, resolve: SourceWorkGroupResolver) {
   const subjects = new Map<string, Promise<{ heads: SourceMovieHead[]; state?: SiteMovieRecord }>>();
@@ -50,6 +52,8 @@ export async function writeAutomaticMovieSnapshot(ref: SiteMovieRef, resolve: So
     await tx.done;
     /* P7b 写钩子：快照落库后逐成员比对状态跃迁入队（fire-and-forget，不影响返回值语义）。 */
     void noteAutomaticGroupTransitions(ref, next, current).catch(() => {});
+    /* 3b 实体通道钩子：整组快照逐行入队（继承/BIND 行由工厂过滤，不入队）。 */
+    scheduleEnqueue(() => enqueueSiteMovieChanges(next));
     return { ...current, members: current.members.map((member, i) => ({ ref: member.ref, state: next[i] })), ...(current.subjects ? { subjects: current.subjects.map(subject => ({ ...subject, state: next.find(row => row.key === siteMovieKey(subject.ref)) ?? subject.state })) } : {}) };
   } catch (error) { try { tx.abort(); } catch { /* 已结束事务。 */ } await tx.done.catch(() => {}); throw error; }
 }

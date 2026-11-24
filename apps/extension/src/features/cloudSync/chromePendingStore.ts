@@ -86,7 +86,7 @@ export function getCloudPendingSkipCount(): number {
  * 不满足条件时跳过入队并累计跳队计数（getCloudPendingSkipCount）——
  * 首次登录时 ensureInitialPending 会以本地全量快照 ∪ 当前 delta 重建 base 种子，无数据丢失。
  */
-async function canQueuePending(): Promise<boolean> {
+export async function canQueuePending(): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       chrome.storage.local.get([CLOUD_SESSION_STORAGE_KEY, CLOUD_SETTINGS_STORAGE_KEY], (res) => {

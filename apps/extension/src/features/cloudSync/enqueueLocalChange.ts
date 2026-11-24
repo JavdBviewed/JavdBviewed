@@ -7,6 +7,8 @@ import type { SyncEntity } from '@javdb/sync-protocol';
 import type { ActorRecord, ListRecord, NewWorkRecord, VideoRecord } from '../../types';
 import type { ReportMonthly, ViewsDaily } from '../../types/insights';
 import type { MagnetCacheRecord, NewWorksDailyStat } from '../../platform/storage/indexedDb';
+import type { SiteMovieRecord, SiteMovieRef } from '../../shared/protocols/siteMovie';
+import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import { filterOutgoingSyncEntities } from './storageItemPolicy';
 import { upsertCloudPending } from './chromePendingStore';
 import {
@@ -18,6 +20,7 @@ import {
   newWorkDailyStatToSyncEntity,
   newWorkToSyncEntity,
   preferenceToSyncEntity,
+  siteMovieToSyncEntity,
   storageItemToSyncEntity,
   toSyncEntity,
   videoToSyncEntity,
@@ -40,6 +43,23 @@ export async function enqueueVideoChange(record: VideoRecord): Promise<void> {
 export async function enqueueVideoChanges(records: VideoRecord[]): Promise<void> {
   const list = records.map(videoToSyncEntity).filter(Boolean) as SyncEntity[];
   if (list.length) await upsertCloudPending(list);
+}
+
+export async function enqueueSiteMovieChange(record: SiteMovieRecord): Promise<void> {
+  const e = siteMovieToSyncEntity(record);
+  if (e) await upsertCloudPending([e]);
+}
+
+export async function enqueueSiteMovieChanges(records: SiteMovieRecord[]): Promise<void> {
+  const list = records.map(siteMovieToSyncEntity).filter(Boolean) as SyncEntity[];
+  if (list.length) await upsertCloudPending(list);
+}
+
+export async function enqueueSiteMovieDeletion(ref: SiteMovieRef): Promise<void> {
+  // 3b 删除墓碑：新库无行内 deletedAt（物理删行），实体形制对齐 subscription/list 删除先例
+  //（payload=null + 顶层 deletedAt，updatedAt=now 保证时间戳单调，与 viewedDelete 抬 updatedAt 同语义）。
+  const deletedAt = Date.now();
+  await upsertCloudPending([{ ...toSyncEntity('site_movie', siteMovieKey(ref), null, deletedAt), deletedAt }]);
 }
 
 export async function enqueueActorChange(record: ActorRecord): Promise<void> {

@@ -155,6 +155,18 @@ export function statusUpdatedEcho(requestType: SiteMovieRequest['type']): { stat
 }
 export const SITE_MOVIE_STATUSES: readonly VideoStatus[] = ['untracked', 'browsed', 'want', 'viewed'];
 export function siteMovieKey(ref: SiteMovieRef): string { return JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]); }
+/** 3b：云实体 id 反解（下行墓碑按 id 定位行）；形状不符返回 null，调用方丢弃并计警。 */
+export function siteMovieRefFromKey(key: unknown): SiteMovieRef | null {
+  if (typeof key !== 'string' || !key) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(key); } catch { return null; }
+  if (!Array.isArray(parsed) || parsed.length !== 5) return null;
+  const [tag, version, siteId, kind, externalId] = parsed;
+  if (tag !== 'site' || version !== 1 || kind !== 'movie') return null;
+  if (!text(siteId, 64) || !/^[a-z][a-z0-9-]*$/.test(siteId)) return null;
+  if (!text(externalId, 512)) return null;
+  return { siteId, kind: 'movie', externalId };
+}
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('影片参数无效');
   return value as Record<string, unknown>;

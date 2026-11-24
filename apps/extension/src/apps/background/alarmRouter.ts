@@ -7,6 +7,7 @@ import { handleAlarmAsync, compensateOnStartup, INSIGHTS_ALARM, registerMonthlyA
 import { handleSiteDataSyncAlarm, SITE_DATA_SYNC_ALARM } from '../../features/siteData/siteDataRuntime';
 import { runLocalBackupBackfill } from '../../features/siteData/localBackupBackfill';
 import { runLegacyInheritanceOnce } from '../../features/siteData/legacyInheritance';
+import { runSiteMovieEntityBackfill } from '../../features/siteData/siteMovieEntityBackfill';
 import { newWorksManager, newWorksScheduler } from '../../features/newWorks';
 import { handleTelemetryAlarm, syncTelemetryHeartbeatAlarm, TELEMETRY_HEARTBEAT_ALARM } from '../../features/telemetry';
 import { getSettings } from '../../utils/storage';
@@ -194,6 +195,10 @@ export function registerBackgroundAlarmRouter(): void {
             // bootstrap 既有 site-data-sync 分支）。fire-and-forget 不 await，避免拖住既有 await；
             // 未登录可跑（纯本地）；done 后零副作用直接返回；kill-switch 见 legacyInheritance。
             void runLegacyInheritanceOnce().catch(() => {});
+            // 3b 历史纯站点行回填（site_movie 实体通道）：只捞 legacyRecordId 为空的行，与 3a
+            // 继承（只写带 legacyRecordId 行）集合不相交⇒无互相饿死；未登录零副作用、done 后
+            // 即返回不占闹钟窗口；批间让出事件循环，靠断点键跨轮续跑。
+            void runSiteMovieEntityBackfill().catch(() => {});
             return true;
           },
           () => 'site-data-sync',

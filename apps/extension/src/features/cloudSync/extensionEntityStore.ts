@@ -53,6 +53,14 @@ import {
 import { mergeDrive115SessionForPull } from '../../shared/drive115SessionSync';
 import { mergeJavdbRoutesForPull } from '../../shared/javdbRouteSync';
 import { hydrateLocalIndexImages } from '../embyLibrary/domain/localIndexImages';
+/* 3b site_movie 实体通道：新域行读写 + 墓碑计数（日志中心既有姿势）+ canonical key 编解码 */
+import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
+/* 3b 计数上限纪律同源常量（徽标合并/SCAN 同量级 20000，单一事实源） */
+import { SITE_MOVIE_MERGE_SCAN_LIMIT } from '../../platform/storage/viewedStatusSiteMerge';
+import { readSiteMovie, updateSiteMovie, deleteSiteMovieRow } from '../../platform/storage/siteMovieStore';
+import { siteMovieKey, siteMovieRefFromKey, type SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import { siteMovieToSyncEntity } from './toSyncEntity';
+import { enqueuePersistentLog } from '../../platform/logging/persistentLogQueue';
 
 export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
   'video',
@@ -67,6 +75,7 @@ export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
   'insights_view',
   'insights_report',
   'new_work_daily_stat',
+  'site_movie',
   'storage_item',
   'log',
   'magnet_push_log',
@@ -313,6 +322,18 @@ export async function collectLocalSyncEntities(): Promise<SyncEntity[]> {
   }
 
   try {
+    // 3b：新域纯站点行（工厂过滤 legacy 行；全量快照＝手动兜底/首同步行，历史行另有 siteMovieEntityBackfill）
+    const msDb = await openMultisiteDatabase();
+    const siteRows = (await msDb.getAll('movieStates')) as SiteMovieRecord[];
+    for (const r of siteRows) {
+      const entity = siteMovieToSyncEntity(r);
+      if (entity) out.push(entity);
+    }
+  } catch {
+    // 忽略：多站点库可能未创建
+  }
+
+  try {
     const subs = await getValue<Record<string, unknown>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
     for (const [id, payload] of Object.entries(subs || {})) {
       out.push(toEntity('new_work_subscription', id, payload, Date.now()));
@@ -369,6 +390,36 @@ export async function collectLocalSyncEntities(): Promise<SyncEntity[]> {
 }
 
 /**
+ * 3b：site_movie 实体通道轻量计数——movieStates 无 legacyRecordId 索引，只能游标扫，
+ * 逐行过工厂判据（siteMovieToSyncEntity 非 null＝纯站点行）＝与上行采集严格同口径，
+ * 3a 继承行 / BIND 行（权威在 video 实体）不双计。扫描封顶沿用 viewedStatusSiteMerge
+ * SITE_MOVIE_MERGE_SCAN_LIMIT=20000 同源纪律（徽标合并/SCAN 同量级），扫到上限停并置
+ * truncated=true（"不完整"如实上报，由调用方标进 truncatedTypes）。异常上抛＝调用方 fail-open。
+ */
+export async function countSiteMovieEntitiesForCount(
+  limit: number = SITE_MOVIE_MERGE_SCAN_LIMIT,
+): Promise<{ matched: number; scanned: number; truncated: boolean }> {
+  const db = await openMultisiteDatabase();
+  const tx = db.transaction('movieStates', 'readonly');
+  try {
+    let matched = 0;
+    let scanned = 0;
+    let cursor = await tx.store.openCursor();
+    while (cursor && scanned < limit) {
+      scanned++;
+      if (siteMovieToSyncEntity(cursor.value as SiteMovieRecord)) matched++;
+      cursor = await cursor.continue();
+    }
+    const truncated = Boolean(cursor); // 游标非空＝还有行没看
+    await tx.done;
+    return { matched, scanned, truncated };
+  } catch (error) {
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+/**
  * chrome.storage.local 键名列表（不读值）。读取失败返回空列表，不阻断统计。
  */
 function getChromeStorageKeys(): Promise<string[]> {
@@ -386,9 +437,14 @@ function getChromeStorageKeys(): Promise<string[]> {
  * IDB 走 count() 零记录体传输；chrome.storage 小键直读计数；
  * storage_item 仅 getKeys + 策略过滤计数，不读值。
  * 口径注：count() 不剔除缺 id/key 的失效记录（仅 UI 展示统计，不影响同步语义）。
+ * 3b：site_movie 不走 count()——直数 movieStates 会把 3a 继承行/BIND 行算进来（其权威在 video
+ * 实体，直数＝比实体通道多计的双口径），改游标+工厂判据有界计数（上限沿用
+ * SITE_MOVIE_MERGE_SCAN_LIMIT=20000）；扫到上限置入 truncatedTypes（新增可选字段，
+ * total/byType 既有语义不动），任何异常＝省略 byType.site_movie 键，绝不阻断统计/同步。
  */
-export async function countLocalSyncEntities(): Promise<{ total: number; byType: TypeCountMap }> {
+export async function countLocalSyncEntities(): Promise<{ total: number; byType: TypeCountMap; truncatedTypes?: string[] }> {
   const byType: TypeCountMap = {};
+  const truncatedTypes: string[] = [];
   const add = (type: string, n: number): void => {
     if (n > 0) byType[type] = (byType[type] ?? 0) + n;
   };
@@ -410,6 +466,17 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
     } catch {
       // 忽略：本地库可能缺少该表
     }
+  }
+
+  // 3b site_movie：工厂口径游标计数（见函数头注释），fail-open 省略键。
+  try {
+    const siteCounts = await countSiteMovieEntitiesForCount();
+    add("site_movie", siteCounts.matched);
+    if (siteCounts.truncated) {
+      truncatedTypes.push("site_movie");
+    }
+  } catch {
+    // 忽略：新库不可用/扫描异常＝不显示该类型，不阻断其余计数
   }
 
   try {
@@ -445,7 +512,7 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
   }
 
   const total = Object.values(byType).reduce((sum, n) => sum + n, 0);
-  return { total, byType };
+  return truncatedTypes.length ? { total, byType, truncatedTypes } : { total, byType };
 }
 
 /** 本地新作品为硬删除语义：远端墓碑批量删除 */
@@ -485,9 +552,71 @@ export async function rehydrateLocalEmbyIndexImages(): Promise<void> {
   await setValue(STORAGE_KEYS.EMBY_LIBRARY_STATE, hydrated);
 }
 
+/**
+ * 3b 下行 site_movie 丢弃告警：可计数 WARN 直入日志中心（enqueuePersistentLog 既有姿势，不走 console 噪声）。
+ * 隐私面（11-24 抽验整改）：entity.id 是 canonical key＝内含番号明文，而日志脱敏尺只盖 message 不盖 data
+ * （dbLogMessageHandlers.ts:33），故 data 禁止带 id/payload 或任何番号派生值；归因只留有限枚举 reason＋site/kind。
+ * reason 必须是有限枚举：id-invalid / payload-shape / legacy-row / key-mismatch（禁止拼接 id/payload 内容）。
+ */
+function warnSiteMovieDiscarded(reason: string, entity: SyncEntity): void {
+  try {
+    const ref = siteMovieRefFromKey(entity.id);
+    enqueuePersistentLog({
+      timestamp: new Date().toISOString(),
+      level: 'WARN',
+      message: `[cloudSync] site_movie 下行丢弃: ${reason}`,
+      data: {
+        reason,
+        site: ref?.siteId ?? 'unknown',
+        kind: ref?.kind ?? 'unknown',
+      },
+    });
+  } catch { /* 日志面永远不得影响同步 */ }
+}
+
+/** 3b 裁决（11-24）：墓碑压戳掩埋本地更新行的留痕——同样 WARN 入日志中心，data 只带时间戳（无番号/标题/payload）。 */
+function warnSiteMovieTombstoneBury(entity: SyncEntity, ts: { localTs: number; incomingTs: number; deletedAt: number }): void {
+  try {
+    enqueuePersistentLog({
+      timestamp: new Date().toISOString(),
+      level: 'WARN',
+      message: '[cloudSync] site_movie 下行墓碑掩埋本地更新行（与云墓碑压戳语义对齐）',
+      data: { type: entity.type, ...ts },
+    });
+  } catch { /* 日志面永远不得影响同步 */ }
+}
+
 async function applyOne(entity: SyncEntity): Promise<void> {
   const payload = entity.payload;
   switch (entity.type) {
+    case 'site_movie': {
+      // 契约：payload 服务端不透明；下行镜像 video＝整条覆盖，但服务端按 updatedAt LWW，
+      // 平手 incoming 胜，故落笔前本地自比对时间戳，防拉取竞态把云旧值盖本地新值。
+      const ref = siteMovieRefFromKey(entity.id);
+      if (!ref) { warnSiteMovieDiscarded('id-invalid', entity); return; }
+      const local = await readSiteMovie(ref);
+      const localTs = Number(local?.updatedAt) || 0;
+      const incomingTs = Number(entity.updatedAt) || 0;
+      if (Number(entity.deletedAt) > 0) {
+        // 与云 store.go:2290 decideNonSettingsLWW「墓碑压戳＝无条件」对齐（11-24 裁决）：incoming 是墓碑
+        // 即物理删行，不看时间戳（平手/更旧同样掩埋，旧域 video 同款语义）。掩埋本地严格更新行属
+        // 丢数据方向，必须留痕 WARN（data 只带时间戳，不带番号/标题/payload）；无本地行＝幂等 no-op 不告警。
+        if (local && localTs > incomingTs) {
+          warnSiteMovieTombstoneBury(entity, { localTs, incomingTs, deletedAt: Number(entity.deletedAt) });
+        }
+        await deleteSiteMovieRow(ref, { skipCloudEnqueue: true });
+        return;
+      }
+      const rec = asRecord(payload) as unknown as SiteMovieRecord;
+      if (!rec || !rec.status) { warnSiteMovieDiscarded('payload-shape', entity); return; }
+      if (rec.legacyRecordId) { warnSiteMovieDiscarded('legacy-row', entity); return; }
+      if (String(rec.key ?? '') !== siteMovieKey(ref)) { warnSiteMovieDiscarded('key-mismatch', entity); return; }
+      if (local && incomingTs < localTs) return; // LWW 自卫：平手 incoming 胜（与服务端一致）
+      // 整条覆盖 + ref/key 以 id 为准（防 payload.ref 漂移）；skipCloudEnqueue 防回声回环。
+      const row: SiteMovieRecord = { ...rec, ref, key: siteMovieKey(ref) };
+      await updateSiteMovie(ref, () => row, { skipCloudEnqueue: true });
+      return;
+    }
     case 'video': {
       const rec = { ...(asRecord(payload) as unknown as VideoRecord), id: entity.id };
       if (entity.deletedAt) {

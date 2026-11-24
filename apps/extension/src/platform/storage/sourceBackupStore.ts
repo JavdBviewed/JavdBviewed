@@ -2,6 +2,9 @@ import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
 import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
+import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+/* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
+import { scheduleEnqueue, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
@@ -22,10 +25,11 @@ export async function importSourceLibraryBackup(backup: SourceLibraryBackup): Pr
 async function importMissingSources(backup: SourceLibraryBackup): Promise<SourceBackupImportSummary> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
   const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0, addedJournal: 0, keptJournal: 0 };
+  const importedStates: SiteMovieRecord[] = [];
   try {
     for (const row of backup.movieStates) {
       if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
-      else { await tx.objectStore('movieStates').add(row); summary.addedStates++; }
+      else { await tx.objectStore('movieStates').add(row); summary.addedStates++; importedStates.push(row); }
     }
     const added = new Set<string>();
     for (const row of backup.sourceHeads) {
@@ -47,7 +51,10 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
       if (await tx.objectStore('nativeWriteJournal').getKey(row.id) !== undefined) summary.keptJournal = (summary.keptJournal ?? 0) + 1;
       else { await tx.objectStore('nativeWriteJournal').add(row); summary.addedJournal = (summary.addedJournal ?? 0) + 1; }
     }
-    await tx.done; return summary;
+    await tx.done;
+    /* 3b 实体通道钩子：仅新导入行入队（保留的既有行本机早已入过，重放无意义且幂等过滤）。 */
+    if (importedStates.length) scheduleEnqueue(() => enqueueSiteMovieChanges(importedStates));
+    return summary;
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已中止。 */ }
     await tx.done.catch(() => {}); throw error;
