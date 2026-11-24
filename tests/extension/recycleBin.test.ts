@@ -3,26 +3,44 @@
  * @description 回收站功能测试 —— 软删除、恢复、永久删除、查询过滤、过期清理
  * @module tests/extension
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock IndexedDB 连接
-const mockDB = {
+// Mock IndexedDB 连接（vi.hoisted：供下方提升到文件顶的 vi.mock 工厂引用）
+const mockDB = vi.hoisted(() => ({
   get: vi.fn(),
   put: vi.fn(),
   delete: vi.fn(),
   getAll: vi.fn(),
   transaction: vi.fn(),
-};
+}));
+
+// vi.mock 会被提升至模块顶端，路径必须是字面量（同 legacyInheritance.test.ts 写法）。
+// 历史写法是每个 it 里 doMock+resetModules+await import：2 处 beforeEach resetModules、
+// 8 处 doMock+重导入对；每次重导入要对 indexedDb 整图做数十次 worker→vite-server 往返；
+// 全量高负载下往返排队拉长，单个 it 的 await import 可越过 60000ms →
+// 「Error: Test timed out in 60000ms.」且失败位置漂移（实测 4 路并发 extension 全量：
+// viewedQueryRecycleBin 70263ms、viewedRestore 67522ms 两种落点；空闲单跑 11 passed/3069ms，
+// 不足预算 3%）。同族修法先例：quality.md:74、listsDelete d2250e133、batch-2 77a3eb29e。
+// 改为 collect 阶段一次性加载模块图：真实定时器窗口完成转换、不吃 testTimeout；
+// 用例体内只换 mockDB 的实现与调用，不再重导入。
+vi.mock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
+  initDB: vi.fn(() => Promise.resolve(mockDB)),
+  resetDBConnection: vi.fn(),
+}));
+
+const {
+  viewedDelete,
+  viewedRestore,
+  viewedQueryRecycleBin,
+  viewedPut,
+  actorsDelete,
+  actorsQueryRecycleBin,
+} = await import('../../apps/extension/src/platform/storage/indexedDb');
 
 describe('Recycle Bin - Storage Layer', () => {
   beforeEach(() => {
-    vi.resetModules();
+    // 模块图只加载一次（见顶部），无需 resetModules/doUnmock；清 mock 调用记录即可
     vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.doUnmock('../../apps/extension/src/platform/storage/indexedDbConnection');
-    vi.doUnmock('../../apps/extension/src/platform/storage/indexedDb');
   });
 
   describe('viewedDelete (soft delete)', () => {
@@ -38,12 +56,6 @@ describe('Recycle Bin - Storage Layer', () => {
       mockDB.get.mockResolvedValue(existingRecord);
       mockDB.put.mockResolvedValue(undefined);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedDelete } = await import('../../apps/extension/src/platform/storage/indexedDb');
       await viewedDelete('SSIS-001');
 
       expect(mockDB.get).toHaveBeenCalledWith('viewedRecords', 'SSIS-001');
@@ -59,12 +71,6 @@ describe('Recycle Bin - Storage Layer', () => {
       mockDB.get.mockResolvedValue(undefined);
       mockDB.put.mockClear();
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedDelete } = await import('../../apps/extension/src/platform/storage/indexedDb');
       await viewedDelete('NON-EXISTING');
 
       expect(mockDB.get).toHaveBeenCalledWith('viewedRecords', 'NON-EXISTING');
@@ -86,12 +92,6 @@ describe('Recycle Bin - Storage Layer', () => {
       mockDB.get.mockResolvedValue(trashedRecord);
       mockDB.put.mockResolvedValue(undefined);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedRestore } = await import('../../apps/extension/src/platform/storage/indexedDb');
       await viewedRestore('SSIS-001');
 
       expect(mockDB.put).toHaveBeenCalledWith('viewedRecords', expect.objectContaining({
@@ -114,12 +114,6 @@ describe('Recycle Bin - Storage Layer', () => {
 
       mockDB.getAll.mockResolvedValue(allRecords);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedQueryRecycleBin } = await import('../../apps/extension/src/platform/storage/indexedDb');
       const result = await viewedQueryRecycleBin();
 
       expect(result.items).toHaveLength(2);
@@ -135,12 +129,6 @@ describe('Recycle Bin - Storage Layer', () => {
 
       mockDB.getAll.mockResolvedValue(allRecords);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedQueryRecycleBin } = await import('../../apps/extension/src/platform/storage/indexedDb');
       const result = await viewedQueryRecycleBin();
 
       expect(result.items).toHaveLength(0);
@@ -193,12 +181,6 @@ describe('Recycle Bin - Storage Layer', () => {
         done: Promise.resolve(),
       });
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { viewedPut } = await import('../../apps/extension/src/platform/storage/indexedDb');
       const result = await viewedPut({
         id: 'SSIS-001',
         title: 'New Title',
@@ -215,13 +197,8 @@ describe('Recycle Bin - Storage Layer', () => {
 
 describe('Recycle Bin - Actors', () => {
   beforeEach(() => {
-    vi.resetModules();
+    // 模块图只加载一次（见顶部），无需 resetModules/doUnmock；清 mock 调用记录即可
     vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.doUnmock('../../apps/extension/src/platform/storage/indexedDbConnection');
-    vi.doUnmock('../../apps/extension/src/platform/storage/indexedDb');
   });
 
   describe('actorsDelete (soft delete)', () => {
@@ -240,12 +217,6 @@ describe('Recycle Bin - Actors', () => {
       mockDB.get.mockResolvedValue(existingActor);
       mockDB.put.mockResolvedValue(undefined);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { actorsDelete } = await import('../../apps/extension/src/platform/storage/indexedDb');
       await actorsDelete('actor-1');
 
       expect(mockDB.get).toHaveBeenCalledWith('actors', 'actor-1');
@@ -266,12 +237,6 @@ describe('Recycle Bin - Actors', () => {
 
       mockDB.getAll.mockResolvedValue(allActors);
 
-      vi.doMock('../../apps/extension/src/platform/storage/indexedDbConnection', () => ({
-        initDB: vi.fn(() => Promise.resolve(mockDB)),
-        resetDBConnection: vi.fn(),
-      }));
-
-      const { actorsQueryRecycleBin } = await import('../../apps/extension/src/platform/storage/indexedDb');
       const result = await actorsQueryRecycleBin();
 
       expect(result.items).toHaveLength(1);
