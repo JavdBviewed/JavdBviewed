@@ -36,6 +36,7 @@ import {
   type CloudSyncNowResult,
   type TypeCountMap,
 } from '../../../../../features/cloudSync';
+import { resetStarvationWatch } from '../../../../../features/cloudSync/syncStarvationWatch';
 import './cloudSettings.css';
 
 type StatusTone = 'idle' | 'ok' | 'err' | 'busy' | 'warn';
@@ -579,6 +580,8 @@ export function CloudSettingsPage() {
     await withBusy('sync', async () => {
       try {
         await clearCloudSyncCursors();
+        // 重拉后必须复位停摆计数，否则旧的停摆轮次会立刻再次报警
+        await resetStarvationWatch();
         await runSyncWithProgress(true, { full: true });
         void toast('已清除游标并触发全量重拉', 'success');
       } catch (e) {

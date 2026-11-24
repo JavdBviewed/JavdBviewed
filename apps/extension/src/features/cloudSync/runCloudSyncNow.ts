@@ -6,6 +6,7 @@
 import { createSyncEngine, type SyncSessionProgress } from '@javdb/sync-client';
 import type { SyncEntity, SyncSessionCode, SyncSessionStats } from '@javdb/sync-protocol';
 import { createChromeCursorStore } from './chromeCursorStore';
+import { noteSyncRound } from './syncStarvationWatch';
 import { hasSyncCursors, listCloudPending } from './chromePendingStore';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
 import {
@@ -224,5 +225,17 @@ export async function runCloudSyncNow(
   });
   // 同步成功（含手动/排空链路）统一在此清除最近失败留痕；失败路径不落此步
   await clearCloudAutoSyncFailure();
+  // 停摆看护：链路本身成功，但「零下载 + 游标不动 + 无上行积压」连续多轮
+  // 说明本机与云端历史条目已脱节（本地删除不入队墓碑的后遗症），需要用户显式重拉。
+  try {
+    await noteSyncRound({
+      cursors: await createChromeCursorStore().get(),
+      downloaded: response.stats.downloaded,
+      pendingCount: Object.values(pendingByType).reduce((a, b) => a + b, 0),
+      now: Date.now(),
+    });
+  } catch (e) {
+    console.warn('[CloudSync] starvation watch failed', e);
+  }
   return output;
 }

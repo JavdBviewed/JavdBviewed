@@ -17,6 +17,7 @@ import {
 } from './enqueueLocalChange';
 import { shouldSuppressCloudStorageChange } from './storageChangeGate';
 import { runCloudSyncExclusive, scheduleCloudSyncAfterLocalChange } from './localChangeDebounce';
+import { isStarving, loadStarvationSnapshot } from './syncStarvationWatch';
 import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 import { shouldSyncStorageItemKey } from './storageItemPolicy';
 import { replaySettingsSnapshotIfNeeded } from './settingsSnapshotReplay';
@@ -103,6 +104,17 @@ export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
     await runCloudSyncExclusive();
     // 闹钟成功链路自清最近失败留痕（runCloudSyncNow 内部收口另覆盖手动/排空链路，双保险幂等）
     await clearCloudAutoSyncFailure();
+    // 停摆看护越线：链路无异常但已长时间零更新，落一条可见失败（不灌日志中心，避免闹钟噪声）
+    const starving = await loadStarvationSnapshot();
+    if (isStarving(starving)) {
+      await writeCloudAutoSyncFailure(
+        {
+          code: 'STARVED',
+          message: `已连续 ${starving.stalledRounds} 轮自动同步没有任何更新，本机可能缺少云端历史条目，可在云同步设置里手动归零游标重拉`,
+        },
+        { logToCenter: false },
+      );
+    }
     // site-cookie-sync：定时链路随既有自动同步做会话 vault 的随推与下行恢复（门控内零动作，失败仅 warn）
     void pushSiteSessionsIfEnabled('auto-sync');
     void restoreSiteSessionsIfEnabled('auto-sync');
