@@ -382,7 +382,7 @@ export function formatSiteDate(value: number): string {
 }
 
 /** 站点独立行 <li> HTML（含 data-site-key、来源徽标、状态 select、收藏按钮；交互走 SITE_MOVIE 写路径）。 */
-export function siteRecordRowHtml(record: SiteMovieRecord): string {
+export function siteRecordRowHtml(record: SiteMovieRecord, options: { withDeleteAction?: boolean } = {}): string {
   const site = siteDisplayName(record.ref?.siteId);
   const externalId = String(record.ref?.externalId || '');
   const statusOptions = SITE_ROW_STORED_STATUS_OPTIONS.map((entry) =>
@@ -399,5 +399,8 @@ export function siteRecordRowHtml(record: SiteMovieRecord): string {
     + `<span class="site-record-updated" style="font-size:12px;opacity:.75;">${escapeSiteHtml(formatSiteDate(Number(record.updatedAt)))}</span>`
     + `<button type="button" class="site-record-favorite" data-site-key="${escapeSiteHtml(record.key)}" title="${record.isFavorite ? '取消收藏' : '收藏'}" style="border:none;background:none;cursor:pointer;font-size:15px;">${favoriteLabel}</button>`
     + `<select class="site-record-status" data-site-key="${escapeSiteHtml(record.key)}" title="站点状态（走 SITE_MOVIE 写路径）">${currentStatus}${statusOptions}</select>`
+    + (options.withDeleteAction
+      ? `<button type="button" class="site-record-delete" data-site-key="${escapeSiteHtml(record.key)}" title="删除这条站点记录（本机与其他设备同步删除，不可恢复）" style="border:1px solid rgba(128,128,128,.4);background:none;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px;">删除</button>`
+      : '')
     + `</li>`;
 }
