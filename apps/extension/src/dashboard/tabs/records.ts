@@ -48,8 +48,7 @@ import { isUnifiedSiteRow, siteRecordRowHtml } from './records/siteRecordsModel'
 import {
     createUnifiedServerPageProvider,
     invalidateUnifiedReadCache,
-    isUnifiedPageMergeActive,
-    isUnifiedReadEnabled,
+    wouldMergeSiteRecordsIntoPage,
     loadUnifiedStats,
     getUnifiedStandaloneRecords,
 } from './records/unifiedReadGateway';
@@ -498,7 +497,7 @@ export function initRecordsTab(): void {
         queryRecords: dbViewedQuery,
         pageRecords: dbViewedPage,
         // 统一读视图：PAGE 游标路径合并站点独立行（搜索/标签/清单/高级/收藏等 QUERY 路径原样走旧链）。
-        loadServerPage: createUnifiedServerPageProvider(),
+        loadServerPage: createUnifiedServerPageProvider({ mergeAllowed: () => getSiteMergeFilterState().supported }),
         setServerModeActive: (active) => {
             serverModeActive = active;
             viewToolbarController.update();
@@ -958,6 +957,39 @@ export function initRecordsTab(): void {
     // 读侧合并旧库(viewedRecords)与站点新域(movieStates via SITE_MOVIE:SCAN + DB:VIEWED_CODE_INDEX)，
     // 写路径维持现状——旧库行仍走 DB:VIEWED_*，站点行仅走 SITE_MOVIE:SET_STATUS/SET_FAVORITE，不跨域伪造。
     // 注意：「历史」tab 仍只读旧库 logs（DB:LOGS_QUERY），站点记录不在本包范围。
+    function getSiteMergeFilterState() {
+        const parsed = parseMediaStateSelectValue(filterSelect?.value);
+        let reason = '';
+        if (parsed.inLibraryFilterActive || parsed.realWatchedFilterActive) reason = '已启用媒体库状态筛选，站点记录暂不合并显示。';
+        else if (advConditions.length > 0) reason = '已启用高级筛选条件，站点记录暂不合并显示。';
+        else if (selectedTags.size > 0 || selectedListIds.size > 0) reason = '已启用标签/清单筛选，站点记录暂不合并显示。';
+        else if (selectedSeriesIds.size > 0 || selectedLabelIds.size > 0 || selectedMakerIds.size > 0 || selectedDirectorIds.size > 0) reason = '已启用剧集/标签/制作商/导演筛选，站点记录暂不合并显示。';
+        return {
+            supported: !reason,
+            reason,
+            searchText: (searchInput?.value || '').trim(),
+            status: parsed.status,
+            favoritesActive: favoritesFilterActive,
+        };
+    }
+
+    // 段落折叠判定：当场按当前筛选算，不再读分页副作用变量（工单 2026-11-25 Q2）。
+    function isSiteRowsMergedIntoMainTable(): boolean {
+        const state = getSiteMergeFilterState();
+        if (!state.supported) return false;
+        const parsedTokens = parseSearchTokens(state.searchText);
+        return wouldMergeSiteRecordsIntoPage({
+            searchTerm: parsedTokens.text,
+            selectedTags,
+            selectedListIds,
+            parsedTokens,
+            advancedConditions: advConditions,
+            sort: queryRuntime.parseSort(),
+            favoritesFilterActive,
+            mergeAllowed: true,
+        });
+    }
+
     siteRecordsController = createSiteRecordsSectionController({
         mountParent: (videoList.closest('.records-page') as HTMLElement | null) || paginationContainer,
         mountAfter: paginationContainer.parentElement,
@@ -966,23 +998,9 @@ export function initRecordsTab(): void {
         refreshLegacy: () => { render(); },
         // 站点行写后：快照失效 + 重渲当前页，主表合并行才不会再显示已删/旧状态。
         onSiteMutated: () => { invalidateUnifiedReadCache(); render(); },
-        // 独立站点行已并入主表（统一读开+server 分页模式+上次加载确实合并）时段落折叠为提示，防重复展示。
-        isStandaloneMergedIntoTable: () => isUnifiedReadEnabled() && serverModeActive && isUnifiedPageMergeActive(),
-        getMergeFilterState: () => {
-            const parsed = parseMediaStateSelectValue(filterSelect?.value);
-            let reason = '';
-            if (parsed.inLibraryFilterActive || parsed.realWatchedFilterActive) reason = '已启用媒体库状态筛选，站点记录暂不合并显示。';
-            else if (advConditions.length > 0) reason = '已启用高级筛选条件，站点记录暂不合并显示。';
-            else if (selectedTags.size > 0 || selectedListIds.size > 0) reason = '已启用标签/清单筛选，站点记录暂不合并显示。';
-            else if (selectedSeriesIds.size > 0 || selectedLabelIds.size > 0 || selectedMakerIds.size > 0 || selectedDirectorIds.size > 0) reason = '已启用剧集/标签/制作商/导演筛选，站点记录暂不合并显示。';
-            return {
-                supported: !reason,
-                reason,
-                searchText: (searchInput?.value || '').trim(),
-                status: parsed.status,
-                favoritesActive: favoritesFilterActive,
-            };
-        },
+        // 独立站点行已并入主表时段落折叠为提示，防重复展示；判定与分页 provider 同源，不依赖分页时序。
+        isStandaloneMergedIntoTable: isSiteRowsMergedIntoMainTable,
+        getMergeFilterState: getSiteMergeFilterState,
     });
     void siteRecordsController.load();
     // 统一读视图：主表站点合并行的行内操作委托（沿用 siteRecordsClient 既有 SITE_MOVIE 写通道，写实现零改动；

@@ -5,6 +5,7 @@
  * fakeIndexedDB 先例=vi.doMock 内存假件（项目无 fake-indexeddb 依赖，同 siteDataMutation.test.ts 口径）。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { parseRecordsSearchTokens } from '../../apps/extension/src/dashboard/tabs/records/searchQueryModel';
 import type { SiteMovieRecord } from '../../apps/extension/src/shared/protocols/siteMovie';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -259,3 +260,60 @@ describe('统一读视图：主表合并分页', () => {
 function legacy(id: string, updatedAt: number) {
   return { id, videoCode: id, status: 'viewed', updatedAt, createdAt: updatedAt };
 }
+
+// 工单 2026-11-25 Q2：段落折叠若读分页副作用变量会滞后一轮，出现站点行两处重复显示。
+// 判据＝折叠谓词与分页 provider 实际合并行为逐项相同（五种筛选），且 mergeAllowed 真的生效。
+describe('统一读视图：折叠判定与分页合并判定同源', () => {
+  const foldInput = (overrides: Record<string, unknown> = {}) => {
+    const input = serverInput(overrides as any);
+    const searchText = String(input.searchText || '');
+    return {
+      searchTerm: searchText,
+      selectedTags: input.selectedTags,
+      selectedListIds: input.selectedListIds,
+      parsedTokens: parseRecordsSearchTokens(searchText),
+      advancedConditions: input.advancedConditions,
+      sort: input.sort,
+      favoritesFilterActive: input.favoritesFilterActive,
+    };
+  };
+
+  const cases: Array<[string, Record<string, unknown>, boolean]> = [
+    ['默认浏览（updatedAt 排序）', {}, true],
+    ['搜索词激活', { searchText: 'hello' }, false],
+    ['标签筛选', { selectedTags: new Set(['t1']) }, false],
+    ['清单筛选', { selectedListIds: new Set(['l1']) }, false],
+    ['高级条件', { advancedConditions: [{ field: 'year', op: 'gte', value: 2020 }] }, false],
+    ['按 id 排序', { sort: { orderBy: 'id', order: 'desc' } }, false],
+    ['收藏筛选', { favoritesFilterActive: true }, false],
+  ];
+
+  for (const [name, overrides, expected] of cases) {
+    it(`provider 合并结果与折叠谓词一致：${name}`, async () => {
+      mockScan([siteRecord({ externalId: 'FOLD-1' })], []);
+      const gw = await loadGateway();
+      const base = vi.fn(async () => ({ items: [], total: 0, durationMs: 1 }));
+      await gw.createUnifiedServerPageProvider({ base })(serverInput(overrides as any));
+      expect(gw.wouldMergeSiteRecordsIntoPage(foldInput(overrides))).toBe(expected);
+      expect(gw.isUnifiedPageMergeActive()).toBe(gw.wouldMergeSiteRecordsIntoPage(foldInput(overrides)));
+    });
+  }
+
+  it('mergeAllowed 为假 → provider 透传旧链且折叠谓词同步判否', async () => {
+    mockScan([siteRecord({ externalId: 'GATE-1' })], []);
+    const gw = await loadGateway();
+    const base = vi.fn(async () => ({ items: [], total: 0, durationMs: 1 }));
+    const res = await gw.createUnifiedServerPageProvider({ base, mergeAllowed: () => false })(serverInput());
+    expect(base).toHaveBeenCalledTimes(1);
+    expect(res.total).toBe(0);
+    expect(gw.isUnifiedPageMergeActive()).toBe(false);
+    expect(gw.wouldMergeSiteRecordsIntoPage({ ...foldInput(), mergeAllowed: false })).toBe(false);
+  });
+
+  it('kill-switch 关闭 → 折叠谓词判否（回到段落展示）', async () => {
+    globalThis.localStorage?.setItem('jdb.unifiedReadDisabled', '1');
+    mockScan([siteRecord({ externalId: 'KILL-1' })], []);
+    const gw = await loadGateway();
+    expect(gw.wouldMergeSiteRecordsIntoPage(foldInput())).toBe(false);
+  });
+});
