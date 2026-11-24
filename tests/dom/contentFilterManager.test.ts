@@ -44,6 +44,49 @@ describe('ContentFilterManager 生命周期与增量扫描', () => {
     manager.destroy();
   });
 
+  it('在途初始化被取消后停下：不重挂观察器、不置已初始化、不再改 DOM', async () => {
+    const list = document.createElement('div');
+    list.className = 'movie-list';
+    const cards = Array.from({ length: 12 }, (_, index) => createMovieCard(`CANCEL-${index + 1}`));
+    cards.forEach(card => list.appendChild(card));
+    document.body.appendChild(list);
+
+    const manager = new ContentFilterManager({ enabled: true });
+    const internals = manager as unknown as { isInitialized: boolean; observer: MutationObserver | null; filterDebounceTimer: unknown; pendingFullScan: boolean };
+    const inflight = manager.initialize();
+    // 页面在第一批让出点之前就释放：链子必须停在下一步之前
+    manager.cancelInitialization();
+    await inflight;
+    await waitForFilterDebounce();
+
+    expect(internals.isInitialized).toBe(false);
+    expect(internals.observer).toBeNull();
+    expect(internals.filterDebounceTimer).toBeNull();
+    expect(internals.pendingFullScan).toBe(false);
+    expect(cards.some(card => card.hasAttribute('data-filter-processed'))).toBe(false);
+    manager.destroy();
+  });
+
+  it('取消在途初始化不影响之后重新装配（引擎仍是页面生命周期单例）', async () => {
+    const list = document.createElement('div');
+    list.className = 'movie-list';
+    const cards = Array.from({ length: 8 }, (_, index) => createMovieCard(`RESTART-${index + 1}`));
+    cards.forEach(card => list.appendChild(card));
+    document.body.appendChild(list);
+
+    const manager = new ContentFilterManager({ enabled: true });
+    const inflight = manager.initialize();
+    manager.cancelInitialization();
+    await inflight;
+
+    await manager.initialize();
+    const internals = manager as unknown as { isInitialized: boolean; observer: MutationObserver | null; filterDebounceTimer: unknown; pendingFullScan: boolean };
+    expect(internals.isInitialized).toBe(true);
+    expect(cards.every(card => card.hasAttribute('data-filter-processed'))).toBe(true);
+    expect(internals.observer).not.toBeNull();
+    manager.destroy();
+  });
+
   it('动态追加卡片时只从追加节点增量发现，不再重新扫描整个文档', async () => {
     const list = document.createElement('div');
     list.className = 'movie-list';

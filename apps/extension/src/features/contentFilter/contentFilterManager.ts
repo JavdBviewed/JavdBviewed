@@ -36,6 +36,8 @@ export class ContentFilterManager {
   private pendingFullScan = false; // 待执行的全量重扫请求
   private pendingFullReset = false; // 全量执行前需清掉全文档 data-filter-processed（规则变更/rescan）
   private scanGeneration = 0; // destroy 后作废在途排空循环
+  private initGeneration = 0;
+  private readonly pendingInitYields = new Set<{ settle: () => void; timer: number }>(); // 页面释放时作废在途初始化链（不动已完成的装配，也不干扰扫描排队）
   private idleWaiters: Array<() => void> = []; // whenIdle 订阅者
 
   constructor(config: Partial<ContentFilterConfig> = {}) {
@@ -78,6 +80,10 @@ export class ContentFilterManager {
     if (!this.config.enabled || this.isInitialized) {
       return;
     }
+    // 装配分五批跑（每批之间让出主线程），站点运行时可能在途中就释放；记下两道代次，
+    // 让 cancelInitialization（页面释放）或 destroy（引擎销毁）都能把在途链停在下一步之前。
+    const generation = this.initGeneration;
+    const scanGeneration = this.scanGeneration;
 
     try {
       log('Initializing keyword filter system...');
@@ -107,9 +113,8 @@ export class ContentFilterManager {
       ], {
         batchSize: 1,
         parentLabel: 'contentFilter:initialize',
-        yieldAfterBatch: async () => {
-          await yieldToMainThread(0);
-        },
+        shouldStop: () => this.initGeneration !== generation || this.scanGeneration !== scanGeneration,
+        yieldAfterBatch: () => this.yieldInitialization(generation, scanGeneration),
         onBatchComplete: async ({ batchIndex }) => {
           const subtaskLabels = ['reset-observer', 'load-rules', 'apply-filters', 'observe-page', 'show-stats'];
           saveSubtaskDetail({
@@ -124,9 +129,16 @@ export class ContentFilterManager {
           });
         },
         onItem: async (step) => {
+          if (this.initGeneration !== generation || this.scanGeneration !== scanGeneration) return;
           await step();
         }
       });
+
+      if (this.initGeneration !== generation || this.scanGeneration !== scanGeneration) {
+        // 页面已释放：不置 isInitialized，下次装配可以重新走完整流程。
+        log('Keyword filter initialization cancelled before completion');
+        return;
+      }
 
       this.isInitialized = true;
       log('Keyword filter system initialized');
@@ -1281,10 +1293,61 @@ export class ContentFilterManager {
   }
 
   /**
+   * 页面释放时作废「在途初始化」：不撤销已完成的装配（引擎仍是页面生命周期单例），
+   * 只让尚未跑完的分批步骤停下，避免在不该接管的页面上重新挂观察器与继续改 DOM。
+   */
+  /**
+   * 让出一次主线程，但把计时器登记下来：页面释放（cancelInitialization）时既撤掉
+   * 计时器、又放行等待方，使在途初始化立刻在下一处代次检查停下。否则释放之后时钟里
+   * 仍留有一枚没人认领的 0ms 计时器——站点生命周期用例锁的正是「释放后零计时器」。
+   */
+  private yieldInitialization(generation: number, scanGeneration: number): Promise<void> {
+    if (this.initGeneration !== generation || this.scanGeneration !== scanGeneration) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const settle = () => {
+        this.pendingInitYields.delete(entry);
+        resolve();
+      };
+      const entry = { settle, timer: 0 };
+      entry.timer = window.setTimeout(settle, 0);
+      this.pendingInitYields.add(entry);
+    });
+  }
+
+  private settlePendingInitYields(): void {
+    for (const entry of Array.from(this.pendingInitYields)) {
+      window.clearTimeout(entry.timer);
+      entry.settle();
+    }
+  }
+
+  cancelInitialization(): void {
+    this.initGeneration++;
+    this.settlePendingInitYields();
+    // 释放路径顺手撤掉「为这次装配排下的队」：观察器与已完成的装配不动，
+    // 但已排的扫描计时器与待处理队列不该越过页面释放继续执行。
+    if (this.filterDebounceTimer !== null) {
+      clearTimeout(this.filterDebounceTimer);
+      this.filterDebounceTimer = null;
+      this.drainDelayMs = null;
+    }
+    this.pendingItems.clear();
+    this.pendingFullScan = false;
+    this.pendingFullReset = false;
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  /**
    * 销毁过滤系统
    */
   destroy(): void {
+    this.initGeneration++;
     this.scanGeneration++;
+    this.settlePendingInitYields();
 
     if (this.observer) {
       this.observer.disconnect();

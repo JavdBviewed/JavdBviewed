@@ -60,6 +60,7 @@ vi.mock('../../apps/extension/src/features/contentFilter', async importOriginal 
         updateKeywordRules: vi.fn(() => events.push('contentFilter.updateKeywordRules')),
         initialize: vi.fn(() => { events.push('contentFilter.initialize'); return Promise.resolve(); }),
         destroy: vi.fn(() => events.push('contentFilter.destroy')),
+        cancelInitialization: vi.fn(() => events.push('contentFilter.cancelInitialization')),
     },
 }; });
 vi.mock('../../apps/extension/src/features/detailEntryPanel', async importOriginal => { const actual = await importOriginal<Record<string, unknown>>(); return { ...actual,
@@ -140,7 +141,7 @@ describe('siteContent assembly lock (WP-0 behavior gate)', () => {
         ].map((e, i) => (i === 1 || i === 2 || i === 5 ? expect.any(String) : e)) as string[]);
         events.length = 0;
         dispose?.();
-        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose', 'DEP.dispose']);
+        expect(events.slice()).toEqual(['MS.dispose', 'MC.dispose', 'SM.dispose', 'NM.dispose', 'adRemoval.dispose', 'CF.dispose', 'AS.dispose', 'contentFilter.cancelInitialization', 'DEP.dispose']);
     });
 
     it('javbus：内容过滤默认开启时走引擎装配支路（WP-3 翻默认）', async () => {

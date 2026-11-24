@@ -28,9 +28,7 @@ beforeEach(() => {
   settings.routes.javbus = { primary: location.origin, alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
   settings.emby.recognitionEnabled = false;
-  // 同 siteMovieStatusRuntime：内容过滤引擎自带在途排空计时器且不随页面释放销毁，
-  // 本用例只锁列表卡生命周期，故显式关掉它（残留计时器问题另立工单）。
-  settings.userExperience.enableContentFilter = false; settings.listEnhancement.enableStatusQuickAction = true;
+  settings.listEnhancement.enableStatusQuickAction = true;
   vi.mocked(getSettings).mockResolvedValue(settings);
   history.replaceState(null, '', '/'); document.body.innerHTML = `<div id="waterfall">${card('ABC-001')}${card('XYZ-002')}${card('ABC-001')}</div>`;
   vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(fn => { listener = fn; });

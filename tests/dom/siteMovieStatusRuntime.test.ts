@@ -21,10 +21,6 @@ function start() {
   settings.routes.javbus = { primary: location.origin, alternatives: [] };
   settings.routes.javdb = { primary: 'https://javdb.com', alternatives: [] };
   settings.emby.recognitionEnabled = false;
-  // 关键词过滤引擎是「页面生命周期单例」且装配后自带分批排空计时器（释放时故意不销毁，见
-  // installers/index.ts 的 contentFilter 装配注释）；本用例要锁的是状态面板自身释放干净，
-  // 与本引擎无关，故显式关掉它 —— 引擎在页面释放后仍在途的问题另立工单跟踪。
-  settings.userExperience.enableContentFilter = false;
   const target = selectContentRuntime(settings, { url: location.href, document, pageInstanceId: 'test' });
   if (target.kind !== 'site') throw new Error('Expected JavBus page');
   dispose = startSiteContent(settings, target);
