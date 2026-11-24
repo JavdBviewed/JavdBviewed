@@ -86,9 +86,10 @@ function lastToastOfType(type: string): string | null {
   return node ? node.textContent : null;
 }
 
-/** 打开内容过滤规则编辑器（先启用内容过滤，默认关闭） */
+/** 打开内容过滤规则编辑器（把开关显式置于「开」，不依赖默认值方向） */
 async function openRuleEditor(): Promise<void> {
-  await click(document.getElementById('enableContentFilter') as HTMLInputElement);
+  const toggle = document.getElementById('enableContentFilter') as HTMLInputElement;
+  if (!toggle.checked) await click(toggle);
   const addBtn = document.getElementById('addFilterRule');
   expect(addBtn).not.toBeNull();
   await click(addBtn as HTMLElement);
