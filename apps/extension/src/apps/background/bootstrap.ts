@@ -35,7 +35,7 @@ import { registerSiteMovieMessageRouter } from './siteMovieMessageRouter';
 import { registerSourceSubscriptionMessageRouter } from './sourceSubscriptionMessageRouter';
 import { registerSourceMovieMessageRouter } from './sourceMovieMessageRouter';
 import { registerSiteDataMessageRouter } from './siteDataMessageRouter';
-import { setupSiteDataSyncAlarm } from '../../features/siteData/siteDataRuntime';
+import { setupSiteDataSyncAlarm, warmSiteDataRuntime } from '../../features/siteData/siteDataRuntime';
 import {
   registerDynamicContentScripts,
   registerEmbyDynamicContentScriptsOnStartup,
@@ -131,7 +131,12 @@ if (shouldRunBootstrapStep('route-auto-update')) initializeRouteAutoUpdate();
 if (shouldRunBootstrapStep('webdav-router')) registerWebDAVRouter();
 if (shouldRunBootstrapStep('db-router')) { registerDbMessageRouter(); registerSiteMovieMessageRouter(); registerSourceMovieMessageRouter(); registerSourceSubscriptionMessageRouter(); }
 if (shouldRunBootstrapStep('site-data-router')) registerSiteDataMessageRouter();
-if (shouldRunBootstrapStep('site-data-sync')) setupSiteDataSyncAlarm();
+if (shouldRunBootstrapStep('site-data-sync')) {
+  setupSiteDataSyncAlarm();
+  // 闹钟首轮是 delayInMinutes:1，且 SW 空闲后可能要到下一次 15 分钟触发；
+  // 这里在已有登录态时立刻跑一轮，把「启动即点标记被丢弃」的窗口缩到几秒。
+  void warmSiteDataRuntime('sw-start').catch(() => {});
+}
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 

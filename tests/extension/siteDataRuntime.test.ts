@@ -181,6 +181,19 @@ describe('siteDataRuntime 同步循环', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('焐热：未配置时确实跑了一轮周期；同窗口内第二次调用被节流', async () => {
+    boxes.settings.current = { baseUrl: '', deviceId: 'dev-1' };
+    const first = await runtime.warmSiteDataRuntime('sw-start', () => 1_000);
+    expect(first?.skipped).toBe('not-configured');
+    // 上一轮没置上 context，但 1ms 后的重复触发不该再打一遍网络
+    const second = await runtime.warmSiteDataRuntime('write-miss', () => 1_001);
+    expect(second).toBeNull();
+    // 越过最小间隔后才允许再次尝试
+    const third = await runtime.warmSiteDataRuntime('write-miss', () => 1_000 + runtime.SITE_DATA_WARMUP_MIN_INTERVAL_MS + 1);
+    expect(third?.skipped).toBe('not-configured');
+    expect(requests).toHaveLength(0);
+  });
+
   it('未登录（无 userId）：不同步', async () => {
     boxes.session.current = null;
     const summary = await cycle();

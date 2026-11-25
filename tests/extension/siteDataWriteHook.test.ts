@@ -81,10 +81,11 @@ vi.mock('idb', () => ({
 }));
 
 // runtime context 受控注入（sender 用真实现 + 内存 transport）。
-const runtimeBox = vi.hoisted(() => ({ current: null as unknown, sender: null as unknown }));
+const runtimeBox = vi.hoisted(() => ({ current: null as unknown, sender: null as unknown, warm: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../apps/extension/src/features/siteData/siteDataRuntime', () => ({
   peekSiteDataRuntimeContext: () => runtimeBox.current,
   getSiteDataSenderForWrite: () => runtimeBox.sender,
+  warmSiteDataRuntime: (reason: string) => runtimeBox.warm(reason),
 }));
 
 const { valueFingerprint, proofFingerprint } = await import('@javdb/sync-protocol');
@@ -281,6 +282,9 @@ describe('siteData 写钩子丢弃计数（工单 2026-11-25-ticket-site-data-wr
     await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
     const snap = counters.peekSiteDataDrops();
     expect(snap.byReason['no-context']).toBe(1);
+    // 计数只解决「看得见」，还得顺手把上下文焐起来，否则用户接着点还是丢。
+    expect(runtimeBox.warm).toHaveBeenCalledTimes(1);
+    expect(runtimeBox.warm).toHaveBeenCalledWith('write-miss');
     expect(snap.total).toBe(1);
     const text = counters.formatSiteDataDrops(snap);
     expect(text).toContain('丢弃 1 条待上云变更: no-context=1');

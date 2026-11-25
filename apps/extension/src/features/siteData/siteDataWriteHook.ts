@@ -31,9 +31,23 @@ import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMov
 import type { SourceEntity, SourceField, SourceMovieHead, SourceFieldName } from '../../shared/protocols/sourceMovie';
 import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition';
 import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
-import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext } from './siteDataRuntime';
+import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, warmSiteDataRuntime } from './siteDataRuntime';
 import { recordSiteDataDrop } from './siteDataDropCounters';
 import { getSiteDataRecord } from '../../platform/storage/siteDataDatabase';
+
+/**
+ * 丢弃发生时顺手把运行时上下文焐起来：本次变更仍记一次丢弃（没有上下文算不出
+ * 分区，无法补记），但紧接着的写不必等到 15 分钟闹钟。
+ * 焐热自身出错绝不能反过来打断「本地写已成功」的语义，故整段吞异常。
+ */
+function warmRuntimeBestEffort(): void {
+  try {
+    const pending = warmSiteDataRuntime('write-miss');
+    if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+  } catch {
+    // 焐热失败只是窗口没缩短，丢弃已由计数记录
+  }
+}
 
 /** 单 action 最大 op 数（4a §6.2 批量上限口径）；导出供本地历史回填器复用同一分批形状。 */
 export const SITE_DATA_MAX_OPS_PER_ACTION = 16;
@@ -68,6 +82,7 @@ export async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): 
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) {
     recordSiteDataDrop('no-context');
+    warmRuntimeBestEffort();
     return null;
   }
   const workKey = workKeyArray(ref);
@@ -80,6 +95,7 @@ export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previ
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) {
     recordSiteDataDrop('no-context');
+    warmRuntimeBestEffort();
     return;
   }
   // 钩子内部异常一律吞：本地写已成功，入队失败只影响上云（下轮/回填兜底）。
@@ -178,6 +194,7 @@ export async function noteSourceHeadCaptured(
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) {
     recordSiteDataDrop('no-context');
+    warmRuntimeBestEffort();
     return 'skipped-no-context';
   }
   const sender = getSiteDataSenderForWrite();
