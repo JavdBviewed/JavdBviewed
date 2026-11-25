@@ -265,8 +265,10 @@ export interface SiteDataSyncCycleSummary {
 }
 
 /** 丢弃计数收口：一条聚合 WARN（不含任何业务标识）；取走即清零，两条周期出口都要走。 */
-function flushSiteDataDrops(): void {
-  const drops = formatSiteDataDrops(takeSiteDataDrops());
+async function flushSiteDataDrops(): Promise<void> {
+  // 计数落在共享存储里（见 siteDataDropCounters 头注释）：内存态按 JS 上下文隔离，
+  // 曾在真机上出现「丢弃确实发生、周期也在跑、但 WARN 一条没出」，故必须 await 取全上下文视角。
+  const drops = formatSiteDataDrops(await takeSiteDataDrops());
   if (drops) console.warn(`[siteData] ${drops}`);
 }
 
@@ -286,7 +288,7 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
     activeContext = null;
     summary.skipped = 'not-configured';
     // 提前返回也要收口：周期没跑成时，写钩子的丢弃同样需要可见（工单 2026-11-25-ticket-site-data-status-tx §6）
-    flushSiteDataDrops();
+    await flushSiteDataDrops();
     return summary;
   }
   const { endpoint, capabilities } = resolved;
@@ -311,7 +313,7 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
 
   // 写钩子的静默丢弃在此收口成一条日志（工单 2026-11-25-ticket-site-data-write-hook-silent-drop）：
   // 六类不入队情形在生产完全同形，之前只能靠插诊断件分辨是哪条断的。
-  flushSiteDataDrops();
+  await flushSiteDataDrops();
 
   const puller = new SiteDataBootstrapPuller({ endpoint, transport });
   try {

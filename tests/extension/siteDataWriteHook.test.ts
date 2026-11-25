@@ -353,8 +353,8 @@ describe('siteData 写钩子丢弃计数（工单 2026-11-25-ticket-site-data-wr
   it('takeSiteDataDrops 取走即清零（周期末尾只打一条，不重复播报）', async () => {
     runtimeBox.current = null; runtimeBox.sender = null;
     await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
-    const first = counters.takeSiteDataDrops();
+    const first = await counters.takeSiteDataDrops();
     expect(first.total).toBe(1);
-    expect(counters.takeSiteDataDrops().total).toBe(0);
+    expect((await counters.takeSiteDataDrops()).total).toBe(0);
   });
 });
