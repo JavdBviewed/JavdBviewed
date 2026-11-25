@@ -90,6 +90,14 @@ function buildDefaultCategories(): Record<string, CategoryRule> {
       label: 'MAGNET',
       color: '#27ae60',
     },
+    // 站点数据审计行必须排在 sync 之前：它的文案含「同步」，否则会被默认关闭的 sync 分类整条吞掉
+    // （shouldPrint 在持久化分支之前 return，故连 IDB 日志都不入库）。
+    siteData: {
+      enabled: true,
+      match: /\[siteData\]/i,
+      label: 'SITEDATA',
+      color: '#8e44ad',
+    },
     sync: {
       enabled: false,
       match: /\[Sync|DataSync\]|同步|WebDAV|Sync/i,
