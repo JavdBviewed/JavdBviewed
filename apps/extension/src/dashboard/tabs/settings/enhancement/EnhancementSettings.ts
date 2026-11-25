@@ -438,7 +438,7 @@ export class EnhancementSettings extends BaseSettingsPanel {
                 enabled: true,
                 enableClickEnhancement: true,
                 enableVideoPreview: true,
-                enableScrollPaging: true,
+                enableScrollPaging: false,
                 enableListOptimization: true,
                 previewDelay: 1000,
                 previewVolume: 0.2,

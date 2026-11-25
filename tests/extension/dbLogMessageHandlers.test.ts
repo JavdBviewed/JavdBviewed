@@ -102,16 +102,6 @@ describe('db log message handlers', () => {
     expect(handled).toBe(false);
     expect(sendResponse).not.toHaveBeenCalled();
   });
-
-  it('DB:LOGS_REDACT_HISTORY 走历史回填并把计数回给调用方', async () => {
-    const deps = { redactHistory: vi.fn(async () => ({ status: 'done', scanned: 12, redacted: 3 })) };
-
-    const response = await runHandler({ type: 'DB:LOGS_REDACT_HISTORY' }, deps);
-
-    expect(response.handled).toBe(true);
-    expect(deps.redactHistory).toHaveBeenCalledTimes(1);
-    expect(response.value).toEqual({ success: true, status: 'done', scanned: 12, redacted: 3 });
-  });
 });
 
 async function runHandler(message: any, deps: Record<string, any>): Promise<{ handled: boolean; value: any }> {

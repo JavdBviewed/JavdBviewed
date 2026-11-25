@@ -112,11 +112,7 @@ function mountLegacyModalsPartial(): void {
 
 /** 打开内容过滤规则编辑器（先启用内容过滤，默认关闭）。 */
 async function openRuleEditor(): Promise<void> {
-  {
-    // 不依赖默认值方向：已经是「开」就不点，避免翻默认后把开关点了个反向。
-    const toggle = document.getElementById('enableContentFilter') as HTMLInputElement;
-    if (!toggle.checked) await click(toggle);
-  }
+  await click(document.getElementById('enableContentFilter') as HTMLInputElement);
   const btn = document.getElementById('addFilterRule');
   expect(btn).not.toBeNull();
   await click(btn as HTMLElement);

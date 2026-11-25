@@ -494,7 +494,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     dataEnhancement: {
         enableMultiSource: false, // 仍未启用
         enableVideoPreview: true, // 启用：视频预览增强
-        enableTranslation: true, // WP-3 默认开启（原 false）
+        enableTranslation: false,
     },
 
     // 新增：翻译服务默认配置
@@ -516,12 +516,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 
     // 新增：用户体验默认配置
     userExperience: {
-        enableContentFilter: true, // WP-3 默认开启（原 false）
+        enableContentFilter: false,
         enableKeyboardShortcuts: false, // 开发中，暂时关闭
-        enableMagnetSearch: true, // WP-3 默认开启（原 false）
+        enableMagnetSearch: false,
         // 磁力区「短評」评论区选文快速搜索（09-29 新增，默认关闭=不注册 selectionchange 监听，零开销）
         enableMagnetCommentQuickSearch: false,
-        enableAnchorOptimization: true, // WP-3 默认开启（原 false）
+        enableAnchorOptimization: false,
         enableListEnhancement: true, // 默认启用列表增强
         enableActorEnhancement: false,
         enableSuperRanking: true,
@@ -639,7 +639,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         enableClickEnhancementList: true,
         enableClickEnhancementDetail: true,
         enableVideoPreview: true,
-        enableScrollPaging: true, // WP-3 默认开启滚动翻页（原默认关闭）
+        enableScrollPaging: false, // 默认关闭滚动翻页
         enableListOptimization: true,
         previewDelay: 1000,
         previewVolume: 0.2,
