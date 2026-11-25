@@ -120,6 +120,7 @@ vi.mock('idb', () => ({
 // runtime context 受控注入（sender 用真实现 + 内存 transport）。
 const runtimeBox = vi.hoisted(() => ({ current: null as unknown, sender: null as unknown }));
 vi.mock('../../apps/extension/src/features/siteData/siteDataRuntime', () => ({
+  warmSiteDataRuntime: () => Promise.resolve(null),
   peekSiteDataRuntimeContext: () => runtimeBox.current,
   getSiteDataSenderForWrite: () => runtimeBox.sender,
 }));

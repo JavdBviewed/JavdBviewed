@@ -280,6 +280,38 @@ export function runSiteDataSyncCycle(): Promise<SiteDataSyncCycleSummary> {
   return cycleInFlight;
 }
 
+/** 写钩子触发的焐热最小间隔（毫秒）：一次丢弃之后同批的多次写不应各打一次网络。 */
+export const SITE_DATA_WARMUP_MIN_INTERVAL_MS = 10_000;
+
+let warmupInFlight: Promise<SiteDataSyncCycleSummary> | null = null;
+let lastWarmupAttemptAt = 0;
+
+/**
+ * 主动焐热运行时上下文。
+ *
+ * 背景：`activeContext` 只在**一个周期跑成功之后**才置位（见 executeSyncCycle），
+ * 而它是 service worker 的内存态——SW 冷启到首个周期之间、以及空闲休眠到
+ * 下一次闹钟之间（默认 15 分钟），用户此刻的状态标记会整条被 `no-context` 丢弃。
+ * 计数改造让它「看得见」，本函数负责把窗口本身缩短。
+ *
+ * 语义：ctx 已在位则什么都不做；已有周期在飞则复用；`write-miss` 触发带节流，
+ * 避免一次丢弃引发的连续写各打一次网络。失败不抛——周期自身的分诊已经处理过
+ * 登录态与端点问题，这里再抛只会把异常塞回存储写路径。
+ */
+export function warmSiteDataRuntime(
+  reason: 'sw-start' | 'write-miss',
+  now: () => number = Date.now,
+): Promise<SiteDataSyncCycleSummary | null> {
+  if (activeContext) return Promise.resolve(null);
+  if (warmupInFlight) return warmupInFlight;
+  if (reason === 'write-miss' && now() - lastWarmupAttemptAt < SITE_DATA_WARMUP_MIN_INTERVAL_MS) {
+    return Promise.resolve(null);
+  }
+  lastWarmupAttemptAt = now();
+  warmupInFlight = runSiteDataSyncCycle().finally(() => { warmupInFlight = null; });
+  return warmupInFlight;
+}
+
 async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
   const summary: SiteDataSyncCycleSummary = { skipped: null, streamId: null, pull: null, pullError: null, sent: null, sendError: null };
   const transport = sharedTransport();
