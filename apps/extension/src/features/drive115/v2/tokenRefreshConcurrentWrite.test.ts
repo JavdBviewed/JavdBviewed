@@ -66,6 +66,10 @@ afterEach(() => {
 
 describe('Drive115V2Service token 刷新持久化竞态安全', () => {
   it('并发 seed 在写前重读窗口内落盘时，seed 与其他节被保留，delta 按最新值合并', async () => {
+    // 时钟只读一次：seed（-7200）与断言（-7200）必须同一个基准。
+    // 负载下两次 nowSec() 之间跨过整秒边界就会假红（实测：三路并发全量 unit 命中
+    // `expected [1795560840, 1795568040] to include 1795560841`，单跑 5/5 绿）。
+    const t0 = nowSec();
     // 入口读：陈旧快照（无 seed，min interval 未设置）
     mocks.getSettings.mockResolvedValue(expiredStaleSettings());
     // 写前重读的原始值：并发写入已落盘（webdav 身份节 + drive115 节最新字段）
@@ -79,7 +83,7 @@ describe('Drive115V2Service token 刷新持久化竞态安全', () => {
         v2AutoRefreshSkewSec: 60,
         v2RefreshTokenStatus: 'valid',
         v2MinRefreshIntervalMin: 75,
-        v2TokenRefreshHistorySec: [nowSec() - 7200],
+        v2TokenRefreshHistorySec: [t0 - 7200],
       },
     });
     vi.spyOn(service, 'refreshToken').mockResolvedValue({ success: true, token: refreshedToken });
@@ -105,7 +109,7 @@ describe('Drive115V2Service token 刷新持久化竞态安全', () => {
     expect(drv.v2RefreshTokenStatus).toBe('valid');
     // 历史：最新原始值的历史 + 本次刷新时间戳，过滤并截断
     const hist: number[] = drv.v2TokenRefreshHistorySec;
-    expect(hist).toContain(nowSec() - 7200);
+    expect(hist).toContain(t0 - 7200);
     expect(hist.some((v: number) => Math.abs(v - nowSec()) <= 5)).toBe(true);
     expect(hist.length).toBeLessThanOrEqual(20);
     // 不把全默认值实例写回 blob
