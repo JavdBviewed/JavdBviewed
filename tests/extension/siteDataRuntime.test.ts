@@ -354,7 +354,8 @@ describe('siteData 周期末尾的丢弃聚合留痕', () => {
     const hits = warn.mock.calls.filter(call => String(call[0]).includes('待上云变更'));
     expect(hits).toHaveLength(1);
     expect(String(hits[0][0])).toContain('丢弃 3 条待上云变更: no-context=2 no-stream=1');
-    expect(dropCounters.peekSiteDataDrops().total).toBe(0); // 取走即清零
+    expect(dropCounters.peekSiteDataDrops().total).toBe(0); // 取走即清零（本上下文视角）
+    expect((await dropCounters.peekSiteDataDropsShared()).total).toBe(0); // 共享存储也清了（否则下一轮会重播）
 
     warn.mockClear();
     await cycle();

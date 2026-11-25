@@ -188,7 +188,7 @@ describe('SITE_DATA:STATUS', () => {
   it('空库返回空分区清单（零写入合法空态，D11）', async () => {
     registerSiteDataMessageRouter();
     const res = await dispatch({ type: 'SITE_DATA:STATUS', payload: { endpoint } });
-    expect(res).toEqual({ success: true, endpoint: { canonicalCloudUrl: 'https://cloud.example.com', instanceId: '1', accountId: 'acct-1', schemaVersion: 1, datasetEpoch: 'epoch-1' }, currentPartitionId: expect.any(String), partitions: [] });
+    expect(res).toEqual({ success: true, endpoint: { canonicalCloudUrl: 'https://cloud.example.com', instanceId: '1', accountId: 'acct-1', schemaVersion: 1, datasetEpoch: 'epoch-1' }, currentPartitionId: expect.any(String), partitions: [], drops: { total: 0, byReason: {} } });
   });
 
   it('endpoint 非法（instanceId 非正十进制字面）拒绝且零写入', async () => {

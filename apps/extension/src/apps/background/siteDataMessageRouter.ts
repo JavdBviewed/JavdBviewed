@@ -23,6 +23,7 @@ import {
   listSiteDataPartitions,
   listSiteDataRecords,
 } from '../../platform/storage/siteDataDatabase';
+import { peekSiteDataDropsShared } from '../../features/siteData/siteDataDropCounters';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -63,6 +64,9 @@ async function handleSiteDataStatus(endpoint: SiteDataCloudEndpoint): Promise<Re
     },
     currentPartitionId,
     partitions: summary,
+    // 丢弃计数（全上下文视角）：有了它，跃迁之后可以直接读「钩子有没有记到东西」，
+    // 不必只等下一个周期出口的聚合 WARN（工单 2026-11-25-ticket-site-data-write-hook-silent-drop 12:1x）。
+    drops: await peekSiteDataDropsShared(),
   };
 }
 
