@@ -102,6 +102,18 @@ describe('chromeCursorStore 云端账号归属', () => {
     expect(await mod.readCloudCursors()).toEqual({});
   });
 
+  it('降级残留的保留键 __cv 不当作游标（线上代码写回的扁平残形）', async () => {
+    // 实测形态来源：容器装过带信封的版本后退回线上构件，线上代码不认识信封，
+    // 把整个对象当游标表读、过滤掉非数字项再原样写回，库里就留下
+    // { __cv: 1, video: 74, site_movie: 36 } 这种扁平残形（2026-11-25 真容器抓到）。
+    storedValues[CURSORS_KEY] = { __cv: 1, video: 74, site_movie: 36 };
+    expect(await mod.readCloudCursors()).toEqual({ video: 74, site_movie: 36 });
+    // 只剩保留键时必须判成「无游标」，否则「游标归零并重拉」会被静默吃掉
+    storedValues[CURSORS_KEY] = { __cv: 1 };
+    expect(await mod.readCloudCursors()).toEqual({});
+    expect(await pendingMod.hasSyncCursors()).toBe(false);
+  });
+
   it('clearCloudSyncCursors 抹掉整键（含信封）', async () => {
     mod.setCloudCursorOwner('user-a');
     await mod.writeCloudCursors({ video: 2 });

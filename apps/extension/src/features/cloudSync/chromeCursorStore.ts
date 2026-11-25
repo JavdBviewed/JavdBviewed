@@ -14,7 +14,12 @@ import type { SyncCursorMap } from '@javdb/sync-protocol';
 
 export const CLOUD_CURSORS_STORAGE_KEY = 'cloud_sync_cursors_v1';
 
-/** 信封版本标记：游标表的键是同步类型名（video/new_work/…），不可能叫 `__cv`，据此与旧裸表共存 */
+/**
+ * 信封版本标记。用它区分裸表：游标表的正常键是同步类型名（video/new_work/…）。
+ * 注意降级场景——不认识信封的旧版本会把整个对象当游标表读写，`__cv` 会以数字项
+ * 形式活下来并被写回（2026-11-25 真容器实测），所以 normalizeCursors 必须显式排除它。
+ */
+const CURSOR_ENVELOPE_MARKER = '__cv';
 interface CloudCursorEnvelope {
   __cv: 1;
   userId: string;
@@ -38,6 +43,9 @@ export function getCloudCursorOwner(): string | null {
 function normalizeCursors(input: Record<string, unknown>): SyncCursorMap {
   const out: SyncCursorMap = {};
   for (const [key, value] of Object.entries(input)) {
+    // `__cv` 是信封版本标记，不是同步类型名：降级到不认识信封的线上版本后，
+    // 它会被当普通数字项留在扁平表里写回来，不过滤就会被当成一条游标（见用例）。
+    if (key === CURSOR_ENVELOPE_MARKER) continue;
     if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
   }
   return out;
