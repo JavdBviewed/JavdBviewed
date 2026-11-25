@@ -40,6 +40,7 @@ import {
   type SiteDataReceiveWireRecord,
 } from '../../platform/storage/siteDataDatabase';
 import { recordSiteDataPurgeNotice } from './siteDataPurgeNotice';
+import { formatSiteDataDrops, takeSiteDataDrops } from './siteDataDropCounters';
 
 export const SITE_DATA_SYNC_ALARM = 'site-data-sync';
 export const SITE_DATA_SYNC_PERIOD_MINUTES = 15;
@@ -299,6 +300,11 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
     // WARN 只有开着 DevTools 才看得见；这条摘要落盘给设置页展示（只含主机名与条数）
     await recordSiteDataPurgeNotice(purged);
   }
+
+  // 写钩子的静默丢弃在此收口成一条日志（工单 2026-11-25-ticket-site-data-write-hook-silent-drop）：
+  // 六类不入队情形在生产完全同形，之前只能靠插诊断件分辨是哪条断的。
+  const drops = formatSiteDataDrops(takeSiteDataDrops());
+  if (drops) console.warn(`[siteData] ${drops}`);
 
   const puller = new SiteDataBootstrapPuller({ endpoint, transport });
   try {

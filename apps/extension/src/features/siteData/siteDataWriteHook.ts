@@ -2,6 +2,8 @@
  * @file siteDataWriteHook.ts
  * @description P7b 生产接线第 2 步：三个本地写点（手动状态/自动组快照/来源资料 capture）
  * 写成功后的 site-data 入队钩子。全部 fire-and-forget：任何异常吞掉，绝不影响本地写返回值。
+ * 但吞掉不等于无痕：六类不入队情形一律经 siteDataDropCounters 计数，由同步周期末尾
+ * 打一条聚合 WARN（只含原因与条数，不含任何业务标识）。
  *
  * 映射口径（4b 未锁定项，全部为接线侧假设，报告列示）：
  *  - 手动/自动状态：VideoStatus('viewed'|'browsed'|'want'|'untracked') 仅 'viewed' 有 v1 协议位
@@ -30,6 +32,7 @@ import type { SourceEntity, SourceField, SourceMovieHead, SourceFieldName } from
 import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition';
 import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
 import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext } from './siteDataRuntime';
+import { recordSiteDataDrop } from './siteDataDropCounters';
 import { getSiteDataRecord } from '../../platform/storage/siteDataDatabase';
 
 /** 单 action 最大 op 数（4a §6.2 批量上限口径）；导出供本地历史回填器复用同一分批形状。 */
@@ -63,7 +66,10 @@ export function siteDataLocaleFromHint(hint: string): string {
 /** 构造 set-discovery-state(read) 单 op（含 baseRevision 读取）；导出供本地历史回填器复用，保证与实时写钩子逐字同形状。 */
 export async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): Promise<Record<string, unknown> | null> {
   const ctx = peekSiteDataRuntimeContext();
-  if (!ctx) return null;
+  if (!ctx) {
+    recordSiteDataDrop('no-context');
+    return null;
+  }
   const workKey = workKeyArray(ref);
   const local = await getSiteDataRecord(ctx.endpoint, makeSiteDataLogicalKey('discovery-state', [workKey, 'read']));
   return { op: 'set-discovery-state', workKey, dimension: 'read', value, baseRevision: local?.revision ?? 0 };
@@ -72,35 +78,69 @@ export async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): 
 /** 手动单片状态写成功钩子（siteMovieStore.updateSiteMovie）。 */
 export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previous: SiteMovieRecord | undefined; next: SiteMovieRecord }): Promise<void> {
   const ctx = peekSiteDataRuntimeContext();
-  if (!ctx) return;
+  if (!ctx) {
+    recordSiteDataDrop('no-context');
+    return;
+  }
   // 钩子内部异常一律吞：本地写已成功，入队失败只影响上云（下轮/回填兜底）。
-  if (input.ref.kind !== 'movie') return;
+  if (input.ref.kind !== 'movie') {
+    recordSiteDataDrop('kind-not-movie');
+    return;
+  }
   const wasViewed = input.previous?.status === 'viewed';
   const isViewed = input.next.status === 'viewed';
-  if (wasViewed === isViewed) return;
+  if (wasViewed === isViewed) return; // 同值重写按设计不入队，不计丢弃
   const op = await discoveryStateReadOps(input.ref, isViewed);
-  if (!op) return;
-  await getSiteDataSenderForWrite()?.enqueueAction([op], [], ctx.capabilities);
+  if (!op) {
+    recordSiteDataDrop('null-op');
+    return;
+  }
+  const sender = getSiteDataSenderForWrite();
+  if (!sender) {
+    recordSiteDataDrop('no-sender');
+    return;
+  }
+  try {
+    await sender.enqueueAction([op], [], ctx.capabilities);
+  } catch (error) {
+    recordSiteDataDrop('enqueue-threw');
+    throw error;
+  }
 }
 
 /** 自动组快照写成功钩子（automaticMovieStateStore.writeAutomaticMovieSnapshot）：逐成员比较状态跃迁。 */
 export async function noteAutomaticGroupTransitions(ref: SiteMovieRef, next: SiteMovieRecord[], current: AutomaticMovieSnapshot | null): Promise<void> {
   const ctx = peekSiteDataRuntimeContext();
-  if (!ctx || !current) return;
+  if (!ctx || !current) return; // 无快照可比时不记丢弃（没有跃迁发生）
   const ops: Record<string, unknown>[] = [];
+  let nonMovieMembers = 0;
   for (let i = 0; i < next.length; i++) {
     const member = current.members[i];
     if (!member) continue;
     const wasViewed = member.state?.status === 'viewed';
     const isViewed = next[i]?.status === 'viewed';
-    if (wasViewed === isViewed || member.ref.kind !== 'movie') continue;
+    if (wasViewed === isViewed || member.ref.kind !== 'movie') {
+      if (wasViewed !== isViewed && member.ref.kind !== 'movie') nonMovieMembers += 1;
+      continue;
+    }
     const op = await discoveryStateReadOps(member.ref, isViewed);
     if (op) ops.push(op);
   }
+  if (nonMovieMembers > 0) recordSiteDataDrop('kind-not-movie', nonMovieMembers);
   const sender = getSiteDataSenderForWrite();
-  if (!sender || ops.length === 0) return;
+  if (!sender) {
+    if (ops.length > 0) recordSiteDataDrop('no-sender', ops.length);
+    return;
+  }
+  if (ops.length === 0) return;
   for (let i = 0; i < ops.length; i += SITE_DATA_MAX_OPS_PER_ACTION) {
-    await sender.enqueueAction(ops.slice(i, i + SITE_DATA_MAX_OPS_PER_ACTION), [], ctx.capabilities);
+    const chunk = ops.slice(i, i + SITE_DATA_MAX_OPS_PER_ACTION);
+    try {
+      await sender.enqueueAction(chunk, [], ctx.capabilities);
+    } catch (error) {
+      recordSiteDataDrop('enqueue-threw', chunk.length);
+      throw error;
+    }
   }
 }
 
@@ -136,9 +176,20 @@ export async function noteSourceHeadCaptured(
   opts: { surfaceCapacityError?: boolean } = {},
 ): Promise<SourceHeadHookResult> {
   const ctx = peekSiteDataRuntimeContext();
-  if (!ctx) return 'skipped-no-context';
+  if (!ctx) {
+    recordSiteDataDrop('no-context');
+    return 'skipped-no-context';
+  }
   const sender = getSiteDataSenderForWrite();
-  if (!sender || !ctx.streamId) return 'skipped-no-stream'; // stream 未注册：observe 挂起（母本§4.1 注册前不发观察）。
+  if (!sender) {
+    recordSiteDataDrop('no-sender');
+    return 'skipped-no-stream';
+  }
+  if (!ctx.streamId) {
+    // stream 未注册：observe 挂起（母本§4.1 注册前不发观察）。
+    recordSiteDataDrop('no-stream');
+    return 'skipped-no-stream';
+  }
   const proofCapable = ctx.capabilities.includes(CAPABILITY_IDENTITY_PROOF_FACTS);
   for (const [field, src] of Object.entries(head.fields) as [SourceFieldName, SourceField][]) {
     const protoField = SOURCE_FIELD_TO_PROTOCOL[field];
@@ -173,6 +224,7 @@ export async function noteSourceHeadCaptured(
     } catch (error) {
       // outbox-capacity/stream-retired/endpoint-missing：本地写已成功，队列问题下轮自愈（报告项）。
       // 回填器传入 surfaceCapacityError 时上抛 outbox-capacity，由调用方保存断点续跑。
+      recordSiteDataDrop('enqueue-threw');
       if (opts.surfaceCapacityError && (error as { code?: string })?.code === 'outbox-capacity') throw error;
     }
   }

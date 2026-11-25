@@ -90,6 +90,7 @@ vi.mock('../../apps/extension/src/features/siteData/siteDataRuntime', () => ({
 const { valueFingerprint, proofFingerprint } = await import('@javdb/sync-protocol');
 const { SiteDataMutationSender } = await import('../../apps/extension/src/features/siteData/siteDataMutation');
 const hook = await import('../../apps/extension/src/features/siteData/siteDataWriteHook');
+const counters = await import('../../apps/extension/src/features/siteData/siteDataDropCounters');
 const dbApi = await import('../../apps/extension/src/platform/storage/siteDataDatabase');
 import type { SiteDataCloudEndpoint } from '../../apps/extension/src/shared/protocols/siteDataPartition';
 
@@ -269,5 +270,91 @@ describe('noteSourceHeadCaptured → observe 映射矩阵', () => {
     await hook.noteSourceHeadCaptured(head(fields) as never);
     await hook.noteSourceHeadCaptured({ ...head(fields), revision: 4 } as never);
     expect(await queuedOps()).toHaveLength(1);
+  });
+});
+
+describe('siteData 写钩子丢弃计数（工单 2026-11-25-ticket-site-data-write-hook-silent-drop）', () => {
+  beforeEach(() => { counters.resetSiteDataDrops(); });
+
+  it('无 runtime context：记 no-context，聚合文本不含番号与站点标识', async () => {
+    runtimeBox.current = null; runtimeBox.sender = null;
+    await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
+    const snap = counters.peekSiteDataDrops();
+    expect(snap.byReason['no-context']).toBe(1);
+    expect(snap.total).toBe(1);
+    const text = counters.formatSiteDataDrops(snap);
+    expect(text).toContain('丢弃 1 条待上云变更: no-context=1');
+    expect(text).not.toContain('ABC123');
+    expect(text).not.toContain('javdb');
+  });
+
+  it('非 movie 引用：记 kind-not-movie 并且不入队', async () => {
+    setContext([]);
+    const actorRef = { siteId: 'javdb', kind: 'actor' as const, externalId: 'ABC123' };
+    await hook.noteSiteMovieStateChange({ ref: actorRef as never, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
+    expect(counters.peekSiteDataDrops().byReason['kind-not-movie']).toBe(1);
+    expect(await dbApi.listSiteDataActions(ENDPOINT, {})).toHaveLength(0);
+  });
+
+  it('sender 缺失（ctx 已在）：记 no-sender', async () => {
+    runtimeBox.current = { endpoint: ENDPOINT, capabilities: [], streamId: STREAM_ID, updatedAt: Date.now() };
+    runtimeBox.sender = null;
+    await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
+    expect(counters.peekSiteDataDrops().byReason['no-sender']).toBe(1);
+  });
+
+  it('入队抛错：记 enqueue-threw 并原样上抛（吞异常仍是调用方的 fire-and-forget 责任）', async () => {
+    runtimeBox.current = { endpoint: ENDPOINT, capabilities: [], streamId: STREAM_ID, updatedAt: Date.now() };
+    runtimeBox.sender = { enqueueAction: async () => { throw new Error('outbox-boom'); } };
+    await expect(hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never }))
+      .rejects.toThrow('outbox-boom');
+    expect(counters.peekSiteDataDrops().byReason['enqueue-threw']).toBe(1);
+  });
+
+  it('同值重写不计丢弃（按设计不入队 ≠ 丢了）', async () => {
+    setContext([]);
+    await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('viewed') as never, next: movieRecord('viewed') as never });
+    expect(counters.peekSiteDataDrops().total).toBe(0);
+    expect(counters.formatSiteDataDrops(counters.peekSiteDataDrops())).toBe('');
+  });
+
+  it('自动组快照：非 movie 成员逐个计数，sender 缺失时按 op 数计数', async () => {
+    setContext([]);
+    const actorRef = { siteId: 'javdb', kind: 'actor' as const, externalId: 'A-2' };
+    const current = {
+      members: [
+        { ref: REF, state: movieRecord('browsed') as never },
+        { ref: actorRef, state: movieRecord('browsed') as never },
+      ],
+      heads: [],
+    };
+    const next = [movieRecord('viewed') as never, movieRecord('viewed') as never];
+    await hook.noteAutomaticGroupTransitions(REF, next, current as never);
+    expect(counters.peekSiteDataDrops().byReason['kind-not-movie']).toBe(1);
+
+    counters.resetSiteDataDrops();
+    runtimeBox.current = { endpoint: ENDPOINT, capabilities: [], streamId: STREAM_ID, updatedAt: Date.now() };
+    runtimeBox.sender = null;
+    await hook.noteAutomaticGroupTransitions(REF, next, current as never);
+    expect(counters.peekSiteDataDrops().byReason['no-sender']).toBe(1); // 只有 movie 那条 op 需要上云
+  });
+
+  it('source capture 无 streamId：记 no-stream；返回口径不变', async () => {
+    setContext(['identity-proof-facts/1'], null);
+    const result = await hook.noteSourceHeadCaptured({
+      key: 'k', schemaVersion: 1, revision: 3, observedAt: 1700000000000, signature: 's',
+      ref: REF, sourceUrl: 'https://www.javdb.com/videos/abc123/', localeHint: 'zh-TW',
+      fields: { title: { value: '标题', coverage: 'complete' } },
+    } as never);
+    expect(result).toBe('skipped-no-stream');
+    expect(counters.peekSiteDataDrops().byReason['no-stream']).toBe(1);
+  });
+
+  it('takeSiteDataDrops 取走即清零（周期末尾只打一条，不重复播报）', async () => {
+    runtimeBox.current = null; runtimeBox.sender = null;
+    await hook.noteSiteMovieStateChange({ ref: REF, previous: movieRecord('browsed') as never, next: movieRecord('viewed') as never });
+    const first = counters.takeSiteDataDrops();
+    expect(first.total).toBe(1);
+    expect(counters.takeSiteDataDrops().total).toBe(0);
   });
 });
