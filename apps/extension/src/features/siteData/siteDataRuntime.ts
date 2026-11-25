@@ -39,6 +39,7 @@ import {
   storeSiteDataReceipt,
   type SiteDataReceiveWireRecord,
 } from '../../platform/storage/siteDataDatabase';
+import { recordSiteDataPurgeNotice } from './siteDataPurgeNotice';
 
 export const SITE_DATA_SYNC_ALARM = 'site-data-sync';
 export const SITE_DATA_SYNC_PERIOD_MINUTES = 15;
@@ -295,6 +296,8 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
       + `endpoints=${purged.removedEndpoints} partitions=${purged.removedPartitions} `
       + `actions=${purged.removedActions} pending=${purged.strandedPending} records=${purged.removedRecords}`,
     );
+    // WARN 只有开着 DevTools 才看得见；这条摘要落盘给设置页展示（只含主机名与条数）
+    await recordSiteDataPurgeNotice(purged);
   }
 
   const puller = new SiteDataBootstrapPuller({ endpoint, transport });

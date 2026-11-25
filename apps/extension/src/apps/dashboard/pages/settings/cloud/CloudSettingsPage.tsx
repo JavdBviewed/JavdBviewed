@@ -36,6 +36,11 @@ import {
   type CloudSyncNowResult,
   type TypeCountMap,
 } from '../../../../../features/cloudSync';
+import {
+  clearSiteDataPurgeNotice,
+  loadSiteDataPurgeNotice,
+  type SiteDataPurgeNotice,
+} from '../../../../../features/siteData/siteDataPurgeNotice';
 import './cloudSettings.css';
 
 type StatusTone = 'idle' | 'ok' | 'err' | 'busy' | 'warn';
@@ -133,6 +138,7 @@ export function CloudSettingsPage() {
   const autoConnectAttemptRef = useRef('');
   const syncAbortControllerRef = useRef<AbortController | null>(null);
   const [autoSyncFailure, setAutoSyncFailure] = useState<CloudAutoSyncFailure | null>(null);
+  const [siteDataPurge, setSiteDataPurge] = useState<SiteDataPurgeNotice | null>(null);
 
   const facade = useMemo(() => createExtensionCloudFacade(), []);
   const busy = busyAction != null;
@@ -191,6 +197,19 @@ export function CloudSettingsPage() {
       } catch {
         // ignore
       }
+    };
+  }, []);
+
+  // 站点数据清理留痕：挂载时读一次即可（它是历史事实，不是会自愈的瞬时状态，
+  // 由用户点「知道了」清除，故不再挂 storage 监听省一次 churn）
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (value: SiteDataPurgeNotice | null) => {
+      if (!cancelled) setSiteDataPurge(value);
+    };
+    void loadSiteDataPurgeNotice().then(apply).catch(() => apply(null));
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -766,6 +785,28 @@ export function CloudSettingsPage() {
           <p className="cloud-sync-hint mt-1.5 mb-0">
             自动同步已静默停摆。下次同步成功后本提示自动消失；怀疑与云端不一致可用下方「游标归零并重拉」自愈。
           </p>
+        </Callout>
+      ) : null}
+
+      {siteDataPurge ? (
+        <Callout tone="warn" title="已丢弃失效服务端的站点数据状态">
+          <p className="m-0 text-[var(--color-fg)]">
+            {formatTime(siteDataPurge.at)} · 服务端 <code>{siteDataPurge.hosts.join('、') || '未知'}</code>
+            ：待发变更 {siteDataPurge.actions} 条（其中未发送 {siteDataPurge.pending} 条）、缓存记录 {siteDataPurge.records} 条已清除
+          </p>
+          <p className="cloud-sync-hint mt-1.5 mb-0">
+            连接地址、云端账号或本机设备标识变化后，旧身份下的站点数据状态不会再发送，也不会与新账号混用；
+            本机作品记录与站点标记本身不受影响。若这并非你预期的变化，请先确认当前连接的服务端与账号。
+          </p>
+          <button
+            type="button"
+            className="cloud-sync-btn"
+            onClick={() => {
+              void clearSiteDataPurgeNotice().then(() => setSiteDataPurge(null));
+            }}
+          >
+            知道了
+          </button>
         </Callout>
       ) : null}
 

@@ -78,6 +78,13 @@ const h = vi.hoisted(() => {
   };
   return { clearAll: () => { databases.clear(); }, openDB };
 });
+const recordPurgeNotice = vi.hoisted(() => vi.fn());
+
+// 留痕模块自己另有专测；这里只钉「周期清掉了东西 ⇒ 必须落一条摘要」
+vi.mock('../../apps/extension/src/features/siteData/siteDataPurgeNotice', () => ({
+  recordSiteDataPurgeNotice: recordPurgeNotice,
+}));
+
 vi.mock('idb', () => ({
   openDB: (dbName: string, version: number, config: unknown) => h.openDB(dbName, version, config as never),
 }));
@@ -216,6 +223,21 @@ describe('siteDataRuntime 同步循环', () => {
     expect((await dbApi.listSiteDataEndpoints()).map(r => r.accountId)).toEqual(['42']);
     expect(warn.mock.calls.some(call => String(call[0]).includes('清理失效服务端身份的本地状态'))).toBe(true);
     warn.mockRestore();
+    // 同一次清理必须落一条界面可见的摘要，且只带主机名与条数
+    expect(recordPurgeNotice).toHaveBeenCalledTimes(1);
+    expect(recordPurgeNotice).toHaveBeenCalledWith(expect.objectContaining({
+      removedEndpoints: 1,
+      strandedPending: 1,
+      staleHosts: ['old.test'],
+    }));
+  });
+
+  it('没有失效身份状态时不落清理摘要', async () => {
+    await cycle();
+    expect(recordPurgeNotice).not.toHaveBeenCalled();
+    // 再跑一轮（当前身份已就位）仍不该落
+    await cycle();
+    expect(recordPurgeNotice).not.toHaveBeenCalled();
   });
 
   it('第二周期命中 capabilities 缓存：不再 GET capabilities', async () => {
