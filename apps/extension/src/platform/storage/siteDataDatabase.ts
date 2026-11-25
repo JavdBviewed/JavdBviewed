@@ -296,11 +296,15 @@ export async function getSiteDataRecord(endpoint: SiteDataCloudEndpoint, key: Si
 export async function listSiteDataRecords(endpoint: SiteDataCloudEndpoint, opts: { includeIsolatedPartitions?: boolean } = {}): Promise<SiteDataRecordRow[]> {
   const partitionId = siteDataPartitionId(endpoint);
   const db = await openSiteDataDatabase();
-  const tx = db.transaction('records', 'readonly');
   if (!opts.includeIsolatedPartitions) {
+    const tx = db.transaction('records', 'readonly');
     return tx.store.index('by-partition').getAll(partitionId);
   }
+  // 事务生命周期：真实 IndexedDB 在没有待处理请求且微任务队列排空后会自动结束事务，
+  // 因此跨分区清单必须在开事务之前取（旧写法在事务建立后再 await 其它开库函数，
+  // 后续 tx.store 会抛 "The transaction has finished"；假 IDB 夹具不模拟该生命周期，单测抓不到）。
   const partitions = await listSiteDataPartitions(endpoint);
+  const tx = db.transaction('records', 'readonly');
   const rows: SiteDataRecordRow[] = [];
   for (const partition of partitions) rows.push(...await tx.store.index('by-partition').getAll(partition.partitionId));
   return rows;
@@ -326,9 +330,15 @@ export async function upsertSiteDataOpaque(endpoint: SiteDataCloudEndpoint, opaq
 export async function listSiteDataOpaque(endpoint: SiteDataCloudEndpoint, opts: { includeIsolatedPartitions?: boolean } = {}): Promise<SiteDataOpaqueRecordRow[]> {
   const partitionId = siteDataPartitionId(endpoint);
   const db = await openSiteDataDatabase();
-  const tx = db.transaction('opaque', 'readonly');
-  if (!opts.includeIsolatedPartitions) return tx.store.index('by-partition').getAll(partitionId);
+  if (!opts.includeIsolatedPartitions) {
+    const tx = db.transaction('opaque', 'readonly');
+    return tx.store.index('by-partition').getAll(partitionId);
+  }
+  // 事务生命周期：真实 IndexedDB 在没有待处理请求且微任务队列排空后会自动结束事务，
+  // 因此跨分区清单必须在开事务之前取（旧写法在事务建立后再 await 其它开库函数，
+  // 后续 tx.store 会抛 "The transaction has finished"；假 IDB 夹具不模拟该生命周期，单测抓不到）。
   const partitions = await listSiteDataPartitions(endpoint);
+  const tx = db.transaction('opaque', 'readonly');
   const rows: SiteDataOpaqueRecordRow[] = [];
   for (const partition of partitions) rows.push(...await tx.store.index('by-partition').getAll(partition.partitionId));
   return rows;
