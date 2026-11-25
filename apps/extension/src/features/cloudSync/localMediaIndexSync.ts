@@ -1,7 +1,9 @@
 /** 本地媒体聚合入站与旧版本游标补拉，仅操作本机索引、标记和storage_item游标。 */
 import { parseLocalMediaLibraryIndex } from '../localMediaLibrary';
 import { STORAGE_KEYS } from '../../utils/config';
-import { CLOUD_CURSORS_STORAGE_KEY } from './chromeCursorStore';
+import {
+  CLOUD_CURSORS_STORAGE_KEY, getEffectiveCloudCursorOwner, readCloudCursors, serializeCloudCursors,
+} from './chromeCursorStore';
 import { markCloudStorageWrite } from './storageChangeGate';
 
 export const LOCAL_MEDIA_INDEX_MIGRATION_KEY = STORAGE_KEYS.CLOUD_LOCAL_MEDIA_INDEX_MIGRATION;
@@ -60,15 +62,15 @@ export async function removeLocalMediaIndex(): Promise<void> {
 export async function prepareLocalMediaIndexReplay(): Promise<void> {
   const values = await readStorage([
     STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE, LOCAL_MEDIA_INDEX_MIGRATION_KEY,
-    LOCAL_MEDIA_INDEX_REPLAY_ARMED_KEY, CLOUD_CURSORS_STORAGE_KEY,
+    LOCAL_MEDIA_INDEX_REPLAY_ARMED_KEY,
   ]);
   if (values[LOCAL_MEDIA_INDEX_MIGRATION_KEY] === true
     || parseLocalMediaLibraryIndex(values[STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE])) return;
   if (values[LOCAL_MEDIA_INDEX_REPLAY_ARMED_KEY] === true) return;
-  const raw = values[CLOUD_CURSORS_STORAGE_KEY];
-  const cursors = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const cursors = await readCloudCursors();
+  const cursorOwner = await getEffectiveCloudCursorOwner();
   await writeStorage({
-    [CLOUD_CURSORS_STORAGE_KEY]: { ...cursors, storage_item: 0 },
+    [CLOUD_CURSORS_STORAGE_KEY]: serializeCloudCursors({ ...cursors, storage_item: 0 }, cursorOwner),
     [LOCAL_MEDIA_INDEX_REPLAY_ARMED_KEY]: true,
   });
 }

@@ -1,35 +1,115 @@
 /**
  * @file chromeCursorStore.ts
- * @description Cloud 同步游标持久化（本机 local-only）
+ * @description Cloud 同步游标持久化（本机 local-only），带云端账号归属戳
  * @module features/cloudSync
+ *
+ * 归属戳存在的理由（与 saveCloudSettings 的地址/账号变更清游标互补）：
+ * 同一 baseUrl + 同一登录名，服务端换库（重装、迁移、新建实例）后 userId 会变，
+ * 而旧游标对新库毫无意义——`pullLocked` 的 next 只增不减，客户端报着旧 seq
+ * 就永远拿不到新库的低 seq 行（2026-11 那次「云与扩展数据不一致」的机制之一）。
+ * 地址/账号文本变更已由 saveCloudSettings 清游标覆盖，此处补的是「文本没变但库变了」。
  */
 import type { CursorStore } from '@javdb/sync-client';
 import type { SyncCursorMap } from '@javdb/sync-protocol';
 
 export const CLOUD_CURSORS_STORAGE_KEY = 'cloud_sync_cursors_v1';
 
+/** 信封版本标记：游标表的键是同步类型名（video/new_work/…），不可能叫 `__cv`，据此与旧裸表共存 */
+interface CloudCursorEnvelope {
+  __cv: 1;
+  userId: string;
+  cursors: SyncCursorMap;
+}
+
+/**
+ * 本轮同步对应的云端账号 id（来自 session.userId）。
+ * null = 归属未知（未登录路径、单测、历史调用方）：此时读写都退化为旧版裸表行为，零语义变化。
+ */
+let currentCloudUserId: string | null = null;
+
+export function setCloudCursorOwner(userId?: string | null): void {
+  currentCloudUserId = typeof userId === 'string' && userId ? userId : null;
+}
+
+export function getCloudCursorOwner(): string | null {
+  return currentCloudUserId;
+}
+
+function normalizeCursors(input: Record<string, unknown>): SyncCursorMap {
+  const out: SyncCursorMap = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+  }
+  return out;
+}
+
+function unwrap(raw: unknown): { cursors: SyncCursorMap; ownerUserId: string | null } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { cursors: {}, ownerUserId: null };
+  const rec = raw as Record<string, unknown>;
+  if (rec.__cv === 1 && rec.cursors && typeof rec.cursors === 'object' && !Array.isArray(rec.cursors)) {
+    const cursors = normalizeCursors(rec.cursors as Record<string, unknown>);
+    return { cursors, ownerUserId: typeof rec.userId === 'string' && rec.userId ? rec.userId : null };
+  }
+  // 旧裸表：归属未知，首次带 owner 的写入会把它收编进信封
+  return { cursors: normalizeCursors(rec), ownerUserId: null };
+}
+
+/** 生成待写入的值：已知 owner 走信封，未知 owner 保持旧裸表形态 */
+export function serializeCloudCursors(cursors: SyncCursorMap, userId?: string | null): CloudCursorEnvelope | SyncCursorMap {
+  const owner = typeof userId === 'string' && userId ? userId : currentCloudUserId;
+  const clean = normalizeCursors(cursors as Record<string, unknown>);
+  return owner ? { __cv: 1, userId: owner, cursors: clean } : clean;
+}
+
+function readStoredRaw(): Promise<unknown> {
+  return new Promise((resolve) => {
+    try {
+      chrome.storage.local.get([CLOUD_CURSORS_STORAGE_KEY], (res) => {
+        resolve(res?.[CLOUD_CURSORS_STORAGE_KEY]);
+      });
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+/**
+ * 写入时应使用的归属：优先本轮会话的 userId；未知时沿用库里已有归属，
+ * 避免媒体索引等旁路写入把信封降级成裸表（丢了归属就等于回到旧缺陷）。
+ */
+export async function getEffectiveCloudCursorOwner(): Promise<string | null> {
+  if (currentCloudUserId) return currentCloudUserId;
+  return unwrap(await readStoredRaw()).ownerUserId;
+}
+
+/** 读取当前账号视角下的有效游标（归属不符按空处理） */
+export async function readCloudCursors(): Promise<SyncCursorMap> {
+  const { cursors, ownerUserId } = unwrap(await readStoredRaw());
+  if (currentCloudUserId && ownerUserId && ownerUserId !== currentCloudUserId) return {};
+  return cursors;
+}
+
+export async function writeCloudCursors(cursors: SyncCursorMap): Promise<void> {
+  const owner = await getEffectiveCloudCursorOwner();
+  await new Promise<void>((resolve) => {
+    try {
+      chrome.storage.local.set(
+        { [CLOUD_CURSORS_STORAGE_KEY]: serializeCloudCursors(cursors, owner) },
+        () => resolve(),
+      );
+    } catch {
+      resolve();
+    }
+  });
+}
+
 export function createChromeCursorStore(): CursorStore {
   return {
     async get() {
-      return new Promise((resolve) => {
-        try {
-          chrome.storage.local.get([CLOUD_CURSORS_STORAGE_KEY], (res) => {
-            const v = res?.[CLOUD_CURSORS_STORAGE_KEY];
-            resolve(v && typeof v === 'object' ? (v as SyncCursorMap) : {});
-          });
-        } catch {
-          resolve({});
-        }
-      });
+      return readCloudCursors();
     },
     async set(cursors) {
-      return new Promise((resolve) => {
-        try {
-          chrome.storage.local.set({ [CLOUD_CURSORS_STORAGE_KEY]: cursors }, () => resolve());
-        } catch {
-          resolve();
-        }
-      });
+      await writeCloudCursors(cursors);
     },
   };
 }

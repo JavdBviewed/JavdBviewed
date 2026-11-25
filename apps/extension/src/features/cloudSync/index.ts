@@ -31,7 +31,7 @@ export {
   type CloudAuthRecoveryResult,
   type CloudAuthRecoveryBackoff,
 } from './cloudAuthRecovery';
-export { createChromeCursorStore, clearCloudSyncCursors, CLOUD_CURSORS_STORAGE_KEY } from './chromeCursorStore';
+export { createChromeCursorStore, clearCloudSyncCursors, CLOUD_CURSORS_STORAGE_KEY, readCloudCursors, writeCloudCursors, serializeCloudCursors, setCloudCursorOwner, getCloudCursorOwner, getEffectiveCloudCursorOwner } from './chromeCursorStore';
 export {
   createExtensionEntityStore,
   collectLocalSyncEntities,

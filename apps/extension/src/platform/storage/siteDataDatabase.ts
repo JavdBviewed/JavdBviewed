@@ -454,6 +454,115 @@ export async function removeSiteDataAction(endpoint: SiteDataCloudEndpoint, acti
 // 游标（transport / bootstrap 完成标记 / 站点 consumer 标记，4a §4.5）
 // ---------------------------------------------------------------------------
 
+export interface SiteDataEndpointPurgeResult {
+  removedEndpoints: number;
+  removedPartitions: number;
+  removedRecords: number;
+  removedActions: number;
+  /** 被删掉的待发记录里处于 pending 的条数（= 用户已改但从未送达服务端的变更）。 */
+  strandedPending: number;
+  /** 失效服务端的主机名（不含路径与任何业务标识），供一条聚合留痕用。 */
+  staleHosts: string[];
+}
+
+/**
+ * 清掉「不属于当前服务端身份」的全部本地站点数据状态，一次事务原子完成。
+ *
+ * 存在的理由（工单 2026-11-25-ticket-site-data-outbox-stranding）：待发队列按 endpointKey
+ * （URL+实例+账号+设备）分账，发送侧只捞当前身份（siteDataMutation 三处调用都不带
+ * partitionId 且 includeIsolated=false），而 isolateSiteDataActions 只处理同一 endpointKey 内
+ * 换 epoch 的旧分区 —— 于是换地址/换账号/换设备之后，旧身份的 pending 行既不重发也不隔离，
+ * 永久滞留且界面上看不见。这里选择丢弃而不是继续背着：旧服务端不可达时这些变更已无意义，
+ * 留着还会在「切回同一服务端」时用旧 epoch 的 precondition 重放。
+ * 当前身份不受影响（其 isolated 旧分区仍按 4a §2.4 保留待对账）。
+ */
+export async function purgeSiteDataEndpointsExcept(endpoint: SiteDataCloudEndpoint): Promise<SiteDataEndpointPurgeResult> {
+  const activeKey = siteDataEndpointKey(endpoint);
+  const db = await openSiteDataDatabase();
+  const tx = db.transaction(
+    ['endpoints', 'partitions', 'records', 'opaque', 'outbox', 'cursors', 'receipts', 'producerStreams', 'observationSlots'],
+    'readwrite',
+  );
+  const result: SiteDataEndpointPurgeResult = {
+    removedEndpoints: 0, removedPartitions: 0, removedRecords: 0,
+    removedActions: 0, strandedPending: 0, staleHosts: [],
+  };
+  const endpointRows: SiteDataEndpointRow[] = await tx.objectStore('endpoints').getAll();
+  const stale = endpointRows.filter(row => row.endpointKey !== activeKey);
+  if (stale.length === 0) {
+    await tx.done;
+    return result;
+  }
+  const staleKeys = new Set(stale.map(row => row.endpointKey));
+  const hosts = new Set<string>();
+  for (const row of stale) {
+    try {
+      hosts.add(new URL(row.canonicalCloudUrl).host || 'unknown');
+    } catch {
+      hosts.add('unknown');
+    }
+  }
+  result.staleHosts = [...hosts];
+
+  const partitionRows: SiteDataPartitionRow[] = await tx.objectStore('partitions').getAll();
+  const stalePartitionIds = partitionRows.filter(row => staleKeys.has(row.endpointKey)).map(row => row.partitionId);
+  const stalePartitionSet = new Set(stalePartitionIds);
+
+  for (const partitionId of stalePartitionIds) {
+    const store = tx.objectStore('records');
+    for (const row of await store.index('by-partition').getAll(partitionId)) {
+      result.removedRecords += 1;
+      await store.delete(row.key);
+    }
+  }
+  for (const partitionId of stalePartitionIds) {
+    const store = tx.objectStore('opaque');
+    for (const row of await store.index('by-partition').getAll(partitionId)) {
+      result.removedRecords += 1;
+      await store.delete(row.key);
+    }
+  }
+  for (const partitionId of stalePartitionIds) {
+    const store = tx.objectStore('outbox');
+    for (const row of await store.index('by-partition').getAll(partitionId) as SiteDataOutboxActionRow[]) {
+      result.removedActions += 1;
+      if (row.status === 'pending') result.strandedPending += 1;
+      await store.delete(row.key);
+    }
+  }
+  // 游标/回执主键是 [partitionId, …]，流/观察槽是 [endpointKey, …]：均无索引可用，行数受分区数约束，直接筛。
+  const cursorStore = tx.objectStore('cursors');
+  for (const row of await cursorStore.getAll()) {
+    if (stalePartitionSet.has(row.partitionId)) await cursorStore.delete(row.key);
+  }
+  const receiptStore = tx.objectStore('receipts');
+  for (const row of await receiptStore.getAll()) {
+    if (stalePartitionSet.has(row.partitionId)) await receiptStore.delete(row.key);
+  }
+  const streamStore = tx.objectStore('producerStreams');
+  for (const row of await streamStore.getAll()) {
+    if (staleKeys.has(row.endpointKey)) await streamStore.delete(row.key);
+  }
+  const slotStore = tx.objectStore('observationSlots');
+  for (const row of await slotStore.getAll()) {
+    if (staleKeys.has(row.endpointKey)) await slotStore.delete(row.key);
+  }
+  const partitionStore = tx.objectStore('partitions');
+  for (const row of partitionRows) {
+    if (staleKeys.has(row.endpointKey)) {
+      result.removedPartitions += 1;
+      await partitionStore.delete(row.partitionId);
+    }
+  }
+  const endpointStore = tx.objectStore('endpoints');
+  for (const row of stale) {
+    result.removedEndpoints += 1;
+    await endpointStore.delete(row.endpointKey);
+  }
+  await tx.done;
+  return result;
+}
+
 export async function setSiteDataCursor(endpoint: SiteDataCloudEndpoint, name: string, value: string): Promise<void> {
   const partitionId = await ensureSiteDataPartition(endpoint);
   const db = await openSiteDataDatabase();

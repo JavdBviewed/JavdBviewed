@@ -31,6 +31,7 @@ import type { SiteDataValidatedResponse } from './siteDataOperations';
 import {
   countSiteDataPendingControlActions,
   ensureSiteDataPartition,
+  purgeSiteDataEndpointsExcept,
   readSiteDataReceiveSnapshot,
   receiveSiteDataResponseRecords,
   registerSiteDataProducerStream,
@@ -38,6 +39,7 @@ import {
   storeSiteDataReceipt,
   type SiteDataReceiveWireRecord,
 } from '../../platform/storage/siteDataDatabase';
+import { recordSiteDataPurgeNotice } from './siteDataPurgeNotice';
 
 export const SITE_DATA_SYNC_ALARM = 'site-data-sync';
 export const SITE_DATA_SYNC_PERIOD_MINUTES = 15;
@@ -283,6 +285,20 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
   const streamId = await ensureProducerStream(endpoint, transport);
   activeContext = { endpoint, capabilities, streamId, updatedAt: Date.now() };
   summary.streamId = streamId;
+
+  // 滞留清理（工单 2026-11-25-ticket-site-data-outbox-stranding）：换地址/换账号/换设备后，
+  // 旧服务端身份的待发队列既不会被发送也不会被隔离，永久滞留且界面上看不见。
+  // 当前身份确认之后就地丢弃旧身份状态，并留一条聚合 WARN（不含任何业务标识）。
+  const purged = await purgeSiteDataEndpointsExcept(endpoint);
+  if (purged.removedEndpoints > 0) {
+    console.warn(
+      `[siteData] 清理失效服务端身份的本地状态: hosts=${purged.staleHosts.join('|') || 'unknown'} `
+      + `endpoints=${purged.removedEndpoints} partitions=${purged.removedPartitions} `
+      + `actions=${purged.removedActions} pending=${purged.strandedPending} records=${purged.removedRecords}`,
+    );
+    // WARN 只有开着 DevTools 才看得见；这条摘要落盘给设置页展示（只含主机名与条数）
+    await recordSiteDataPurgeNotice(purged);
+  }
 
   const puller = new SiteDataBootstrapPuller({ endpoint, transport });
   try {

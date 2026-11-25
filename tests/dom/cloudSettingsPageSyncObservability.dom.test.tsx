@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   loadCloudAutoSyncFailure: vi.fn(),
   clearCloudSyncCursors: vi.fn(),
   showConfirm: vi.fn(),
+  loadSiteDataPurgeNotice: vi.fn(),
+  clearSiteDataPurgeNotice: vi.fn(),
 }));
 
 vi.mock('../../apps/extension/src/features/cloudSync', async (importOriginal) => {
@@ -38,6 +40,11 @@ vi.mock('../../apps/extension/src/features/cloudSync', async (importOriginal) =>
     clearCloudSyncCursors: h.clearCloudSyncCursors,
   };
 });
+
+vi.mock('../../apps/extension/src/features/siteData/siteDataPurgeNotice', () => ({
+  loadSiteDataPurgeNotice: h.loadSiteDataPurgeNotice,
+  clearSiteDataPurgeNotice: h.clearSiteDataPurgeNotice,
+}));
 
 vi.mock('../../apps/extension/src/dashboard/components/confirmModal', () => ({
   showConfirm: h.showConfirm,
@@ -126,6 +133,8 @@ beforeEach(() => {
   h.loadCloudAutoSyncFailure.mockResolvedValue(null);
   h.clearCloudSyncCursors.mockResolvedValue(undefined);
   h.showConfirm.mockResolvedValue(true);
+  h.loadSiteDataPurgeNotice.mockResolvedValue(null);
+  h.clearSiteDataPurgeNotice.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -145,6 +154,36 @@ describe('CloudSettingsPage 同步可观测性', () => {
     expect(text).toContain('自动同步最近失败');
     expect(text).toContain('HTTP 403');
     expect(text).toContain('upload rejected for 番号');
+  });
+
+  it('shows site-data purge trail and dismisses it', async () => {
+    h.loadSiteDataPurgeNotice.mockResolvedValue({
+      at: Date.now(),
+      hosts: ['old.test', 'other.test:8443'],
+      endpoints: 3,
+      partitions: 3,
+      actions: 5,
+      pending: 5,
+      records: 37,
+    });
+    await mount();
+    const text = host.textContent || '';
+    expect(text).toContain('已丢弃失效服务端的站点数据状态');
+    expect(text).toContain('old.test');
+    expect(text).toContain('other.test:8443');
+    expect(text).toContain('待发变更 5 条（其中未发送 5 条）、缓存记录 37 条已清除');
+
+    h.clearSiteDataPurgeNotice.mockImplementation(async () => {
+      h.loadSiteDataPurgeNotice.mockResolvedValue(null);
+    });
+    const btn = findButton('知道了');
+    expect(btn).toBeTruthy();
+    await act(async () => {
+      btn!.click();
+    });
+    await settle(150);
+    expect(h.clearSiteDataPurgeNotice).toHaveBeenCalledTimes(1);
+    expect(host.textContent || '').not.toContain('已丢弃失效服务端的站点数据状态');
   });
 
   it('renders per-type counts including zeros after sync', async () => {

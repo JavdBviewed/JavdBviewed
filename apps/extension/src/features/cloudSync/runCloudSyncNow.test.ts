@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   createEntityStore: vi.fn(),
   prepareQueue: vi.fn(),
   createCursorStore: vi.fn(),
+  setCursorOwner: vi.fn(),
   createClient: vi.fn(),
   createSyncEngine: vi.fn(),
   countByType: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('./chromePendingStore', () => ({
   listCloudPending: mocks.listPending,
   hasSyncCursors: mocks.hasCursors,
 }));
-vi.mock('./chromeCursorStore', () => ({ createChromeCursorStore: mocks.createCursorStore }));
+vi.mock('./chromeCursorStore', () => ({ createChromeCursorStore: mocks.createCursorStore, setCloudCursorOwner: mocks.setCursorOwner }));
 vi.mock('./createExtensionCloudClient', () => ({ createExtensionCloudClient: mocks.createClient }));
 vi.mock('./extensionEntityStore', () => ({
   collectLocalSyncEntities: mocks.collectEntities,
@@ -79,6 +80,12 @@ describe('runCloudSyncNow progress', () => {
         };
       },
     });
+  });
+
+  it('本轮会话的云端账号成为游标归属（同地址换库不再沿用旧游标）', async () => {
+    mocks.loadSession.mockResolvedValueOnce({ accessToken: 'access', deviceId: 'device-1', userId: 'user-new-db' });
+    await runCloudSyncNow({});
+    expect(mocks.setCursorOwner).toHaveBeenCalledWith('user-new-db');
   });
 
   it('forwards truthful sync stages and exposes session rate metrics', async () => {

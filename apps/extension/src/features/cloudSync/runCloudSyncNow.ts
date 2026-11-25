@@ -5,7 +5,7 @@
  */
 import { createSyncEngine, type SyncSessionProgress } from '@javdb/sync-client';
 import type { SyncEntity, SyncSessionCode, SyncSessionStats } from '@javdb/sync-protocol';
-import { createChromeCursorStore } from './chromeCursorStore';
+import { createChromeCursorStore, setCloudCursorOwner } from './chromeCursorStore';
 import { noteSyncRound } from './syncStarvationWatch';
 import { hasSyncCursors, listCloudPending } from './chromePendingStore';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
@@ -134,6 +134,9 @@ export async function runCloudSyncNow(
   if (!deviceId) {
     throw new Error('缺少设备 ID，请重新登录');
   }
+  // 游标按云端账号归属：同地址同登录名但服务端换库（userId 变了）时旧游标对新库无意义，
+  // 按无游标处理，让本轮重新播种全量快照，而不是拿旧 seq 去要求新库。
+  setCloudCursorOwner(session.userId || null);
 
   const { api } = await createExtensionCloudClient();
   const reportFlush = await flushIndexReportOutbox(api, { signal: options.signal });
