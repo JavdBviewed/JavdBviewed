@@ -112,6 +112,7 @@ const { valueFingerprint } = await import('@javdb/sync-protocol');
 const runtime = await import('../../apps/extension/src/features/siteData/siteDataRuntime');
 const dbApi = await import('../../apps/extension/src/platform/storage/siteDataDatabase');
 const { siteDataPartitionId } = await import('../../apps/extension/src/shared/protocols/siteDataPartition');
+const dropCounters = await import('../../apps/extension/src/features/siteData/siteDataDropCounters');
 import type { SiteDataCloudEndpoint } from '../../apps/extension/src/shared/protocols/siteDataPartition';
 
 const ENDPOINT: SiteDataCloudEndpoint = {
@@ -337,5 +338,28 @@ describe('siteDataRuntime 同步循环', () => {
     const summary = await cycle();
     expect(summary.pullError).toBe('auth');
     expect((boxes.recover as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith('site-data-sync');
+  });
+});
+
+describe('siteData 周期末尾的丢弃聚合留痕', () => {
+  it('有丢弃时打一条 WARN 并清零；下一周期不再重复播报', async () => {
+    dropCounters.resetSiteDataDrops();
+    dropCounters.recordSiteDataDrop('no-context', 2);
+    dropCounters.recordSiteDataDrop('no-stream');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const summary = await cycle();
+
+    expect(summary.skipped).toBeNull();
+    const hits = warn.mock.calls.filter(call => String(call[0]).includes('待上云变更'));
+    expect(hits).toHaveLength(1);
+    expect(String(hits[0][0])).toContain('丢弃 3 条待上云变更: no-context=2 no-stream=1');
+    expect(dropCounters.peekSiteDataDrops().total).toBe(0); // 取走即清零
+
+    warn.mockClear();
+    await cycle();
+    expect(warn.mock.calls.filter(call => String(call[0]).includes('待上云变更'))).toHaveLength(0);
+    warn.mockRestore();
+    dropCounters.resetSiteDataDrops();
   });
 });
