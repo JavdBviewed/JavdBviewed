@@ -201,6 +201,23 @@ describe('siteDataRuntime 同步循环', () => {
     expect(Object.values(cached['site_data_runtime_cache_v1'] as Record<string, { instanceId: string }>)[0].instanceId).toBe('default'); // 缓存保留服务端原值，绕行只发生在 endpoint 派生
   });
 
+  it('同步周期清掉失效服务端身份留下的滞留待发（工单 outbox-stranding）', async () => {
+    const stale: SiteDataCloudEndpoint = { ...ENDPOINT, canonicalCloudUrl: 'https://old.test' };
+    await dbApi.ensureSiteDataPartition(stale);
+    await dbApi.enqueueSiteDataAction(stale, { actionId: 'stale-1', kind: 'normal', requestJson: '{}', sizeBytes: 2 });
+    expect(await dbApi.listSiteDataActions(stale)).toHaveLength(1);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const summary = await cycle();
+
+    expect(summary.skipped).toBeNull();
+    // 旧身份整份消失，当前身份只剩自己
+    expect(await dbApi.listSiteDataActions(stale)).toHaveLength(0);
+    expect((await dbApi.listSiteDataEndpoints()).map(r => r.accountId)).toEqual(['42']);
+    expect(warn.mock.calls.some(call => String(call[0]).includes('清理失效服务端身份的本地状态'))).toBe(true);
+    warn.mockRestore();
+  });
+
   it('第二周期命中 capabilities 缓存：不再 GET capabilities', async () => {
     await cycle();
     requests.length = 0;
