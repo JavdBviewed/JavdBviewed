@@ -90,6 +90,43 @@ export async function getEffectiveCloudCursorOwner(): Promise<string | null> {
   return unwrap(await readStoredRaw()).ownerUserId;
 }
 
+/** 面板用的只读对账读数（不改任何状态，绝不进同步链路） */
+export interface CloudCursorReadout {
+  /** absent＝库里没有这个键；flat＝旧裸表（含被降级版本写回的形态）；envelope＝带归属戳 */
+  shape: 'absent' | 'flat' | 'envelope';
+  /** 库里记录的云端账号 id；flat/absent 为 null */
+  ownerUserId: string | null;
+  /** 本轮同步已知的云端账号 id（仅 SW 上下文有值；页面上下文为 null） */
+  sessionUserId: string | null;
+  /** null＝无从判断；false＝游标属于别的云端账号，按空处理（换库场景） */
+  ownerMatchesSession: boolean | null;
+  /** 游标内容（已剔除 `__cv` 等非法键） */
+  cursors: SyncCursorMap;
+  /** flat 形态里是否残留信封标记——那是被旧版本读写过的证据 */
+  hasStrayMarker: boolean;
+}
+
+export async function peekCloudCursorState(): Promise<CloudCursorReadout> {
+  const raw = await readStoredRaw();
+  let shape: CloudCursorReadout['shape'] = 'absent';
+  let ownerUserId: string | null = null;
+  let hasStrayMarker = false;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>;
+    if (rec.__cv === 1 && rec.cursors && typeof rec.cursors === 'object' && !Array.isArray(rec.cursors)) {
+      shape = 'envelope';
+      ownerUserId = typeof rec.userId === 'string' && rec.userId ? rec.userId : null;
+    } else {
+      shape = 'flat';
+      hasStrayMarker = Object.prototype.hasOwnProperty.call(rec, CURSOR_ENVELOPE_MARKER);
+    }
+  }
+  const { cursors } = unwrap(raw);
+  const ownerMatchesSession =
+    currentCloudUserId && ownerUserId ? currentCloudUserId === ownerUserId : null;
+  return { shape, ownerUserId, sessionUserId: currentCloudUserId, ownerMatchesSession, cursors, hasStrayMarker };
+}
+
 /** 读取当前账号视角下的有效游标（归属不符按空处理） */
 export async function readCloudCursors(): Promise<SyncCursorMap> {
   const { cursors, ownerUserId } = unwrap(await readStoredRaw());

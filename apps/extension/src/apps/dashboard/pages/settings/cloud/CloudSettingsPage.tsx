@@ -21,6 +21,8 @@ import type { SettingsSectionNavItem } from '../shared/SettingsSectionNav';
 import {
   createExtensionCloudFacade,
   clearCloudSyncCursors,
+  peekCloudCursorState,
+  type CloudCursorReadout,
   CLOUD_AUTO_SYNC_LAST_FAILURE_KEY,
   loadCloudAutoSyncFailure,
   formatTypeCounts,
@@ -140,6 +142,15 @@ export function CloudSettingsPage() {
   const syncAbortControllerRef = useRef<AbortController | null>(null);
   const [autoSyncFailure, setAutoSyncFailure] = useState<CloudAutoSyncFailure | null>(null);
   const [siteDataPurge, setSiteDataPurge] = useState<SiteDataPurgeNotice | null>(null);
+  // 只读对账读数：帮助用户自己分清「云端有但本机没拉到」与「展示口径差异」
+  const [cursorReadout, setCursorReadout] = useState<CloudCursorReadout | null>(null);
+  const refreshCursorReadout = useCallback(async () => {
+    try {
+      setCursorReadout(await peekCloudCursorState());
+    } catch {
+      setCursorReadout(null);
+    }
+  }, []);
 
   const facade = useMemo(() => createExtensionCloudFacade(), []);
   const busy = busyAction != null;
@@ -213,6 +224,11 @@ export function CloudSettingsPage() {
       cancelled = true;
     };
   }, []);
+
+  // 游标读数：挂载读一次，之后每轮同步结束（syncReport 变化）再读一次
+  useEffect(() => {
+    void refreshCursorReadout();
+  }, [refreshCursorReadout, syncReport]);
 
   const withBusy = useCallback(async (key: string, fn: () => Promise<void>) => {
     setBusyAction(key);
@@ -854,6 +870,41 @@ export function CloudSettingsPage() {
             <p className="cloud-sync-hint m-0">
               清除本地全部类型同步游标后立即执行一次全量同步，云端将重新下发全部历史条目；数据量大时耗时与流量明显升高。
             </p>
+          </div>
+
+          <div className="cloud-sync-span min-w-0">
+            <p className="cloud-sync-hint m-0">
+              <strong className="text-[var(--color-fg)]">本机游标对账</strong>
+              {'：'}
+              {cursorReadout === null
+                ? '读取中…'
+                : cursorReadout.shape === 'absent'
+                  ? '本机暂无游标（下次同步按全量下载）'
+                  : Object.keys(cursorReadout.cursors).length === 0
+                    ? cursorReadout.shape === 'envelope'
+                      ? `游标归属账号 …${(cursorReadout.ownerUserId || '').slice(-6)}，但各类型游标均为空`
+                      : '游标记录为空'
+                    : `${Object.entries(cursorReadout.cursors)
+                        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+                        .map(([type, seq]) => `${type} ${seq}`)
+                        .join(' / ')}${
+                        cursorReadout.ownerUserId
+                          ? `（归属 …${cursorReadout.ownerUserId.slice(-6)}）`
+                          : '（旧格式，无归属戳）'
+                      }`}
+            </p>
+            {cursorReadout && cursorReadout.shape === 'flat' ? (
+              <p className="cloud-sync-hint m-0">
+                游标仍是旧格式{cursorReadout.hasStrayMarker ? '（含被旧版本写回的残留标记）' : ''}，
+                升级到带归属戳的版本并完成一次同步后会自动改写。
+              </p>
+            ) : null}
+            {cursorReadout && cursorReadout.ownerMatchesSession === false ? (
+              <p className="cloud-sync-hint m-0">
+                游标归属的云端账号与当前登录账号不一致——本机游标对新库无效，
+                怀疑数据对不上时用上方「游标归零并重拉」自愈。
+              </p>
+            ) : null}
           </div>
 
           <CloudSyncHelp />
