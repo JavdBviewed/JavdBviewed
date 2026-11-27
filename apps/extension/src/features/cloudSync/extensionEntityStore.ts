@@ -31,6 +31,11 @@ import {
   type NewWorksDailyStat,
 } from '../../platform/storage/indexedDb';
 import {
+  clearNewWorkLocalDelete,
+  clearNewWorkLocalDeletes,
+  filterSuppressedNewWorkIds,
+} from './newWorkLocalDeletes';
+import {
   clearCloudPending,
   ensureInitialPending,
   listCloudPending,
@@ -515,11 +520,12 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
   return truncatedTypes.length ? { total, byType, truncatedTypes } : { total, byType };
 }
 
-/** 本地新作品为硬删除语义：远端墓碑批量删除 */
+/** 本地新作品为硬删除语义：远端墓碑批量删除，并撤销对应本机删除痕迹 */
 async function newWorksDeleteMany(ids: string[]): Promise<void> {
   for (const id of ids) {
     await newWorksDelete(id);
   }
+  await clearNewWorkLocalDeletes(ids);
 }
 
 /**
@@ -638,6 +644,17 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       return;
     }
     case 'new_work': {
+      // 现网 new_work 全部走上面的批量分支，这里只在路由变化时兜底；口径与批量一致。
+      if (Number(entity.deletedAt) > 0) {
+        // 远端墓碑：本地同为删除语义；痕迹就此让位，否则该行以后永远被压制
+        await newWorksDelete(entity.id);
+        await clearNewWorkLocalDelete(entity.id);
+        return;
+      }
+      if ((await filterSuppressedNewWorkIds([entity.id])).has(String(entity.id))) {
+        // 本机删过、云端仍活：不复活（决策 C）
+        return;
+      }
       const rec = { ...(asRecord(payload) as unknown as NewWorkRecord), id: entity.id };
       await newWorksBulkPut([rec], { skipCloudEnqueue: true });
       return;
@@ -847,8 +864,13 @@ export function createExtensionEntityStore(): LocalEntityStore {
       if (videos.length) await viewedBulkPut(videos, { skipCloudEnqueue: true });
       if (actors.length) await actorsBulkPut(actors, { skipCloudEnqueue: true });
       if (lists.length) await listsBulkPut(lists, { skipCloudEnqueue: true });
-      if (works.length) await newWorksBulkPut(works, { skipCloudEnqueue: true });
       if (workDeletes.length) await newWorksDeleteMany(workDeletes);
+      if (works.length) {
+        // 决策 C：本机删过的 new_work，云端仍在就不复活（远端墓碑已撤销痕迹，不会误压制）
+        const suppressed = await filterSuppressedNewWorkIds(works.map((w: any) => w.id));
+        const alive = suppressed.size ? works.filter((w: any) => !suppressed.has(String(w.id))) : works;
+        if (alive.length) await newWorksBulkPut(alive, { skipCloudEnqueue: true });
+      }
       for (const e of others) {
         await applyOne(e);
       }

@@ -6,6 +6,7 @@
 // src/apps/background/dbMessageRouter.ts
 // 抽离 DB 相关消息路由
 
+import { markNewWorkLocallyDeleted } from '../../features/cloudSync/newWorkLocalDeletes';
 import { initDB, viewedPut as idbViewedPut, viewedBulkPut as idbViewedBulkPut, viewedGet as idbViewedGet, viewedStatusGetMany as idbViewedStatusGetMany, viewedStatusGetManyFolded as idbViewedStatusGetManyFolded, viewedCount as idbViewedCount, viewedPage as idbViewedPage, viewedCountByStatus as idbViewedCountByStatus, viewedGetAll as idbViewedGetAll, viewedStats as idbViewedStats, viewedDelete as idbViewedDelete, viewedBulkDelete as idbViewedBulkDelete, viewedQuery as idbViewedQuery, viewedExportJSON as idbViewedExportJSON, viewedCleanInjectedSourceTags as idbViewedCleanInjectedSourceTags, viewedRestore as idbViewedRestore, viewedBulkRestore as idbViewedBulkRestore, viewedPurge as idbViewedPurge, viewedBulkPurge as idbViewedBulkPurge, viewedQueryRecycleBin as idbViewedQueryRecycleBin, viewedPurgeExpired as idbViewedPurgeExpired, magnetsUpsertMany as idbMagnetsUpsertMany, magnetsQuery as idbMagnetsQuery, magnetsClearAll as idbMagnetsClearAll, magnetsClearExpired as idbMagnetsClearExpired, actorsPut as idbActorsPut, actorsBulkPut as idbActorsBulkPut, actorsGet as idbActorsGet, actorsDelete as idbActorsDelete, actorsQuery as idbActorsQuery, actorsStats as idbActorsStats, actorsExportJSON as idbActorsExportJSON, actorsRestore as idbActorsRestore, actorsBulkRestore as idbActorsBulkRestore, actorsPurge as idbActorsPurge, actorsBulkPurge as idbActorsBulkPurge, actorsQueryRecycleBin as idbActorsQueryRecycleBin, actorsPurgeExpired as idbActorsPurgeExpired, newWorksPut as idbNewWorksPut, newWorksBulkPut as idbNewWorksBulkPut, newWorksDelete as idbNewWorksDelete, newWorksGet as idbNewWorksGet, newWorksGetAll as idbNewWorksGetAll, newWorksQuery as idbNewWorksQuery, newWorksStats as idbNewWorksStats, newWorksExportJSON as idbNewWorksExportJSON, listsBulkPut as idbListsBulkPut, listsPut as idbListsPut, listsDelete as idbListsDelete, listsGetAll as idbListsGetAll, listsGetAllNormalized as idbListsGetAllNormalized, listsClear as idbListsClear, viewedPatchListIds as idbViewedPatchListIds, viewedBulkPatchListIds as idbViewedBulkPatchListIds, newWorksDailyStatRefreshToday as idbNewWorksDailyStatRefreshToday } from '../../platform/storage/indexedDb';
 import { actorIndexSnapshot } from './actorIndexSnapshot';
 import { handleInsightsMessage } from './dbInsightsMessageHandlers';
@@ -271,7 +272,13 @@ export function registerDbMessageRouter(): void {
       }
       if (message.type === 'DB:NEWWORKS_DELETE') {
         const id = message?.payload?.id;
-        idbNewWorksDelete(id).then(() => sendResponse({ success: true }))
+        // 决策 C：本机删除默认只影响本机，但必须留痕，否则游标归零重拉会把删掉的行整批拉回
+        idbNewWorksDelete(id)
+          .then(async () => {
+            // 墓碑写失败只降级为「重拉可能复活」，不能把删除本身报成失败
+            await markNewWorkLocallyDeleted(id).catch(() => {});
+            sendResponse({ success: true });
+          })
           .catch((e) => sendResponse({ success: false, error: e?.message || 'newWorks delete failed' }));
         return true;
       }

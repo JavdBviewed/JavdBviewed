@@ -28,6 +28,7 @@ import {
 } from './toSyncEntity';
 import { STORAGE_KEYS } from '../../utils/config';
 import { stripEmbySessionFieldsFromValue } from '../../shared/embyMediaServerSync';
+import { clearNewWorkLocalDeletes } from './newWorkLocalDeletes';
 
 export async function enqueueSyncEntities(entities: SyncEntity[]): Promise<void> {
   const list = await filterOutgoingSyncEntities(entities.filter(Boolean));
@@ -102,6 +103,8 @@ export async function enqueueNewWorkChange(record: NewWorkRecord): Promise<void>
 export async function enqueueNewWorkChanges(records: NewWorkRecord[]): Promise<void> {
   const list = records.map(newWorkToSyncEntity).filter(Boolean) as SyncEntity[];
   if (list.length) await upsertCloudPending(list);
+  // 本地又写回同一行（扫描命中或用户操作）＝用户改主意：撤销压制，照常上云
+  await clearNewWorkLocalDeletes(records.map((r: any) => r?.id));
 }
 
 export async function enqueueSubscriptionChange(id: string, payload: unknown): Promise<void> {
