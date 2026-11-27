@@ -2,9 +2,14 @@
 import { showMessage } from '../ui/toast';
 import { log } from '../../utils/logController';
 import type { LogEntry as CoreLogEntry, LogLevel } from '../../types';
-import { dbLogsQuery, dbLogsClear, dbLogsExport, dbMagnetPushLogsQuery, dbMagnetPushLogsClear, dbMagnetPushLogsExport, type LogsQueryParams } from '../dbClient';
+import { dbLogsQuery, dbLogsClear, dbLogsExport, dbLogsRedactHistory, dbLogsRedactStatus, dbMagnetPushLogsQuery, dbMagnetPushLogsClear, dbMagnetPushLogsExport, type LogsQueryParams } from '../dbClient';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { clearTabWorkset } from './tabWorkset';
+import {
+    LOGS_REDACTION_CONFIRM_TEXT,
+    describeLogsRedactionResult,
+    logsRedactionButtonLabel,
+} from './logsRedactionText';
 
 /**
  * 日志条目接口：在全局 LogEntry 基础上扩展可选来源字段
@@ -58,6 +63,7 @@ export class LogsTab {
     private refreshButton!: HTMLButtonElement;
     private clearButton!: HTMLButtonElement;
     private exportButton!: HTMLButtonElement;
+    private redactButton?: HTMLButtonElement;
     private logBody!: HTMLDivElement;
     private magnetLogBody!: HTMLDivElement;
     private logViewExtBtn!: HTMLButtonElement;
@@ -159,6 +165,25 @@ export class LogsTab {
                 }
                 this.exportButton = btn as HTMLButtonElement;
             } catch {}
+        }
+        // 「脱敏历史」按钮：HTML 里没有就插到「导出」旁边（与导出同款兜底，不依赖页面模板改动）
+        this.redactButton = document.getElementById('redact-logs-button') as HTMLButtonElement;
+        if (!this.redactButton) {
+            try {
+                const btn = document.createElement('button');
+                btn.id = 'redact-logs-button';
+                btn.className = 'button is-light';
+                btn.textContent = '脱敏历史';
+                const anchor: HTMLButtonElement | null = this.exportButton || this.clearButton || null;
+                if (anchor && anchor.parentElement) {
+                    anchor.parentElement.insertBefore(btn, anchor.nextSibling);
+                } else if (this.refreshButton && this.refreshButton.parentElement) {
+                    this.refreshButton.parentElement.appendChild(btn);
+                } else if (this.logsPaginationEl) {
+                    this.logsPaginationEl.appendChild(btn);
+                }
+                this.redactButton = btn as HTMLButtonElement;
+            } catch { }
         }
         this.logBody = document.getElementById('log-body') as HTMLDivElement;
         this.magnetLogBody = document.getElementById('magnet-log-body') as HTMLDivElement;
@@ -367,6 +392,32 @@ export class LogsTab {
                 this.exportButton.textContent = '导出';
             }
         });
+
+        // 历史番号脱敏：确认后逐批改写正文；跑完刷新列表（看到的文本确实变了）
+        this.redactButton?.addEventListener('click', async () => {
+            const button = this.redactButton!;
+            if (!confirm(LOGS_REDACTION_CONFIRM_TEXT)) return;
+            try {
+                button.disabled = true;
+                button.textContent = '脱敏中…';
+                const result = await dbLogsRedactHistory();
+                showMessage(describeLogsRedactionResult(result), result.status === 'paused' ? 'warning' : 'success');
+                button.textContent = logsRedactionButtonLabel({
+                    done: result.status !== 'paused',
+                    cursor: result.cursor ?? 0,
+                    scanned: result.scanned,
+                    redacted: result.redacted,
+                });
+                await this.refreshLogs();
+            } catch (error) {
+                console.error('[LogsTab] 历史日志脱敏失败', error);
+                showMessage('历史脱敏未完成，可稍后重试', 'error');
+                button.textContent = '继续脱敏';
+            } finally {
+                button.disabled = false;
+            }
+        });
+        void this.loadRedactionState();
     }
 
     /**
@@ -413,6 +464,19 @@ export class LogsTab {
     /**
      * 清空日志
      */
+    /**
+     * 读一次回填进度，只为把按钮写成当前状态；读不到（旧后台不认这条消息）保持默认文案。
+     */
+    private async loadRedactionState(): Promise<void> {
+        if (!this.redactButton) return;
+        try {
+            const state = await dbLogsRedactStatus();
+            this.redactButton.textContent = logsRedactionButtonLabel(state);
+        } catch {
+            // 进度读不到不影响按钮可用：点了照样能跑
+        }
+    }
+
     private async clearLogs(): Promise<void> {
         try {
             if (!confirm('确定要清空所有日志吗？此操作不可撤销。')) return;

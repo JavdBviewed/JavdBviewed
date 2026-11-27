@@ -41,6 +41,9 @@ function getDefaultTimeoutMs(type: string): number {
     case 'DB:VIEWED_QUERY':
     case 'DB:VIEWED_PAGE':
       return 22000;
+    // 历史脱敏要逐批扫完整个保留窗（最多 5000 条），默认 8 秒必然不够
+    case 'DB:LOGS_REDACT_HISTORY':
+      return 120000;
     case 'DB:LOGS_QUERY':
     case 'DB:MAGNET_PUSH_LOGS_QUERY':
       return 12000;
@@ -347,6 +350,47 @@ export async function dbLogsQuery(params: LogsQueryParams): Promise<{ items: Log
 
 export async function dbLogsClear(beforeMs?: number): Promise<void> {
   await sendMessage('DB:LOGS_CLEAR', { beforeMs });
+}
+
+/** 一次历史脱敏的结果（与 SW 侧 `LogsHistoryRedactionResult` 同形）。 */
+export interface LogsRedactionResult {
+  status: 'already-done' | 'done' | 'paused';
+  scanned: number;
+  redacted: number;
+  cursor?: number;
+  error?: string;
+}
+
+/** 断点状态：`done` 为真表示整个保留窗已扫完。 */
+export interface LogsRedactionState {
+  version: 1;
+  done: boolean;
+  cursor: number;
+  scanned: number;
+  redacted: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+/**
+ * 触发历史日志番号脱敏回填：只改文本、不删行、可中断续跑。
+ * 与「清空日志」是两码事，故单独一条消息、单独一个按钮。
+ */
+export async function dbLogsRedactHistory(): Promise<LogsRedactionResult> {
+  const resp = await sendMessage<LogsRedactionResult>('DB:LOGS_REDACT_HISTORY', {});
+  return {
+    status: resp?.status || 'done',
+    scanned: resp?.scanned || 0,
+    redacted: resp?.redacted || 0,
+    cursor: resp?.cursor,
+    error: resp?.error,
+  };
+}
+
+/** 读回填进度；旧后台不认这条消息时会抛，调用方按「读不到」处理即可。 */
+export async function dbLogsRedactStatus(): Promise<LogsRedactionState | null> {
+  const resp = await sendMessage<{ success: true; state: LogsRedactionState | null }>('DB:LOGS_REDACT_STATUS', {});
+  return resp?.state ?? null;
 }
 
 export async function dbLogsExport(): Promise<string> {

@@ -4,7 +4,7 @@
  * @module apps/background
  */
 import { redactCodeTokens } from '../../platform/logging/codeRedaction';
-import { runLogsHistoryRedaction } from '../../platform/logging/logsHistoryRedaction';
+import { runLogsHistoryRedaction, summarizeLogsHistoryRedaction } from '../../platform/logging/logsHistoryRedaction';
 import { setLogSink, type LogSink } from '../../platform/logging/persistentLogQueue';
 import {
   logsAdd as defaultLogsAdd,
@@ -23,6 +23,7 @@ export interface LogMessageDependencies {
   clear?: typeof defaultLogsClear;       // 清理日志
   exportJSON?: typeof defaultLogsExportJSON;  // 导出日志JSON
   redactHistory?: typeof runLogsHistoryRedaction;  // 历史行番号脱敏回填（只改不删）
+  redactStatus?: typeof summarizeLogsHistoryRedaction;  // 回填进度（只读，不改库）
 }
 
 /**
@@ -66,6 +67,7 @@ export function handleLogMessage(
   const clear = deps.clear ?? defaultLogsClear;
   const exportJSON = deps.exportJSON ?? defaultLogsExportJSON;
   const redactHistory = deps.redactHistory ?? runLogsHistoryRedaction;
+  const redactStatus = deps.redactStatus ?? summarizeLogsHistoryRedaction;
 
   if (message.type === 'DB:LOGS_ADD') {
     const entry = redactLogEntry(message?.payload?.entry);
@@ -104,6 +106,13 @@ export function handleLogMessage(
   if (message.type === 'DB:LOGS_REDACT_HISTORY') {
     redactHistory().then((result) => sendResponse({ success: true, ...result }))
       .catch((e) => sendResponse({ success: false, error: e?.message || 'logs history redact failed' }));
+    return true;
+  }
+
+  // 只读进度：断点与累计计数。不改库，界面可随意轮询。
+  if (message.type === 'DB:LOGS_REDACT_STATUS') {
+    redactStatus().then((state) => sendResponse({ success: true, state }))
+      .catch((e) => sendResponse({ success: false, error: e?.message || 'logs history status failed' }));
     return true;
   }
 

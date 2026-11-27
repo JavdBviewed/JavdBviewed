@@ -112,6 +112,17 @@ describe('db log message handlers', () => {
     expect(deps.redactHistory).toHaveBeenCalledTimes(1);
     expect(response.value).toEqual({ success: true, status: 'done', scanned: 12, redacted: 3 });
   });
+
+  it('DB:LOGS_REDACT_STATUS 只读回断点状态', async () => {
+    const state = { version: 1 as const, done: false, cursor: 600, scanned: 600, redacted: 5, startedAt: 1, finishedAt: null };
+    const deps = { redactStatus: vi.fn(async () => state) };
+
+    const response = await runHandler({ type: 'DB:LOGS_REDACT_STATUS' }, deps);
+
+    expect(response.handled).toBe(true);
+    expect(deps.redactStatus).toHaveBeenCalledTimes(1);
+    expect(response.value).toEqual({ success: true, state });
+  });
 });
 
 async function runHandler(message: any, deps: Record<string, any>): Promise<{ handled: boolean; value: any }> {
