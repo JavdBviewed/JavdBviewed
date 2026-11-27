@@ -93,6 +93,7 @@ vi.mock('idb', () => ({
 import type { SiteDataCloudEndpoint, SiteDataRecord } from '../../apps/extension/src/shared/protocols/siteDataPartition';
 import { siteDataKeyForReceivedRecord } from '../../apps/extension/src/features/siteData/siteDataReceive';
 import { registerSiteDataMessageRouter } from '../../apps/extension/src/apps/background/siteDataMessageRouter';
+import { buildSiteDataStatus, collectAllSiteDataStatuses } from '../../apps/extension/src/features/siteData/siteDataStatusSummary';
 import * as dbApi from '../../apps/extension/src/platform/storage/siteDataDatabase';
 
 const endpoint: SiteDataCloudEndpoint = {
@@ -293,5 +294,69 @@ describe('SITE_DATA:CONTROL_OP', () => {
     const returned = listener({ type: 'DB:VIEWED_PUT', payload: {} }, {} as chrome.runtime.MessageSender, (res: unknown) => { responded = res; });
     expect(returned).toBe(false);
     expect(responded).toBe('never');
+  });
+});
+
+describe('SITE_DATA:STATUS_ALL 与汇总模块', () => {
+  /** 长标识身份：用来验「只出尾标」这条隐私口径（`acct-1` 太短，尾标等于全值，量不出来）。 */
+  const farEndpoint = {
+    canonicalCloudUrl: 'https://other.example.org',
+    instanceId: '7',
+    accountId: 'u_8877665544332211',
+    deviceId: 'device-ffffffff0000',
+    schemaVersion: 1 as const,
+    datasetEpoch: 'epoch-9',
+  };
+
+  it('消息版：枚举本机所有身份，只给主机名与尾标', async () => {
+    await seedCurrentPartition();
+    await dbApi.ensureSiteDataPartition(farEndpoint);
+    await dbApi.enqueueSiteDataAction(farEndpoint, { actionId: 'act-far', kind: 'normal', requestJson: '{"op":"observe"}', sizeBytes: 20 });
+    registerSiteDataMessageRouter();
+    const res = await dispatch({ type: 'SITE_DATA:STATUS_ALL' });
+    expect(res.success).toBe(true);
+    expect(res.runtimeReady).toBe(false);
+    const rows = res.endpoints as Array<Record<string, any>>;
+    expect(rows.map((r) => r.host).sort()).toEqual(['cloud.example.com', 'other.example.org']);
+    const far = rows.find((r) => r.host === 'other.example.org')!;
+    expect(far.totals.outboxPending).toBe(1);
+    expect(far.accountIdTail).toBe('332211');
+    expect(far.deviceIdTail).toBe('ff0000');
+    expect(far.isCurrent).toBeNull();
+    // 隐私：完整账号 id / 设备 id 不得出现在应答里
+    const dumped = JSON.stringify(res);
+    expect(dumped).not.toContain('u_8877665544332211');
+    expect(dumped).not.toContain('device-ffffffff0000');
+    // 当前那路（endpoint）两条待发（normal + control），与 STATUS 同口径
+    const cur = rows.find((r) => r.host === 'cloud.example.com')!;
+    expect(cur.totals.outboxPending).toBe(2);
+    expect(cur.totals.records).toBe(1);
+    expect(cur.totals.opaque).toBe(1);
+    // 分区键里嵌完整账号 id：面板视图必须只给尾标（这条是被自己的隐私断言抓出来的）
+    expect(far.partitions[0].partitionRef).toHaveLength(8);
+    expect(far.partitions[0].partitionRef).not.toContain('u_8877665544332211');
+    expect(far.partitions[0].hasTransportCursor).toBe(false);
+    expect(cur.partitions[0].hasTransportCursor).toBe(true);
+  });
+
+  it('给定当前身份时标 isCurrent，并把它排到最前', async () => {
+    await dbApi.ensureSiteDataPartition(farEndpoint);
+    await dbApi.ensureSiteDataPartition(endpoint);
+    const rows = await collectAllSiteDataStatuses(endpoint);
+    expect(rows.map((r) => r.host)).toEqual(['cloud.example.com', 'other.example.org']);
+    expect(rows[0].isCurrent).toBe(true);
+    expect(rows[1].isCurrent).toBe(false);
+    // epoch 是否与运行时一致：这里当前身份是 epoch-1，far 是 epoch-9
+    expect(rows[0].epochMatchesRuntime).toBe(true);
+    expect(rows[1].epochMatchesRuntime).toBe(false);
+  });
+
+  it('模块与消息共用同一份算法（同身份同读数）', async () => {
+    await seedCurrentPartition();
+    const direct = await buildSiteDataStatus(endpoint);
+    registerSiteDataMessageRouter();
+    const viaMessage = await dispatch({ type: 'SITE_DATA:STATUS', payload: { endpoint } });
+    expect(viaMessage.partitions).toEqual(direct.partitions);
+    expect(viaMessage.currentPartitionId).toBe(direct.currentPartitionId);
   });
 });

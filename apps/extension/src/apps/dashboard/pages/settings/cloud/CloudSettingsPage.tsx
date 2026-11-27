@@ -44,6 +44,10 @@ import {
   loadSiteDataPurgeNotice,
   type SiteDataPurgeNotice,
 } from '../../../../../features/siteData/siteDataPurgeNotice';
+import {
+  loadSiteDataQueueSummary,
+  type SiteDataQueueSummary,
+} from '../../../../../features/siteData/siteDataStatusSummary';
 import './cloudSettings.css';
 
 type StatusTone = 'idle' | 'ok' | 'err' | 'busy' | 'warn';
@@ -144,11 +148,30 @@ export function CloudSettingsPage() {
   const [siteDataPurge, setSiteDataPurge] = useState<SiteDataPurgeNotice | null>(null);
   // 只读对账读数：帮助用户自己分清「云端有但本机没拉到」与「展示口径差异」
   const [cursorReadout, setCursorReadout] = useState<CloudCursorReadout | null>(null);
+  const [siteDataQueue, setSiteDataQueue] = useState<SiteDataQueueSummary | null>(null);
+  const [siteDataQueueNote, setSiteDataQueueNote] = useState<string | null>(null);
+  const [siteDataQueueBusy, setSiteDataQueueBusy] = useState(false);
   const refreshCursorReadout = useCallback(async () => {
     try {
       setCursorReadout(await peekCloudCursorState());
     } catch {
       setCursorReadout(null);
+    }
+  }, []);
+
+  // 站点数据待发队列概览：先问后台（它知道哪一路在用），拿不到再本地直读。
+  // 读失败不伪装成"队列为空"，单独给一句提示。
+  const refreshSiteDataQueue = useCallback(async () => {
+    setSiteDataQueueBusy(true);
+    try {
+      const summary = await loadSiteDataQueueSummary();
+      setSiteDataQueue(summary);
+      setSiteDataQueueNote(null);
+    } catch {
+      setSiteDataQueue(null);
+      setSiteDataQueueNote('读取失败（本机站点数据数据库不可用）');
+    } finally {
+      setSiteDataQueueBusy(false);
     }
   }, []);
 
@@ -229,6 +252,24 @@ export function CloudSettingsPage() {
   useEffect(() => {
     void refreshCursorReadout();
   }, [refreshCursorReadout, syncReport]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const summary = await loadSiteDataQueueSummary();
+        if (!cancelled) {
+          setSiteDataQueue(summary);
+          setSiteDataQueueNote(null);
+        }
+      } catch {
+        if (!cancelled) setSiteDataQueueNote('读取失败（本机站点数据数据库不可用）');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncReport]);
 
   const withBusy = useCallback(async (key: string, fn: () => Promise<void>) => {
     setBusyAction(key);
@@ -905,6 +946,43 @@ export function CloudSettingsPage() {
                 怀疑数据对不上时用上方「游标归零并重拉」自愈。
               </p>
             ) : null}
+          </div>
+
+          <div className="cloud-sync-span min-w-0">
+            <p className="cloud-sync-hint m-0">
+              <strong className="text-[var(--color-fg)]">站点数据待发队列</strong>
+              {'：'}
+              {siteDataQueueNote
+                ? siteDataQueueNote
+                : siteDataQueue === null
+                  ? '读取中…'
+                  : siteDataQueue.endpoints.length === 0
+                    ? '本机没有站点数据队列（尚未与任何服务端协商过分区分区）'
+                    : `${siteDataQueue.endpoints.length} 路服务端身份，合计待发 ${siteDataQueue.endpoints.reduce((n, r) => n + r.totals.outboxPending, 0)} 条 / 隔离 ${siteDataQueue.endpoints.reduce((n, r) => n + r.totals.outboxIsolated, 0)} 条`}
+              {siteDataQueue && siteDataQueue.source === 'local' ? '（本地直读，未能确认哪一路在用）' : null}
+            </p>
+            {siteDataQueue && siteDataQueue.endpoints.length > 0 ? (
+              <ul className="cloud-sync-hint m-0 pl-4">
+                {siteDataQueue.endpoints.map((row) => (
+                  <li key={`${row.host}-${row.instanceId}`}>
+                    {row.host} · 实例 {row.instanceId} · 账号 …{row.accountIdTail}
+                    {row.isCurrent === true ? '（当前在用）' : row.isCurrent === false ? '（已失效，下个同步周期会清）' : ''}
+                    {'：待发 '}{row.totals.outboxPending} / 隔离 {row.totals.outboxIsolated} · 记录 {row.totals.records}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="cloud-sync-actions">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={siteDataQueueBusy}
+                onClick={() => void refreshSiteDataQueue()}
+              >
+                刷新队列概览
+              </Button>
+              <span className="cloud-sync-hint">只读本机队列，不发网络请求</span>
+            </div>
           </div>
 
           <CloudSyncHelp />

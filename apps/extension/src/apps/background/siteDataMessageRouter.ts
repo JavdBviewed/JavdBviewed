@@ -2,6 +2,7 @@
  * @file siteDataMessageRouter.ts
  * @description 3.0 新域消息路由（W4b slice 8 最小版）：
  * SITE_DATA:STATUS — 同步状态查询（分区清单 + 每分区记录/opaque 计数、outbox 待发/隔离计数、transport 游标）；
+ * SITE_DATA:STATUS_ALL — 不带 endpoint 的全身份汇总（设置页用，只看队列还剩什么）；
  * SITE_DATA:CONTROL_OP — 控制操作入队（4a §1.3 八个控制操作走完整校验链，控制池入队，应答 seq+actionId）。
  * endpoint 在消息 payload 中显式给出（settings→endpoint 接线属 Cloud 侧，本 slice 不假设 settings 存在）；
  * 不触碰旧域存储（D12）；不调用任何 transport（无真实网络）。
@@ -14,16 +15,11 @@ import {
   classifySiteDataActionKind,
   type SiteDataPrecondition,
 } from '../../features/siteData/siteDataOperations';
-import { siteDataPartitionId, type SiteDataCloudEndpoint } from '../../shared/protocols/siteDataPartition';
-import {
-  enqueueSiteDataAction,
-  listSiteDataActions,
-  listSiteDataCursorsByPartition,
-  listSiteDataOpaque,
-  listSiteDataPartitions,
-  listSiteDataRecords,
-} from '../../platform/storage/siteDataDatabase';
+import { type SiteDataCloudEndpoint } from '../../shared/protocols/siteDataPartition';
+import { enqueueSiteDataAction } from '../../platform/storage/siteDataDatabase';
 import { peekSiteDataDropsShared } from '../../features/siteData/siteDataDropCounters';
+import { peekSiteDataRuntimeContext } from '../../features/siteData/siteDataRuntime';
+import { buildSiteDataStatus, collectAllSiteDataStatuses } from '../../features/siteData/siteDataStatusSummary';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -31,41 +27,22 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** 同步状态查询：分区清单 + 每分区镜像计数与游标（含隔离分区，只读、零写入）。 */
 async function handleSiteDataStatus(endpoint: SiteDataCloudEndpoint): Promise<Record<string, unknown>> {
-  // endpoint 字段非法在这里以分区码抛出（schema-version / instance-id / non-canonical-cloud-url 等）。
-  const currentPartitionId = siteDataPartitionId(endpoint);
-  const [partitions, records, opaque] = await Promise.all([
-    listSiteDataPartitions(endpoint),
-    listSiteDataRecords(endpoint, { includeIsolatedPartitions: true }),
-    listSiteDataOpaque(endpoint, { includeIsolatedPartitions: true }),
-  ]);
-  const summary = await Promise.all(partitions.map(async (partition) => {
-    // 每分区显式取（缺省 target=当前分区会把旧分区行滤掉）；includeIsolated 同含 pending 与 isolated。
-    const actions = await listSiteDataActions(endpoint, { partitionId: partition.partitionId, includeIsolated: true });
-    const cursors = await listSiteDataCursorsByPartition(endpoint, partition.partitionId);
-    return {
-      partitionId: partition.partitionId,
-      status: partition.status,
-      datasetEpoch: partition.datasetEpoch,
-      records: records.filter((row) => row.partitionId === partition.partitionId).length,
-      opaque: opaque.filter((row) => row.partitionId === partition.partitionId).length,
-      outboxPending: actions.filter((row) => row.status === 'pending').length,
-      outboxIsolated: actions.filter((row) => row.status === 'isolated').length,
-      transportCursor: cursors.find((row) => row.name === 'transport')?.value,
-    };
-  }));
-  summary.sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1));
+  const status = await buildSiteDataStatus(endpoint);
+  // 丢弃计数（全上下文视角）：有了它，跃迁之后可以直接读「钩子有没有记到东西」，
+  // 不必只等下一个周期出口的聚合 WARN（工单 2026-11-25-ticket-site-data-write-hook-silent-drop 12:1x）。
+  return { ...status, drops: await peekSiteDataDropsShared() };
+}
+
+/**
+ * 全身份汇总：本机存在过的**每个**服务端身份各一行（含换过地址/账号后残留的旧队列）。
+ * 面板构造不出 endpoint（要先拿 capabilities 的 datasetEpoch），故这里由存储层自己枚举；
+ * 身份只回主机名与账号/设备尾标，完整标识不出门。
+ */
+async function handleSiteDataStatusAll(): Promise<Record<string, unknown>> {
+  const context = peekSiteDataRuntimeContext();
   return {
-    endpoint: {
-      canonicalCloudUrl: endpoint.canonicalCloudUrl,
-      instanceId: endpoint.instanceId,
-      accountId: endpoint.accountId,
-      schemaVersion: endpoint.schemaVersion,
-      datasetEpoch: endpoint.datasetEpoch,
-    },
-    currentPartitionId,
-    partitions: summary,
-    // 丢弃计数（全上下文视角）：有了它，跃迁之后可以直接读「钩子有没有记到东西」，
-    // 不必只等下一个周期出口的聚合 WARN（工单 2026-11-25-ticket-site-data-write-hook-silent-drop 12:1x）。
+    endpoints: await collectAllSiteDataStatuses(context?.endpoint ?? null),
+    runtimeReady: context !== null,
     drops: await peekSiteDataDropsShared(),
   };
 }
@@ -96,7 +73,14 @@ async function handleSiteDataControlOp(endpoint: SiteDataCloudEndpoint, body: Re
 export function registerSiteDataMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse): boolean | void => {
     if (!message || typeof message !== 'object') return false;
-    if (message.type !== 'SITE_DATA:STATUS' && message.type !== 'SITE_DATA:CONTROL_OP') return false;
+    if (message.type !== 'SITE_DATA:STATUS' && message.type !== 'SITE_DATA:STATUS_ALL' && message.type !== 'SITE_DATA:CONTROL_OP') return false;
+    if (message.type === 'SITE_DATA:STATUS_ALL') {
+      // 不需要 endpoint：正是要看「本机一共有几路身份」，让面板无从构造的那个缺口由后台补齐。
+      handleSiteDataStatusAll()
+        .then((data) => sendResponse({ success: true, ...data }))
+        .catch((e: unknown) => sendResponse({ success: false, error: e instanceof Error ? e.message : String(e) }));
+      return true; // async
+    }
     const payload = message.payload;
     if (!isPlainObject(payload) || !isPlainObject(payload['endpoint'])) {
       sendResponse({ success: false, error: 'site-data: payload.endpoint required' });
