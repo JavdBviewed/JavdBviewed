@@ -86,7 +86,8 @@ describe('applyOne site_movie（下行落笔）', () => {
     expect(spies.updateSiteMovie).toHaveBeenCalledTimes(1);
     const [gotRef, mutate, options] = spies.updateSiteMovie.mock.calls[0];
     expect(gotRef).toEqual(ref);
-    expect(options).toEqual({ skipCloudEnqueue: true });
+    // 下行回声必须同时抑制两条上行出口（站点数据钩子漏抑制会在真机造成重复计数）
+    expect(options).toEqual({ skipCloudEnqueue: true, skipSiteDataHook: true });
     // mutate 对旧本地行做整条替换（非合并）：title/status 全部取 payload 值
     const next = mutate(payloadRow({ status: 'browsed', updatedAt: 100, title: '本地旧标题' }));
     expect(next.status).toBe('viewed');

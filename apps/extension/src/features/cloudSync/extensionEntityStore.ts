@@ -618,9 +618,10 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       if (rec.legacyRecordId) { warnSiteMovieDiscarded('legacy-row', entity); return; }
       if (String(rec.key ?? '') !== siteMovieKey(ref)) { warnSiteMovieDiscarded('key-mismatch', entity); return; }
       if (local && incomingTs < localTs) return; // LWW 自卫：平手 incoming 胜（与服务端一致）
-      // 整条覆盖 + ref/key 以 id 为准（防 payload.ref 漂移）；skipCloudEnqueue 防回声回环。
+      // 整条覆盖 + ref/key 以 id 为准（防 payload.ref 漂移）；两条上行出口都要抑制，
+      // 否则拉回来的状态会被当成本机改动再上行一遍（真机 2026-11-27 观察到重复计数）。
       const row: SiteMovieRecord = { ...rec, ref, key: siteMovieKey(ref) };
-      await updateSiteMovie(ref, () => row, { skipCloudEnqueue: true });
+      await updateSiteMovie(ref, () => row, { skipCloudEnqueue: true, skipSiteDataHook: true });
       return;
     }
     case 'video': {

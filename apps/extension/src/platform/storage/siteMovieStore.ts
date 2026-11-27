@@ -24,7 +24,13 @@ export async function readSiteMovies(refs: SiteMovieRef[]): Promise<(SiteMovieRe
   return records;
 }
 /** mutate必须同步：读取、版本检查和写入在同一IDB事务里完成。 */
-export interface SiteMovieWriteOptions { /** 下行回声抑制：远端应用写回时跳过实体入队（旧库 viewedBulkPut 同姿势） */ skipCloudEnqueue?: boolean }
+export interface SiteMovieWriteOptions {
+  /** 下行回声抑制：远端应用写回时跳过实体入队（旧库 viewedBulkPut 同姿势） */
+  skipCloudEnqueue?: boolean;
+  /** 同一回声场景：跳过站点数据写钩子。服务端刚发下来的状态不是本机用户改动，
+   *  否则会被当成待上云变更（冷窗口下还会登记一条根本不需要补做的名单）。 */
+  skipSiteDataHook?: boolean;
+}
 export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: SiteMovieRecord | undefined) => SiteMovieRecord, options: SiteMovieWriteOptions = {}): Promise<SiteMovieRecord> {
   const tx = (await open()).transaction('movieStates', 'readwrite');
   try {
@@ -32,8 +38,10 @@ export async function updateSiteMovie(ref: SiteMovieRef, mutate: (previous: Site
     const next = mutate(previous);
     if (next.key !== siteMovieKey(ref)) throw new Error('影片身份不匹配');
     await tx.store.put(next); await tx.done;
-    /* P7b 写钩子：本地写成功后入队 site-data（fire-and-forget，异常不影响返回值语义）。 */
-    void noteSiteMovieStateChange({ ref, previous, next }).catch(() => {});
+    /* P7b 写钩子：本地写成功后入队 site-data（fire-and-forget，异常不影响返回值语义）。
+     * 下行回声（skipSiteDataHook）必须跳过：真机 2026-11-27 一轮同步里出现第二条 no-context 计数，
+     * 根因就是拉回来的行又走了一遍本钩子。 */
+    if (options.skipSiteDataHook !== true) void noteSiteMovieStateChange({ ref, previous, next }).catch(() => {});
     /* 3b 实体通道钩子：同位挂 site_movie pending（legacy 行由工厂过滤为 null，不入队）。 */
     if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueSiteMovieChange(next));
     return next;
