@@ -262,6 +262,15 @@ export interface SiteDataSyncCycleSummary {
   pullError: string | null;
   sent: { acked: number; terminal: number; retryable: number; authBlocked: boolean } | null;
   sendError: string | null;
+  /** 冷窗口丢弃的补做条数；没登记补做实现时为 null，异常时 -1。 */
+  replayed: number | null;
+}
+
+/** 补做实现的登记槽（见 siteDataWriteHook.installSiteDataReplayFlush 的成环说明）。 */
+let replayFlush: (() => Promise<number>) | null = null;
+
+export function registerSiteDataReplayFlush(fn: (() => Promise<number>) | null): void {
+  replayFlush = fn;
 }
 
 /** 丢弃计数收口：一条聚合 WARN（不含任何业务标识）；取走即清零，两条周期出口都要走。 */
@@ -313,7 +322,7 @@ export function warmSiteDataRuntime(
 }
 
 async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
-  const summary: SiteDataSyncCycleSummary = { skipped: null, streamId: null, pull: null, pullError: null, sent: null, sendError: null };
+  const summary: SiteDataSyncCycleSummary = { skipped: null, streamId: null, pull: null, pullError: null, sent: null, sendError: null, replayed: null };
   const transport = sharedTransport();
   const resolved = await resolveEndpoint(transport);
   if (!resolved) {
@@ -341,6 +350,18 @@ async function executeSyncCycle(): Promise<SiteDataSyncCycleSummary> {
     );
     // WARN 只有开着 DevTools 才看得见；这条摘要落盘给设置页展示（只含主机名与条数）
     await recordSiteDataPurgeNotice(purged);
+  }
+
+  // 冷窗口丢弃的补做（工单 2026-11-25-ticket-site-data-cold-window-drop §5 后半）：
+  // 放在当前身份确认之后、拉取之前，这样补出来的待发能搭上本轮的发送步骤。
+  if (replayFlush) {
+    try {
+      const replayed = await replayFlush();
+      summary.replayed = replayed;
+      if (replayed > 0) console.warn(`[siteData] 补做冷窗口丢弃的状态变更: 条数=${replayed}`);
+    } catch {
+      summary.replayed = -1; // 补做是旁路，出问题不许带崩周期
+    }
   }
 
   // 写钩子的静默丢弃在此收口成一条日志（工单 2026-11-25-ticket-site-data-write-hook-silent-drop）：

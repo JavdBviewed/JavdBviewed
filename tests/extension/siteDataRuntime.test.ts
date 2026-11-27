@@ -222,6 +222,42 @@ describe('siteDataRuntime 同步循环', () => {
     expect(Object.values(cached['site_data_runtime_cache_v1'] as Record<string, { instanceId: string }>)[0].instanceId).toBe('default'); // 缓存保留服务端原值，绕行只发生在 endpoint 派生
   });
 
+/**
+ * 冷窗口丢弃的补做（工单 2026-11-25-ticket-site-data-cold-window-drop §5 后半）：
+ * 周期在身份确认之后调用登记的补做实现，让窗口里丢掉的标记按当前真值补上；
+ * 补做是旁路——它出错绝不能把周期本身带崩。
+ */
+describe('siteDataRuntime 补做冷窗口丢弃', () => {
+  it('登记了补做实现：周期调用它并把条数带进 summary', async () => {
+    const flush = vi.fn(async () => 3);
+    runtime.registerSiteDataReplayFlush(flush);
+    try {
+      const summary = await cycle();
+      expect(summary.skipped).toBeNull();
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(summary.replayed).toBe(3);
+    } finally {
+      runtime.registerSiteDataReplayFlush(null);
+    }
+  });
+
+  it('补做实现抛错：summary.replayed=-1，周期其余部分照常', async () => {
+    runtime.registerSiteDataReplayFlush(async () => { throw new Error('replay-boom'); });
+    try {
+      const summary = await cycle();
+      expect(summary.replayed).toBe(-1);
+      expect(summary.pull).toEqual({ bootstrapPages: 0, pullPages: 1, saved: 0, opaque: 0 });
+    } finally {
+      runtime.registerSiteDataReplayFlush(null);
+    }
+  });
+
+  it('没登记实现时不报错（replayed=null）', async () => {
+    const summary = await cycle();
+    expect(summary.replayed).toBeNull();
+  });
+});
+
   it('同步周期清掉失效服务端身份留下的滞留待发（工单 outbox-stranding）', async () => {
     const stale: SiteDataCloudEndpoint = { ...ENDPOINT, canonicalCloudUrl: 'https://old.test' };
     await dbApi.ensureSiteDataPartition(stale);

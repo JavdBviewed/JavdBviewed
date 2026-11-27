@@ -86,6 +86,7 @@ vi.mock('../../apps/extension/src/features/siteData/siteDataRuntime', () => ({
   peekSiteDataRuntimeContext: () => runtimeBox.current,
   getSiteDataSenderForWrite: () => runtimeBox.sender,
   warmSiteDataRuntime: (reason: string) => runtimeBox.warm(reason),
+  registerSiteDataReplayFlush: () => { /* 本文件不测装配口 */ },
 }));
 
 const { valueFingerprint, proofFingerprint } = await import('@javdb/sync-protocol');

@@ -31,8 +31,9 @@ import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMov
 import type { SourceEntity, SourceField, SourceMovieHead, SourceFieldName } from '../../shared/protocols/sourceMovie';
 import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition';
 import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
-import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, warmSiteDataRuntime } from './siteDataRuntime';
+import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, warmSiteDataRuntime, registerSiteDataReplayFlush } from './siteDataRuntime';
 import { recordSiteDataDrop } from './siteDataDropCounters';
+import { markSiteDataReplay, requeueSiteDataReplay, takeSiteDataReplay } from './siteDataReplayQueue';
 import { getSiteDataRecord } from '../../platform/storage/siteDataDatabase';
 
 /**
@@ -95,13 +96,15 @@ export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previ
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) {
     recordSiteDataDrop('no-context');
+    // 窗口里丢掉的这次标记不能只留计数：登记下来，等下一个周期用当前真值补做。
+    markSiteDataReplay(input.ref);
     warmRuntimeBestEffort();
     return;
   }
   // 钩子内部异常一律吞：本地写已成功，入队失败只影响上云（下轮/回填兜底）。
   if (input.ref.kind !== 'movie') {
     recordSiteDataDrop('kind-not-movie');
-    return;
+    return; // 协议缺口，补做也算不出 op，不登记
   }
   const wasViewed = input.previous?.status === 'viewed';
   const isViewed = input.next.status === 'viewed';
@@ -109,19 +112,79 @@ export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previ
   const op = await discoveryStateReadOps(input.ref, isViewed);
   if (!op) {
     recordSiteDataDrop('null-op');
+    markSiteDataReplay(input.ref); // ctx 在构造 op 时刚好失效，同样等下一轮补
     return;
   }
   const sender = getSiteDataSenderForWrite();
   if (!sender) {
     recordSiteDataDrop('no-sender');
+    markSiteDataReplay(input.ref);
     return;
   }
   try {
     await sender.enqueueAction([op], [], ctx.capabilities);
   } catch (error) {
     recordSiteDataDrop('enqueue-threw');
+    markSiteDataReplay(input.ref);
     throw error;
   }
+}
+
+/**
+ * 补做冷窗口里被丢弃的状态标记（工单 2026-11-25-ticket-site-data-cold-window-drop §5 后半）。
+ *
+ * 口径：**不回放旧值**，而是在补做时刻重读本机当前状态再算 op——来回切换会收敛成最后真值，
+ * 重复补做无害（服务端按 revision/CAS 收敛）。本机已删除的行没有真值，直接放弃登记。
+ * 上下文或发送器还没就位时把名单原样放回，等下一个周期；绝不在这里抛。
+ *
+ * @param readStatus 由调用方注入的本机读函数（站点库自己 import 本模块，反向 import 会成环）
+ * @returns 实际补做入队的 op 条数
+ */
+export async function flushSiteDataReplay(
+  readStatus: (ref: SiteMovieRef) => Promise<SiteMovieRecord | undefined>,
+): Promise<number> {
+  const refs = await takeSiteDataReplay();
+  if (refs.length === 0) return 0;
+  const ctx = peekSiteDataRuntimeContext();
+  const sender = ctx ? getSiteDataSenderForWrite() : null;
+  if (!ctx || !sender) {
+    await requeueSiteDataReplay(refs);
+    return 0;
+  }
+  const jobs: { ref: SiteMovieRef; op: Record<string, unknown> }[] = [];
+  for (const ref of refs) {
+    if (ref.kind !== 'movie') continue;
+    let record: SiteMovieRecord | undefined;
+    try {
+      record = await readStatus(ref);
+    } catch {
+      continue; // 读失败当没真值，等用户下一次真实写入
+    }
+    if (!record) continue;
+    const op = await discoveryStateReadOps(ref, record.status === 'viewed');
+    if (op) jobs.push({ ref, op });
+  }
+  let enqueued = 0;
+  for (let i = 0; i < jobs.length; i += SITE_DATA_MAX_OPS_PER_ACTION) {
+    const chunk = jobs.slice(i, i + SITE_DATA_MAX_OPS_PER_ACTION);
+    try {
+      await sender.enqueueAction(chunk.map(job => job.op), [], ctx.capabilities);
+      enqueued += chunk.length;
+    } catch {
+      // 入队抛错：剩下的放回名单，别让补做本身变成第二次静默丢失
+      await requeueSiteDataReplay(jobs.slice(i).map(job => job.ref)); // 含正在失败的这批
+      break;
+    }
+  }
+  return enqueued;
+}
+
+/** 装配口：站点库在自己的模块初始化时登记补做实现，避免 siteDataRuntime 反向 import 本文件成环。 */
+export function installSiteDataReplayFlush(
+  readStatus: (ref: SiteMovieRef) => Promise<SiteMovieRecord | undefined>,
+): void {
+  if (typeof registerSiteDataReplayFlush !== 'function') return; // 被 mock 掉 runtime 的测试环境里跳过
+  registerSiteDataReplayFlush(() => flushSiteDataReplay(readStatus));
 }
 
 /** 自动组快照写成功钩子（automaticMovieStateStore.writeAutomaticMovieSnapshot）：逐成员比较状态跃迁。 */

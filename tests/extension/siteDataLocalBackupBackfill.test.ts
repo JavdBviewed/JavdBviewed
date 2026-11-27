@@ -123,6 +123,7 @@ vi.mock('../../apps/extension/src/features/siteData/siteDataRuntime', () => ({
   warmSiteDataRuntime: () => Promise.resolve(null),
   peekSiteDataRuntimeContext: () => runtimeBox.current,
   getSiteDataSenderForWrite: () => runtimeBox.sender,
+  registerSiteDataReplayFlush: () => { /* 本文件不测装配口 */ },
 }));
 
 const { SiteDataMutationSender } = await import('../../apps/extension/src/features/siteData/siteDataMutation');

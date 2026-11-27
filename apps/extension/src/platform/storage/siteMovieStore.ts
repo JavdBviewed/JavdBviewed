@@ -6,10 +6,14 @@
 import { openMultisiteDatabase as open } from './multisiteDatabase';
 export { closeMultisiteDatabase as closeSiteMovieStore } from './multisiteDatabase';
 import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../shared/protocols/siteMovie';
-import { noteSiteMovieStateChange } from '../../features/siteData/siteDataWriteHook';
+import { installSiteDataReplayFlush, noteSiteMovieStateChange } from '../../features/siteData/siteDataWriteHook';
 /* 3b 实体通道钩子：静态 import（MV3 SW 禁运行时 import()，见 chrome-extension-patterns 规约）；
  * enqueueLocalChange 不反向依赖本模块，无循环。 */
 import { scheduleEnqueue, enqueueSiteMovieChange, enqueueSiteMovieDeletion } from '../../features/cloudSync/enqueueLocalChange';
+/* 冷窗口丢弃的补做装配：钩子要读本机当前真值，但 siteDataRuntime 不能反向 import 钩子（成环），
+ * 故由本库在自己初始化时把读函数交给钩子登记的槽位。 */
+installSiteDataReplayFlush(readSiteMovie);
+
 export async function readSiteMovie(ref: SiteMovieRef): Promise<SiteMovieRecord | undefined> {
   return (await open()).get('movieStates', siteMovieKey(ref));
 }
