@@ -67,6 +67,7 @@ docs/
 !reference/
 !reference/openai-115/
 !reference/openai-115/*/*.md
+!reference/openai-115/**/*.md
 !reference/openai-115/*.md
 # Emby API 本地转存（目录名含 Server 版本号）
 !reference/emby-api-4.9.5.0/
