@@ -67,6 +67,7 @@ import {
   SITE_LINE_TYPE_META,
   type SiteLineType,
 } from '../../../../../shared/siteLines';
+import { resolveRouteDisplayName } from '../../../../../shared/siteLineDisplayNames';
 import {
   judgeLineLatency,
   lineLatencyBadgeBackground,
@@ -621,6 +622,8 @@ export function NetworkTestSettingsPage() {
                   const isPreferred = route.url === preferredUrl;
                   const latency = routeLatencyMap[route.url];
                   const dimmed = !route.enabled && !route.isPrimary;
+                  // 显示层派生：官方族域名→中文行名，原 description 移入 title；自定义线路原样直出
+                  const lineName = resolveRouteDisplayName(siteType, route.url, route.description);
                   return (
                     <div
                       key={route.url}
@@ -658,9 +661,12 @@ export function NetworkTestSettingsPage() {
                             </span>
                           ) : null}
                         </div>
-                        {route.description ? (
-                          <div className="network-test-route-description mt-0.5 text-[12px] text-[var(--color-fg-muted)]">
-                            {route.description}
+                        {lineName.text ? (
+                          <div
+                            className="network-test-route-description mt-0.5 text-[12px] text-[var(--color-fg-muted)]"
+                            title={lineName.title ?? undefined}
+                          >
+                            {lineName.text}
                           </div>
                         ) : null}
                       </div>
