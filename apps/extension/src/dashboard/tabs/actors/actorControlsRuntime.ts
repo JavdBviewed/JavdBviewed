@@ -1,3 +1,4 @@
+import type { ActorPlatform } from '../../../shared/records/actorPlatform';
 import {
   buildActorStatusFilterValue,
   resolveActorStatusFilterState,
@@ -14,6 +15,7 @@ export interface ActorControlsRuntimeHandlers {
   changeCategoryFilter(value: string): void;
   changeStatusFilter(state: ActorStatusFilterState): void;
   changeBlacklistFilter(value: ActorBlacklistFilter): void;
+  changePlatformFilter(value: ActorPlatform): void;
   changeSubscribedOnly(value: boolean): void;
   changePageSize(value: number): void;
   refreshActors(): void;
@@ -32,6 +34,13 @@ export function setupActorControlsRuntime(
   doc: Document = document,
   win: Window = window,
 ): void {
+  const platformFilter = doc.getElementById('actorPlatformFilter') as HTMLSelectElement | null;
+  if (platformFilter) {
+    platformFilter.addEventListener('change', () => {
+      handlers.changePlatformFilter(platformFilter.value === 'streamer' ? 'streamer' : 'javdb');
+    });
+  }
+
   const searchInput = doc.getElementById('actorSearchInput') as HTMLInputElement | null;
   if (searchInput) {
     let searchTimeout: number | undefined;

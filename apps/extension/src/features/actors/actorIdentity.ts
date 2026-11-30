@@ -1,0 +1,135 @@
+/**
+ * @file actorIdentity.ts
+ * @description 演员平台身份的读写口径：来源判定、身份查找与历史名合并（纯函数，不碰网络与页面）
+ * @module features/actors
+ */
+import type { ActorIdentity, ActorRecord, ActorSource } from '../../types';
+import {
+  isJavdbFamilyActor,
+  isStreamerActor,
+  resolveActorSource,
+} from '../../shared/records/actorPlatform';
+
+// 来源口径的唯一实现放在 shared/records（IndexedDB 查询层也要用），这里原样转出去，
+// 让 features/actors 的调用方不必跨层引用。
+export { isJavdbFamilyActor, isStreamerActor, resolveActorSource };
+export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE } from '../../shared/records/actorPlatform';
+
+/** 平台来源给用户看的名字；没配过的站点标识原样显示，不瞎猜。 */
+const ACTOR_SOURCE_LABELS: Readonly<Record<string, string>> = {
+  javdb: 'JavDB',
+  local: '本地添加',
+  stripchat: 'StripChat',
+};
+
+/** 来源的显示名（大白话，供提示语和界面用）。 */
+export function actorSourceLabel(source: ActorSource | undefined): string {
+  const resolved = resolveActorSource({ source });
+  return ACTOR_SOURCE_LABELS[resolved] ?? resolved;
+}
+
+/**
+ * 能不能给这条记录建"新作品"订阅。
+ *
+ * 订阅上行后，云端会拿演员编号去拼 JavDB 演员页反复抓；主播进去就是每轮抓一个不存在的页面。
+ * 所以直播平台主播一律不订阅。
+ */
+export function canSubscribeNewWorks(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
+  return isJavdbFamilyActor(actor);
+}
+
+/**
+ * 要不要为这条记录请求增强信息、写作品链接与作品数。
+ * 那套数据只有 JavDB 有，主播记录一个字段都不写。
+ */
+export function canRequestActorEnhancement(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
+  return isJavdbFamilyActor(actor);
+}
+
+/** 取该演员在某个平台上的身份；没有则 undefined。 */
+export function findActorIdentity(actor: Pick<ActorRecord, 'identities'>, siteId: string): ActorIdentity | undefined {
+  return (actor.identities ?? []).find(identity => identity?.siteId === siteId);
+}
+
+/** 身份列表按平台建索引，重复平台以列表里第一条为准。 */
+export function indexIdentitiesBySite(identities: readonly ActorIdentity[] | undefined): Map<string, ActorIdentity> {
+  const bySite = new Map<string, ActorIdentity>();
+  for (const identity of identities ?? []) {
+    if (!identity?.siteId) continue;
+    if (!bySite.has(identity.siteId)) bySite.set(identity.siteId, identity);
+  }
+  return bySite;
+}
+
+/**
+ * 合并两个历史用户名列表：取并集、去重、保持先来后到的顺序（历史名按确认时间正序）。
+ * 空名与重复名丢掉。这是"不丢历史名"的唯一实现处——同步、备份合并、改名跟随都走它。
+ */
+export function unionFormerNames(
+  first: readonly string[] | undefined,
+  second: readonly string[] | undefined,
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const name of [...(first ?? []), ...(second ?? [])]) {
+    const value = typeof name === 'string' ? name.trim() : '';
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    merged.push(value);
+  }
+  return merged;
+}
+
+/**
+ * 合并同一平台的两个身份（本机与另一台设备各有一份）：
+ * - 当前名取"确认时间更新"的那一份；时间相同保留第一份，不随机翻面
+ * - 历史名取并集去重，且把另一份的当前名一并当作历史名收进来（它确实被这个人用过）
+ * - 平台编号任一份有就留下
+ */
+export function mergeIdentityPair(local: ActorIdentity, cloud: ActorIdentity): ActorIdentity {
+  const localNewer = local.confirmedAt >= cloud.confirmedAt;
+  const kept = localNewer ? local : cloud;
+  const other = localNewer ? cloud : local;
+  const former = unionFormerNames(kept.former, other.former);
+  // 另一份的当前名对本人来说也是用过的旧名，除非它就是保留下来的那个当前名
+  const merged = other.current && other.current !== kept.current
+    ? unionFormerNames(former, [other.current])
+    : former;
+  const stableId = kept.platformStableId ?? other.platformStableId;
+  return {
+    siteId: kept.siteId,
+    current: kept.current,
+    former: merged,
+    currentUrl: kept.currentUrl || other.currentUrl,
+    confirmedAt: Math.max(kept.confirmedAt || 0, other.confirmedAt || 0),
+    ...(stableId ? { platformStableId: stableId } : {}),
+  };
+}
+
+/**
+ * 合并两份身份列表：按平台配对合并，只在一侧出现的平台原样保留。
+ * 输入为空时返回 undefined（不给老记录凭空加字段）。
+ */
+export function mergeActorIdentities(
+  localIdentities: readonly ActorIdentity[] | undefined,
+  cloudIdentities: readonly ActorIdentity[] | undefined,
+): ActorIdentity[] | undefined {
+  if (!localIdentities?.length && !cloudIdentities?.length) return undefined;
+  const localBySite = indexIdentitiesBySite(localIdentities);
+  const cloudBySite = indexIdentitiesBySite(cloudIdentities);
+  const merged: ActorIdentity[] = [];
+  for (const identity of [...(localIdentities ?? []), ...(cloudIdentities ?? [])]) {
+    const siteId = identity?.siteId;
+    if (!siteId) continue;
+    if (merged.some(item => item.siteId === siteId)) continue;
+    const local = localBySite.get(siteId);
+    const cloud = cloudBySite.get(siteId);
+    if (local && cloud) {
+      merged.push(mergeIdentityPair(local, cloud));
+      continue;
+    }
+    const single = local ?? cloud;
+    if (single) merged.push({ ...single, former: unionFormerNames(single.former, []) });
+  }
+  return merged;
+}

@@ -10,6 +10,7 @@ import { getValue, setValue } from '../../utils/storage';
 import { STORAGE_KEYS } from '../../utils/config';
 import type { ActorIndexRecord, ActorRecord, ActorPagedSearchResult } from '../../types';
 import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDelete, dbActorsBulkPut, dbActorsBulkPurge, dbActorsStats, type ActorsQueryParams } from '../../dashboard/dbClient';
+import { matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -123,7 +124,8 @@ export class ActorManager {
         sortOrder: 'asc' | 'desc' = 'asc',
         genderFilter?: string,
         categoryFilter?: string,
-        blacklistFilter: 'all' | 'exclude' | 'only' = 'all'
+        blacklistFilter: 'all' | 'exclude' | 'only' = 'all',
+        platform?: ActorPlatform
     ): Promise<ActorPagedSearchResult> {
         await this.initialize();
         // 优先使用 IDB 查询
@@ -133,6 +135,7 @@ export class ActorManager {
                 gender: genderFilter as any,
                 category: categoryFilter as any,
                 blacklist: blacklistFilter,
+                platform,
                 sortBy,
                 order: sortOrder,
                 offset: (page - 1) * pageSize,
@@ -154,6 +157,7 @@ export class ActorManager {
             }
             if (genderFilter) actors = actors.filter(actor => actor.gender === genderFilter);
             if (categoryFilter) actors = actors.filter(actor => actor.category === categoryFilter);
+            if (platform) actors = actors.filter(actor => matchesActorPlatform(actor, platform));
             if (blacklistFilter === 'exclude') actors = actors.filter(actor => !actor.blacklisted);
             else if (blacklistFilter === 'only') actors = actors.filter(actor => !!actor.blacklisted);
             actors.sort((a, b) => {

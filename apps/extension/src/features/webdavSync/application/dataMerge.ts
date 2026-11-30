@@ -8,6 +8,7 @@
 
 import type { VideoRecord, ActorRecord, ExtensionSettings, VideoStatus, ActorSubscription, NewWorkRecord } from '../../../types';
 import { mergeKeyedMap } from './mergeKeyedMap';
+import { mergeActorIdentities } from '../../actors/actorIdentity';
 import type { DataDiffResult, MergeOptions } from './dataDiff';
 
 // 合并结果
@@ -483,7 +484,7 @@ function mergeActorRecords(
 function smartMergeActorRecord(local: ActorRecord, cloud: ActorRecord): ActorRecord {
     const now = Date.now();
 
-    return {
+    const merged = {
         ...local,
         ...cloud,
         createdAt: local.createdAt || cloud.createdAt,
@@ -507,6 +508,17 @@ function smartMergeActorRecord(local: ActorRecord, cloud: ActorRecord): ActorRec
         // 合并同步信息
         syncInfo: cloud.syncInfo || local.syncInfo
     };
+
+    // 平台身份：同一平台的历史用户名取并集去重，任何一侧确认过的旧名都不丢
+    const identities = mergeActorIdentities(local.identities, cloud.identities);
+    if (identities) {
+        merged.identities = identities;
+    }
+    // 来源跟着"有身份的那一侧"走，避免出现主播记录被合并成 JavDB 演员
+    if (!merged.source) {
+        merged.source = local.source ?? cloud.source;
+    }
+    return merged;
 }
 
 /**

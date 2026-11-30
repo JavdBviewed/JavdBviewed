@@ -15,6 +15,7 @@ import type {
 import { actorManager } from './actorManager';
 import { getSettings } from '../../utils/storage';
 import { isCloudflareChallenge } from '../../dashboard/dataSync/cloudflareVerification';
+import { isJavdbFamilyActor, mergeActorIdentities, resolveActorSource } from './actorIdentity';
 
 /**
  * 将 JavDB 同步拿到的演员合并到本地既有记录（纯函数，供 saveActorsToDatabase 与单测共用）。
@@ -44,6 +45,16 @@ export function mergeSyncedActor(
     details: existingActor.details || actor.details,
   };
 
+  // 平台身份是本地资产：JavDB 侧从不下发该字段，同步写回时按平台合并，历史名取并集
+  const mergedIdentities = mergeActorIdentities(existingActor.identities, actor.identities);
+  if (mergedIdentities) {
+    updated.identities = mergedIdentities;
+  }
+  // 来源同理：本地记的是哪个平台就还是哪个平台，不被同步写成 JavDB
+  if (existingActor.source) {
+    updated.source = existingActor.source;
+  }
+
   // 保留手动编辑字段清单本身（JavDB 侧永远不会下发该字段）
   if (existingActor.manuallyEditedFields) {
     updated.manuallyEditedFields = existingActor.manuallyEditedFields;
@@ -59,6 +70,17 @@ export function mergeSyncedActor(
   }
 
   return updated;
+}
+
+/**
+ * JavDB 演员同步能不能动这条本地记录。
+ *
+ * 直播平台主播记录归自己管：同步拉回来的是 JavDB 的展示字段（性别、分类、作品数、头像、
+ * `syncInfo.source='javdb'`），套到主播身上就是把一个不存在的页面当成他的资料。
+ * 存量记录没有 source 字段，按 JavDB 演员处理，行为与之前逐字一致。
+ */
+export function isJavdbSyncTarget(existingActor: ActorRecord | null | undefined): boolean {
+  return isJavdbFamilyActor(existingActor);
 }
 
 export class ActorSyncService {
@@ -600,6 +622,13 @@ export class ActorSyncService {
                 }
 
                 const existingActor = await actorManager.getActorById(actor.id);
+
+                // 按来源跳过：本地这条若是直播平台主播，JavDB 同步一个字都不改（见 isJavdbSyncTarget）
+                if (existingActor && !isJavdbSyncTarget(existingActor)) {
+                    console.log(`跳过演员 ${actor.name} (${actor.id})：本地记录的来源是 ${resolveActorSource(existingActor)}，不归 JavDB 同步管`);
+                    result.skipped++;
+                    continue;
+                }
 
                 if (existingActor) {
                     // 根据forceUpdate参数决定更新策略（合并 + 手动编辑字段保护见 mergeSyncedActor）

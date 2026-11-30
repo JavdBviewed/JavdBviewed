@@ -1,5 +1,6 @@
 import type { ActorRecord } from '../../../types';
 import type { ActorRemarks } from '../../../features/actorRemarks';
+import { canRequestActorEnhancement } from '../../../features/actors';
 import {
   buildRefreshedActorRecord,
   parseActorProfileHtml,
@@ -34,6 +35,11 @@ export async function refreshActorMetadataWorkflow(
   const actor = await deps.getActorById(actorId);
   if (!actor) {
     throw new Error('演员不存在');
+  }
+
+  // 直播平台主播没有作品、没有 wiki，去 JavDB 抓只会拿回一个不存在的页面
+  if (!canRequestActorEnhancement(actor)) {
+    throw new Error('这个来源的演员不支持从 JavDB 刷新资料');
   }
 
   const actorUrl = await deps.buildActorUrl(`/actors/${actorId}`);

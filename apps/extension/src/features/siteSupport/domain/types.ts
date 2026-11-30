@@ -9,6 +9,22 @@ import type { SourceEntity } from '../../../shared/protocols/sourceMovie';
 import type { ContentFilterSiteProfile } from '../../../types';
 /** 站点标识由注册表扩展，不限定为当前三个品牌。 */
 export type SiteId = string;
+/**
+ * 一个站点能承载的数据种类。
+ *
+ * 存在的理由：直播平台只有主播身份（当前 ID、历史 ID、头像），没有影片、没有新作品、没有增强信息。
+ * 如果各处写 `if (siteId === 'stripchat')`，接入第四个站点时一定漏掉某处，主播就会被当成
+ * JavDB 演员去抓不存在的页面。适配器声明一次，上层只问"有没有这类数据"。
+ */
+export type SiteDataKind =
+  /** 有影片：列表卡片、详情、读态与作品区 */
+  | 'video'
+  /** 演员有新作品可监控（会产生订阅） */
+  | 'newWork'
+  /** 影片可请求增强信息（番号那套补全） */
+  | 'enhancedData'
+  /** 有平台主播身份：当前用户名 + 平台承认的历史用户名 + 头像 */
+  | 'streamer';
 export interface SiteEntityRef {
   siteId: SiteId;
   kind: 'movie' | 'actor' | 'series' | 'maker' | 'publisher' | 'director' | 'genre';
@@ -32,6 +48,8 @@ export interface SiteContext {
   contentFilterProfile?: ContentFilterSiteProfile;
   /** 由注册表按适配器能力位注入：站点仅有白天形态，注入面板固定跟随白天主题。 */
   panelLightTheme?: boolean;
+  /** 由注册表按适配器声明注入：本站点承载的数据种类；缺省 = 空集（按"没有这类数据"处理）。 */
+  dataKinds?: readonly SiteDataKind[];
 }
 export interface PageField<T> {
   value: T;
@@ -93,6 +111,11 @@ export interface SitePage {
 }
 export interface SiteAdapter {
   readonly siteId: SiteId;
+  /**
+   * 本站点承载的数据种类（见 `SiteDataKind`）。缺省 = 空集，按"没有这类数据"处理。
+   * 上层界面与数据流程按此判断显示什么、跳过什么，不再比较站点名。
+   */
+  readonly dataKinds?: readonly SiteDataKind[];
   /** 声明式能力位：进入作品详情页即自动录入「已浏览」；缺省关闭，仅显式声明的站点生效。 */
   readonly autoRecordViewedOnDetail?: boolean;
   /** 声明式能力位：站点仅有白天形态（如 JavBus），注入面板强制白天主题；缺省关闭，面板保持跟随浏览器主题。 */

@@ -135,6 +135,8 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javbusAdapter: SiteAdapter = {
   siteId: 'javbus',
+  // JavBus 有影片、有来源演员的新作检查，但没有 JavDB 那套番号增强信息。
+  dataKinds: ['video', 'newWork'],
   // JavBus 作品页与 JavDB 老链路同语义：进入详情即视为已浏览，由详情页状态控件自动录入。
   autoRecordViewedOnDetail: true,
   // JavBus 站点仅有白天形态、无暗色模式：注入面板固定跟随白天，避免浏览器暗色时在白底页上浮出暗色面板。

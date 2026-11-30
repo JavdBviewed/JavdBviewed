@@ -12,6 +12,7 @@ import { buildNewWorksTrendPointsFromDailyMap, mergeNewWorksDailyStatForTrend } 
 import { getSettings } from '../../utils/storage';
 import { normalizeListRecordForUse } from '../../shared/utils/listRecordHelpers';
 import { cleanVideoRecordInjectedSourceTags } from '../../shared/utils/tagFilter';
+import { matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
 import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 // 3a 防复活桥：**必须静态 import**。运行时 `import()` 在 MV3 service worker 里被直接拒绝
 // （容器实测 Chromium 156：`import() is disallowed on ServiceWorkerGlobalScope by the HTML
@@ -1770,6 +1771,8 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
+  /** 平台视图筛选：'javdb' = JavDB 演员（含本地创建），'streamer' = 直播平台主播；缺省不过滤 */
+  platform?: ActorPlatform;
 }
 
 export async function actorsPut(record: ActorRecord): Promise<void> {
@@ -1919,12 +1922,14 @@ export async function actorsGetAllRecords(): Promise<ActorRecord[]> {
 }
 
 export async function actorsQuery(params: ActorsQueryParams): Promise<{ items: ActorRecord[]; total: number; }> {
-  const { query = '', gender, category, blacklist = 'all', sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
+  const { query = '', gender, category, blacklist = 'all', platform, sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
   const db = await initDB();
   const all = await db.getAll('actors');
   const q = (query || '').trim().toLowerCase();
   let filtered = all.filter((a) => {
     if (a.deletedAt) return false; // 排除已删除记录
+    // 平台视图：默认把直播平台主播挡在 JavDB 演员列表外
+    if (!matchesActorPlatform(a, platform)) return false;
     if (q) {
       const inName = (a.name || '').toLowerCase().includes(q);
       const inAliases = Array.isArray(a.aliases) && a.aliases.some(s => (s || '').toLowerCase().includes(q));

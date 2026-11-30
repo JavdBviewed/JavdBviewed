@@ -1,4 +1,6 @@
 import type { ActorRecord } from '../../../types';
+import { isStreamerActor } from '../../../shared/records/actorPlatform';
+import { buildStreamerDetail } from './streamerDetailView';
 
 export interface BuildActorCardHtmlOptions {
   viewMode: 'list' | 'card';
@@ -7,10 +9,96 @@ export interface BuildActorCardHtmlOptions {
 }
 
 export function buildActorCardHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
+  // 主播卡片单独一版：没有作品数、没有性别分类、没有增强信息，也没有作品/订阅/刷新入口
+  if (isStreamerActor(actor)) {
+    return options.viewMode === 'list' ? buildStreamerListViewHtml(actor) : buildStreamerCardViewHtml(actor);
+  }
   if (options.viewMode === 'list') {
     return buildActorListViewHtml(actor, options);
   }
   return buildActorCardViewHtml(actor, options);
+}
+
+function buildStreamerCardViewHtml(actor: ActorRecord): string {
+  const detail = buildStreamerDetail(actor);
+  const formerText = detail.formerNames.length > 0
+    ? `<span class="streamer-card-former" title="上次确认 ${escapeName(detail.formerNames[0].name)} 是本人的 ID">换过 ${detail.formerNames.length} 个 ID</span>`
+    : '';
+  return `
+            <div class="actor-card streamer-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
+                <div class="actor-card-avatar-container">
+                    <div class="actor-card-avatar" id="actor-avatar-${actor.id}"></div>
+                </div>
+                <div class="actor-card-info">
+                    <div class="actor-card-name"
+                         title="点击复制：${escapeName(detail.currentId)}"
+                         data-actor-id="${actor.id}"
+                         data-actor-name="${escapeForJs(detail.currentId)}">
+                        <span class="actor-name-text">${escapeName(detail.currentId)}</span>
+                        <i class="fas fa-copy actor-name-copy-icon"></i>
+                    </div>
+                    <div class="actor-card-meta">
+                        <span class="streamer-card-platform">${escapeName(detail.platformLabel)}</span>
+                        ${formerText}
+                        <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
+                    </div>
+                </div>
+                <div class="actor-card-actions">
+                    <button class="actor-action-btn actor-edit-btn"
+                            data-actor-id="${actor.id}"
+                            title="看资料">
+                        <i class="fas fa-id-card"></i>
+                    </button>
+                    <button class="actor-action-btn actor-favorite-toggle-btn"
+                            data-actor-id="${actor.id}"
+                            title="${detail.followed ? '取消关注' : '关注'}">
+                        <i class="${detail.followed ? 'fas' : 'far'} fa-star"></i>
+                    </button>
+                    <button class="actor-action-btn actor-delete-btn"
+                            data-actor-id="${actor.id}"
+                            title="删除">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+}
+
+function buildStreamerListViewHtml(actor: ActorRecord): string {
+  const detail = buildStreamerDetail(actor);
+  const formerText = detail.formerNames.length > 0
+    ? `<span class="streamer-card-former">换过 ${detail.formerNames.length} 个 ID</span>`
+    : '';
+  return `
+    <div class="actor-card streamer-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
+      <div class="actor-card-avatar" id="actor-avatar-${actor.id}"></div>
+      <div class="actor-card-info">
+        <div class="actor-card-name"
+             title="点击复制：${escapeName(detail.currentId)}"
+             data-actor-id="${actor.id}"
+             data-actor-name="${escapeForJs(detail.currentId)}">
+          <span class="actor-name-text">${escapeName(detail.currentId)}</span>
+          <i class="fas fa-copy actor-name-copy-icon"></i>
+        </div>
+        <div class="actor-card-meta">
+          <span class="streamer-card-platform">${escapeName(detail.platformLabel)}</span>
+          ${formerText}
+          <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
+        </div>
+      </div>
+      <div class="actor-card-actions">
+        <button class="actor-action-btn actor-edit-btn" data-actor-id="${actor.id}" title="看资料">
+          <i class="fas fa-id-card"></i>
+        </button>
+        <button class="actor-action-btn actor-favorite-toggle-btn" data-actor-id="${actor.id}" title="${detail.followed ? '取消关注' : '关注'}">
+          <i class="${detail.followed ? 'fas' : 'far'} fa-star"></i>
+        </button>
+        <button class="actor-action-btn actor-delete-btn" data-actor-id="${actor.id}" title="删除">
+          <i class="fas fa-trash"></i>
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 function buildActorCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {

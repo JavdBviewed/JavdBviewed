@@ -59,6 +59,8 @@ export function createSiteRegistry(registrations: readonly SiteRegistration[]) {
         route,
         autoRecordViewedOnDetail: adapter.autoRecordViewedOnDetail === true,
         panelLightTheme: adapter.panelLightTheme === true,
+        // 数据种类原样带上：上层（界面/数据流程）按"有没有这类数据"判断，不再比较站点名。
+        ...(adapter.dataKinds ? { dataKinds: adapter.dataKinds } : {}),
         ...(adapter.contentFilterProfile ? { contentFilterProfile: adapter.contentFilterProfile } : {}),
       };
       return adapter.parse(context, input.document);

@@ -1,5 +1,7 @@
 import { SimpleActorAvatar } from '../../../components/SimpleActorAvatar';
 import type { ActorPagedSearchResult, ActorRecord } from '../../../types';
+import type { ActorPlatform } from '../../../shared/records/actorPlatform';
+import { buildActorPlatformEmptyHint } from './platformFilterModel';
 import { buildActorCardHtml } from './cardViewModel';
 
 export interface ActorListRuntimeOptions {
@@ -8,6 +10,8 @@ export interface ActorListRuntimeOptions {
   selectedActorIds: Set<string>;
   subscribedActorIds: Set<string>;
   showBlacklistBadge: boolean;
+  /** 当前平台视图；决定空列表怎么说 */
+  platformFilter?: ActorPlatform;
   openActorWorks(actorId: string): void;
   selectActor(actorId: string, isSelected: boolean): void;
   setupActorCard(actor: ActorRecord): void;
@@ -20,13 +24,19 @@ export function renderActorListRuntime(
   options: ActorListRuntimeOptions,
 ): void {
   if (result.actors.length === 0) {
+    const hintText = options.platformFilter
+      ? buildActorPlatformEmptyHint(options.platformFilter, !!options.currentQuery)
+      : (options.currentQuery ? '未找到匹配的演员' : '暂无演员数据');
+    const hintTip = options.platformFilter === 'streamer'
+      ? ''
+      : (!options.currentQuery ? '<div class="no-actors-hint">点击同步按钮从JavDB同步演员数据</div>' : '');
     container.innerHTML = `
                 <div class="no-actors">
                     <div class="no-actors-icon">👤</div>
                     <div class="no-actors-text">
-                        ${options.currentQuery ? '未找到匹配的演员' : '暂无演员数据'}
+                        ${hintText}
                     </div>
-                    ${!options.currentQuery ? '<div class="no-actors-hint">点击同步按钮从JavDB同步演员数据</div>' : ''}
+                    ${hintTip}
                 </div>
             `;
     return;

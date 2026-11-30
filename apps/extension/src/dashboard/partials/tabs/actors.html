@@ -50,6 +50,10 @@
                 <option value="sub_only">只看已订阅</option>
                 <option value="sub_exclude">已订阅且排除拉黑</option>
             </select>
+            <select id="actorPlatformFilter" title="按平台筛选">
+                <option value="javdb" selected>JavDB 演员</option>
+                <option value="streamer">直播平台主播</option>
+            </select>
             <select id="actorSortSelect">
                 <option value="updatedAt_desc">按更新时间排序 (最新)</option>
                 <option value="updatedAt_asc">按更新时间排序 (最旧)</option>
@@ -108,6 +112,8 @@
 
     <!-- 演员列表容器 -->
     <div class="actor-list-wrapper">
+        <!-- 待确认改名：以列表呈现，点一次确认，不弹窗 -->
+        <div id="actorRenameReviewContainer" class="rename-review-wrapper" style="display: none;"></div>
         <div id="actorListLoading" class="loading-indicator" style="display: none;">
             <i class="fas fa-spinner fa-spin"></i>
             <span>加载中...</span>

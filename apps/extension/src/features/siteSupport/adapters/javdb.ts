@@ -126,6 +126,8 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 
 export const javdbAdapter: SiteAdapter = {
   siteId: 'javdb',
+  // JavDB 是三类数据齐全的老站点：影片、新作品订阅、番号增强信息。上层按这份声明决定要不要走这些流程。
+  dataKinds: ['video', 'newWork', 'enhancedData'],
   classifyRoute: classifyJavdbRoute,
   resolveEntityRef: resolveJavdbEntityRef,
   observe(context, document, initial, onPage) {

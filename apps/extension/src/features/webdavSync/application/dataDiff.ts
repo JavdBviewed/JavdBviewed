@@ -386,6 +386,11 @@ function findActorRecordDifferences(local: ActorRecord, cloud: ActorRecord): str
         differences.push('aliases');
     }
 
+    // 平台身份（当前 ID / 历史 ID / 确认时间）也是差异：另一台设备确认过的改名不能被当成"没变化"略过
+    if (JSON.stringify(local.identities ?? null) !== JSON.stringify(cloud.identities ?? null)) {
+        differences.push('identities');
+    }
+
     if (local.updatedAt !== cloud.updatedAt) differences.push('updatedAt');
 
     return differences;
@@ -406,6 +411,11 @@ function getActorRecordRecommendation(
 
     // 如果只有别名不同，建议合并
     if (differences.length === 1 && differences[0] === 'aliases') {
+        return 'merge';
+    }
+
+    // 只有平台身份不同：两边确认过的历史名都要留，走合并而不是选一边
+    if (differences.length === 1 && differences[0] === 'identities') {
         return 'merge';
     }
 

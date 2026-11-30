@@ -4,6 +4,7 @@
 import type { LogEntry, VideoRecord, ListRecord, NewWorkRecord } from '../types';
 import type { ViewsDaily, ReportMonthly } from '../types/insights';
 import type { ActorIndexRecord, ActorRecord } from '../types';
+import type { ActorPlatform } from '../shared/records/actorPlatform';
 import { readLocalViewedStatuses } from './localViewedStatus';
 
 export interface MagnetsQueryParams {
@@ -452,6 +453,8 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
+  /** 平台视图：'javdb' = JavDB 演员（含本地创建），'streamer' = 直播平台主播；缺省不过滤 */
+  platform?: ActorPlatform;
   /** 走 SW 共享 slim 索引快照（仅 id/name/aliases/blacklisted/favorited），内容侧列表用 */
   sharedIndex?: boolean;
 }

@@ -8,10 +8,50 @@
 // 演员相关类型
 // ============================================================
 
+/**
+ * 演员记录的来源。
+ * - `'javdb'`：JavDB 演员（**存量数据没有这个字段，读取时一律按 `'javdb'` 处理，不迁移不回填**）
+ * - `'local'`：扩展内手动创建
+ * - 其余值取站点适配层的站点标识（如 `'stripchat'`），代表直播平台主播记录
+ */
+export type ActorSource = 'javdb' | 'local' | (string & {});
+
+/**
+ * 演员在某个平台上的身份。一个平台一条，记录他当前用什么账号名、以前用过哪些名字。
+ *
+ * 与 `aliases` 的区别（不允许混用）：`aliases` 是搜索用的艺名/译名，语义是"同一个人叫什么"；
+ * 这里的 `former` 是"这个人在该平台上用过的账号"，凭据来自平台自己承认这些旧名属于同一人，
+ * 可以拿它去平台反查当前身份。塞进 `aliases` 会污染搜索，也会丢掉这层可反查含义。
+ */
+export interface ActorIdentity {
+  /** 站点标识，取站点适配层的 SiteId（如 'stripchat'） */
+  siteId: string;
+  /** 当前用户名：平台内此刻唯一可访问的那个 */
+  current: string;
+  /** 历史用户名，按确认时间正序；平台承认这些旧名属于同一个人 */
+  former: string[];
+  /** 当前主页 */
+  currentUrl: string;
+  /** 最近一次由平台确认"旧名→新名"的时间（Unix 毫秒） */
+  confirmedAt: number;
+  /** 平台内不随用户名变的编号；页面没给就留空，不作必需 */
+  platformStableId?: string;
+}
+
 /** 演员记录 —— IndexedDB `actors` 表的完整数据结构 */
 export interface ActorRecord {
   id: string;
   name: string;
+  /**
+   * 记录来源。缺省即 `'javdb'`（存量数据全部如此），直播平台主播写站点标识。
+   * 读侧请用 `resolveActorSource()`，不要直接判空——判定口径集中在那里。
+   */
+  source?: ActorSource;
+  /**
+   * 平台身份列表（直播平台主播使用）。缺省 = 没有，不作为 JavDB 演员的判定依据。
+   * 内部编号 `id` 才是身份：改名、换平台都不动它。
+   */
+  identities?: ActorIdentity[];
   aliases: string[];                                  // 搜索匹配用的别名
   gender: 'male' | 'female' | 'unknown';
   category: 'unknown' | string;                       // 演员分类标签

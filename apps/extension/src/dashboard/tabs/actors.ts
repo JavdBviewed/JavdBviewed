@@ -1,4 +1,4 @@
-﻿// src/dashboard/tabs/actors.ts
+// src/dashboard/tabs/actors.ts
 // 演员库标签页
 
 import { actorManager } from '../../features/actors';
@@ -12,6 +12,15 @@ import { buildJavDBUrl } from '../../features/routeManagement';
 import {
     buildSubscribedActorSearchResult,
 } from './actors/queryModel';
+import {
+    DEFAULT_ACTOR_PLATFORM_FILTER,
+    type ActorPlatformFilter,
+} from './actors/platformFilterModel';
+import { showStreamerDetailModal } from './actors/streamerDetailView';
+import { buildRenameReviewHtml, buildRenameReviewRows } from './actors/renameReviewView';
+import { setupRenameReviewRuntime } from './actors/renameReviewRuntime';
+import { applyConfirmedRename, type PendingRenameReview } from '../../features/actors';
+import { isStreamerActor } from '../../shared/records/actorPlatform';
 import { buildActorPaginationHtml } from './actors/paginationModel';
 import {
     applyActorPageSelection,
@@ -55,6 +64,8 @@ export class ActorsTab {
     private currentGenderFilter = '';
     private currentCategoryFilter = '';
     private currentBlacklistFilter: 'all' | 'exclude' | 'only' = 'all';
+    /** 平台视图：默认只看 JavDB 演员，主播要切到「直播平台主播」才出现 */
+    private currentPlatformFilter: ActorPlatformFilter = DEFAULT_ACTOR_PLATFORM_FILTER;
     private subscribedOnly: boolean = false;
     private isLoading = false;
     public isInitialized = false;
@@ -66,6 +77,10 @@ export class ActorsTab {
     private actorsDataUpdatedHandler: (() => void) | null = null;
     private restoreRefreshTimer: number | null = null;
     private initialStatsCancel: (() => void) | null = null;
+    /** 主播资料面板的关闭钩子（切平台/离开页面时释放） */
+    private streamerDetailCleanup: (() => void) | null = null;
+    /** 待确认的改名（采集层交进来，界面列出来等人点） */
+    private pendingRenames: PendingRenameReview[] = [];
     /** 隐藏期间数据有变更：恢复时基于该标志决定是否刷新（避免同数据双渲染，S1 §9.2） */
     private dataChangedWhileHidden = false;
     private renderedActorSnapshot: {
@@ -127,6 +142,11 @@ export class ActorsTab {
             },
             changeCategoryFilter: value => {
                 this.currentCategoryFilter = value;
+                this.currentPage = 1;
+                this.loadActors();
+            },
+            changePlatformFilter: value => {
+                this.currentPlatformFilter = value;
                 this.currentPage = 1;
                 this.loadActors();
             },
@@ -211,6 +231,7 @@ export class ActorsTab {
 
         this.isLoading = true;
         this.showLoading(true);
+        this.renderRenameReviews();
 
         try {
             if (!this.subscribedOnly) {
@@ -222,7 +243,8 @@ export class ActorsTab {
                     this.currentOrder,
                     this.currentGenderFilter || undefined,
                     this.currentCategoryFilter || undefined,
-                    this.currentBlacklistFilter
+                    this.currentBlacklistFilter,
+                    this.currentPlatformFilter
                 );
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -244,6 +266,7 @@ export class ActorsTab {
                     genderFilter: this.currentGenderFilter || undefined,
                     categoryFilter: this.currentCategoryFilter || undefined,
                     blacklistFilter: this.currentBlacklistFilter,
+                    platform: this.currentPlatformFilter,
                 });
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -311,6 +334,57 @@ export class ActorsTab {
         stats?.replaceChildren();
         this.renderedActorSnapshot = null;
         this.showLoading(false);
+        this.closeStreamerDetail();
+    }
+
+    /**
+     * 采集层把待确认的改名交进来（同一批重复调用只保留最新的）
+     */
+    setPendingRenames(reviews: PendingRenameReview[]): void {
+        this.pendingRenames = Array.isArray(reviews) ? reviews.slice() : [];
+        this.renderRenameReviews();
+    }
+
+    /** 渲染待确认改名列表；没有内容就把整块收起 */
+    private renderRenameReviews(): void {
+        const container = document.getElementById('actorRenameReviewContainer');
+        if (!container) return;
+
+        const rows = buildRenameReviewRows(this.pendingRenames);
+        if (rows.length === 0) {
+            container.style.display = 'none';
+            container.replaceChildren();
+            return;
+        }
+
+        container.style.display = '';
+        container.innerHTML = buildRenameReviewHtml(rows);
+        setupRenameReviewRuntime(container, this.pendingRenames, {
+            confirm: async (review, candidate) => {
+                const current = await actorManager.getActorById(review.actorId);
+                if (!current) {
+                    this.pendingRenames = this.pendingRenames.filter(item => item !== review);
+                    this.renderRenameReviews();
+                    return;
+                }
+                const { actor: updated, applied } = applyConfirmedRename(current, review, candidate.name, Date.now());
+                if (!applied) {
+                    showMessage('这个账号对不上了，请重新检查一次', 'info');
+                    return;
+                }
+                await actorManager.saveActor(updated);
+                this.pendingRenames = this.pendingRenames.filter(item => item !== review);
+                await this.loadActors();
+                document.dispatchEvent(new Event('actors-data-updated'));
+                showMessage(`${review.staleName} 已换成 ${candidate.name}`, 'success');
+            },
+            logError: (context, error) => console.error(context, error),
+        });
+    }
+
+    private closeStreamerDetail(): void {
+        this.streamerDetailCleanup?.();
+        this.streamerDetailCleanup = null;
     }
 
     private cancelInitialStatsRefresh(): void {
@@ -380,6 +454,7 @@ export class ActorsTab {
             selectedActorIds: this.selectedActors,
             subscribedActorIds: subscribedSet,
             showBlacklistBadge: !!this.settings?.actorLibrary.blacklist.showBadge,
+            platformFilter: this.currentPlatformFilter,
             openActorWorks: actorId => this.openActorWorks(actorId),
             selectActor: (actorId, isSelected) => this.handleActorSelection(actorId, isSelected),
             setupActorCard: actor => this.setupActorCardEventListeners(actor),
@@ -556,6 +631,13 @@ export class ActorsTab {
      * 显示演员编辑模态框
      */
     private showActorEditModal(actor: ActorRecord): void {
+        // 主播资料只有头像、当前 ID、历史 ID、平台、主页和关注状态，不给它 JavDB 那套编辑表单
+        if (isStreamerActor(actor)) {
+            this.disposeActorPanels();
+            this.streamerDetailCleanup = showStreamerDetailModal(actor);
+            return;
+        }
+
         showActorEditModalRuntime(actor, {
             saveActor: async (updatedActor, context) => {
                 const originalId = context.originalActor.id;

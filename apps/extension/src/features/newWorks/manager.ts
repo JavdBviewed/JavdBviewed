@@ -17,7 +17,7 @@ import type {
     NewWorksSearchResult
 } from './types';
 import type { VideoRecord } from '../../types';
-import { actorManager } from '../actors';
+import { actorManager, actorSourceLabel, canSubscribeNewWorks } from '../actors';
 import { dbNewWorksQuery, dbNewWorksStats, dbNewWorksGet, dbNewWorksDelete, dbNewWorksGetAll, dbViewedStatusGetMany } from '../../dashboard/dbClient';
 import { newWorksPut, newWorksBulkPut } from '../../platform/storage/indexedDb';
 import { dbViewedPage } from '../../dashboard/dbClient';
@@ -209,6 +209,11 @@ export class NewWorksManager {
         const actor = await actorManager.getActorById(actorId);
         if (!actor) {
             throw new Error(`演员 ${actorId} 不存在`);
+        }
+
+        // 直播平台主播不产生新作品订阅：订阅上行后云端会拿编号去拼 JavDB 演员页反复抓
+        if (!canSubscribeNewWorks(actor)) {
+            throw new Error(`${actor.name} 来自${actorSourceLabel(actor.source)}，这个来源没有新作品可订阅`);
         }
 
         // 检查是否已订阅

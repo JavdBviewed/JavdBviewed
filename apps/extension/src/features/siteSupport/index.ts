@@ -11,4 +11,15 @@ export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
 export { unsupportedPage } from './domain/types';
 export { applyPanelLightTheme } from './lightPanelTheme';
-export type { SiteAdapter, SiteContext, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';
+export {
+  adapterDataKinds,
+  createDataKindLookup,
+  hasDataKind,
+  isStreamerSource,
+  siteDataKinds,
+  NO_DATA_KINDS,
+  STREAMER_SITE_DATA_KINDS,
+  STREAMER_SITE_IDS,
+  VIDEO_SITE_DATA_KINDS,
+} from './domain/dataKinds';
+export type { SiteAdapter, SiteContext, SiteDataKind, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';

@@ -1,4 +1,5 @@
 import type { ActorPagedSearchResult, ActorRecord, ActorSubscription } from '../../../types';
+import { matchesActorPlatform, type ActorPlatform } from '../../../shared/records/actorPlatform';
 
 export type ActorBlacklistFilter = 'all' | 'exclude' | 'only';
 export type ActorStatusFilterValue = ActorBlacklistFilter | 'sub_only' | 'sub_exclude';
@@ -21,6 +22,8 @@ export interface BuildSubscribedActorSearchResultInput {
   genderFilter?: string;
   categoryFilter?: string;
   blacklistFilter: ActorBlacklistFilter;
+  /** 平台视图；缺省不过滤 */
+  platform?: ActorPlatform;
 }
 
 export function buildActorStatusFilterValue(state: ActorStatusFilterState): ActorStatusFilterValue {
@@ -54,6 +57,7 @@ export function buildSubscribedActorSearchResult(input: BuildSubscribedActorSear
   );
 
   let actors = (input.actors || []).filter(actor => subscribedActorIds.has(actor.id));
+  if (input.platform) actors = actors.filter(actor => matchesActorPlatform(actor, input.platform));
   const lowerQuery = (input.query || '').trim().toLowerCase();
   if (lowerQuery) {
     actors = actors.filter(actor =>

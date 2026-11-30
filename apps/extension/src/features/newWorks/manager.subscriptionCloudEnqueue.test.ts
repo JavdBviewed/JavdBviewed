@@ -47,7 +47,9 @@ vi.mock('../../utils/config', () => ({
   },
 }));
 
-vi.mock('../actors', () => ({
+// 真实导出照常带进来（主播来源判定要用），只替换 actorManager 单例
+vi.mock('../actors', async () => ({
+  ...(await vi.importActual('../actors')),
   actorManager: { getActorById: vi.fn() },
 }));
 
