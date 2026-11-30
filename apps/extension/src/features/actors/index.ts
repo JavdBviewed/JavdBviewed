@@ -20,6 +20,13 @@ export {
   resolveActorSource,
   unionFormerNames,
 } from './actorIdentity';
+export {
+  addPendingRenames,
+  loadPendingRenames,
+  removePendingRenames,
+  renameReviewKey,
+  savePendingRenames,
+} from './renameReviewStore';
 export type {
   ActorPagedSearchResult,
   ActorRecord,

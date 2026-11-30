@@ -19,7 +19,13 @@ import {
 import { showStreamerDetailModal } from './actors/streamerDetailView';
 import { buildRenameReviewHtml, buildRenameReviewRows } from './actors/renameReviewView';
 import { setupRenameReviewRuntime } from './actors/renameReviewRuntime';
-import { applyConfirmedRename, type PendingRenameReview } from '../../features/actors';
+import {
+    addPendingRenames,
+    applyConfirmedRename,
+    loadPendingRenames,
+    removePendingRenames,
+    type PendingRenameReview,
+} from '../../features/actors';
 import { isStreamerActor } from '../../shared/records/actorPlatform';
 import { buildActorPaginationHtml } from './actors/paginationModel';
 import {
@@ -231,7 +237,7 @@ export class ActorsTab {
 
         this.isLoading = true;
         this.showLoading(true);
-        this.renderRenameReviews();
+        void this.refreshPendingRenames();
 
         try {
             if (!this.subscribedOnly) {
@@ -338,10 +344,22 @@ export class ActorsTab {
     }
 
     /**
-     * 采集层把待确认的改名交进来（同一批重复调用只保留最新的）
+     * 采集层把待确认的改名交进来：写进存储再上屏（同一个人同一平台的同一个旧名只留一条）
      */
-    setPendingRenames(reviews: PendingRenameReview[]): void {
-        this.pendingRenames = Array.isArray(reviews) ? reviews.slice() : [];
+    async setPendingRenames(reviews: PendingRenameReview[]): Promise<void> {
+        const incoming = Array.isArray(reviews) ? reviews.slice() : [];
+        this.pendingRenames = incoming.length > 0 ? await addPendingRenames(incoming) : await loadPendingRenames();
+        this.renderRenameReviews();
+    }
+
+    /** 从存储读回待确认改名（切平台、重开页面都走这里，不靠内存） */
+    private async refreshPendingRenames(): Promise<void> {
+        try {
+            this.pendingRenames = await loadPendingRenames();
+        } catch (error) {
+            console.error('[Actor] 读取待确认改名失败:', error);
+            this.pendingRenames = [];
+        }
         this.renderRenameReviews();
     }
 
@@ -358,12 +376,13 @@ export class ActorsTab {
         }
 
         container.style.display = '';
-        container.innerHTML = buildRenameReviewHtml(rows);
+        container.innerHTML = buildRenameReviewHtml(rows, this.pendingRenames.length);
         setupRenameReviewRuntime(container, this.pendingRenames, {
             confirm: async (review, candidate) => {
                 const current = await actorManager.getActorById(review.actorId);
                 if (!current) {
-                    this.pendingRenames = this.pendingRenames.filter(item => item !== review);
+                    // 记录已经不在了，这条线索没有去处，直接清掉
+                    this.pendingRenames = await removePendingRenames([review]);
                     this.renderRenameReviews();
                     return;
                 }
@@ -373,10 +392,15 @@ export class ActorsTab {
                     return;
                 }
                 await actorManager.saveActor(updated);
-                this.pendingRenames = this.pendingRenames.filter(item => item !== review);
+                this.pendingRenames = await removePendingRenames([review]);
                 await this.loadActors();
                 document.dispatchEvent(new Event('actors-data-updated'));
                 showMessage(`${review.staleName} 已换成 ${candidate.name}`, 'success');
+            },
+            dismiss: async review => {
+                this.pendingRenames = await removePendingRenames([review]);
+                this.renderRenameReviews();
+                showMessage(`先不改 ${review.staleName}`, 'info');
             },
             logError: (context, error) => console.error(context, error),
         });
@@ -569,6 +593,8 @@ export class ActorsTab {
                         this.currentGenderFilter = nextFilterState.genderFilter;
                         this.currentCategoryFilter = nextFilterState.categoryFilter;
                         this.currentBlacklistFilter = nextFilterState.blacklistFilter;
+                        // 点「JavDB 演员」/「直播平台主播」两张卡各看各的数
+                        this.currentPlatformFilter = nextFilterState.platform;
 
                         if (nextFilterState.sortBy) {
                             this.currentSort = 'updatedAt';

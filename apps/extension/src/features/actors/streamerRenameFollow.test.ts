@@ -10,7 +10,12 @@ import {
   applyConfirmedRename,
   applyRenameFollow,
   decideRenameFollow,
+  canLookupRename,
+  createRenameLookupBudget,
+  DEFAULT_RENAME_DAILY_LOOKUP_LIMIT,
   DEFAULT_RENAME_BACKOFF_MS,
+  recordRenameLookup,
+  renameDayKey,
 } from './streamerRenameFollow';
 import type { ActorRecord } from '../../types';
 
@@ -244,5 +249,59 @@ describe('改名跟随：失败退避', () => {
       return;
     }
     expect(outcome.retryAt).toBe(NOW + 1000);
+  });
+});
+
+describe('反查配额：每轮每个失效身份最多一次 + 当天总量', () => {
+  it('默认日上限是 60，但可以注入别的值（不写死）', () => {
+    expect(DEFAULT_RENAME_DAILY_LOOKUP_LIMIT).toBe(60);
+    const budget = { queriedThisRound: [], usedToday: 60, dayKey: renameDayKey(NOW) };
+    expect(canLookupRename(budget, 'live-1', NOW)).toBe(false);
+    expect(canLookupRename(budget, 'live-1', NOW, 200)).toBe(true);
+  });
+
+  it('同一轮里同一个失效身份只查一次，换个身份照查', () => {
+    let budget = createRenameLookupBudget(NOW);
+    expect(canLookupRename(budget, 'live-1', NOW)).toBe(true);
+
+    budget = recordRenameLookup(budget, 'live-1', NOW);
+
+    expect(canLookupRename(budget, 'live-1', NOW)).toBe(false);
+    expect(canLookupRename(budget, 'live-2', NOW)).toBe(true);
+  });
+
+  it('新一轮重新开始：换个预算对象就能再查同一个身份', () => {
+    const roundOne = recordRenameLookup(createRenameLookupBudget(NOW), 'live-1', NOW);
+    expect(canLookupRename(roundOne, 'live-1', NOW)).toBe(false);
+
+    const roundTwo = createRenameLookupBudget(NOW + 60_000);
+
+    expect(canLookupRename(roundTwo, 'live-1', NOW + 60_000)).toBe(true);
+  });
+
+  it('换天自动清零，不必谁去做过期清理', () => {
+    const yesterday = { queriedThisRound: ['live-1'], usedToday: 60, dayKey: renameDayKey(NOW - 24 * 60 * 60 * 1000) };
+
+    expect(canLookupRename(yesterday, 'live-1', NOW)).toBe(true);
+    expect(recordRenameLookup(yesterday, 'live-1', NOW).usedToday).toBe(1);
+  });
+
+  it('记一次就占一次额度，用满当天就不再查', () => {
+    let budget = createRenameLookupBudget(NOW);
+    for (let index = 0; index < 3; index += 1) {
+      budget = recordRenameLookup(budget, `live-${index}`, NOW);
+    }
+
+    expect(budget.usedToday).toBe(3);
+    expect(canLookupRename(budget, 'live-new', NOW, 3)).toBe(false);
+  });
+
+  it('记录不改入参（调用方可以放心复用旧配额）', () => {
+    const before = createRenameLookupBudget(NOW);
+
+    recordRenameLookup(before, 'live-1', NOW);
+
+    expect(before.queriedThisRound).toEqual([]);
+    expect(before.usedToday).toBe(0);
   });
 });

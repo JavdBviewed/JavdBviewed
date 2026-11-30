@@ -29,6 +29,14 @@ function makeFakeDb(records: Array<Record<string, unknown>>) {
     put: vi.fn(async (_store: string, value: Record<string, unknown>) => {
       store[String(value.id)] = value;
     }),
+    // 统计走的是 store.count()/getAll() + 索引计数，这里给最小可用实现
+    transaction: () => ({
+      store: {
+        count: async () => records.length,
+        getAll: async () => records.map(record => ({ ...record })),
+        index: () => ({ count: async () => 0 }),
+      },
+    }),
   };
 }
 
@@ -70,6 +78,10 @@ const LOCAL_ACTOR = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal('IDBKeyRange', {
+    only: (value: unknown) => ({ type: 'only', value }),
+    lowerBound: (value: unknown) => ({ type: 'lowerBound', value }),
+  });
   initDB.mockResolvedValue(makeFakeDb([JAVDB_ACTOR, STREAMER_ACTOR, LOCAL_ACTOR]));
 });
 
@@ -100,5 +112,24 @@ describe('演员查询按平台筛', () => {
     const streamer = await actorsQuery({ platform: 'streamer', offset: 0, limit: 1 });
     expect(javdb.total).toBe(2);
     expect(streamer.total).toBe(1);
+  });
+});
+
+describe('演员概览两个数', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    initDB.mockResolvedValue(makeFakeDb([JAVDB_ACTOR, STREAMER_ACTOR, LOCAL_ACTOR]));
+  });
+
+  it('JavDB 演员数与主播数各算各的，相加才是总数', async () => {
+    const { actorsStats } = await import('./indexedDb');
+
+    const stats = await actorsStats();
+
+    // 存量两条（无 source）+ 本地创建一条 = 2 名 JavDB 演员口径；主播单独 1 名
+    expect(stats.javdbTotal).toBe(2);
+    expect(stats.streamerTotal).toBe(1);
+    expect(stats.total).toBe(3);
+    expect(stats.javdbTotal + stats.streamerTotal).toBe(stats.total);
   });
 });

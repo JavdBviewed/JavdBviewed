@@ -275,6 +275,15 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     '订阅由 new_work_subscription entity 同步，storage key 保留 WebDAV 兼容。',
   ),
   chromeStorage(
+    'storage.streamerRenameReviews',
+    STORAGE_KEYS.STREAMER_RENAME_REVIEWS,
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '待确认的主播改名属于用户还没表态的线索：单独一个键，不住在 settings 里（设置页保存会按表单重建整个对象，会把它们抹掉）。'
+      + '备份与恢复按并集合并，确认或取消时才清除；不设过期、不设条数上限、不静默淘汰。',
+  ),
+  chromeStorage(
     'storage.newWorksRecords.legacy',
     STORAGE_KEYS.NEW_WORKS_RECORDS,
     'legacy-compat',

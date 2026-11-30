@@ -8,6 +8,19 @@ describe('actors stats filter model', () => {
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
+      platform: 'javdb',
+    });
+  });
+
+  // 两张卡各看各的：点演员卡看演员，点主播卡看主播，互不混
+  it('maps the two platform cards to their own view', () => {
+    expect(resolveActorStatsCardFilter('javdb')?.platform).toBe('javdb');
+    expect(resolveActorStatsCardFilter('streamer')).toEqual({
+      query: '',
+      genderFilter: '',
+      categoryFilter: '',
+      blacklistFilter: 'exclude',
+      platform: 'streamer',
     });
   });
 
@@ -17,18 +30,21 @@ describe('actors stats filter model', () => {
       genderFilter: 'female',
       categoryFilter: '',
       blacklistFilter: 'exclude',
+      platform: 'javdb',
     });
     expect(resolveActorStatsCardFilter('uncensored')).toEqual({
       query: '',
       genderFilter: '',
       categoryFilter: 'uncensored',
       blacklistFilter: 'exclude',
+      platform: 'javdb',
     });
     expect(resolveActorStatsCardFilter('blacklisted')).toEqual({
       query: '',
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'only',
+      platform: 'javdb',
     });
   });
 
@@ -38,6 +54,7 @@ describe('actors stats filter model', () => {
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
+      platform: 'javdb',
       sortBy: 'updatedAt',
       order: 'desc',
     });

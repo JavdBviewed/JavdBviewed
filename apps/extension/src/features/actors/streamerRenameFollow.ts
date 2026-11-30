@@ -73,9 +73,68 @@ export interface RenameFollowInput {
 /** 默认退避：一次 6 小时，失败越多等越久，最长一天。上限由调用方按扫描节奏收紧。 */
 export const DEFAULT_RENAME_BACKOFF_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * 一天最多做多少次旧名反查的默认值，调用方可注入覆盖（不写死、也不做配置界面）。
+ *
+ * 依据：改名是小概率事件——按现有 299 个订阅规模，一天真正需要反查的失效身份通常只有几个，
+ * 60 次足够用完还留足余量；再叠上"每轮每个失效身份最多查一次"，正常一轮根本到不了这个数。
+ * 这个数字要等用户确认才算定稿，所以只作默认值，采集层可以按站点规模传别的值。
+ */
+export const DEFAULT_RENAME_DAILY_LOOKUP_LIMIT = 60;
+
 /** 当前名不该同时出现在历史名里（改名绕回老名字时会出现这种重叠）。 */
 function withoutCurrent(names: readonly string[], current: string): string[] {
   return names.filter(name => name && name !== current);
+}
+
+/** 反查配额：本轮查过谁、今天用掉多少次、算的是哪一天。 */
+export interface RenameLookupBudget {
+  /** 本轮已经反查过的身份键；同一轮里每个失效身份最多查一次 */
+  queriedThisRound: string[];
+  /** 当天已用次数 */
+  usedToday: number;
+  /** 当天标识（UTC 日期）；换天自动清零 */
+  dayKey: string;
+}
+
+/** 空配额（一轮刚开始）。 */
+export function createRenameLookupBudget(now: number): RenameLookupBudget {
+  return { queriedThisRound: [], usedToday: 0, dayKey: renameDayKey(now) };
+}
+
+/** 按 UTC 日期算的天标识。 */
+export function renameDayKey(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+/** 这个身份本轮还可以反查一次吗（每轮每个失效身份最多一次 + 当天总量上限）。 */
+export function canLookupRename(
+  budget: RenameLookupBudget,
+  identityKey: string,
+  now: number,
+  dailyLimit: number = DEFAULT_RENAME_DAILY_LOOKUP_LIMIT,
+): boolean {
+  if (!identityKey) return false;
+  const today = renameDayKey(now);
+  // 换天了，旧的计数与本轮记录都不作数
+  if (budget.dayKey !== today) return true;
+  if (budget.queriedThisRound.includes(identityKey)) return false;
+  return budget.usedToday < dailyLimit;
+}
+
+/** 记下一次反查：本轮不再重复查同一个身份，当天计数加一。返回新配额，不改入参。 */
+export function recordRenameLookup(
+  budget: RenameLookupBudget,
+  identityKey: string,
+  now: number,
+): RenameLookupBudget {
+  const today = renameDayKey(now);
+  const rollover = budget.dayKey !== today;
+  return {
+    dayKey: today,
+    usedToday: (rollover ? 0 : budget.usedToday) + 1,
+    queriedThisRound: rollover ? [identityKey] : [...budget.queriedThisRound, identityKey],
+  };
 }
 
 function buildReview(input: RenameFollowInput, staleName: string, reason: PendingRenameReview['reason'], candidates: RenameCandidate[]): RenameFollowOutcome {

@@ -1,10 +1,10 @@
 /**
  * @file renameReviewRuntime.test.ts
- * @description 待确认改名列表挂载：一次点击就落实，不弹确认框
+ * @description 待确认改名列表挂载：点一次就落实，「先不改」清掉这条，不弹确认框
  * @module tests/dom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetRenameReviewRuntime, setupRenameReviewRuntime } from '../../apps/extension/src/dashboard/tabs/actors/renameReviewRuntime';
+import { setupRenameReviewRuntime } from '../../apps/extension/src/dashboard/tabs/actors/renameReviewRuntime';
 import { buildRenameReviewHtml, buildRenameReviewRows } from '../../apps/extension/src/dashboard/tabs/actors/renameReviewView';
 import type { PendingRenameReview } from '../../apps/extension/src/features/actors';
 
@@ -19,10 +19,14 @@ const reviews: PendingRenameReview[] = [{
 
 let host: HTMLElement;
 
+function render(): void {
+  host.innerHTML = buildRenameReviewHtml(buildRenameReviewRows(reviews), reviews.length);
+}
+
 beforeEach(() => {
   document.body.innerHTML = '<div id="renameReviewHost"></div>';
   host = document.getElementById('renameReviewHost') as HTMLElement;
-  host.innerHTML = buildRenameReviewHtml(buildRenameReviewRows(reviews));
+  render();
 });
 
 afterEach(() => {
@@ -30,9 +34,14 @@ afterEach(() => {
 });
 
 describe('待确认改名列表', () => {
-  it('一行两个候选就两个按钮，都是直接确认', () => {
+  it('一行两个候选就两个确认按钮，另加一个「先不改」', () => {
     expect(host.querySelectorAll('.rename-review-accept')).toHaveLength(2);
+    expect(host.querySelectorAll('.rename-review-dismiss')).toHaveLength(1);
     expect(host.querySelector('.rename-review-item')?.getAttribute('data-actor-id')).toBe('live-1');
+  });
+
+  it('标题里带上条数', () => {
+    expect(host.querySelector('h4')?.textContent).toContain('1 条');
   });
 
   it('点一次把选中的候选交出去，按钮立刻停用', async () => {
@@ -76,11 +85,10 @@ describe('待确认改名列表', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
-  it('重新渲染后解除标记即可再绑一次', async () => {
+  it('重新渲染出来的新按钮照样能点（不被旧标记挡住）', async () => {
     const first = vi.fn();
     setupRenameReviewRuntime(host, reviews, { confirm: first, logError: vi.fn() });
-    resetRenameReviewRuntime(host);
-    host.innerHTML = buildRenameReviewHtml(buildRenameReviewRows(reviews));
+    render();
     const second = vi.fn();
     setupRenameReviewRuntime(host, reviews, { confirm: second, logError: vi.fn() });
 
@@ -89,5 +97,25 @@ describe('待确认改名列表', () => {
 
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('「先不改」把这条交回调用方，数据一个字不动', async () => {
+    const dismiss = vi.fn();
+    const confirm = vi.fn();
+    setupRenameReviewRuntime(host, reviews, { confirm, dismiss, logError: vi.fn() });
+
+    (host.querySelector('.rename-review-dismiss') as HTMLButtonElement).click();
+    await Promise.resolve();
+
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(dismiss.mock.calls[0]?.[0]).toMatchObject({ actorId: 'live-1', staleName: 'oldbie' });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('界面说法里没有内部词', () => {
+    const html = buildRenameReviewHtml(buildRenameReviewRows(reviews), 1);
+    for (const banned of ['墓碑', '软删除', '硬删除', '幂等', 'LWW', '闭环', '收口', '落库', '出件', 'dry-run']) {
+      expect(html).not.toContain(banned);
+    }
   });
 });

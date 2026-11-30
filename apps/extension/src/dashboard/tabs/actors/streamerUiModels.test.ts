@@ -14,6 +14,8 @@ import {
 } from './platformFilterModel';
 import { buildStreamerDetail, buildStreamerDetailHtml, formatStreamerConfirmTime } from './streamerDetailView';
 import { buildRenameReviewHtml, buildRenameReviewRows } from './renameReviewView';
+import { buildActorStatsHtml } from './statsViewModel';
+import { resolveActorStatsCardFilter } from './statsFilterModel';
 import { buildActorCardHtml } from './cardViewModel';
 import { buildSubscribedActorSearchResult } from './queryModel';
 import type { PendingRenameReview } from '../../../features/actors';
@@ -98,6 +100,28 @@ describe('演员库平台筛选', () => {
     expect(actorSourceLabelOf(streamerActor())).toBe('StripChat');
     expect(buildActorPlatformEmptyHint('streamer', false)).toBe('还没有添加直播平台主播');
     expect(buildActorPlatformEmptyHint('javdb', true)).toBe('未找到匹配的演员');
+  });
+
+  // 一个数字里混两种含义，用户就会按其中一种去读，然后认为系统错了
+  it('概览两个数各算各的，主播不进演员数', () => {
+    const html = buildActorStatsHtml({
+      total: 2705,
+      javdbTotal: 2700,
+      streamerTotal: 5,
+      byGender: {},
+      byCategory: {},
+      blacklisted: 0,
+      recentlyAdded: 0,
+    });
+
+    // 演员卡显示 2700（不是合计 2705），主播卡显示 5
+    expect(html).toMatch(/data-filter="javdb"[\s\S]*?<div class="stat-value">2700<\/div>/);
+    expect(html).toMatch(/data-filter="streamer"[\s\S]*?<div class="stat-value">5<\/div>/);
+    expect(html).not.toMatch(/stat-value">2705</);
+    // 两张卡各自切各自视图，演员卡在前
+    expect(resolveActorStatsCardFilter('javdb')?.platform).toBe('javdb');
+    expect(resolveActorStatsCardFilter('streamer')?.platform).toBe('streamer');
+    expect(html.indexOf('data-filter="javdb"')).toBeLessThan(html.indexOf('data-filter="streamer"'));
   });
 });
 

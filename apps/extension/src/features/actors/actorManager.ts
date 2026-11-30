@@ -10,7 +10,7 @@ import { getValue, setValue } from '../../utils/storage';
 import { STORAGE_KEYS } from '../../utils/config';
 import type { ActorIndexRecord, ActorRecord, ActorPagedSearchResult } from '../../types';
 import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDelete, dbActorsBulkPut, dbActorsBulkPurge, dbActorsStats, type ActorsQueryParams } from '../../dashboard/dbClient';
-import { matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
+import { actorPlatformOf, matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -343,6 +343,8 @@ export class ActorManager {
      */
     async getStats(): Promise<{
         total: number;
+        javdbTotal: number;
+        streamerTotal: number;
         byGender: Record<string, number>;
         byCategory: Record<string, number>;
         recentlyAdded: number; // 最近7天添加的
@@ -354,6 +356,8 @@ export class ActorManager {
             const s = await dbActorsStats();
             return {
                 total: s.total,
+                javdbTotal: s.javdbTotal,
+                streamerTotal: s.streamerTotal,
                 byGender: s.byGender,
                 byCategory: s.byCategory,
                 recentlyAdded: s.recentlyAdded,
@@ -369,7 +373,10 @@ export class ActorManager {
             let recentlyAdded = 0;
             let recentlyUpdated = 0;
             let blacklisted = 0;
+            let streamerTotal = 0;
             actors.forEach(actor => {
+                // 两个数各算各的：主播不进 JavDB 演员那个数
+                if (actorPlatformOf(actor) === 'streamer') streamerTotal++;
                 byGender[actor.gender] = (byGender[actor.gender] || 0) + 1;
                 byCategory[actor.category] = (byCategory[actor.category] || 0) + 1;
                 if (actor.createdAt > weekAgo) recentlyAdded++;
@@ -378,6 +385,8 @@ export class ActorManager {
             });
             return {
                 total: actors.length,
+                javdbTotal: actors.length - streamerTotal,
+                streamerTotal,
                 byGender,
                 byCategory,
                 recentlyAdded,

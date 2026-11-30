@@ -63,6 +63,9 @@ describe('actorsStats', () => {
 
     expect(result).toEqual({
       total: 100,
+      // 全部记录都没有 source 字段 → 都算 JavDB 演员，主播数为 0
+      javdbTotal: 100,
+      streamerTotal: 0,
       byGender: { female: 70, male: 25, unknown: 5 },
       byCategory: { censored: 60, uncensored: 30, western: 7, unknown: 3 },
       blacklisted: 9,
@@ -70,5 +73,44 @@ describe('actorsStats', () => {
       recentlyUpdated: 11,
     });
     expect(getAll).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('actorsStats 平台两个数', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    initDB.mockReset();
+    vi.stubGlobal('IDBKeyRange', {
+      only: (value: unknown) => ({ type: 'only', value }),
+      lowerBound: (value: unknown) => ({ type: 'lowerBound', value }),
+    });
+  });
+
+  it('JavDB 演员与直播平台主播各算各的，两个数相加才等于总数', async () => {
+    const rows = [
+      { id: 'a', gender: 'female', category: 'censored' },
+      { id: 'b', gender: 'female', category: 'censored' },
+      { id: 'c', source: 'local', gender: 'female', category: 'censored' },
+      { id: 'd', source: 'stripchat', gender: 'unknown', category: 'unknown' },
+      { id: 'e', source: 'bongacams', gender: 'unknown', category: 'unknown' },
+    ];
+    initDB.mockResolvedValue({
+      transaction: () => ({
+        store: {
+          count: async () => rows.length,
+          getAll: async () => rows,
+          index: () => ({ count: async () => 0 }),
+        },
+      }),
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(604_801_000);
+
+    const { actorsStats } = await import('./indexedDb');
+    const result = await actorsStats();
+
+    // 存量无 source 的两条 + 本地创建的一条 = 3 名 JavDB 演员；两个平台来源 = 2 名主播
+    expect(result.javdbTotal).toBe(3);
+    expect(result.streamerTotal).toBe(2);
+    expect(result.javdbTotal + result.streamerTotal).toBe(result.total);
   });
 });

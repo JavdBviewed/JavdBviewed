@@ -50,10 +50,10 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * 列表 HTML。每行的每个候选一个「就是这个人」按钮：点一次直接改，不弹确认框。
- * 没有待确认项时返回空串，容器自己隐藏。
+ * 列表 HTML。每行的每个候选一个「就是这个人」按钮：点一次直接改，不弹确认框；
+ * 另有一个「先不改」把这行清掉。没有待确认项时返回空串，容器自己隐藏。
  */
-export function buildRenameReviewHtml(rows: readonly RenameReviewRow[]): string {
+export function buildRenameReviewHtml(rows: readonly RenameReviewRow[], total = rows.length): string {
     if (rows.length === 0) return '';
 
     const items = rows.map(row => `
@@ -73,12 +73,18 @@ export function buildRenameReviewHtml(rows: readonly RenameReviewRow[]): string 
                                 data-url="${escapeHtml(candidate.url ?? '')}">
                             就是 ${escapeHtml(candidate.name)}
                         </button>`).join('')}
+                    <button type="button" class="rename-review-dismiss"
+                            data-actor-id="${escapeHtml(row.actorId)}"
+                            data-site-id="${escapeHtml(row.siteId)}"
+                            data-stale-name="${escapeHtml(row.staleName)}">
+                        先不改
+                    </button>
                 </div>
             </li>`).join('');
 
     return `
         <div class="rename-review-panel">
-            <h4>有待确认的改名</h4>
+            <h4>有待确认的改名（${total} 条）</h4>
             <p class="rename-review-desc">下面这些 ID 在平台上已经搜不到了，平台给出的可能对上的账号列在这里，点一下就换过来。</p>
             <ul class="rename-review-list">${items}</ul>
         </div>

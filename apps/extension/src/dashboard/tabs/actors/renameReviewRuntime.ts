@@ -8,6 +8,8 @@ import type { ActorRecord, PendingRenameReview } from '../../../features/actors'
 export interface RenameReviewRuntimeHandlers {
     /** 用户点了某个候选：落数据 + 刷新列表，由调用方实现 */
     confirm(review: PendingRenameReview, candidate: { name: string; url?: string }): void | Promise<void>;
+    /** 用户点了「先不改」：这条线索清掉，不改任何数据 */
+    dismiss?(review: PendingRenameReview): void | Promise<void>;
     logError(context: string, error: unknown): void;
 }
 
@@ -16,27 +18,28 @@ function findReview(reviews: readonly PendingRenameReview[], actorId: string, si
     return reviews.find(review => review.actorId === actorId && review.siteId === siteId && review.staleName === staleName);
 }
 
-/** 同一次挂载只绑一遍，重复渲染时先清掉旧标记。 */
-const boundMarker = 'data-rename-review-bound';
+/** 同一次挂载只绑一遍（按钮上打标记，重新渲染出的新按钮不会被判成已绑）。 */
+const boundFlag = 'data-bound';
 
 export function setupRenameReviewRuntime(
     root: HTMLElement,
     reviews: readonly PendingRenameReview[],
     handlers: RenameReviewRuntimeHandlers,
 ): void {
-    if (root.getAttribute(boundMarker) === '1') return;
-    root.setAttribute(boundMarker, '1');
+    const locate = (target: HTMLElement) => findReview(
+        reviews,
+        target.dataset.actorId ?? '',
+        target.dataset.siteId ?? '',
+        target.dataset.staleName ?? '',
+    );
 
     root.querySelectorAll<HTMLButtonElement>('.rename-review-accept').forEach(button => {
+        if (button.getAttribute(boundFlag) === '1') return;
+        button.setAttribute(boundFlag, '1');
         button.addEventListener('click', async event => {
             event.preventDefault();
             const target = event.currentTarget as HTMLButtonElement;
-            const review = findReview(
-                reviews,
-                target.dataset.actorId ?? '',
-                target.dataset.siteId ?? '',
-                target.dataset.staleName ?? '',
-            );
+            const review = locate(target);
             const name = target.dataset.name ?? '';
             if (!review || !name) return;
 
@@ -49,11 +52,22 @@ export function setupRenameReviewRuntime(
             }
         });
     });
-}
 
-/** 释放挂载标记（面板被替换内容后重新绑）。 */
-export function resetRenameReviewRuntime(root: HTMLElement): void {
-    root.removeAttribute(boundMarker);
+    root.querySelectorAll<HTMLButtonElement>('.rename-review-dismiss').forEach(button => {
+        if (button.getAttribute(boundFlag) === '1') return;
+        button.setAttribute(boundFlag, '1');
+        button.addEventListener('click', async event => {
+            event.preventDefault();
+            const target = event.currentTarget as HTMLButtonElement;
+            const review = locate(target);
+            if (!review) return;
+            try {
+                await handlers.dismiss?.(review);
+            } catch (error) {
+                handlers.logError('[Actor] 取消待确认改名失败:', error);
+            }
+        });
+    });
 }
 
 /** 演员库里哪些记录不该再走 JavDB 的作品入口（防御性判断，界面按来源隐藏入口）。 */

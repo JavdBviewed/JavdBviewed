@@ -513,8 +513,8 @@ export async function dbActorsQueryIndex(): Promise<{ items: ActorIndexRecord[];
   return { items: resp.items || [], total: resp.total || 0 };
 }
 
-export async function dbActorsStats(): Promise<{ total: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>{
-  const resp = await sendMessage<{ success: true; total: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>('DB:ACTORS_STATS');
+export async function dbActorsStats(): Promise<{ total: number; javdbTotal: number; streamerTotal: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>{
+  const resp = await sendMessage<{ success: true; total: number; javdbTotal: number; streamerTotal: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>('DB:ACTORS_STATS');
   // @ts-ignore
   return resp;
 }

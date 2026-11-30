@@ -68,6 +68,8 @@ export async function initHomeSectionsOverview(): Promise<void> {
     const recordsWant = s.byStatus?.want ?? 0;
     const recordsLast7 = s.last7Days ?? 0;
     const actorsTotal = a.total ?? 0;
+    const actorsStreamer = a.streamerTotal ?? 0;
+    const actorsJavdb = a.javdbTotal ?? Math.max(0, actorsTotal - actorsStreamer);
     const worksTotal = w.total ?? 0;
 
     const heroTotalEl = document.getElementById('homeHeroTotal');
@@ -115,8 +117,12 @@ export async function initHomeSectionsOverview(): Promise<void> {
         const unknown = a.byGender?.unknown ?? 0;
         const censored = a.byCategory?.censored ?? 0;
         const uncensored = a.byCategory?.uncensored ?? 0;
+        // 两个数各算各的：主播不混进 JavDB 演员那个数
+        const streamerTotal = a.streamerTotal ?? 0;
+        const javdbTotal = a.javdbTotal ?? Math.max(0, (a.total ?? 0) - streamerTotal);
         actorsBox.innerHTML = `
-                    <div class="stat-item" data-stat="total"><span class="stat-value">${a.total ?? 0}</span><span class="stat-label">总演员数</span></div>
+                    <div class="stat-item" data-stat="javdbTotal"><span class="stat-value">${javdbTotal}</span><span class="stat-label">JavDB 演员</span></div>
+                    <div class="stat-item" data-stat="streamerTotal"><span class="stat-value">${streamerTotal}</span><span class="stat-label">直播平台主播</span></div>
                     <div class="stat-item" data-stat="female"><span class="stat-value">${female}</span><span class="stat-label">女性</span></div>
                     <div class="stat-item" data-stat="male"><span class="stat-value">${male}</span><span class="stat-label">男性</span></div>
                     <div class="stat-item" data-stat="unknown"><span class="stat-value">${unknown}</span><span class="stat-label">未知</span></div>
