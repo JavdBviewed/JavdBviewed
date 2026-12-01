@@ -5,12 +5,16 @@
  * 人名/编号/地址均为合成假值（zqfake- 前缀）。
  *
  * 这个入口不要求用户先把关注页切到前台，所以用例也不按"活动标签"给数据：
- * 一级在所有窗口按 URL 找现成的关注页标签；二级自己开后台标签；三级后台渲染不足时换前台标签再试一次。
+ * 一级在所有窗口按 URL 找现成的关注页标签；二级自己开后台标签；三级不足时换前台标签再试一次。
+ *
+ * 就绪判定看的是"页面里关注列表容器出现了没有"，不是标签状态：12-01 有头真站实测，
+ * 这个站的关注页挂着直播长连接，状态可能一直不到 complete，只等状态会把整轮采集拖死。
+ * 需要走完 45 秒上限的两条用例用假时钟跑，不占真实时间。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runStripchatFollowsCollect, STRIPCHAT_FOLLOWS_MESSAGE_TYPE } from '../../apps/extension/src/apps/background/stripchatFollowsHandler';
 import { isStripchatFollowsRequest } from '../../apps/extension/src/shared/protocols/stripchatFollowsMessage';
-import { collectStripchatFollows } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
+import { collectStripchatFollows, probeStripchatFollowsPage } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
 import { STRIPCHAT_FOLLOWS_URL } from '../../apps/extension/src/features/siteSupport/adapters/stripchat';
 
 /** 一条完整的关注结果（合成数据：5 条，页面自报 5 条）。 */
@@ -55,14 +59,39 @@ interface StubTab {
 interface StubOptions {
   /** 浏览器里本来开着的标签（含活动标签） */
   tabs?: StubTab[];
-  /** 按标签决定注入回什么：默认一律回完整结果 */
+  /** 按标签决定采集注入回什么：默认一律回完整结果 */
   resultFor?: (tab: StubTab, injectionCount: number) => unknown;
-  /** 自开标签创建时的加载状态（默认 complete；loading 会走等待事件那条路） */
+  /** 按标签决定就绪探针回什么；回 null 表示这次注入失败（页面还没提交）。默认第一探就命中容器 */
+  probeFor?: (tab: StubTab, probeCount: number) => FakeProbe | null;
+  /** 自开标签创建时的加载状态（默认 complete；就绪已不看这个值，只用于造场景） */
   createdStatus?: string;
+  /** 标签状态永远不到 complete 也永远不发事件（模拟挂着直播长连接的关注页） */
+  neverComplete?: boolean;
   /** 自开标签时顺便抛错（模拟开页失败） */
   failCreate?: boolean;
   /** 注入时抛错（模拟页面不可注入） */
   throwOnInject?: boolean;
+}
+
+/** 探针回给后台的形状（合成值）。 */
+interface FakeProbe {
+  readyState: string;
+  hasBody: boolean;
+  bodyTextLength: number;
+  containerFound: boolean;
+  anchor: string;
+  itemRoots: number;
+  url: string;
+}
+
+/** 第一探就命中关注列表容器（正常页）。 */
+function readyProbe(tab: StubTab): FakeProbe {
+  return { readyState: 'complete', hasBody: true, bodyTextLength: 4200, containerFound: true, anchor: 'FavoritesList', itemRoots: 5, url: tab.url };
+}
+
+/** 页面加载完了但没有列表（登录墙 / 被挡 / 结构变了）。 */
+function noContainerProbe(tab: StubTab): FakeProbe {
+  return { readyState: 'complete', hasBody: true, bodyTextLength: 180, containerFound: false, anchor: '', itemRoots: 0, url: tab.url };
 }
 
 /** 造一套最小 Chrome API 替身：记录开过哪些标签、关过哪些标签、注入打到哪个标签。 */
@@ -74,6 +103,8 @@ function makeChrome(opts: StubOptions = {}) {
   const removed: number[] = [];
   const activated: number[] = [];
   const injections: Array<{ tabId: number; payload: unknown; func: unknown }> = [];
+  const probes: Array<{ tabId: number; count: number }> = [];
+  const probeCount = new Map<number, number>();
 
   const chromeStub = {
     runtime: {
@@ -104,7 +135,7 @@ function makeChrome(opts: StubOptions = {}) {
         nextId += 1;
         live.push(tab);
         created.push({ properties, tab });
-        if (tab.status === 'loading') {
+        if (tab.status === 'loading' && !opts.neverComplete) {
           // 下一轮微任务里报加载完（走"等事件"那条路，不靠定时器）
           queueMicrotask(() => {
             tab.status = 'complete';
@@ -133,9 +164,18 @@ function makeChrome(opts: StubOptions = {}) {
     },
     scripting: {
       executeScript: vi.fn(async (payload: { target: { tabId: number }; func: unknown; args: unknown[] }) => {
-        if (opts.throwOnInject) throw new Error('https://www.stripchat.com/favorites 注入失败: Token zqfake-secret');
         const tabId = payload.target.tabId;
         const tab = live.find(item => item.id === tabId) ?? { id: tabId, url: '' };
+        // 就绪探针与采集共用一个注入入口：按函数身份分开记，互不污染断言
+        if (payload.func === probeStripchatFollowsPage) {
+          const count = (probeCount.get(tabId) ?? 0) + 1;
+          probeCount.set(tabId, count);
+          probes.push({ tabId, count });
+          const probe = opts.probeFor ? opts.probeFor(tab, count) : readyProbe(tab);
+          if (probe === null) throw new Error('https://www.stripchat.com/favorites 注入失败: Token zqfake-secret');
+          return [{ result: probe }];
+        }
+        if (opts.throwOnInject) throw new Error('https://www.stripchat.com/favorites 注入失败: Token zqfake-secret');
         injections.push({ tabId, payload: payload.args?.[0], func: payload.func });
         const result = opts.resultFor
           ? opts.resultFor(tab, injections.length)
@@ -145,7 +185,7 @@ function makeChrome(opts: StubOptions = {}) {
     },
   };
   vi.stubGlobal('chrome', chromeStub);
-  return { chromeStub, created, removed, activated, injections, live };
+  return { chromeStub, created, removed, activated, injections, probes, live };
 }
 
 const FOLLOWS_URL = STRIPCHAT_FOLLOWS_URL;
@@ -231,25 +271,84 @@ describe('二级：一个都没有就自己开后台标签', () => {
     expect(response.tab.steps.filter(step => step.startsWith('二级') || step.startsWith('一级'))).toHaveLength(2);
   });
 
-  it('自开标签还在加载时等它加载完再注入（不等定时器）', async () => {
+  it('标签状态还是 loading 但页面里容器已出现：照样注入（就绪不看状态）', async () => {
     const stub = makeChrome({ tabs: [], createdStatus: 'loading' });
     const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(true);
     expect(stub.injections).toHaveLength(1);
     expect(stub.removed).toHaveLength(1);
+    // 探针先跑，命中容器才注入采集
+    expect(stub.probes.length).toBeGreaterThanOrEqual(1);
+    expect(stub.probes[0]?.tabId).toBe(stub.created[0]?.tab.id);
   });
 
-  it('页面加载不出来：先换前台标签再试一轮，还不行就报"没加载完"，自开标签照样都关掉', async () => {
-    const stub = makeChrome({ tabs: [], createdStatus: 'unloaded' });
-    const response = await runStripchatFollowsCollect(request(), dashboardSender());
-    expect(response.ok).toBe(false);
-    if (response.ok) return;
-    expect(response.reason).toBe('page-not-ready');
-    expect(response.message).toContain('没加载完');
-    expect(stub.created).toHaveLength(2);
-    expect(stub.created[1]?.properties?.active).toBe(true);
-    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
-    expect(response.tab?.tabClosed).toBe(true);
+  it('页面一直没提交（注入探不到）：换前台标签再试，最后报 page-not-ready，自开标签照样都关掉', async () => {
+    // 就绪判定要烧完"注入连续失败 20 次"这条上限定性，用假时钟跑，不占真实时间
+    vi.useFakeTimers();
+    const stub = makeChrome({ tabs: [], probeFor: () => null });
+    const pending = runStripchatFollowsCollect(request(), dashboardSender());
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const response = await pending;
+    {
+      expect(response.ok).toBe(false);
+      if (response.ok) return;
+      expect(response.reason).toBe('page-not-ready');
+      expect(response.message).toContain('没出来');
+      expect(stub.created).toHaveLength(2);
+      expect(stub.created[1]?.properties?.active).toBe(true);
+      expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+      expect(response.tab?.pageReached).toBe(false);
+      expect(response.tab?.containerFound).toBe(false);
+      expect(response.tab?.probes).toBeGreaterThan(0);
+    }
+  });
+
+  it('页面出来了但没有列表容器：分得清是"没出来"还是"没容器"（follows-container-missing）', async () => {
+    vi.useFakeTimers();
+    // 探针回 readyState=complete 但 containerFound=false：宽限若干轮后定性为"没有容器"
+    const stub = makeChrome({ tabs: [], probeFor: (tab) => noContainerProbe(tab) });
+    const pending = runStripchatFollowsCollect(request(), dashboardSender());
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const response = await pending;
+    {
+      expect(response.ok).toBe(false);
+      if (response.ok) return;
+      expect(response.reason).toBe('follows-container-missing');
+      expect(response.message).toContain('已经打开');
+      expect(response.message).toContain('没出现关注列表');
+      expect(response.message).toContain('登录');
+      expect(stub.created).toHaveLength(2);
+      expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+      // 诊断里"页面出来了"与"容器没出来"必须分开看得见
+      expect(response.tab?.pageReached).toBe(true);
+      expect(response.tab?.containerFound).toBe(false);
+      expect(response.tab?.anchor).toBe('');
+      expect(response.tab?.readyWaitMs).toBeGreaterThan(0);
+    }
+  });
+
+  it('容器出现前条目数为 0、出现后才注采集：探针命中那一轮的读数进 tab 诊断', async () => {
+    // 第 1、2 探页面还在但没列表（readyState 还没 complete），第 3 探容器出现 → 立刻注入采集
+    const stub = makeChrome({
+      tabs: [],
+      probeFor: (tab, count) => (count >= 3 ? readyProbe(tab) : { ...noContainerProbe(tab), readyState: 'interactive', bodyTextLength: 60 }),
+    });
+    vi.useFakeTimers();
+    const pending = runStripchatFollowsCollect(request(), dashboardSender());
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const response = await pending;
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(response.tab.anchor).toBe('FavoritesList');
+    expect(response.tab.containerFound).toBe(true);
+    expect(response.tab.pageReached).toBe(true);
+    expect(response.tab.probes).toBe(3);
+    // 采集只跑一次（第一枚后台标签），没有白白多开一枚前台标签
+    expect(stub.injections).toHaveLength(1);
+    expect(stub.created).toHaveLength(1);
   });
 
   it('开不出标签就回 no-tab-available，不去注入别的站点的标签', async () => {
@@ -384,19 +483,44 @@ describe('判别力：这几条行为被用例钉住', () => {
   });
 
   it('③ 渲染不足的后台结果不会当成完整列表返回（关掉三级回退就会红）', async () => {
-    for (const bad of [
-      partialCollection(),
-      fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null }),
-      fullCollection({ truncated: true }),
-      fullCollection({ renderedCount: 3, items: fullCollection().items.slice(0, 3), announcedTotal: 40, morePending: false }),
-    ]) {
+    // 三种"没加载完"回 follows-not-loaded，一种"没有列表容器"回 follows-container-missing：四种都不许当成功返回
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [partialCollection(), 'follows-not-loaded'],
+      [fullCollection({ truncated: true }), 'follows-not-loaded'],
+      [fullCollection({ renderedCount: 3, items: fullCollection().items.slice(0, 3), announcedTotal: 40, morePending: false }), 'follows-not-loaded'],
+      [fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null }), 'follows-container-missing'],
+    ];
+    for (const [bad, reason] of cases) {
       makeChrome({ tabs: [], resultFor: () => bad });
       const response = await runStripchatFollowsCollect(request({ tabFallback: 'hint' }), dashboardSender());
       expect(response.ok).toBe(false);
       if (response.ok) return;
-      expect(response.reason).toBe('follows-not-loaded');
+      expect(response.reason).toBe(reason);
       expect((response as { collection?: unknown }).collection).toBeUndefined();
     }
+  });
+
+  it('⑤ 就绪判定看容器出现，不看标签状态（改回"只等状态 complete"就会红）', async () => {
+    // 真站实测过的形态：关注页挂着直播长连接，标签状态一直不到 complete，也永远不发 onUpdated 完成事件
+    // 改回"只等状态"的实现：这里会等满上限、注入压根不发生 → response.ok=false，用例红
+    vi.useFakeTimers();
+    const stub = makeChrome({ tabs: [], createdStatus: 'loading', neverComplete: true });
+    const pending = runStripchatFollowsCollect(request(), dashboardSender());
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const response = await pending;
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    // 后台标签里探到容器就直接采：不必换前台，也不该多开标签
+    expect(response.tab.level).toBe('opened-background');
+    expect(stub.created).toHaveLength(1);
+    expect(stub.injections).toHaveLength(1);
+    // 容器已出现这一轮能正常进滚动轮次：采集回了几轮，返回里就记几轮
+    expect(response.tab.probes).toBeGreaterThanOrEqual(1);
+    expect(response.tab.readyWaitMs).toBeGreaterThanOrEqual(0);
+    expect(response.tab.rounds).toBe(3);
+    expect(response.tab.anchor).toBe('FavoritesList');
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
   });
 
   it('④ 按 URL 找不到关注页时不许拿别的标签凑数（随便取第一个标签就会红）', async () => {

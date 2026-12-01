@@ -7,7 +7,7 @@
  * 这里证明的是解析器认得那个形态，**不是**"真实页面已验证"——真页验证另见任务线报告。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { collectStripchatFollows, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
+import { collectStripchatFollows, probeStripchatFollowsPage, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
 
 const FAKE_CDN = 'https://img.fake-cdn.example';
 
@@ -208,5 +208,60 @@ describe('StripChat 关注页采集（合成结构）', () => {
     expect(standalone.schemaVersion).toBe(STRIPCHAT_FOLLOWS_SCHEMA_VERSION);
     expect(standalone.containerFound).toBe(false);
     expect(standalone.items).toEqual([]);
+  });
+});
+
+describe('StripChat 关注页就绪探针（合成结构）', () => {
+  it('容器出现即算就绪：FavoritesList 命中，带 #哈希 后缀也认', () => {
+    favoritesFixture(FAKE_MODELS);
+    const probe = probeStripchatFollowsPage();
+    expect(probe.containerFound).toBe(true);
+    expect(probe.anchor).toBe('FavoritesList');
+    expect(probe.itemRoots).toBe(FAKE_MODELS.length);
+    expect(probe.readyState).toBe(document.readyState);
+  });
+
+  it('容器写法换了、只剩条目根也算就绪（否则真站会白等到上限）', () => {
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-synthetic-fixture', 'true');
+    wrap.innerHTML = `<section class="SomeOtherList#x1">${FAKE_MODELS.map(model => itemHtml(model)).join('')}</section>`;
+    document.body.appendChild(wrap);
+    const probe = probeStripchatFollowsPage();
+    expect(probe.containerFound).toBe(true);
+    expect(probe.anchor).toBe('ModelListPrimitives__itemRoot');
+    expect(probe.itemRoots).toBe(FAKE_MODELS.length);
+  });
+
+  it('这一页没有列表时判未就绪，并把状态带回去供分情况', () => {
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-synthetic-fixture', 'true');
+    wrap.innerHTML = '<h1>请登录</h1>';
+    document.body.appendChild(wrap);
+    const probe = probeStripchatFollowsPage();
+    expect(probe.containerFound).toBe(false);
+    expect(probe.anchor).toBe('');
+    expect(probe.itemRoots).toBe(0);
+    expect(probe.hasBody).toBe(true);
+  });
+
+  it('探针只数存在性、不解析条目：类名同前缀的别的类不会误命中', () => {
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-synthetic-fixture', 'true');
+    // FavoritesListSection / ModelListPrimitives__itemRootHint 这类同前缀写法不算命中
+    wrap.innerHTML = '<div class="FavoritesListSection#z"><span class="ModelListPrimitives__itemRootHint#z">x</span></div>';
+    document.body.appendChild(wrap);
+    const probe = probeStripchatFollowsPage();
+    expect(probe.containerFound).toBe(false);
+    expect(probe.itemRoots).toBe(0);
+  });
+
+  it('探针函数自包含，可整段注入页面执行', () => {
+    const source = probeStripchatFollowsPage.toString();
+    expect(source).not.toContain('FAKE_MODELS');
+    expect(source).not.toContain('itemHtml');
+    expect(source).not.toContain('readyProbe');
+    const standalone = new Function(`return (${source})()`)() as ReturnType<typeof probeStripchatFollowsPage>;
+    expect(typeof standalone.containerFound).toBe('boolean');
+    expect(standalone).toHaveProperty('anchor');
   });
 });

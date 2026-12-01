@@ -75,6 +75,65 @@ export interface StripchatCollectOptions {
 }
 
 /**
+ * 只判"关注列表容器出现了没有"的就绪探针的返回值。
+ */
+export interface StripchatFollowsProbe {
+  /** `document.readyState`（用于认出"页面骨架已到位但列表还没渲染"） */
+  readyState: string;
+  /** 页面有没有 body（注入到还没提交文档时拿不到） */
+  hasBody: boolean;
+  /** 页面正文字符数（只用来分"空白页"与"有内容的页"，不判语义） */
+  bodyTextLength: number;
+  /** 关注列表容器是否出现（三处锚点任一命中） */
+  containerFound: boolean;
+  /** 命中的锚点名；没命中是空串 */
+  anchor: string;
+  /** 页面上已渲染的条目根数量（只数个数，不解析条目） */
+  itemRoots: number;
+  /** 当前页面地址（被踢去登录页/验证页时靠它认；截断防超长） */
+  url: string;
+}
+
+/**
+ * 就绪探针：自包含函数，可整段注入页面执行；体内只引用页面全局，参数无。
+ *
+ * 为什么需要它：StripChat 关注页挂着直播长连接，标签状态可能一直不到 `complete`，
+ * 拿状态当"能用"会一直白等；而列表容器出现才是"这一页可以采了"的真信号
+ * （12-01 有头真站实测：不等状态、等容器，页面能渲染出 66→97 个条目根）。
+ * 锚点写法与 `collectStripchatFollows` 的容器定位同一套（类名本身或 `名字#` 前缀），
+ * 但这里**只数存在性，不解析任何条目**——采集解析规则与字段口径一条没动。
+ */
+export function probeStripchatFollowsPage(): StripchatFollowsProbe {
+  const hasClass = (el: Element, name: string): boolean => {
+    for (let index = 0; index < el.classList.length; index += 1) {
+      const token = el.classList[index];
+      if (token === name || (typeof token === 'string' && token.startsWith(name + '#'))) return true;
+    }
+    return false;
+  };
+  // 先用属性包含筛掉绝大多数元素，再按类名逐个核 token：整页扫 classList 太贵，包含匹配又会误命中同前缀的别的类
+  const countByClass = (name: string): number => {
+    let hit = 0;
+    const guess = document.querySelectorAll(`[class*="${name}"]`);
+    for (let index = 0; index < guess.length; index += 1) if (hasClass(guess[index], name)) hit += 1;
+    return hit;
+  };
+  const favorites = countByClass('FavoritesList');
+  const wrappers = countByClass('list-items-container');
+  const roots = countByClass('ModelListPrimitives__itemRoot');
+  const bodyText = document.body && typeof document.body.innerText === 'string' ? document.body.innerText : '';
+  return {
+    readyState: typeof document.readyState === 'string' ? document.readyState : '',
+    hasBody: !!document.body,
+    bodyTextLength: bodyText.length,
+    containerFound: favorites > 0 || wrappers > 0 || roots > 0,
+    anchor: favorites > 0 ? 'FavoritesList' : wrappers > 0 ? 'list-items-container' : roots > 0 ? 'ModelListPrimitives__itemRoot' : '',
+    itemRoots: roots,
+    url: typeof location === 'object' ? String(location.href || '').slice(0, 240) : '',
+  };
+}
+
+/**
  * 在页面里跑一次完整采集（含滚动加载）。自包含：体内只引用参数与页面全局。
  */
 export async function collectStripchatFollows(options?: StripchatCollectOptions): Promise<StripchatFollowCollection> {

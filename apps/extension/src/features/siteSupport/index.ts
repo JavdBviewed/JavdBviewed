@@ -18,8 +18,8 @@ export {
   isStripchatPageUrl,
   isStripchatFollowsPageUrl,
 } from './adapters/stripchat';
-export { collectStripchatFollows, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from './adapters/stripchatFollows';
-export type { StripchatFollowCollection, StripchatFollowEntry, StripchatCollectOptions } from './adapters/stripchatFollows';
+export { collectStripchatFollows, probeStripchatFollowsPage, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from './adapters/stripchatFollows';
+export type { StripchatFollowCollection, StripchatFollowEntry, StripchatCollectOptions, StripchatFollowsProbe } from './adapters/stripchatFollows';
 export { unsupportedPage } from './domain/types';
 export { applyPanelLightTheme } from './lightPanelTheme';
 export {

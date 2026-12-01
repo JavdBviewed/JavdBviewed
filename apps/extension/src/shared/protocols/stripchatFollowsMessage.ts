@@ -30,6 +30,7 @@ export type StripchatFollowsFailure =
   | 'not-extension-page'
   | 'no-tab-available'
   | 'page-not-ready'
+  | 'follows-container-missing'
   | 'follows-not-loaded'
   | 'not-injectable'
   | 'collect-failed';
@@ -48,6 +49,16 @@ export interface StripchatFollowsTabTrace {
   tabId: number | null;
   /** 扩展自开的标签跑完关掉了没有（你本来开着的标签从不关） */
   tabClosed: boolean;
+  /** 页面里是否已经出现关注列表容器（区分"页面没出来"与"页面出来了但没列表容器"） */
+  pageReached: boolean;
+  /** 上面的探针有没有找到列表容器 */
+  containerFound: boolean;
+  /** 找到的是哪一处锚点（FavoritesList / list-items-container / ModelListPrimitives__itemRoot；没找到是空串） */
+  anchor: string;
+  /** 就绪探针一共探了几次 */
+  probes: number;
+  /** 等容器出现实际花了多少毫秒（没等就是 0） */
+  readyWaitMs: number;
   /** 实际滚了几轮 */
   rounds: number;
   /** 拿到多少条能用的条目 */
