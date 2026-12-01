@@ -17,15 +17,6 @@ import {
     normalizeActorSiteFilter,
 } from './actors/actorSiteFilterModel';
 import { showActorSiteIdentityModal } from './actors/actorSiteIdentityView';
-import { buildRenameReviewHtml, buildRenameReviewRows } from './actors/renameReviewView';
-import { setupRenameReviewRuntime } from './actors/renameReviewRuntime';
-import {
-    addPendingRenames,
-    applyConfirmedRename,
-    loadPendingRenames,
-    removePendingRenames,
-    type PendingRenameReview,
-} from '../../features/actors';
 import { actorSiteHasVideos } from '../../features/actors';
 import { buildActorPaginationHtml } from './actors/paginationModel';
 import {
@@ -85,8 +76,6 @@ export class ActorsTab {
     private initialStatsCancel: (() => void) | null = null;
     /** 站点资料面板的关闭钩子（切站点/离开页面时释放） */
     private siteIdentityPanelCleanup: (() => void) | null = null;
-    /** 待确认的改名（采集层交进来，界面列出来等人点） */
-    private pendingRenames: PendingRenameReview[] = [];
     /** 隐藏期间数据有变更：恢复时基于该标志决定是否刷新（避免同数据双渲染，S1 §9.2） */
     private dataChangedWhileHidden = false;
     private renderedActorSnapshot: {
@@ -238,7 +227,6 @@ export class ActorsTab {
 
         this.isLoading = true;
         this.showLoading(true);
-        void this.refreshPendingRenames();
 
         try {
             if (!this.subscribedOnly) {
@@ -342,69 +330,6 @@ export class ActorsTab {
         this.renderedActorSnapshot = null;
         this.showLoading(false);
         this.closeSiteIdentityPanel();
-    }
-
-    /**
-     * 采集层把待确认的改名交进来：写进存储再上屏（同一个人同一平台的同一个旧名只留一条）
-     */
-    async setPendingRenames(reviews: PendingRenameReview[]): Promise<void> {
-        const incoming = Array.isArray(reviews) ? reviews.slice() : [];
-        this.pendingRenames = incoming.length > 0 ? await addPendingRenames(incoming) : await loadPendingRenames();
-        this.renderRenameReviews();
-    }
-
-    /** 从存储读回待确认改名（切平台、重开页面都走这里，不靠内存） */
-    private async refreshPendingRenames(): Promise<void> {
-        try {
-            this.pendingRenames = await loadPendingRenames();
-        } catch (error) {
-            console.error('[Actor] 读取待确认改名失败:', error);
-            this.pendingRenames = [];
-        }
-        this.renderRenameReviews();
-    }
-
-    /** 渲染待确认改名列表；没有内容就把整块收起 */
-    private renderRenameReviews(): void {
-        const container = document.getElementById('actorRenameReviewContainer');
-        if (!container) return;
-
-        const rows = buildRenameReviewRows(this.pendingRenames);
-        if (rows.length === 0) {
-            container.style.display = 'none';
-            container.replaceChildren();
-            return;
-        }
-
-        container.style.display = '';
-        container.innerHTML = buildRenameReviewHtml(rows, this.pendingRenames.length);
-        setupRenameReviewRuntime(container, this.pendingRenames, {
-            confirm: async (review, candidate) => {
-                const current = await actorManager.getActorById(review.actorId);
-                if (!current) {
-                    // 记录已经不在了，这条线索没有去处，直接清掉
-                    this.pendingRenames = await removePendingRenames([review]);
-                    this.renderRenameReviews();
-                    return;
-                }
-                const { actor: updated, applied } = applyConfirmedRename(current, review, candidate.name, Date.now());
-                if (!applied) {
-                    showMessage('这个账号对不上了，请重新检查一次', 'info');
-                    return;
-                }
-                await actorManager.saveActor(updated);
-                this.pendingRenames = await removePendingRenames([review]);
-                await this.loadActors();
-                document.dispatchEvent(new Event('actors-data-updated'));
-                showMessage(`${review.staleName} 已换成 ${candidate.name}`, 'success');
-            },
-            dismiss: async review => {
-                this.pendingRenames = await removePendingRenames([review]);
-                this.renderRenameReviews();
-                showMessage(`先不改 ${review.staleName}`, 'info');
-            },
-            logError: (context, error) => console.error(context, error),
-        });
     }
 
     private closeSiteIdentityPanel(): void {
