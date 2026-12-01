@@ -62,6 +62,21 @@ export async function fetchSiteMovieRecords(): Promise<SiteMovieScanResult> {
   return { success: true, records: Array.isArray(response.records) ? response.records : [], truncated: response.truncated === true };
 }
 
+/**
+ * 番号库按站点计数（只读）。读不到就返回空表：界面按"没有这一站的计数"显示，
+ * 不拿 0 冒充"这一站有 0 条"。
+ */
+export async function fetchSiteMovieCountsBySite(): Promise<Record<string, number> | null> {
+  try {
+    await ensureBackgroundReady();
+    const response = await request<{ success?: boolean; counts?: Record<string, number> }>('SITE_MOVIE:COUNT_BY_SITE', {}, 20000);
+    if (!response || response.success !== true || !response.counts || typeof response.counts !== 'object') return null;
+    return response.counts;
+  } catch {
+    return null;
+  }
+}
+
 /** 旧库番号索引投影（同号合并匹配用，只读）。 */
 export async function fetchLegacyCodeEntries(): Promise<LegacyCodeEntry[]> {
   await ensureBackgroundReady();

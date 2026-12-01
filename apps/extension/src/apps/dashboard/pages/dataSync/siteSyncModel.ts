@@ -5,11 +5,12 @@
  *
  * 这一层只吃"已经存在的数字与登记"，不读存储、不发请求、不排任务：
  * - 站点清单来自站点登记表（`features/siteSupport/domain/dataKinds` 的那张表）
- * - 登录态通道来自会话同步的站点名单与取用清单（`features/cloudSync/siteSessionVault`
- *   与 `shared/protocols/siteSessionCookies`）
+ * - 登录态通道与会话规格来自 `features/cloudSync/siteSessionVault` 与
+ *   `shared/protocols/siteSessionCookies`
  * - 条数来自演员库与番号库的现有统计
+ * - 同步时刻来自同步结束回调记下的那一个键（`platform/storage/siteLastSync`）
  *
- * 界面上任何"没有来源"的格子一律留空并写明原因，不用编出来的数字填空位。
+ * 界面上任何"没有来源"的话一律不说：不断言登录态有效与否，不摆没记过的数字。
  */
 
 /** 站点在数据同步这件事上的三种来历，全部由登记表判定，不看站点名硬分支。 */
@@ -21,13 +22,22 @@ export type SiteSyncChannel =
   /** 站点登记表里没有这一站：只在数据里见过它的名字 */
   | 'unregistered';
 
+/** 本机登录态的只读探针结果（只有布尔与时刻，没有任何 cookie 名或值）。 */
+export interface LocalSessionPresence {
+  /** 这一站有没有可检查的会话规格；没有就不去断言有没有登录态 */
+  checkable: boolean;
+  present: boolean;
+  /** 本机那份登录态的过期时刻（Unix 毫秒）；浏览器会话键没有过期时间，为 null */
+  expiresAt: number | null;
+}
+
 /** 单张站点卡片的渲染结果。 */
 export interface SiteSyncCardModel {
   siteId: string;
   /** 给用户看的站点名 */
   name: string;
   channel: SiteSyncChannel;
-  /** 状态胶囊文案 */
+  /** 状态胶囊文案：只说事实，不断言有效性 */
   stateText: string;
   /** 胶囊的强调色档位（只影响样式类名，不影响内容） */
   stateTone: 'ready' | 'local' | 'unknown';
@@ -37,8 +47,8 @@ export interface SiteSyncCardModel {
   kindChips: string[];
   /** 卡片底部那句说明 */
   noteText: string;
-  /** 上次同步时间；没有来源时为 null，界面就不渲染这一行 */
-  lastSyncText: string | null;
+  /** 这一站最近一次同步完成的时间文案；没记过就是"从未同步" */
+  lastSyncText: string;
 }
 
 /** 单站视图里"这个站点能同步什么"的一行。 */
@@ -49,8 +59,6 @@ export interface SiteContentRowModel {
   description: string;
   /** 条数文案；没有可查的数就为 null */
   countText: string | null;
-  /** 状态文案；没有依据就为 null */
-  stateText: string | null;
   /** 这一行能不能点（点了有真实动作可做） */
   actionable: boolean;
 }
@@ -58,12 +66,19 @@ export interface SiteContentRowModel {
 /** 顶部「今天」汇总条的一格。 */
 export interface TodayMetricModel {
   label: string;
-  /** 数值文案；没有来源时为 null，界面显示占位并写明原因 */
-  valueText: string | null;
+  valueText: string;
   /** 数值下面那行小字 */
   noteText: string;
-  /** 是否属于"确实没有记录来源"的空格（用于样式与用例断言） */
-  missingSource: boolean;
+}
+
+/** 单站视图底部那一小块「最近一次同步」。 */
+export interface LastSyncSummaryModel {
+  /** 这一站最近一次同步完成的说明 */
+  siteText: string;
+  /** 云端同步最近一次的说明 */
+  cloudText: string;
+  /** 失败原因（有就带，没有就不写） */
+  reasonText: string | null;
 }
 
 /** 拼装卡片需要的现成来源，全部由上层读取后注入。 */
@@ -79,12 +94,10 @@ export interface SiteSyncEntryInput {
   actorCount: number | null;
   /** 番号库里这一站的记录数；查不到传 null */
   movieCount: number | null;
-  /**
-   * 这一站最近一次同步的时刻（Unix 毫秒）。
-   * 仓里目前没有任何地方按站点记过同步时刻，取数层因此一律留空；
-   * 有了真实来源再填这一格，界面不会自己编一个时间出来。
-   */
+  /** 这一站最近一次同步完成的时刻（Unix 毫秒）；没记过传 null */
   lastSyncAt?: number | null;
+  /** 本机登录态探针；查不到传 null */
+  sessionPresence?: LocalSessionPresence | null;
   /** 线路管理表里的展示名（JavDB / JavBus / MissAV）；没有就留空 */
   lineLabel?: string;
   /** 演员来源表里的展示名（如 StripChat）；没有就留空 */
@@ -96,8 +109,8 @@ export interface SiteSyncModelInput {
   sites: readonly SiteSyncEntryInput[];
   /** 云端自动同步设置（features/cloudSync/autoSyncSettings 的读取结果） */
   autoSync: { enabled: boolean; intervalMinutes: number };
-  /** 新作品队列的总条数（全站共用一个队列，不分站点）；查不到传 null */
-  newWorkTotal: number | null;
+  /** 云端同步最近一次失败留痕（features/cloudSync/autoSyncFailureStore 的读取结果） */
+  lastFailure: { at: number; code: string; message: string } | null;
   /** 当前时刻（Unix 毫秒），由调用方给，便于用例固定 */
   now: number;
 }
@@ -147,10 +160,44 @@ export function formatRelativeTime(timestamp: number | null | undefined, now: nu
   return `${Math.floor(diffMs / day)} 天前`;
 }
 
+/** 把时刻说成"12-01 11:38"；没有时刻就返回 null。 */
+export function formatClockTime(timestamp: number | null | undefined, now: number): string | null {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const date = new Date(timestamp);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mi = String(date.getMinutes()).padStart(2, '0');
+  return sameYear ? `${mm}-${dd} ${hh}:${mi}` : `${date.getFullYear()}-${mm}-${dd} ${hh}:${mi}`;
+}
+
 /** 千分位的条数文案，例如 1020 → "1,020 条"。 */
 export function formatCountText(count: number | null | undefined): string | null {
   if (typeof count !== 'number' || !Number.isFinite(count)) return null;
   return `${count.toLocaleString('en-US')} 条`;
+}
+
+/**
+ * 状态胶囊：只说本机查得到的事实。
+ * 这一页不下"有效 / 无效"这类结论——那要真去站点试一次才知道；
+ * 有效性判断在云端管理台那一页做。这里只报"存着没有"与"什么时候过期"。
+ */
+export function buildSessionStateText(
+  entry: SiteSyncEntryInput,
+  now: number,
+): { text: string; tone: SiteSyncCardModel['stateTone'] } {
+  const channel = resolveSiteChannel(entry);
+  if (channel === 'unregistered') return { text: '站点未登记', tone: 'unknown' };
+  if (channel === 'no-session-upload') return { text: '登录态不上传', tone: 'local' };
+  const presence = entry.sessionPresence;
+  if (!presence || !presence.checkable) return { text: '登录态可上云', tone: 'ready' };
+  if (!presence.present) return { text: '本地没有该站登录态', tone: 'unknown' };
+  const until = formatClockTime(presence.expiresAt, now);
+  return {
+    text: until ? `本地存有该站登录态 · 到 ${until} 过期` : '本地存有该站登录态 · 浏览器会话期间有效',
+    tone: 'ready',
+  };
 }
 
 /** 一张站点卡片。 */
@@ -166,22 +213,30 @@ export function buildSiteCard(
     chips.unshift('演员库');
   }
 
-  const channelCopy = {
-    'cloud-session': { state: '登录态可上云', tone: 'ready' as const, session: '会话来自扩展上传', note: '云端可直接拉取' },
-    'no-session-upload': { state: '登录态不上传', tone: 'local' as const, session: '不需要上传登录态', note: '数据在你已打开的页面里读取' },
-    unregistered: { state: '站点未登记', tone: 'unknown' as const, session: '只在数据里见过这一站', note: '没有登记的同步通道，只在你本机' },
+  const sessionCopy = {
+    'cloud-session': '会话来自扩展上传',
+    'no-session-upload': '不需要上传登录态',
+    unregistered: '只在数据里见过这一站',
   }[channel];
+  const noteCopy = {
+    'cloud-session': '云端可直接拉取',
+    'no-session-upload': '数据在你已打开的页面里读取',
+    unregistered: '没有登记的同步通道，只在你本机',
+  }[channel];
+  const state = buildSessionStateText(entry, options.now);
+  const lastSync = formatRelativeTime(options.lastSyncAt ?? null, options.now);
 
   return {
     siteId: entry.siteId,
     name: siteDisplayName(entry.siteId, { lineLabel: options.lineLabel, actorSourceLabel: options.actorSourceLabel }),
     channel,
-    stateText: channelCopy.state,
-    stateTone: channelCopy.tone,
-    sessionText: channelCopy.session,
+    stateText: state.text,
+    stateTone: state.tone,
+    sessionText: sessionCopy,
     kindChips: chips,
-    noteText: channelCopy.note,
-    lastSyncText: formatRelativeTime(options.lastSyncAt ?? null, options.now),
+    noteText: noteCopy,
+    // 没记过就说"从未同步"，不拿别的数字顶
+    lastSyncText: lastSync ? `上次同步 ${lastSync}` : '从未同步',
   };
 }
 
@@ -195,23 +250,44 @@ export function buildSiteCards(input: SiteSyncModelInput): SiteSyncCardModel[] {
   }));
 }
 
-/** 「今天」汇总条。三个没有记录来源的格子如实留空。 */
+/**
+ * 「今天」汇总条：只留有真实来源的三格。
+ * 原来的同步批次、失败条目、等待你处理三格没有记录来源，已经删掉，不拿估算撑位。
+ */
 export function buildTodayMetrics(input: SiteSyncModelInput): TodayMetricModel[] {
   const autoPlan: TodayMetricModel = input.autoSync.enabled
     ? {
-      label: '自动计划',
-      valueText: `每 ${input.autoSync.intervalMinutes} 分钟一次`,
-      noteText: '云端自动同步的开关与间隔在设置页',
-      missingSource: false,
+      label: '云端自动同步',
+      valueText: `每 ${input.autoSync.intervalMinutes} 分钟`,
+      noteText: '默认开启，可在设置里关掉；本页按钮是立刻执行一次',
     }
-    : { label: '自动计划', valueText: '无', noteText: '同步都由你点击触发', missingSource: false };
+    : {
+      label: '云端自动同步',
+      valueText: '已关掉',
+      noteText: '本页按钮是立刻执行一次',
+    };
 
-  return [
-    { label: '同步批次', valueText: null, noteText: '还没有按批次记录同步，这里不填估计数', missingSource: true },
-    { label: '失败条目', valueText: null, noteText: '失败只写进运行日志，没有按天汇总', missingSource: true },
-    { label: '等待你处理', valueText: null, noteText: '没有一份提前记下来的待办清单，只有重新登录时才知道要处理', missingSource: true },
-    autoPlan,
-  ];
+  const failure = input.lastFailure;
+  const lastResult: TodayMetricModel = failure
+    ? {
+      label: '最近一次同步结果',
+      valueText: '没成功',
+      noteText: `${formatClockTime(failure.at, input.now) ?? '时间未记'} · ${failure.message}`,
+    }
+    : {
+      label: '最近一次同步结果',
+      valueText: '没有失败记录',
+      noteText: '这一条只在同步失败时留下，成功或还没跑过都是这样',
+    };
+
+  const storedSites = input.sites.filter(entry => entry.sessionPresence?.checkable && entry.sessionPresence.present).length;
+  const sessionCount: TodayMetricModel = {
+    label: '本地存有登录态的站点',
+    valueText: `${storedSites} 站`,
+    noteText: '只数本机浏览器里存着登录态、且登记了会话通道的站点',
+  };
+
+  return [autoPlan, lastResult, sessionCount];
 }
 
 /** 单站视图：这个站点能同步什么。 */
@@ -222,7 +298,6 @@ export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncM
     name: '演员库',
     description: CONTENT_DESCRIPTIONS.actor || '',
     countText: formatCountText(entry.actorCount),
-    stateText: null,
     actionable: true,
   });
 
@@ -231,7 +306,6 @@ export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncM
       name: '番号库',
       description: CONTENT_DESCRIPTIONS.video || '',
       countText: formatCountText(entry.movieCount),
-      stateText: null,
       actionable: true,
     });
   }
@@ -240,9 +314,9 @@ export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncM
     rows.push({
       name: '新作品队列',
       description: CONTENT_DESCRIPTIONS.newWork || '',
-      // 队列是全站共用的，没有按站点拆开，所以这里不冒充"这一站的条数"
-      countText: input.newWorkTotal === null ? null : '全站共用，不分站点',
-      stateText: null,
+      // 队列是全站共用的（记录里没有站点这一项），所以这里不摆"这一站的条数"，
+      // 也不摆全站合计冒充分站数字
+      countText: '全站共用，不分站点',
       actionable: true,
     });
   }
@@ -252,7 +326,6 @@ export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncM
       name: '增强信息',
       description: CONTENT_DESCRIPTIONS.enhancedData || '',
       countText: '按需',
-      stateText: null,
       actionable: true,
     });
   }
@@ -260,9 +333,20 @@ export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncM
   return rows;
 }
 
-/** 单站视图的状态行：只说得上来的那几句，缺的部分不写。 */
+/** 单站视图底部那一小块：这一站的同步时刻 + 云端最近一次结果。 */
+export function buildLastSyncSummary(entry: SiteSyncEntryInput, input: SiteSyncModelInput): LastSyncSummaryModel {
+  const siteSync = formatRelativeTime(entry.lastSyncAt ?? null, input.now);
+  const failure = input.lastFailure;
+  return {
+    siteText: siteSync ? `这一站最近一次同步完成于 ${siteSync}` : '这一站从未同步',
+    cloudText: failure
+      ? `云端同步最近一次没成功：${formatClockTime(failure.at, input.now) ?? '时间未记'}`
+      : '云端同步没有失败记录',
+    reasonText: failure ? failure.message : null,
+  };
+}
+
+/** 单站视图的状态行：只说得上来的那几句。 */
 export function buildSiteStatusLine(card: SiteSyncCardModel): string {
-  const parts = [card.stateText, card.sessionText];
-  if (card.lastSyncText) parts.splice(1, 0, `上次同步 ${card.lastSyncText}`);
-  return parts.join(' · ');
+  return [card.stateText, card.sessionText, card.lastSyncText].join(' · ');
 }

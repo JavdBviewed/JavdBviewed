@@ -469,6 +469,14 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     'Cloud 自动同步偏好是可恢复用户设置。',
   ),
   chromeStorage(
+    'storage.siteLastSync',
+    STORAGE_KEYS.SITE_LAST_SYNC,
+    'runtime',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '各站点最近一次同步完成的时刻只回答"这一台机器替这一站跑完过一次没有"：换设备或恢复备份后这台机器并没有跑过，把它搬过去就是给没做过的事记时间。界面按缺席显示"从未同步"，所以不备份、不进云端、恢复时跳过。',
+  ),
+  chromeStorage(
     'storage.sourceSubscriptionScheduling',
     'source_subscription_scheduling_v1',
     'runtime',

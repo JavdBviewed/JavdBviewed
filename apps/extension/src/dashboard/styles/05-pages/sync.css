@@ -2533,3 +2533,17 @@
         gap: 6px;
     }
 }
+
+.sync-summary-line {
+    margin: 0 0 4px 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-primary);
+}
+
+.sync-summary-reason {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}

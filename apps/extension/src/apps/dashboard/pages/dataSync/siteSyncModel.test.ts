@@ -1,14 +1,17 @@
 /**
  * @file siteSyncModel.test.ts
- * @description 数据同步页视图模型：站点清单跟着登记表走，没有来源的格子不许填数
+ * @description 数据同步页视图模型：站点清单跟着登记表走，界面只说查得到的事实
  * @module apps/dashboard/pages/dataSync
  */
 import { describe, expect, it } from 'vitest';
 import {
+  buildLastSyncSummary,
   buildSiteCards,
   buildSiteContentRows,
   buildSiteStatusLine,
+  buildSessionStateText,
   buildTodayMetrics,
+  formatClockTime,
   formatCountText,
   formatRelativeTime,
   resolveSiteChannel,
@@ -34,7 +37,7 @@ function model(sites: readonly SiteSyncEntryInput[], extra: Partial<SiteSyncMode
   return {
     sites,
     autoSync: { enabled: false, intervalMinutes: 0 },
-    newWorkTotal: null,
+    lastFailure: null,
     now: NOW,
     ...extra,
   };
@@ -67,12 +70,6 @@ describe('数据同步页 · 站点卡片来自登记表', () => {
     expect(resolveSiteChannel({ registered: false, hasUploadableSession: false })).toBe('unregistered');
   });
 
-  it('未登记的站点即使有会话规格也不算可上云', () => {
-    const card = buildSiteCards(model([entry({ siteId: 'weird', registered: false, hasUploadableSession: true })])).at(0);
-    expect(card?.channel).toBe('unregistered');
-    expect(card?.stateText).toBe('站点未登记');
-  });
-
   it('可同步内容按这一站登记的数据种类出标签', () => {
     const card = buildSiteCards(model([
       entry({ siteId: 'javdb', dataKinds: ['video', 'newWork', 'enhancedData'] }),
@@ -94,53 +91,165 @@ describe('数据同步页 · 站点卡片来自登记表', () => {
   });
 });
 
-describe('数据同步页 · 没有来源的字段如实留空', () => {
-  it('没有同步时刻时不编"上次同步"文案', () => {
-    const card = buildSiteCards(model([entry({ siteId: 'javdb' })])).at(0);
-    expect(card?.lastSyncText).toBeNull();
+describe('数据同步页 · 登录态只说本机查得到的事实', () => {
+  it('本机存着这一站的登录态：说"本地存有该站登录态"并带过期时刻', () => {
+    const state = buildSessionStateText(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 6 * 24 * 60 * 60 * 1000 } }),
+      NOW,
+    );
+    // 过期时刻按本机时区渲染，用例只钉住"说得出时刻"这件事，不钉具体时分
+    expect(state.text).toMatch(/^本地存有该站登录态 · 到 \d{2}-\d{2} \d{2}:\d{2} 过期$/);
   });
 
-  it('给了真实时刻才说得出"几分钟前"', () => {
+  it('浏览器会话键没有过期时间时不编一个时刻出来', () => {
+    const state = buildSessionStateText(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: null } }),
+      NOW,
+    );
+    expect(state.text).toBe('本地存有该站登录态 · 浏览器会话期间有效');
+  });
+
+  it('本机没有：说"本地没有该站登录态"', () => {
+    const state = buildSessionStateText(
+      entry({ siteId: 'javbus', hasUploadableSession: true, sessionPresence: { checkable: true, present: false, expiresAt: null } }),
+      NOW,
+    );
+    expect(state.text).toBe('本地没有该站登录态');
+  });
+
+  it('没有可检查的会话规格时不断言有没有登录态，只说通道', () => {
+    expect(buildSessionStateText(entry({ siteId: 'stripchat' }), NOW).text).toBe('登录态不上传');
+    expect(buildSessionStateText(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: null }),
+      NOW,
+    ).text).toBe('登录态可上云');
+    expect(buildSessionStateText(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: false, present: false, expiresAt: null } }),
+      NOW,
+    ).text).toBe('登录态可上云');
+  });
+
+  it('任何一档说法都不出现"凭据有效"或"需要重新登录"这类断言', () => {
+    const wordlist = ['凭据有效', '需要重新登录', '登录已失效', '凭据过期'];
+    const cases = [
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 1000 } }),
+      entry({ siteId: 'javbus', hasUploadableSession: true, sessionPresence: { checkable: true, present: false, expiresAt: null } }),
+      entry({ siteId: 'stripchat' }),
+      entry({ siteId: 'whoever', registered: false }),
+    ];
+    for (const item of cases) {
+      const text = buildSessionStateText(item, NOW).text;
+      for (const word of wordlist) {
+        expect(text).not.toContain(word);
+      }
+    }
+  });
+
+  it('过期时刻早于现在也只报时刻，不顺势断言"要重新登录"', () => {
+    const card = buildSiteCards(model([
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 60 * 1000 } }),
+    ])).at(0);
+    expect(card?.stateText).toContain('本地存有该站登录态');
+    expect(card?.stateText).not.toContain('重新登录');
+  });
+});
+
+describe('数据同步页 · 同步时刻只来自记过的那一笔', () => {
+  it('没记过的站点显示"从未同步"，不显示估算时间', () => {
+    const card = buildSiteCards(model([entry({ siteId: 'javdb', hasUploadableSession: true })])).at(0);
+    expect(card?.lastSyncText).toBe('从未同步');
+  });
+
+  it('换了"现在"也不会凭空多出一个上次同步时间', () => {
+    const early = buildSiteCards(model([entry({ siteId: 'javdb' })], { now: NOW })).at(0);
+    const late = buildSiteCards(model([entry({ siteId: 'javdb' })], { now: NOW + 86400000 })).at(0);
+    expect(early?.lastSyncText).toBe('从未同步');
+    expect(late?.lastSyncText).toBe('从未同步');
+  });
+
+  it('记过时刻才说得出"几分钟前"', () => {
     const card = buildSiteCards(model([entry({ siteId: 'javdb', lastSyncAt: NOW - 2 * 60 * 1000 })])).at(0);
-    expect(card?.lastSyncText).toBe('2 分钟前');
+    expect(card?.lastSyncText).toBe('上次同步 2 分钟前');
     expect(formatRelativeTime(NOW - 6 * 60 * 60 * 1000, NOW)).toBe('6 小时前');
     expect(formatRelativeTime(0, NOW)).toBeNull();
     expect(formatRelativeTime(undefined, NOW)).toBeNull();
   });
 
-  it('今天汇总里批次/失败/等待三格标出"没有记录来源"，数值为空', () => {
-    const metrics = buildTodayMetrics(model([entry({ siteId: 'javdb' })]));
-    const missing = metrics.filter(metric => metric.missingSource);
-    expect(missing.map(metric => metric.label)).toEqual(['同步批次', '失败条目', '等待你处理']);
-    for (const metric of missing) {
-      expect(metric.valueText).toBeNull();
-      expect(metric.noteText).toContain('没有');
-    }
+  it('状态行把时刻带上，没记过时说从未同步', () => {
+    const [recorded] = buildSiteCards(model([entry({ siteId: 'javdb', hasUploadableSession: true, lastSyncAt: NOW - 3 * 60 * 1000 })]));
+    const [fresh] = buildSiteCards(model([entry({ siteId: 'javdb', hasUploadableSession: true })]));
+    expect(recorded).toBeDefined();
+    expect(fresh).toBeDefined();
+    expect(buildSiteStatusLine(recorded!)).toContain('上次同步 3 分钟前');
+    expect(buildSiteStatusLine(fresh!)).toContain('从未同步');
+  });
+});
+
+describe('数据同步页 · 今天汇总只留三格', () => {
+  it('三格是云端自动同步、最近一次同步结果、本地存有登录态的站点数', () => {
+    const metrics = buildTodayMetrics(model([
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: null } }),
+      entry({ siteId: 'javbus', hasUploadableSession: true, sessionPresence: { checkable: true, present: false, expiresAt: null } }),
+      entry({ siteId: 'stripchat' }),
+    ]));
+    expect(metrics.map(metric => metric.label)).toEqual([
+      '云端自动同步',
+      '最近一次同步结果',
+      '本地存有登录态的站点',
+    ]);
+    expect(metrics[2]?.valueText).toBe('1 站');
   });
 
-  it('自动计划这一格说真话：关掉时是"无 · 由你点击触发"，开着时报真实间隔', () => {
-    const off = buildTodayMetrics(model([], { autoSync: { enabled: false, intervalMinutes: 0 } }))
-      .find(metric => metric.label === '自动计划');
-    expect(off?.valueText).toBe('无');
-    expect(off?.noteText).toBe('同步都由你点击触发');
+  it('旧的同步批次、失败条目、等待你处理三格已经不在', () => {
+    const labels = buildTodayMetrics(model([])).map(metric => metric.label);
+    expect(labels).not.toContain('同步批次');
+    expect(labels).not.toContain('失败条目');
+    expect(labels).not.toContain('等待你处理');
+  });
 
+  it('自动计划报真实设置：开着报间隔，关掉说已关掉', () => {
     const on = buildTodayMetrics(model([], { autoSync: { enabled: true, intervalMinutes: 45 } }))
-      .find(metric => metric.label === '自动计划');
-    expect(on?.valueText).toBe('每 45 分钟一次');
+      .find(metric => metric.label === '云端自动同步');
+    expect(on?.valueText).toBe('每 45 分钟');
+    expect(on?.noteText).toContain('本页按钮是立刻执行一次');
+
+    const off = buildTodayMetrics(model([], { autoSync: { enabled: false, intervalMinutes: 0 } }))
+      .find(metric => metric.label === '云端自动同步');
+    expect(off?.valueText).toBe('已关掉');
   });
 
-  it('番号库没有按站点的计数来源时不冒充数字', () => {
-    const rows = buildSiteContentRows(entry({ siteId: 'javdb', dataKinds: ['video'], movieCount: null }), model([]));
-    const videoRow = rows.find(row => row.name === '番号库');
-    expect(videoRow?.countText).toBeNull();
+  it('最近一次同步结果只在有失败留痕时说"没成功"，没有留痕时不谎报成功', () => {
+    const failed = buildTodayMetrics(model([], {
+      lastFailure: { at: NOW - 60 * 60 * 1000, code: '403', message: '账号或密码错误' },
+    })).find(metric => metric.label === '最近一次同步结果');
+    expect(failed?.valueText).toBe('没成功');
+    expect(failed?.noteText).toContain('账号或密码错误');
+
+    const none = buildTodayMetrics(model([])).find(metric => metric.label === '最近一次同步结果');
+    expect(none?.valueText).toBe('没有失败记录');
+    expect(none?.valueText).not.toBe('成功');
+  });
+});
+
+describe('数据同步页 · 条数只来自现成统计', () => {
+  it('番号库有按站点的计数就报数，没有就不编', () => {
+    const withCount = buildSiteContentRows(
+      entry({ siteId: 'javbus', dataKinds: ['video'], movieCount: 17470 }),
+      model([]),
+    ).find(row => row.name === '番号库');
+    const withoutCount = buildSiteContentRows(
+      entry({ siteId: 'javbus', dataKinds: ['video'], movieCount: null }),
+      model([]),
+    ).find(row => row.name === '番号库');
+    expect(withCount?.countText).toBe('17,470 条');
+    expect(withoutCount?.countText).toBeNull();
   });
 
   it('新作品队列是全站共用的，不写成这一站的条数', () => {
-    const rows = buildSiteContentRows(
+    const row = buildSiteContentRows(
       entry({ siteId: 'javdb', dataKinds: ['newWork'] }),
-      model([], { newWorkTotal: 1064 }),
-    );
-    const row = rows.find(item => item.name === '新作品队列');
+      model([]),
+    ).find(item => item.name === '新作品队列');
     expect(row?.countText).toBe('全站共用，不分站点');
   });
 
@@ -149,11 +258,24 @@ describe('数据同步页 · 没有来源的字段如实留空', () => {
     expect(formatCountText(null)).toBeNull();
   });
 
-  it('状态行在没有同步时刻时不提"上次同步"', () => {
-    const card = buildSiteCards(model([entry({ siteId: 'javdb', hasUploadableSession: true })])).at(0);
-    expect(card).toBeDefined();
-    const line = buildSiteStatusLine(card as NonNullable<typeof card>);
-    expect(line).not.toContain('上次同步');
-    expect(line).toContain('登录态可上云');
+  it('单站那一小块说这一站的同步时刻与云端最近结果', () => {
+    const summary = buildLastSyncSummary(
+      entry({ siteId: 'javdb', lastSyncAt: NOW - 5 * 60 * 1000 }),
+      model([], { lastFailure: { at: NOW - 2 * 60 * 60 * 1000, code: '403', message: '无法连接 Cloud' } }),
+    );
+    expect(summary.siteText).toBe('这一站最近一次同步完成于 5 分钟前');
+    expect(summary.cloudText).toContain('云端同步最近一次没成功');
+    expect(summary.reasonText).toBe('无法连接 Cloud');
+
+    const clean = buildLastSyncSummary(entry({ siteId: 'javdb' }), model([]));
+    expect(clean.siteText).toBe('这一站从未同步');
+    expect(clean.cloudText).toBe('云端同步没有失败记录');
+    expect(clean.reasonText).toBeNull();
+  });
+
+  it('时刻文案：同年只写月日，跨年补上年', () => {
+    expect(formatClockTime(NOW, NOW)).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatClockTime(Date.UTC(2025, 11, 1, 12, 0, 0), NOW)).toContain('2025');
+    expect(formatClockTime(null, NOW)).toBeNull();
   });
 });

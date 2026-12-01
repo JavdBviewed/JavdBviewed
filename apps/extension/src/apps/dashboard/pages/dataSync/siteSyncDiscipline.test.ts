@@ -1,0 +1,71 @@
+/**
+ * @file siteSyncDiscipline.test.ts
+ * @description 数据同步页的三条硬口径：时刻只在同步结束那一刻写、界面不排定时器、界面不下登录态有效性的结论
+ * @module apps/dashboard/pages/dataSync
+ *
+ * 做法与 shared/dataAssets/assetRegistry.test.ts 一样：直接读源文件文本判定。
+ * 这三条都是"做错了界面看起来照样对"的口径，只靠行为用例抓不住，所以钉在源码上。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const root = process.cwd();
+
+function readSource(relativePath: string): string {
+  return fs.readFileSync(path.resolve(root, relativePath), 'utf8');
+}
+
+/** 渲染层与取数层：这些文件里出现"记时刻"就说明写在了界面上，而不是同步结束处。 */
+const UI_LAYERS = [
+  'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncSources.ts',
+  'apps/extension/src/dashboard/partials/tabs/sync.html',
+];
+
+describe('数据同步页 · 同步时刻只在同步结束时写', () => {
+  it.each(UI_LAYERS)('%s 不写同步时刻', (file) => {
+    expect(readSource(file)).not.toContain('recordSiteSyncCompleted');
+  });
+
+  it('写入点挂在既有同步流程的结束回调上', () => {
+    // JavDB 拉取：三条完成回调都汇到这一个出口
+    const ui = readSource('apps/extension/src/dashboard/dataSync/ui.ts');
+    expect(ui).toContain('recordSiteSyncCompleted');
+    const showSuccess = ui.slice(ui.indexOf('public showSuccess'));
+    expect(showSuccess).toContain('recordSiteSyncCompleted(JAVDB_ACTOR_SOURCE)');
+
+    // StripChat 关注采集：跑完一轮才算这一站同步过一次
+    const tab = readSource('apps/extension/src/dashboard/tabs/sync.ts');
+    expect(tab).toContain('recordSiteSyncCompleted(STRIPCHAT_SITE_ID)');
+  });
+});
+
+describe('数据同步页 · 界面不排定时器', () => {
+  it.each(UI_LAYERS)('%s 里没有定时器与闹钟', (file) => {
+    const source = readSource(file);
+    expect(source).not.toMatch(/setInterval\s*\(/);
+    expect(source).not.toMatch(/setTimeout\s*\(/);
+    expect(source).not.toContain('chrome.alarms');
+  });
+});
+
+describe('数据同步页 · 界面只说事实', () => {
+  it.each([
+    'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
+    'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
+    'apps/extension/src/dashboard/partials/tabs/sync.html',
+  ])('%s 里没有登录态有效性的断言词', (file) => {
+    const source = readSource(file);
+    for (const banned of ['凭据有效', '需要重新登录', '登录已失效', '凭据过期']) {
+      expect(source).not.toContain(banned);
+    }
+  });
+
+  it('界面文案里没有写死的站点数量', () => {
+    const view = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
+    expect(view).toContain('站点（${this.cards.length}）');
+    expect(view).not.toMatch(/站点（\d/);
+  });
+});

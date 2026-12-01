@@ -17,6 +17,7 @@ import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
 import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWriteHandler';
 import { createLocalMovieService } from '../../features/workMetadata';
 import { readSiteMovie, readSiteMovies, updateSiteMovie, deleteSiteMovieRow, scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
+import { countSiteMoviesBySourceSite } from '../../platform/storage/multisiteDatabase';
 import { viewedGet, viewedGetMany, viewedPatchStatus, viewedPatchFavorite, viewedQuery, listsGetAll } from '../../platform/storage/indexedDb';
 import { parseSiteMovieRequest, type SiteMovieRecord, type SiteMovieRef, type SiteMovieResponse , statusUpdatedEcho } from '../../shared/protocols/siteMovie';
 import { getSettings } from '../../utils/storage';
@@ -55,6 +56,19 @@ export function notifyOtherMovieTabs(sender: chrome.runtime.MessageSender): void
  * 仅 dashboard 顶层可查（与收藏汇总同口径）；封顶 20000 行，超出置 truncated 由 UI 提示。
  */
 const SITE_MOVIE_SCAN_LIMIT = 20000;
+
+/**
+ * 数据同步页用：番号库按站点计数（只读，不搬行、不建索引、不碰写入路径）。
+ * 与 SCAN 同一道发送方校验，只回「站点名 → 条数」，一条记录内容都不出门。
+ */
+export async function handleSiteMovieCountBySite(sender: chrome.runtime.MessageSender): Promise<{ success: boolean; counts?: Record<string, number>; error?: string }> {
+  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的番号库查看站点记录' };
+  try {
+    return { success: true, counts: await countSiteMoviesBySourceSite() };
+  } catch {
+    return { success: false, error: '站点记录计数读取失败，请重试' };
+  }
+}
 export async function handleSiteMovieScan(sender: chrome.runtime.MessageSender): Promise<{ success: boolean; records?: SiteMovieRecord[]; truncated?: boolean; error?: string }> {
   if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的番号库查看站点记录' };
   try {
@@ -111,6 +125,7 @@ export function registerSiteMovieMessageRouter(): void {
     if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
     if (message.type === 'SITE_MOVIE:QUERY_FAVORITES') { void handleSiteMovieFavorites(message, sender).then(sendResponse); return true; }
     if (message.type === 'SITE_MOVIE:SCAN') { void handleSiteMovieScan(sender).then(sendResponse); return true; }
+    if (message.type === 'SITE_MOVIE:COUNT_BY_SITE') { void handleSiteMovieCountBySite(sender).then(sendResponse); return true; }
     void handle(message, sender).then(sendResponse); return true;
   });
 }

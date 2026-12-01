@@ -7,6 +7,8 @@ import { userService } from '../services/userService';
 import type { SyncType, SyncProgress, SyncResult } from './types';
 import type { SyncOption, SyncMode } from '../config/syncConfig';
 import { SYNC_OPTIONS } from '../config/syncConfig';
+import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
+import { JAVDB_ACTOR_SOURCE } from '../../shared/records/actorSource';
 
 /**
  * UI管理类
@@ -1057,6 +1059,9 @@ export class SyncUI {
      * 显示成功消息
      */
     public showSuccess(message: string, details?: string, result?: SyncResult): void {
+        // 这些拉取流程读的都是 JavDB 的页面，跑完一次就是 JavDB 这一站同步过一次；
+        // 时刻记在同步结束这一刻，不记在界面渲染时（口径见 platform/storage/siteLastSync.ts）。
+        void recordSiteSyncCompleted(JAVDB_ACTOR_SOURCE);
         this.showSyncResult({
             success: true,
             message: message,

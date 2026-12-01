@@ -502,6 +502,60 @@ function activeOriginFor(siteType: SiteSessionType, routes: Record<string, unkno
 }
 
 /**
+ * 本机家族域里有没有这一站的核心会话键（纯判定，值不出门、不注入、不写任何东西）。
+ *
+ * 两个用途共用这一份口径：
+ * - 下行恢复（`restoreSiteSessionVaultCookies`）：`requireUnexpired: true`，本机已有没过期的核心键就不覆写；
+ * - 数据同步页的只读探针（`readLocalSiteSessionPresence`）：同样要求未过期，另外把最晚的过期时刻带回去。
+ *
+ * `expiresAt` 取匹配键里最晚的过期时间（Unix 毫秒）；全是浏览器会话键（没有过期时间）时为 null。
+ */
+export function pickLocalCoreSessionCookies(
+  cookies: ReadonlyArray<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
+  coreCookieNames: readonly string[],
+  familyHosts: readonly string[],
+  options: { requireUnexpired?: boolean; now?: number } = {},
+): { present: boolean; expiresAt: number | null } {
+  const nowMs = options.now ?? Date.now();
+  let present = false;
+  let expiresAt: number | null = null;
+  for (const cookie of cookies || []) {
+    if (!coreCookieNames.includes(cookie.name || '')) continue;
+    if (!cookie.value) continue;
+    if (!hostMatchesSiteFamily(cookie.domain || '', familyHosts)) continue;
+    const expiry = typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0
+      ? cookie.expirationDate * 1000
+      : null;
+    if (options.requireUnexpired && expiry !== null && expiry <= nowMs) continue;
+    present = true;
+    if (expiry !== null && (expiresAt === null || expiry > expiresAt)) expiresAt = expiry;
+  }
+  return { present, expiresAt };
+}
+
+/**
+ * 数据同步页的只读探针：这一站的登录态在不在本机、什么时候过期。
+ * 站点没有可用的会话规格（没登记，或清单标注待核实）时返回 `checkable: false`，
+ * 界面据此说"登录态不上传"，不去断言有没有登录态。
+ * 返回值只有布尔与时刻，任何 cookie 名与值都不出门。
+ */
+export async function readLocalSiteSessionPresence(
+  siteId: string,
+): Promise<{ siteId: string; checkable: boolean; present: boolean; expiresAt: number | null }> {
+  const spec = resolveSiteSessionSpec(siteId);
+  if (!spec || spec.coreCookieNames.length === 0) {
+    return { siteId, checkable: false, present: false, expiresAt: null };
+  }
+  try {
+    const [cookies, hosts] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteId)]);
+    const found = pickLocalCoreSessionCookies(cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>, spec.coreCookieNames, hosts);
+    return { siteId, checkable: true, present: found.present, expiresAt: found.expiresAt };
+  } catch {
+    return { siteId, checkable: true, present: false, expiresAt: null };
+  }
+}
+
+/**
  * 单站下行恢复：云扫描关闭/无密码 → gated；本地家族域已有核心会话 → local-present
  * 跳过（本机新于云端，不覆写）；否则解密云端 item，按活动镜像域注入（cf_clearance 等
  * CF 绑定键永不注入——跨机器绑 IP/UA 必无效，注入只会干扰站点新挑战）。
@@ -517,9 +571,12 @@ export async function restoreSiteSessionVaultCookies(
     const [settings, session] = await Promise.all([loadCloudSettings(), loadCloudSession()]);
     if (!settings.accountPassword || !session?.accessToken || !session.userId) return { ok: false, reason: 'gated' };
     const [cookies, hosts, routes] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteType), readRoutes()]);
-    const hasLocalCore = (cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>).some((c) =>
-      spec.coreCookieNames.includes(c.name || '') && !!c.value && hostMatchesSiteFamily(c.domain || '', hosts) &&
-      (!c.expirationDate || c.expirationDate > Date.now() / 1000));
+    const hasLocalCore = pickLocalCoreSessionCookies(
+      cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
+      spec.coreCookieNames,
+      hosts,
+      { requireUnexpired: true },
+    ).present;
     if (hasLocalCore) return { ok: true, sets: 0, origin: activeOriginFor(siteType, routes, spec), skipped: 'local-present' };
     const api = options.vaultApi ?? (await createExtensionCloudClient(settings)).api;
     const list = await api.listVault();

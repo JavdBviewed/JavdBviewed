@@ -3,16 +3,23 @@
  * @description 数据同步页的取数层：只读现成来源，拼出视图模型要的那份输入
  * @module apps/dashboard/pages/dataSync
  *
- * 这里刻意不新建任何存储键、不新增上报、不排任何定时器：
- * 每一项都指回一个已经存在的事实源，读不到就留 null，由视图如实说明"没有来源"。
+ * 这里刻意不新建存储键体系、不新增上报、不排任何定时器：
+ * 每一项都指回一个已经存在的事实源，读不到就留 null，由视图如实说明"没记过"。
  */
 import { REGISTERED_SITE_IDS, siteDataKinds } from '../../../../features/siteSupport/domain/dataKinds';
 import { SITE_LINE_TYPE_META } from '../../../../shared/siteLines';
 import { actorSourceLabel } from '../../../../features/actors';
-import { resolveSiteSessionSpec, sessionSyncSiteIds } from '../../../../features/cloudSync/siteSessionVault';
+import {
+  readLocalSiteSessionPresence,
+  resolveSiteSessionSpec,
+  sessionSyncSiteIds,
+} from '../../../../features/cloudSync/siteSessionVault';
 import { loadCloudAutoSyncSettings } from '../../../../features/cloudSync/autoSyncSettings';
-import { dbActorsStats, dbNewWorksStats } from '../../../../dashboard/dbClient';
-import type { SiteSyncEntryInput, SiteSyncModelInput } from './siteSyncModel';
+import { loadCloudAutoSyncFailure } from '../../../../features/cloudSync/autoSyncFailureStore';
+import { readSiteLastSync } from '../../../../platform/storage/siteLastSync';
+import { dbActorsStats } from '../../../../dashboard/dbClient';
+import { fetchSiteMovieCountsBySite } from '../../../../dashboard/tabs/records/siteRecordsClient';
+import type { LocalSessionPresence, SiteSyncEntryInput, SiteSyncModelInput } from './siteSyncModel';
 
 /** 取数结果：视图模型的输入 + 展示名查询表。 */
 export interface SiteSyncSources {
@@ -39,17 +46,29 @@ function hasUploadableSession(siteId: string, sessionSites: readonly string[]): 
   return resolveSiteSessionSpec(siteId) !== undefined;
 }
 
+/** 探针读失败按"查不到"处理：界面回落到只说通道，不断言有没有登录态。 */
+async function probeSession(siteId: string): Promise<LocalSessionPresence | null> {
+  try {
+    const found = await readLocalSiteSessionPresence(siteId);
+    return { checkable: found.checkable, present: found.present, expiresAt: found.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 收集数据同步页要用的全部事实。
- * 任何一路读取失败都不影响其它路：拿不到的一律 null，界面按"没有来源"显示。
+ * 任何一路读取失败都不影响其它路：拿不到的一律 null，界面按"没记过"显示。
  */
 export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
   const now = Date.now();
 
-  const [autoSync, actors, newWorks] = await Promise.all([
+  const [autoSync, lastFailure, lastSyncBySite, actors, movieCountsBySite] = await Promise.all([
     loadCloudAutoSyncSettings().catch(() => ({ enabled: false, intervalMinutes: 0 })),
+    loadCloudAutoSyncFailure().catch(() => null),
+    readSiteLastSync().catch((): Record<string, number> => ({})),
     dbActorsStats().catch(() => null),
-    dbNewWorksStats().catch(() => null),
+    fetchSiteMovieCountsBySite().catch(() => null),
   ]);
 
   const bySite = actors ? actors.bySite : {};
@@ -57,7 +76,7 @@ export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
   const registeredIds = REGISTERED_SITE_IDS as readonly string[];
 
   // 站点清单：登记表里的每一站，加上演员数据里出现过但没登记的站点。
-  // 加站点只改登记表，这里不写死任何站点名。
+  // 加站点只改登记表，这里不写死站点名。
   const siteIds: string[] = [...registeredIds];
   for (const siteId of Object.keys(bySite)) {
     if (!siteIds.includes(siteId)) siteIds.push(siteId);
@@ -67,23 +86,29 @@ export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
     return lineLabelOf(siteId) || actorLabelOf(siteId) || siteId;
   };
 
-  const sites: SiteSyncEntryInput[] = siteIds.map(siteId => ({
-    siteId,
-    registered: registeredIds.includes(siteId),
-    dataKinds: siteDataKinds(siteId),
-    hasUploadableSession: hasUploadableSession(siteId, sessionSites),
-    actorCount: typeof bySite[siteId] === 'number' ? bySite[siteId] : 0,
-    // 番号库按站点拆开还没有现成的只读来源，留空由界面说明
-    movieCount: null,
-    lineLabel: lineLabelOf(siteId),
-    actorSourceLabel: actorLabelOf(siteId),
-  }));
+  const sites: SiteSyncEntryInput[] = [];
+  for (const siteId of siteIds) {
+    const uploadable = hasUploadableSession(siteId, sessionSites);
+    sites.push({
+      siteId,
+      registered: registeredIds.includes(siteId),
+      dataKinds: siteDataKinds(siteId),
+      hasUploadableSession: uploadable,
+      actorCount: typeof bySite[siteId] === 'number' ? bySite[siteId] : 0,
+      movieCount: typeof movieCountsBySite?.[siteId] === 'number' ? movieCountsBySite[siteId] : null,
+      lastSyncAt: lastSyncBySite[siteId] ?? null,
+      // 只有登记了会话通道的站点才谈"本机有没有存登录态"
+      sessionPresence: uploadable ? await probeSession(siteId) : null,
+      lineLabel: lineLabelOf(siteId),
+      actorSourceLabel: actorLabelOf(siteId),
+    });
+  }
 
   return {
     model: {
       sites,
       autoSync: { enabled: autoSync.enabled, intervalMinutes: autoSync.intervalMinutes },
-      newWorkTotal: newWorks && typeof newWorks.total === 'number' ? newWorks.total : null,
+      lastFailure: lastFailure ?? null,
       now,
     },
     displayNameOf,

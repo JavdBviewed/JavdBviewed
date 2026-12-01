@@ -5,11 +5,12 @@ import { showMessage } from '../ui/toast';
 import { logAsync } from '../logger';
 import { initDataSyncSection } from '../dataSync';
 import { on } from '../services/eventBus';
-import { collectSiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
+import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
+import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import type { ActorRecord } from '../../types';
 
 /** 站点标识 → 现有可按这一站单独触发的动作。 */
@@ -40,6 +41,8 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     };
     const result = await runStripchatFollowRound({ apply: true }, { loadActors, upsertActor: dbActorsPut });
     if (!result.ok) return `关注页采集没有完成：${result.reason}`;
+    // 采集跑完一轮就是这一站同步过一次：时刻记在这里，不记在界面渲染时
+    await recordSiteSyncCompleted(STRIPCHAT_SITE_ID);
     if (!result.applied) {
       return result.plan.trusted
         ? '关注列表和本机一致，这次没有要写入的内容'
@@ -52,6 +55,8 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
 export class SyncTab {
     private isInitialized = false;
     private view: SiteSyncView | null = null;
+    /** 最近一次取数结果，用来在提示语里说得出站点名 */
+    private lastSources: SiteSyncSources | null = null;
 
     /**
      * 初始化数据同步标签页
@@ -83,11 +88,18 @@ export class SyncTab {
             syncAll: async () => {
                 const { runCloudSyncExclusive } = await import('../../features/cloudSync');
                 const result = await runCloudSyncExclusive();
+                // 云端同步跑完会重画一次，让「最近一次同步结果」与时刻当场更新
+                await this.refreshView();
                 return `云端同步完成：上行 ${result.pushed} 条，下行 ${result.pulled} 条`;
             },
             syncSite,
             syncContent: async (siteId, rowName) => `${rowName}：${await syncSite(siteId)}`,
             canSyncSite: siteId => Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId),
+            siteActionHint: siteId => {
+                if (Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId)) return '';
+                const name = this.lastSources?.displayNameOf(siteId) || siteId;
+                return `${name} 还没有按站点单独拉取现成流程：这一站的记录要等接入对应的拉取流程才能单独同步`;
+            },
         };
         return new SiteSyncView({ actions, notify: (text, tone) => showMessage(text, tone || 'info') });
     }
@@ -110,6 +122,7 @@ export class SyncTab {
     private async refreshView(): Promise<void> {
         try {
             const sources = await collectSiteSyncSources();
+            this.lastSources = sources;
             if (!this.view) this.view = this.buildView();
             this.view.render(sources.model);
         } catch (error: any) {

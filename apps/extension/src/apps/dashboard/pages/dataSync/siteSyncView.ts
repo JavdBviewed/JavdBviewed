@@ -7,6 +7,7 @@
  */
 import type { SiteSyncCardModel, SiteSyncModelInput, TodayMetricModel } from './siteSyncModel';
 import {
+  buildLastSyncSummary,
   buildSiteCards,
   buildSiteContentRows,
   buildSiteStatusLine,
@@ -23,6 +24,8 @@ export interface SiteSyncActions {
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
   /** 这一站现在有没有可点的单独动作 */
   canSyncSite: (siteId: string) => boolean;
+  /** 这一站没有单独动作时，为什么没有 */
+  siteActionHint: (siteId: string) => string;
 }
 
 /** 渲染需要的东西：模型 + 动作 + 提示条。 */
@@ -163,13 +166,13 @@ export class SiteSyncView {
     const canSync = this.deps.actions.canSyncSite(card.siteId);
     const syncButton = canSync
       ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">立即同步</button>`
-      : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="这一站的单独拉取还没有接上">立即同步</button>`;
+      : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(this.deps.actions.siteActionHint(card.siteId))}">立即同步</button>`;
     return [
       `<div class="sync-site-card" data-site-card="${escapeHtml(card.siteId)}">`,
       `<div class="sync-site-head"><span class="sync-site-name">${escapeHtml(card.name)}</span>`,
       `<span class="sync-site-session">${escapeHtml(card.sessionText)}</span></div>`,
-      `<span class="sync-pill sync-pill-${card.stateTone}">${escapeHtml(card.stateText)}</span>`,
-      card.lastSyncText ? `<div class="sync-last">上次同步 ${escapeHtml(card.lastSyncText)}</div>` : '',
+      `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(card.siteId)}">${escapeHtml(card.stateText)}</span>`,
+      `<div class="sync-last" data-site-last-sync="${escapeHtml(card.siteId)}">${escapeHtml(card.lastSyncText)}</div>`,
       `<div class="sync-kinds-label">可同步内容</div>`,
       `<div class="sync-chips">${chips}</div>`,
       `<div class="sync-note">${escapeHtml(card.noteText)}</div>`,
@@ -182,11 +185,10 @@ export class SiteSyncView {
   }
 
   private renderMetric(metric: TodayMetricModel): string {
-    const value = metric.valueText === null ? '—' : escapeHtml(metric.valueText);
     return [
-      `<div class="sync-metric"${metric.missingSource ? ' data-missing-source="1"' : ''}>`,
+      `<div class="sync-metric">`,
       `<div class="sync-metric-label">${escapeHtml(metric.label)}</div>`,
-      `<div class="sync-metric-value">${value}</div>`,
+      `<div class="sync-metric-value">${escapeHtml(metric.valueText)}</div>`,
       `<div class="sync-metric-note">${escapeHtml(metric.noteText)}</div>`,
       `</div>`,
     ].join('');
@@ -196,7 +198,8 @@ export class SiteSyncView {
     return [
       `<div class="sync-explain">`,
       `<h4 class="sync-explain-title">两种"登录"不是一回事</h4>`,
-      `<p class="sync-explain-body">上云用的是 Jav 助手自己的账号；上面每个站点的登录态只决定"这个站点能不能取数据"。某个站点需要重新登录时，其它站点照常同步。</p>`,
+      `<p class="sync-explain-body">上云用的是 Jav 助手自己的账号；上面每个站点的登录态只决定"这个站点能不能取数据"。某个站点取不到数据时，其它站点照常同步。</p>`,
+      `<p class="sync-explain-body">这一页只说本机查得到的事实：有没有存着这一站的登录态、什么时候存的通道登记。登录态到底还有没有效，要真去站点试一次才知道，那一页在云端管理台。</p>`,
       `<p class="sync-explain-body">浏览器采集的站点不需要把登录态传到云端：数据在你已打开的页面里读取后进入演员库。</p>`,
       `</div>`,
     ].join('');
@@ -208,17 +211,18 @@ export class SiteSyncView {
     const model = this.model as SiteSyncModelInput;
     const entry = model.sites.find(item => item.siteId === siteId);
     const rows = entry ? buildSiteContentRows(entry, model) : [];
+    const summary = entry ? buildLastSyncSummary(entry, model) : null;
     const canSync = this.deps.actions.canSyncSite(siteId);
+    const hint = this.deps.actions.siteActionHint(siteId);
 
     const rowHtml = rows.map(row => [
       `<div class="sync-row" data-row="${escapeHtml(row.name)}">`,
       `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
       `<span class="sync-row-desc">${escapeHtml(row.description)}</span>`,
       `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
-      `<span class="sync-row-state">${row.stateText === null ? '—' : escapeHtml(row.stateText)}</span>`,
       row.actionable && canSync
         ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
-        : `<button type="button" class="sync-btn sync-btn-secondary" disabled>同步</button>`,
+        : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(hint)}">同步</button>`,
       `</div>`,
     ].join('')).join('');
 
@@ -229,13 +233,18 @@ export class SiteSyncView {
       `<span class="sync-crumb-status">${escapeHtml(buildSiteStatusLine(card))}</span>`,
       `</div>`,
       `<div class="sync-panel"><h4 class="sync-panel-title">这个站点能同步什么</h4>${rowHtml}</div>`,
-      `<div class="sync-panel"><h4 class="sync-panel-title">最近同步批次</h4>`,
-      `<p class="sync-empty">同步批次还没有记录来源：现在只有运行日志里的一句话，没有按站点、按批次存过数字，所以这里不摆估计数。</p>`,
-      `</div>`,
+      summary ? [
+        `<div class="sync-panel sync-last-sync-panel">`,
+        `<h4 class="sync-panel-title">最近一次同步</h4>`,
+        `<p class="sync-summary-line">${escapeHtml(summary.siteText)}</p>`,
+        `<p class="sync-summary-line">${escapeHtml(summary.cloudText)}</p>`,
+        summary.reasonText ? `<p class="sync-summary-reason">${escapeHtml(summary.reasonText)}</p>` : '',
+        `</div>`,
+      ].join('') : '',
       `<div class="sync-explain">`,
       `<h4 class="sync-explain-title">这个站点的数据从哪来</h4>`,
       `<p class="sync-explain-body">${escapeHtml(card.noteText)}。${escapeHtml(card.sessionText)}。</p>`,
-      `<p class="sync-explain-body">某一项失败只影响那一项，其它照常；需要重新登录时只有这一站会受影响。</p>`,
+      `<p class="sync-explain-body">某一项失败只影响那一项，其它照常；这一站取不到数据时其它站点不受影响。</p>`,
       `</div>`,
     ].join('');
   }

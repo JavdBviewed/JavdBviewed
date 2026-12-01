@@ -44,3 +44,40 @@ export function openMultisiteDatabase(): Promise<IDBPDatabase<MultisiteDatabase>
 export async function closeMultisiteDatabase(): Promise<void> {
   const existing = database; database = undefined; (await existing)?.close();
 }
+
+/**
+ * 番号库按站点计数（只读）：扫 `movieStates` 按 `ref.siteId` 分组数条数。
+ *
+ * 为什么现扫而不是另存一份计数：这些行本来就带站点标识（shared/protocols/siteMovie.ts 的 `ref.siteId`），
+ * 计数只是把它们数一遍；新建一张计数表就要负责它和行数据一致，那是白添的麻烦。
+ * 不建索引、不升库版本、不碰任何写入路径；站点名缺失的旧行归到空串桶，由调用方决定怎么显示。
+ */
+export function countSiteMovieRowsBySourceSite(
+  rows: Iterable<Pick<SiteMovieRecord, 'ref'> | null | undefined>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    if (!row) continue;
+    const siteId = String(row.ref?.siteId ?? '');
+    counts[siteId] = (counts[siteId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export async function countSiteMoviesBySourceSite(): Promise<Record<string, number>> {
+  const db = await openMultisiteDatabase();
+  const tx = db.transaction('movieStates', 'readonly');
+  try {
+    const rows: Array<Pick<SiteMovieRecord, 'ref'>> = [];
+    let cursor = await tx.store.openCursor();
+    while (cursor) {
+      rows.push({ ref: cursor.value.ref });
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+    return countSiteMovieRowsBySourceSite(rows);
+  } catch (error) {
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
