@@ -10,6 +10,7 @@ import { readSiteMovieMedia } from './siteMovieMediaReader';
  */
 import { handleSiteListMessage, patchLocalLegacyList } from './siteListMessageHandler';
 import { refreshSiteListLayout } from './siteListLayoutHandler';
+import { runSiteStructureProbe, STRUCTURE_PROBE_MESSAGE_TYPE } from './siteStructureProbeHandler';
 import { handleSiteMovieFavorites } from './siteMovieFavoritesHandler';
 import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
 import { handleNativeWriteRequest, NATIVE_WRITE_PUBLIC_ERRORS } from './nativeWriteHandler';
@@ -101,6 +102,8 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
 export function registerSiteMovieMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (message && typeof message === 'object' && 'type' in message && message.type === 'SITE_LIST:REFLOW') { void refreshSiteListLayout(message, sender).then(sendResponse); return true; }
+    // 结构探针：只回结构，扩展自身页面发起（诊断用），不参与业务流程
+    if (message && typeof message === 'object' && 'type' in message && message.type === STRUCTURE_PROBE_MESSAGE_TYPE) { void runSiteStructureProbe(message, sender).then(sendResponse); return true; }
     if (message && typeof message === 'object' && 'type' in message && typeof message.type === 'string' && message.type.startsWith('SITE_LIST:')) { void handleSiteListMessage(message, sender).then(response => { if (response.success && message.type === 'SITE_LIST:REMOVE_LEGACY') notifyOtherMovieTabs(sender);sendResponse(response); }); return true; }
     if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string' || !message.type.startsWith('SITE_MOVIE:')) return false;
     if (message.type === 'SITE_MOVIE:QUERY_FAVORITES') { void handleSiteMovieFavorites(message, sender).then(sendResponse); return true; }

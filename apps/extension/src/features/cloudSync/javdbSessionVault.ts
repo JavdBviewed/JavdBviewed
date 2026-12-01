@@ -25,11 +25,15 @@ import { scheduleEnqueue } from './enqueueLocalChange';
 import { loadCloudSession } from './chromeTokenStore';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
+import { siteSessionItemId, siteSessionKind, siteSessionSalt } from '../../shared/protocols/siteSessionContract';
 
-export const JAVDB_SESSION_VAULT_ITEM_ID = 'javdb-session';
-export const JAVDB_SESSION_VAULT_KIND = 'javdb-session';
-/** C1 锁值：salt "javdb-session-v1"（16B ASCII） */
-export const JAVDB_SESSION_SALT = 'javdb-session-v1';
+// kind/盐/id 由站点名派生（跨仓契约见 shared/protocols/siteSessionContract）：
+// javdb 派生出来的值与生产现值逐字相同，不改名也不迁移。
+export const JAVDB_SESSION_SITE_ID = 'javdb' as const;
+export const JAVDB_SESSION_VAULT_ITEM_ID = siteSessionItemId(JAVDB_SESSION_SITE_ID);
+export const JAVDB_SESSION_VAULT_KIND = siteSessionKind(JAVDB_SESSION_SITE_ID);
+/** 派生盐：`javdb-session-v1`（16B ASCII，契约值不变） */
+export const JAVDB_SESSION_SALT = siteSessionSalt(JAVDB_SESSION_SITE_ID);
 export const JAVDB_SESSION_PBKDF2_ITERATIONS = 210000;
 export const JAVDB_SESSION_KEY_LENGTH_BYTES = 32;
 /** 会话 cookie 白名单（批入）：会话核心 + Cloudflare 传输令牌 + 年龄门（最小超集） */

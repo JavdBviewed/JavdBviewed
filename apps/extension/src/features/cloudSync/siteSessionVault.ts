@@ -24,6 +24,15 @@ import { scheduleEnqueue } from './enqueueLocalChange';
 import { loadCloudSession } from './chromeTokenStore';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
+import { siteSessionKind, siteSessionSalt } from '../../shared/protocols/siteSessionContract';
+import {
+  isSessionIrrelevantCookieName,
+  isSiteSessionCookieName,
+  isSiteSessionPolicyUsable,
+  listedSessionCookieSites,
+  siteSessionCookiePolicy,
+  type SiteSessionCookiePolicy,
+} from '../../shared/protocols/siteSessionCookies';
 import {
   JAVDB_MIRROR_HOSTS,
   JAVDB_SESSION_COOKIE_WHITELIST,
@@ -35,6 +44,25 @@ import {
 
 export type SiteSessionType = 'javdb' | 'javbus' | 'missav';
 export type SiteSessionPushType = 'javbus' | 'missav';
+
+/**
+ * 参与会话同步的站点名单：既有规格表里的站点，加上 cookie 清单里新登记的站点。
+ * 新接一个站点只要在其中一处登记，这里的遍历自动带上它，不用改本文件。
+ */
+export function sessionSyncSiteIds(): string[] {
+  const ids = new Set<string>(Object.keys(SITE_SESSION_SPECS));
+  for (const siteId of listedSessionCookieSites()) ids.add(siteId);
+  return Array.from(ids);
+}
+
+/** 会话上传用的站点：登记的站点都算，只有 JavDB 例外（它由自己的既有路径负责）。 */
+export function sessionPushSiteIds(): string[] {
+  return sessionSyncSiteIds().filter(siteId => siteId !== 'javdb');
+}
+
+/** 由站点名派生 vault 项类别与盐（契约见 shared/protocols/siteSessionContract） */
+const kindOf = (siteId: SiteSessionType): string => siteSessionKind(siteId);
+const saltOf = (siteId: SiteSessionType): string => siteSessionSalt(siteId);
 
 /** C1 锁值（与 javdbSessionVault 逐字节同参数，仅 salt 参数化） */
 export const SITE_SESSION_PBKDF2_ITERATIONS = 210000;
@@ -64,9 +92,9 @@ const JAVBUS_DEFAULT_MIRRORS = ['seejav.cyou', 'busjav.cyou', 'fanbus.cyou'] as 
 export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
   javdb: {
     siteType: 'javdb',
-    itemId: JAVDB_SESSION_VAULT_ITEM_ID,
-    kind: JAVDB_SESSION_VAULT_KIND,
-    salt: JAVDB_SESSION_SALT,
+    itemId: kindOf('javdb'),
+    kind: kindOf('javdb'),
+    salt: saltOf('javdb'),
     cookieNames: JAVDB_SESSION_COOKIE_WHITELIST,
     cookiePatterns: [],
     coreCookieNames: ['_jdb_session'],
@@ -76,9 +104,9 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
   },
   javbus: {
     siteType: 'javbus',
-    itemId: 'javbus-session',
-    kind: 'javbus-session',
-    salt: 'javbus-session-v1',
+    itemId: kindOf('javbus'),
+    kind: kindOf('javbus'),
+    salt: saltOf('javbus'),
     cookieNames: ['PHPSESSID', 'age'],
     // Discuz 登录键 = 随机前缀 + sid/auth/saltok（前缀实例各异，后缀模式匹配；待实勘核实）
     cookiePatterns: [/_(?:sid|auth|saltok)$/],
@@ -90,9 +118,9 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
   },
   missav: {
     siteType: 'missav',
-    itemId: 'missav-session',
-    kind: 'missav-session',
-    salt: 'missav-session-v1',
+    itemId: kindOf('missav'),
+    kind: kindOf('missav'),
+    salt: saltOf('missav'),
     // Laravel 会话 + CSRF + CF 传输令牌；MissAV 键名无 repo 实勘证据，按站点栈常识设计（待实勘核实）
     cookieNames: ['PHPSESSID', 'XSRF-TOKEN', 'cf_clearance'],
     cookiePatterns: [],
@@ -114,6 +142,49 @@ export type SiteSessionCookieSnapshot = {
   cookies: Record<string, string>;
   host: string | null;
 };
+
+/**
+ * 取某个站点的会话规格：规格表里有就用它；没有但登记了 cookie 取用清单，就用清单拼出规格
+ * （kind/盐都由站点名派生，见 shared/protocols/siteSessionContract）。
+ * 清单标注"待核实"的站点算不可用：采集返回空集，也就是什么都不传。
+ */
+/** 域家族读取用的规格：清单待核实的站点只取域名，不做采集。 */
+function resolveSiteFamilySpec(siteId: string): SiteSessionSpec {
+  const resolved = resolveSiteSessionSpec(siteId);
+  if (resolved) return resolved;
+  const policy = siteSessionCookiePolicy(siteId);
+  return {
+    siteType: siteId as SiteSessionType,
+    itemId: siteSessionKind(siteId),
+    kind: siteSessionKind(siteId),
+    salt: siteSessionSalt(siteId),
+    cookieNames: policy?.sessionCookieNames ?? [],
+    cookiePatterns: [],
+    coreCookieNames: [],
+    neverRestoreNames: policy?.storeOnlyNames ?? [],
+    builtinHosts: policy?.builtinHosts ?? [],
+    defaultOrigin: `https://${policy?.builtinHosts[0] ?? siteId}`,
+  };
+}
+
+export function resolveSiteSessionSpec(siteId: string): SiteSessionSpec | undefined {
+  const registered = SITE_SESSION_SPECS[siteId as SiteSessionType];
+  if (registered) return registered;
+  const policy: SiteSessionCookiePolicy | undefined = siteSessionCookiePolicy(siteId);
+  if (!policy || !isSiteSessionPolicyUsable(policy)) return undefined;
+  return {
+    siteType: siteId as SiteSessionType,
+    itemId: siteSessionKind(siteId),
+    kind: siteSessionKind(siteId),
+    salt: siteSessionSalt(siteId),
+    cookieNames: policy.sessionCookieNames,
+    cookiePatterns: policy.sessionCookieSuffixes.map(suffix => new RegExp(`${suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
+    coreCookieNames: policy.sessionCookieNames.filter(name => !policy.storeOnlyNames.includes(name)),
+    neverRestoreNames: policy.storeOnlyNames,
+    builtinHosts: policy.builtinHosts,
+    defaultOrigin: `https://${policy.builtinHosts[0] ?? siteId}`,
+  };
+}
 
 export type SiteSessionPushFailure = 'no-credentials' | 'no-cookies' | 'push-failed' | 'session-locked' | 'session-invalid' | 'session-unavailable' | 'session-conflict' | 'identity-changed';
 
@@ -145,7 +216,12 @@ function normalizeHost(rawDomain: string | undefined): string | null {
   return h || null;
 }
 
+/**
+ * cookie名是否要上传：先按站点清单（精确名 ∪ 后缀模式），再挡掉与登录无关的分析/实验类。
+ * 后一道是兜底：站点清单以后写错也不会把 ABTest_*、AMP_*、baseAmpl* 之类传出去。
+ */
 export function cookieNameMatchesSpec(name: string, spec: SiteSessionSpec): boolean {
+  if (isSessionIrrelevantCookieName(name)) return false;
   if ((spec.cookieNames as readonly string[]).includes(name)) return true;
   return spec.cookiePatterns.some((re) => re.test(name));
 }
@@ -213,8 +289,8 @@ async function readRoutes(): Promise<Record<string, unknown> | undefined> {
 }
 
 /** 站点域家族 = spec builtinHosts ∪ 用户配置线路 hosts（采集/恢复共用口径） */
-export async function readSiteFamilyHosts(siteType: SiteSessionType): Promise<string[]> {
-  const spec = SITE_SESSION_SPECS[siteType];
+export async function readSiteFamilyHosts(siteType: SiteSessionType | string): Promise<string[]> {
+  const spec = resolveSiteFamilySpec(siteType);
   const routes = await readRoutes();
   const configured = routeBlockHosts(routes?.[siteType]);
   return Array.from(new Set([...spec.builtinHosts, ...configured]));
@@ -232,9 +308,12 @@ function getAllCookies(): Promise<Array<chrome.cookies.Cookie | { name: string; 
   });
 }
 
-export async function collectSiteSessionCookies(siteType: SiteSessionPushType): Promise<SiteSessionCookieSnapshot> {
+/** 按站点采集会话 cookie 子集；站点没登记或清单待核实 → 返回空集（什么都不上传）。 */
+export async function collectSiteSessionCookies(siteType: SiteSessionPushType | string): Promise<SiteSessionCookieSnapshot> {
+  const spec = resolveSiteSessionSpec(siteType);
+  if (!spec) return { cookies: {}, host: null };
   const [cookies, hosts] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteType)]);
-  return filterSiteSessionCookies(cookies, SITE_SESSION_SPECS[siteType], hosts);
+  return filterSiteSessionCookies(cookies, spec, hosts);
 }
 
 // ---------------------------------------------------------------------------
@@ -321,11 +400,13 @@ function acceptedSiteSessionWrite(actual: VaultItem, expected: VaultItem): boole
 
 /** 采集并上传一次（javbus/missav）；Cloud 未解锁时同账号重新认证，重读 revision 后最多重试一次。 */
 export async function pushSiteSessionVault(
-  siteType: SiteSessionPushType,
+  siteType: SiteSessionPushType | string,
   reason: string,
   options: SiteSessionVaultOptions = {},
 ): Promise<PushSiteSessionVaultResult> {
-  const spec = SITE_SESSION_SPECS[siteType];
+  const spec = resolveSiteSessionSpec(siteType);
+  // 没登记或清单待核实：什么都不采集、什么都不上传
+  if (!spec) return { ok: false, reason: 'no-cookies' };
   const [settings, session] = await Promise.all([loadCloudSettings(), loadCloudSession()]);
   if (!settings.accountPassword || !session?.accessToken || !session.userId) {
     return { ok: false, reason: 'no-credentials' };
@@ -386,7 +467,7 @@ export async function pushSiteSessionsIfEnabled(reason: string, options: SiteSes
   try {
     const cfg = await readCloudScanConfig();
     if (!cfg.enabled) return;
-    for (const siteType of ['javbus', 'missav'] as const) {
+    for (const siteType of sessionPushSiteIds()) {
       const result = await pushSiteSessionVault(siteType, reason, options);
       if (!result.ok && result.reason !== 'no-cookies') {
         console.warn(`[cloudSync] ${siteType} 会话 vault 推送未成功 reason 码:`, result.reason);
@@ -481,7 +562,7 @@ export async function restoreSiteSessionsIfEnabled(
   try {
     const cfg = await readCloudScanConfig();
     if (!cfg.enabled) return out;
-    for (const siteType of ['javdb', 'javbus', 'missav'] as const) {
+    for (const siteType of sessionSyncSiteIds() as SiteSessionType[]) {
       const result = await restoreSiteSessionVaultCookies(siteType, options);
       if (!result.ok && result.reason !== 'gated' && result.reason !== 'no-vault-item') {
         console.warn(`[cloudSync] ${siteType} 会话恢复未成功 reason 码:`, result.reason, `trigger=${reason}`);
@@ -518,9 +599,10 @@ export function initSiteSessionCookieWatcher(): void {
       const c = change as { cookie?: { name?: string; domain?: string }; removed?: boolean } | undefined;
       const cookie = c?.cookie;
       if (!cookie || c?.removed) return;
-      let hit: SiteSessionPushType | null = null;
-      for (const siteType of ['javbus', 'missav'] as const) {
-        const spec = SITE_SESSION_SPECS[siteType];
+      let hit: string | null = null;
+      for (const siteType of sessionPushSiteIds()) {
+        const spec = resolveSiteSessionSpec(siteType);
+        if (!spec) continue;
         if (!cookieNameMatchesSpec(cookie.name || '', spec)) continue;
         if (hostMatchesSiteFamily(cookie.domain || '', await readSiteFamilyHosts(siteType))) {
           hit = siteType;
