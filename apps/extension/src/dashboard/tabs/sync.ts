@@ -28,7 +28,7 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     document.dispatchEvent(new CustomEvent('sync-requested', { detail: { type: 'all' } }));
     return '已开始拉取 JavDB 的记录，进度显示在页面下方';
   },
-  // StripChat 的主播关注：在你已打开的关注页里读一次，不上传登录态
+  // StripChat 的主播关注：后台自己找关注页标签，没有就开一个用完关掉，不上传登录态
   [STRIPCHAT_SITE_ID]: async () => {
     const loadActors = async (): Promise<ActorRecord[]> => {
       const all: ActorRecord[] = [];
@@ -44,7 +44,7 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     if (!result.ok) {
         // 这一轮没跑成也发一条：界面可能已经写进一部分结果，这一页要当场重看
         emit('data-sync-error', { error: result.reason });
-        return `关注页采集没有完成：${result.reason}`;
+        return result.message ? `关注页采集没有完成：${result.message}` : `关注页采集没有完成：${result.reason}`;
     }
     // 采集跑完一轮就是这一站同步过一次：时刻记在这里，不记在界面渲染时
     await recordSiteSyncCompleted(STRIPCHAT_SITE_ID);

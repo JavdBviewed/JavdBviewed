@@ -40,3 +40,23 @@ export function isStripchatPageUrl(raw: unknown): boolean {
  * 规范 origin：头像/主页相对路径回填绝对地址时用它，保证入库的是平台主域而不是当次的语言子域。
  */
 export const STRIPCHAT_CANONICAL_ORIGIN = 'https://www.stripchat.com';
+
+/** 关注页路径首段（观测形态：主域与语言子域都是 /favorites，后面可能跟子路径或查询串）。 */
+export const STRIPCHAT_FOLLOWS_PATH = '/favorites';
+
+/** 扩展自己开标签时用的关注页地址：固定主域，不跟某一次的 lang 子域跑。 */
+export const STRIPCHAT_FOLLOWS_URL = `${STRIPCHAT_CANONICAL_ORIGIN}${STRIPCHAT_FOLLOWS_PATH}`;
+
+/**
+ * 是否关注页：域名与协议完全沿用 isStripchatPageUrl（不另写一套判定），
+ * 只在其之上额外要求路径首段是 /favorites——避免把站内别的页面（主播页、首页）当采集目标。
+ */
+export function isStripchatFollowsPageUrl(raw: unknown): boolean {
+  if (!isStripchatPageUrl(raw)) return false;
+  try {
+    const pathname = new URL(String(raw)).pathname.replace(/\/+$/, '');
+    return pathname === STRIPCHAT_FOLLOWS_PATH || pathname.startsWith(`${STRIPCHAT_FOLLOWS_PATH}/`);
+  } catch {
+    return false;
+  }
+}

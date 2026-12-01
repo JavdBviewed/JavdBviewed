@@ -1,51 +1,156 @@
 /**
  * @file stripchatFollowsHandler.test.ts
- * @description StripChat 关注页采集后台入口的边界：谁能调、调哪儿、回传前按白名单重建
+ * @description StripChat 关注页采集后台入口：三级回退找页/开页、用完关掉自开标签、渲染不足不许当完整列表
  *
  * 人名/编号/地址均为合成假值（zqfake- 前缀）。
+ *
+ * 这个入口不要求用户先把关注页切到前台，所以用例也不按"活动标签"给数据：
+ * 一级在所有窗口按 URL 找现成的关注页标签；二级自己开后台标签；三级后台渲染不足时换前台标签再试一次。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runStripchatFollowsCollect, STRIPCHAT_FOLLOWS_MESSAGE_TYPE } from '../../apps/extension/src/apps/background/stripchatFollowsHandler';
 import { isStripchatFollowsRequest } from '../../apps/extension/src/shared/protocols/stripchatFollowsMessage';
 import { collectStripchatFollows } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
+import { STRIPCHAT_FOLLOWS_URL } from '../../apps/extension/src/features/siteSupport/adapters/stripchat';
 
-function fakeCollection() {
+/** 一条完整的关注结果（合成数据：5 条，页面自报 5 条）。 */
+function fullCollection(overrides: Record<string, unknown> = {}) {
   return {
     schemaVersion: 1,
     containerFound: true,
-    renderedCount: 2,
+    renderedCount: 5,
     items: [
       { userName: 'zqfake-alpha', platformStableId: '70000001', profileUrl: 'https://www.stripchat.com/zqfake-alpha', avatarUrl: 'https://img.fake-cdn.example/1/2/3.jpg', displayName: 'Zqfake Alpha' },
       { userName: 'zqfake-beta', platformStableId: '70000002' },
+      { userName: 'zqfake-gamma', platformStableId: '70000003' },
+      { userName: 'zqfake-delta', platformStableId: '70000004' },
+      { userName: 'zqfake-epsilon', platformStableId: '70000005' },
     ],
     missingStableId: 0,
     missingUserName: 0,
     duplicateDropped: 0,
-    announcedTotal: 2,
+    announcedTotal: 5,
     morePending: false,
     truncated: false,
     rounds: 3,
+    ...overrides,
   };
 }
 
-function makeStub(opts: { tabUrl?: string; result?: unknown } = {}) {
-  const executeScript = vi.fn(async () => [{ result: opts.result ?? fakeCollection() }]);
-  vi.stubGlobal('chrome', {
+/** 后台标签里常见的"渲染不足"形态：容器在但条目没跟着加载出来。 */
+function partialCollection() {
+  return fullCollection({ renderedCount: 2, items: fullCollection().items.slice(0, 2), announcedTotal: 40, morePending: true, rounds: 1 });
+}
+
+interface StubTab {
+  id: number;
+  url: string;
+  active?: boolean;
+  status?: string;
+  lastAccessed?: number;
+  windowId?: number;
+  index?: number;
+}
+
+interface StubOptions {
+  /** 浏览器里本来开着的标签（含活动标签） */
+  tabs?: StubTab[];
+  /** 按标签决定注入回什么：默认一律回完整结果 */
+  resultFor?: (tab: StubTab, injectionCount: number) => unknown;
+  /** 自开标签创建时的加载状态（默认 complete；loading 会走等待事件那条路） */
+  createdStatus?: string;
+  /** 自开标签时顺便抛错（模拟开页失败） */
+  failCreate?: boolean;
+  /** 注入时抛错（模拟页面不可注入） */
+  throwOnInject?: boolean;
+}
+
+/** 造一套最小 Chrome API 替身：记录开过哪些标签、关过哪些标签、注入打到哪个标签。 */
+function makeChrome(opts: StubOptions = {}) {
+  const listeners: Array<(tabId: number, changeInfo: { status?: string }) => void> = [];
+  const live: StubTab[] = (opts.tabs ?? []).map(tab => ({ status: 'complete', active: false, windowId: 1, index: 0, ...tab }));
+  let nextId = 100;
+  const created: Array<{ properties: { url?: string; active?: boolean }; tab: StubTab }> = [];
+  const removed: number[] = [];
+  const activated: number[] = [];
+  const injections: Array<{ tabId: number; payload: unknown; func: unknown }> = [];
+
+  const chromeStub = {
     runtime: {
       id: 'test-extension-id',
       getURL: (path: string) => `chrome-extension://test-extension-id/${path}`,
       lastError: undefined,
     },
     tabs: {
-      query: vi.fn(async () => [{ id: 7, url: opts.tabUrl ?? 'https://zh.stripchat.com/favorites' }]),
+      query: vi.fn(async (info: Record<string, unknown>) => {
+        // 只按 URL 找的那一级会传 {}；传了活动条件就只回活动标签（这样"退回只认活动标签"的改法一定测不过）
+        if (info && (info.active === true || info.currentWindow === true)) {
+          return live.filter(tab => tab.active === true);
+        }
+        return live.slice();
+      }),
+      get: vi.fn(async (tabId: number) => live.find(tab => tab.id === tabId) ?? null),
+      create: vi.fn(async (properties: { url?: string; active?: boolean }) => {
+        if (opts.failCreate) throw new Error('Token zqfake-secret 开页失败');
+        const tab: StubTab = {
+          id: nextId,
+          url: String(properties?.url ?? ''),
+          active: properties?.active === true,
+          status: opts.createdStatus ?? 'complete',
+          lastAccessed: Date.now(),
+          windowId: 1,
+          index: live.length,
+        };
+        nextId += 1;
+        live.push(tab);
+        created.push({ properties, tab });
+        if (tab.status === 'loading') {
+          // 下一轮微任务里报加载完（走"等事件"那条路，不靠定时器）
+          queueMicrotask(() => {
+            tab.status = 'complete';
+            for (const listener of listeners.slice()) listener(tab.id, { status: 'complete' });
+          });
+        }
+        return tab;
+      }),
+      update: vi.fn(async (tabId: number, properties: { active?: boolean }) => {
+        const tab = live.find(item => item.id === tabId);
+        if (tab && properties?.active === true) { tab.active = true; activated.push(tabId); }
+        return tab ?? null;
+      }),
+      remove: vi.fn(async (tabId: number) => {
+        removed.push(tabId);
+        const at = live.findIndex(tab => tab.id === tabId);
+        if (at >= 0) live.splice(at, 1);
+      }),
+      onUpdated: {
+        addListener: (listener: (tabId: number, changeInfo: { status?: string }) => void) => { listeners.push(listener); },
+        removeListener: (listener: (tabId: number, changeInfo: { status?: string }) => void) => {
+          const at = listeners.indexOf(listener);
+          if (at >= 0) listeners.splice(at, 1);
+        },
+      },
     },
-    scripting: { executeScript },
-  });
-  return { executeScript };
+    scripting: {
+      executeScript: vi.fn(async (payload: { target: { tabId: number }; func: unknown; args: unknown[] }) => {
+        if (opts.throwOnInject) throw new Error('https://www.stripchat.com/favorites 注入失败: Token zqfake-secret');
+        const tabId = payload.target.tabId;
+        const tab = live.find(item => item.id === tabId) ?? { id: tabId, url: '' };
+        injections.push({ tabId, payload: payload.args?.[0], func: payload.func });
+        const result = opts.resultFor
+          ? opts.resultFor(tab, injections.length)
+          : fullCollection();
+        return [{ result }];
+      }),
+    },
+  };
+  vi.stubGlobal('chrome', chromeStub);
+  return { chromeStub, created, removed, activated, injections, live };
 }
 
-const sender = (url: string) => ({ id: 'test-extension-id', url, tab: { id: 7 } }) as chrome.runtime.MessageSender;
-const dashboardSender = () => sender('chrome-extension://test-extension-id/dashboard.html');
+const FOLLOWS_URL = STRIPCHAT_FOLLOWS_URL;
+const dashboardSender = () => ({ id: 'test-extension-id', url: 'chrome-extension://test-extension-id/dashboard.html', tab: { id: 7 } }) as chrome.runtime.MessageSender;
+const request = (extra: Record<string, unknown> = {}) => ({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, ...extra });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -55,61 +160,302 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('StripChat 关注页采集后台入口', () => {
-  it('扩展页面发起时注入当前活动标签页，采集结果原样带回', async () => {
-    const stub = makeStub();
-    const response = await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender());
+describe('一级：在所有窗口按 URL 找现成的关注页标签', () => {
+  it('关注页在别的窗口、且不是活动标签，也照用它采（不许要求用户先切前台）', async () => {
+    const stub = makeChrome({
+      tabs: [
+        { id: 1, url: 'https://javdb.com/star/zqfake', active: true, windowId: 1, index: 0 },
+        { id: 2, url: 'https://zh.stripchat.com/favorites', active: false, windowId: 2, index: 3, lastAccessed: 1700000000000 },
+      ],
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(true);
     if (!response.ok) return;
     expect(response.host).toBe('zh.stripchat.com');
-    expect(response.collection.items).toHaveLength(2);
-    expect(stub.executeScript).toHaveBeenCalledTimes(1);
-    const call = stub.executeScript.mock.calls[0]?.[0] as { target: { tabId: number }; func: unknown };
-    expect(call.target.tabId).toBe(7);
-    expect(call.func).toBe(collectStripchatFollows);
+    expect(response.collection.items).toHaveLength(5);
+    expect(response.tab.level).toBe('existing-tab');
+    expect(response.tab.openedBy).toBe('user');
+    expect(response.tab.tabId).toBe(2);
+    // 用户自己开的标签：不关
+    expect(response.tab.tabClosed).toBe(false);
+    expect(stub.removed).toEqual([]);
+    expect(stub.created).toHaveLength(0);
+    expect(stub.injections.map(item => item.tabId)).toEqual([2]);
+    expect(stub.chromeStub.tabs.query).toHaveBeenCalledWith({});
+    expect(response.tab.steps.some(step => step.startsWith('一级'))).toBe(true);
+  });
+
+  it('多个关注页标签时取最近看过的那个，且重复点一次选的是同一个（规则写死，不随机）', async () => {
+    const tabs: StubTab[] = [
+      { id: 11, url: 'https://www.stripchat.com/favorites', lastAccessed: 1700000000000, windowId: 1, index: 0 },
+      { id: 12, url: 'https://zh.stripchat.com/favorites', lastAccessed: 1700000009000, windowId: 1, index: 1 },
+      { id: 13, url: 'https://www.stripchat.com/favorites?tab=online', lastAccessed: 1700000001000, windowId: 2, index: 0 },
+    ];
+    const first = makeChrome({ tabs });
+    const r1 = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(r1.ok && r1.tab.tabId).toBe(12);
+    first.removed.length = 0;
+    const second = makeChrome({ tabs: tabs.slice() });
+    const r2 = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(r2.ok && r2.tab.tabId).toBe(12);
+    expect(second.injections.map(item => item.tabId)).toEqual(first.injections.map(item => item.tabId));
+    expect(r2.ok && r2.tab.steps[0]).toContain('3 个关注页标签里取了最近看过的那个');
+  });
+
+  it('最近看过都读不到时按编号从大到小取（同一次结果稳定）', async () => {
+    const stub = makeChrome({
+      tabs: [
+        { id: 21, url: 'https://www.stripchat.com/favorites' },
+        { id: 22, url: 'https://www.stripchat.com/favorites' },
+      ],
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok && response.tab.tabId).toBe(22);
+    expect(stub.created).toHaveLength(0);
+  });
+});
+
+describe('二级：一个都没有就自己开后台标签', () => {
+  it('开的是后台标签（active:false），地址是关注页，跑完关掉自己开的那个', async () => {
+    const stub = makeChrome({ tabs: [{ id: 1, url: 'https://javdb.com/star/zqfake', active: true }] });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(stub.created).toHaveLength(1);
+    expect(stub.created[0]?.properties).toEqual({ url: FOLLOWS_URL, active: false });
+    expect(response.tab.level).toBe('opened-background');
+    expect(response.tab.openedBy).toBe('extension');
+    expect(response.tab.tabClosed).toBe(true);
+    expect(stub.removed).toEqual([stub.created[0]?.tab.id]);
+    expect(response.host).toBe('www.stripchat.com');
+    expect(response.tab.steps.filter(step => step.startsWith('二级') || step.startsWith('一级'))).toHaveLength(2);
+  });
+
+  it('自开标签还在加载时等它加载完再注入（不等定时器）', async () => {
+    const stub = makeChrome({ tabs: [], createdStatus: 'loading' });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    expect(stub.injections).toHaveLength(1);
+    expect(stub.removed).toHaveLength(1);
+  });
+
+  it('页面加载不出来：先换前台标签再试一轮，还不行就报"没加载完"，自开标签照样都关掉', async () => {
+    const stub = makeChrome({ tabs: [], createdStatus: 'unloaded' });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('page-not-ready');
+    expect(response.message).toContain('没加载完');
+    expect(stub.created).toHaveLength(2);
+    expect(stub.created[1]?.properties?.active).toBe(true);
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+    expect(response.tab?.tabClosed).toBe(true);
+  });
+
+  it('开不出标签就回 no-tab-available，不去注入别的站点的标签', async () => {
+    const stub = makeChrome({ tabs: [{ id: 5, url: 'https://javdb.com/star/zqfake', active: true }], failCreate: true });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('no-tab-available');
+    expect(response.tab?.level).toBe('none');
+    expect(stub.injections).toHaveLength(0);
+  });
+});
+
+describe('三级：后台标签里渲染不足要回退，不许把没加载完的列表当完整列表', () => {
+  it('默认做法：关掉后台标签、重开前台标签再试一次，成功就回前台那一轮的结果', async () => {
+    const stub = makeChrome({
+      tabs: [],
+      resultFor: (_tab, count) => (count === 1 ? partialCollection() : fullCollection({ renderedCount: 40, announcedTotal: 40, items: fullCollection().items, rounds: 9 })),
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(stub.created).toHaveLength(2);
+    expect(stub.created[1]?.properties).toEqual({ url: FOLLOWS_URL, active: true });
+    expect(response.tab.level).toBe('opened-foreground');
+    expect(response.tab.openedBy).toBe('extension');
+    // 两个自开标签都关掉，一个不留
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+    expect(response.tab.tabClosed).toBe(true);
+    expect(response.tab.rounds).toBe(9);
+    expect(response.tab.renderedCount).toBe(40);
+    expect(response.tab.announcedTotal).toBe(40);
+    expect(response.tab.itemCount).toBe(5);
+    expect(response.tab.steps.some(step => step.startsWith('三级'))).toBe(true);
+  });
+
+  it('containerFound=false 也算渲染不足，同样触发回退', async () => {
+    const stub = makeChrome({
+      tabs: [],
+      resultFor: (_tab, count) => (count === 1 ? fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null }) : fullCollection()),
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    expect(stub.created[1]?.properties?.active).toBe(true);
+    expect(stub.removed).toHaveLength(2);
+  });
+
+  it('truncated=true（轮次用尽没追平）也算不足，绝不按成功返回', async () => {
+    const stub = makeChrome({
+      tabs: [],
+      resultFor: (_tab, count) => (count === 1 ? fullCollection({ truncated: true }) : fullCollection()),
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    expect(stub.created).toHaveLength(2);
+  });
+
+  it('前台再试一轮还是不足：回 follows-not-loaded 加一句人话，不把残缺条目交出去', async () => {
+    const stub = makeChrome({ tabs: [], resultFor: () => partialCollection() });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('follows-not-loaded');
+    expect(response.collection === undefined).toBe(true);
+    expect(typeof response.message).toBe('string');
+    expect(response.message).toContain('已经换到前台标签又试了一轮');
+    expect(response.tab?.level).toBe('opened-foreground');
+    expect(response.tab?.announcedTotal).toBe(40);
+    expect(response.tab?.renderedCount).toBe(2);
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+  });
+
+  it('tabFallback:hint 时不再自动重试：关掉自开标签，只回一句人话提示', async () => {
+    const stub = makeChrome({ tabs: [], resultFor: () => partialCollection() });
+    const response = await runStripchatFollowsCollect(request({ tabFallback: 'hint' }), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('follows-not-loaded');
+    expect(response.message).toContain('请打开 StripChat 的关注页，等列表全部显示后');
+    expect(stub.created).toHaveLength(1);
+    expect(stub.created[0]?.properties?.active).toBe(false);
+    expect(stub.removed).toEqual([stub.created[0]?.tab.id]);
+    expect(response.tab?.tabClosed).toBe(true);
+    expect(response.tab?.steps.some(step => step.includes('不再自动重试'))).toBe(true);
+  });
+
+  it('不足是从用户本来开着的标签里发现的：切它到前台再试，绝不关掉它', async () => {
+    const stub = makeChrome({
+      tabs: [{ id: 33, url: 'https://zh.stripchat.com/favorites', lastAccessed: 1700000000000 }],
+      resultFor: (_tab, count) => (count === 1 ? partialCollection() : fullCollection()),
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(stub.activated).toEqual([33]);
+    expect(stub.created).toHaveLength(0);
+    expect(stub.removed).toEqual([]);
+    expect(response.tab.level).toBe('existing-tab');
+    expect(response.tab.openedBy).toBe('user');
+    expect(response.tab.tabClosed).toBe(false);
+  });
+});
+
+describe('判别力：这几条行为被用例钉住', () => {
+  it('① 只要存在关注页标签就能采，哪怕它既不在当前窗口也不活动（改成"只认活动标签"会红）', async () => {
+    const stub = makeChrome({
+      tabs: [
+        { id: 1, url: 'https://javdb.com/star/zqfake', active: true, windowId: 1 },
+        { id: 2, url: 'https://www.stripchat.com/favorites', active: false, windowId: 7, lastAccessed: 1700000000000 },
+      ],
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    // 没有"必须活动标签"这类失败，也没有要求用户切页面的说法
+    expect(response.tab.level).toBe('existing-tab');
+    expect(stub.chromeStub.tabs.query).toHaveBeenCalledWith({});
+    expect(JSON.stringify(response)).not.toMatch(/no-active-tab|not-stripchat-tab/);
+  });
+
+  it('② 自开标签在成功、注入抛错两条路径上都会被关掉（改成不关会红）', async () => {
+    const okStub = makeChrome({ tabs: [] });
+    const okResponse = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(okResponse.ok).toBe(true);
+    expect(okStub.removed).toEqual(okStub.created.map(item => item.tab.id));
+
+    const throwStub = makeChrome({ tabs: [], throwOnInject: true });
+    const throwResponse = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(throwResponse.ok).toBe(false);
+    expect(throwStub.removed).toEqual(throwStub.created.map(item => item.tab.id));
+    if (!throwResponse.ok) expect(throwResponse.tab?.tabClosed).toBe(true);
+  });
+
+  it('③ 渲染不足的后台结果不会当成完整列表返回（关掉三级回退就会红）', async () => {
+    for (const bad of [
+      partialCollection(),
+      fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null }),
+      fullCollection({ truncated: true }),
+      fullCollection({ renderedCount: 3, items: fullCollection().items.slice(0, 3), announcedTotal: 40, morePending: false }),
+    ]) {
+      makeChrome({ tabs: [], resultFor: () => bad });
+      const response = await runStripchatFollowsCollect(request({ tabFallback: 'hint' }), dashboardSender());
+      expect(response.ok).toBe(false);
+      if (response.ok) return;
+      expect(response.reason).toBe('follows-not-loaded');
+      expect((response as { collection?: unknown }).collection).toBeUndefined();
+    }
+  });
+
+  it('④ 按 URL 找不到关注页时不许拿别的标签凑数（随便取第一个标签就会红）', async () => {
+    const stub = makeChrome({
+      tabs: [
+        { id: 61, url: 'https://javdb.com/star/zqfake', active: true },
+        { id: 62, url: 'https://evilstripchat.com/favorites' },
+        { id: 63, url: 'http://zh.stripchat.com/favorites' },
+        { id: 64, url: 'https://www.stripchat.com/zqfake-alpha' },
+        { id: 65, url: 'chrome://settings' },
+      ],
+    });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    const selfTabId = stub.created[0]?.tab.id;
+    expect(selfTabId).toBeTypeOf('number');
+    expect(stub.injections.map(item => item.tabId)).toEqual([selfTabId]);
+    expect(stub.created[0]?.properties).toEqual({ url: FOLLOWS_URL, active: false });
+    expect(response.tab.openedBy).toBe('extension');
+    expect(response.tab.steps[0]).toContain('没有找到已经打开的关注页标签');
+  });
+});
+
+describe('边界与回传白名单（原有条款不变）', () => {
+  it('网页内容脚本没有这个入口', async () => {
+    const stub = makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }] });
+    const response = await runStripchatFollowsCollect(
+      request(),
+      { id: 'someone-else', url: 'https://zh.stripchat.com/favorites' } as chrome.runtime.MessageSender,
+    );
+    expect(response).toEqual({ ok: false, reason: 'not-extension-page' });
+    expect(stub.injections).toHaveLength(0);
   });
 
   it('采集节奏参数透传给注入函数；root 这类不可序列化入参被契约挡住', async () => {
-    const stub = makeStub();
+    const stub = makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }] });
     await runStripchatFollowsCollect(
       { type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, maxRounds: 5, settleMs: 100, stableRounds: 2, scroll: 'none' },
       dashboardSender(),
     );
-    const call = stub.executeScript.mock.calls[0]?.[0] as { args: unknown[] };
-    expect(call.args[0]).toEqual({ maxRounds: 5, settleMs: 100, stableRounds: 2, scroll: 'none' });
+    expect(stub.injections[0]?.payload).toEqual({ maxRounds: 5, settleMs: 100, stableRounds: 2, scroll: 'none' });
     expect(isStripchatFollowsRequest({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, root: {} })).toBe(false);
     expect(isStripchatFollowsRequest({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, maxRounds: -2 })).toBe(false);
     expect(isStripchatFollowsRequest({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, scroll: 'teleport' })).toBe(false);
+    expect(isStripchatFollowsRequest({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, tabFallback: 'whatever' })).toBe(false);
+    expect(isStripchatFollowsRequest({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE, tabFallback: 'hint' })).toBe(true);
   });
 
-  it('网页内容脚本没有这个入口', async () => {
-    const stub = makeStub();
-    const response = await runStripchatFollowsCollect(
-      { type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE },
-      { id: 'someone-else', url: 'https://zh.stripchat.com/favorites' } as chrome.runtime.MessageSender,
-    );
-    expect(response).toEqual({ ok: false, reason: 'not-extension-page' });
-    expect(stub.executeScript).not.toHaveBeenCalled();
-  });
-
-  it('活动标签页不在 stripchat 域族内就不注入（仿冒域与 http 都挡）', async () => {
-    for (const tabUrl of [
-      'https://evilstripchat.com/favorites',
-      'https://stripchat.com.evil.io/favorites',
-      'http://zh.stripchat.com/favorites',
-      'https://javdb.com/favorites',
-      'chrome://settings',
-    ]) {
-      const stub = makeStub({ tabUrl });
-      const response = await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender());
-      expect(response).toEqual({ ok: false, reason: 'not-stripchat-tab' });
-      expect(stub.executeScript).not.toHaveBeenCalled();
-    }
+  it('注入的仍是那个自包含采集函数', async () => {
+    const stub = makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }] });
+    await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(stub.injections).toHaveLength(1);
+    expect(stub.injections[0]?.func).toBe(collectStripchatFollows);
   });
 
   it('回传前按白名单重建：条目上多出来的字段与形状不对的值都带不出来', async () => {
     const smuggled = {
-      ...fakeCollection(),
+      ...fullCollection(),
       secretTopLevel: '整段偷带',
       items: [
         { userName: 'zqfake-alpha', platformStableId: '70000001', secret: '条目偷带', avatarUrl: 'javascript:alert(1)' },
@@ -119,8 +465,9 @@ describe('StripChat 关注页采集后台入口', () => {
       ],
       announcedTotal: 'not-a-number',
     };
-    makeStub({ result: smuggled });
-    const response = await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender());
+    makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }], resultFor: () => smuggled });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    // 自报总数不是数 → 无从判"明显偏少"，按可用结果返回
     expect(response.ok).toBe(true);
     if (!response.ok) return;
     const json = JSON.stringify(response);
@@ -135,19 +482,24 @@ describe('StripChat 关注页采集后台入口', () => {
   });
 
   it('注入失败只回原因码，不回显异常文本', async () => {
-    vi.stubGlobal('chrome', {
-      runtime: { id: 'test-extension-id', getURL: (p: string) => `chrome-extension://test-extension-id/${p}` },
-      tabs: { query: vi.fn(async () => [{ id: 7, url: 'https://zh.stripchat.com/favorites' }]) },
-      scripting: { executeScript: vi.fn(async () => { throw new Error('https://zh.stripchat.com/favorites 注入失败: Token zqfake-secret'); }) },
-    });
-    const response = await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender());
-    expect(response).toEqual({ ok: false, reason: 'collect-failed' });
+    makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }], throwOnInject: true });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('collect-failed');
+    expect(JSON.stringify(response)).not.toContain('zqfake-secret');
   });
 
   it('结果形状不对（缺计数字段 / items 不是数组）按 collect-failed 处理', async () => {
-    makeStub({ result: { containerFound: true } });
-    expect(await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender())).toEqual({ ok: false, reason: 'collect-failed' });
-    makeStub({ result: { containerFound: true, renderedCount: 1, items: 'nope' } });
-    expect(await runStripchatFollowsCollect({ type: STRIPCHAT_FOLLOWS_MESSAGE_TYPE }, dashboardSender())).toEqual({ ok: false, reason: 'collect-failed' });
+    makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }], resultFor: () => ({ containerFound: true }) });
+    expect(await runStripchatFollowsCollect(request(), dashboardSender())).toMatchObject({ ok: false, reason: 'collect-failed' });
+    makeChrome({ tabs: [{ id: 2, url: FOLLOWS_URL }], resultFor: () => ({ containerFound: true, renderedCount: 1, items: 'nope' }) });
+    expect(await runStripchatFollowsCollect(request(), dashboardSender())).toMatchObject({ ok: false, reason: 'collect-failed' });
+  });
+
+  it('没有 scripting / tabs 能力时直接回 not-injectable', async () => {
+    vi.stubGlobal('chrome', { runtime: { id: 'test-extension-id', getURL: (p: string) => `chrome-extension://test-extension-id/${p}` }, tabs: null });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response).toEqual({ ok: false, reason: 'not-injectable' });
   });
 });
