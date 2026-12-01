@@ -94,7 +94,7 @@ export async function runStripchatFollowRound(
     ...(item.displayName ? { displayName: item.displayName } : {}),
   }));
   const actors = await deps.loadActors();
-  const plan = planStreamerFollowMerge({
+  const rawPlan = planStreamerFollowMerge({
     actors,
     siteId: STRIPCHAT_SITE_ID,
     observed,
@@ -102,6 +102,9 @@ export async function runStripchatFollowRound(
     mintActorId: deps.mintActorId ?? defaultMintActorId,
     ...(typeof options.stableIdMissingRatioLimit === 'number' ? { stableIdMissingRatioLimit: options.stableIdMissingRatioLimit } : {}),
   });
+  // 没确认滚完就不可信：这一轮的条数本身是残缺的，落笔会静默少写（12-01 真站事故的形状）
+  const finished = response.collection.finished === true;
+  const plan: FollowMergePlan = finished ? rawPlan : { ...rawPlan, trusted: false, refusal: 'not-finished', creates: [], updates: [] };
   if (options.apply === true && plan.trusted && (plan.creates.length > 0 || plan.updates.length > 0)) {
     const result = await applyStreamerFollowPlan(plan, { upsertActor: deps.upsertActor });
     return { ok: true, collection: response.collection, plan, applied: !result.refused, written: result.written, tab: response.tab };

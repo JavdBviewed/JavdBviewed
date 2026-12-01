@@ -59,8 +59,14 @@ export interface StripchatFollowsTabTrace {
   probes: number;
   /** 等容器出现实际花了多少毫秒（没等就是 0） */
   readyWaitMs: number;
+  /** 采集那一轮页面的可见性：`visible` / `hidden`（后台标签是否被压住，看这个而不是猜） */
+  visibility: string;
   /** 实际滚了几轮 */
   rounds: number;
+  /** 这一轮是否确认滚完（假 = 残缺列表，绝不能当全量写库） */
+  finished: boolean;
+  /** 这次是怎么判定完成的：bottom-stable / announced-total / hit-limit / none */
+  finishedBy: import('../../features/siteSupport/adapters/stripchatFollows').StripchatFollowsFinishedBy;
   /** 拿到多少条能用的条目 */
   itemCount: number;
   /** 页面里实际渲染出多少个条目 */

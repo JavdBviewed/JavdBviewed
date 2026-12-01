@@ -74,8 +74,8 @@ export interface FollowMergeUpdate {
 export interface FollowMergePlan {
   /** 这一轮能不能落笔 */
   trusted: boolean;
-  /** 不可信的原因（落笔被拒时给调用方复述） */
-  refusal?: 'stable-scarcity';
+  /** 不可信的原因（落笔被拒时给调用方复述）；not-finished = 这一轮没确认滚完，条数不可信 */
+  refusal?: 'stable-scarcity' | 'not-finished';
   stats: FollowMergeStats;
   creates: ActorRecord[];
   updates: FollowMergeUpdate[];

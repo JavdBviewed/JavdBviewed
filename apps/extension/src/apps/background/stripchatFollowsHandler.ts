@@ -18,7 +18,7 @@
  * 自己开的标签在任何一条返回路径上都会关掉。
  * 结果不写日志、不落存储，只回给发起方；本入口不授权任何原站写入。
  */
-import { collectStripchatFollows, probeStripchatFollowsPage, type StripchatFollowCollection, type StripchatFollowEntry, type StripchatFollowsProbe } from '../../features/siteSupport/adapters/stripchatFollows';
+import { collectStripchatFollows, probeStripchatFollowsPage, type StripchatFollowCollection, type StripchatFollowEntry, type StripchatFollowsFinishedBy, type StripchatFollowsProbe } from '../../features/siteSupport/adapters/stripchatFollows';
 import { isStripchatFollowsPageUrl, STRIPCHAT_FOLLOWS_URL } from '../../features/siteSupport/adapters/stripchat';
 import {
   isStripchatFollowsRequest,
@@ -61,6 +61,11 @@ function safeHttpUrl(value: unknown): string {
  * 按已知字段重建采集结果：注入回来的对象即便多出别的东西，也不会被转手带出去；
  * 条目里形状不对的字段逐个丢弃（编号必须纯数字，用户名必须无路径字符）。
  */
+/** 完成来路的白名单：不在四种里的一律按'none'（宁可少认，不许把没确认的当确认）。 */
+function projectFinishedBy(value: unknown): StripchatFollowsFinishedBy {
+  return value === 'bottom-stable' || value === 'announced-total' || value === 'hit-limit' ? value : 'none';
+}
+
 function projectCollection(raw: StripchatFollowCollection | undefined | null): StripchatFollowCollection | null {
   if (!raw || typeof raw !== 'object') return null;
   if (typeof raw.containerFound !== 'boolean' || typeof raw.renderedCount !== 'number') return null;
@@ -102,6 +107,9 @@ function projectCollection(raw: StripchatFollowCollection | undefined | null): S
     morePending: raw.morePending === true,
     truncated: raw.truncated === true,
     rounds: count(raw.rounds),
+    // 完成来路必须原样带出去：丢了它，外面就没法区分"滚完了"与"到上限没收"
+    finished: raw.finished === true,
+    finishedBy: projectFinishedBy(raw.finishedBy),
   };
 }
 
@@ -160,6 +168,8 @@ interface ReadinessReadout {
   itemRoots: number;
   /** 最后一次读到的 document.readyState */
   readyState: string;
+  /** 最后一次读到的页面可见性（visible / hidden） */
+  visibility: string;
 }
 
 /** 探一次页面：注入只数容器存在性的探针；注入本身失败回 null（页面还没提交）。 */
@@ -179,14 +189,16 @@ async function probeOnce(target: FollowsTarget): Promise<StripchatFollowsProbe |
  * 1. 容器出现 → `container`，立刻继续（上限 45 秒只是白等上限，实际命中就走）；
  * 2. 页面已加载完（`readyState=complete`）后又宽限 `NO_CONTAINER_GRACE_PROBES` 轮仍没有容器
  *    → `no-container`，意思是"页面出来了但列表容器找不到"（没登录 / 被挡 / 页面结构变了）；
- * 3. 注入一直失败到 `NO_PAGE_PROBE_FAILS` 轮，或到上限也没成功过一次 → `no-page`，即"页面没出来"。
+ * 3. 注入一直失败到 `NO_PAGE_PROBE_FAILS` 轮，或到上限也没成功过一次 → `no-page`，即"页面没出来"；
+ * 4. 任一探测读到 `document.visibilityState === 'hidden'` → `hidden`：这枚标签压根没被浏览器渲染，
+ *    列表不会继续加载，直接让调用方把它显示出来再采（不白等也不白滚）。
  * 标签状态 `complete` 在这里只用来起宽限期，不再当就绪条件。
  */
 async function waitForFollowsContainer(
   target: FollowsTarget,
   steps: string[],
   readout: ReadinessReadout,
-): Promise<'container' | 'no-container' | 'no-page'> {
+): Promise<'container' | 'no-container' | 'no-page' | 'hidden'> {
   const startedAt = Date.now();
   let completeRounds = 0;
   let probeFails = 0;
@@ -204,7 +216,14 @@ async function waitForFollowsContainer(
       probeFails = 0;
       readout.pageReached = true;
       readout.readyState = probe.readyState;
+      readout.visibility = typeof probe.visibilityState === 'string' ? probe.visibilityState : '';
       readout.itemRoots = probe.itemRoots;
+      if (probe.visibilityState === 'hidden') {
+        // 一发现这枚标签根本没被渲染出来就撤，不用等到容器出现再决定：隐藏标签里列表不会继续加载
+        readout.waitedMs = Date.now() - startedAt;
+        steps.push(`这一页在看不见的标签里（探到第 ${readout.probes} 次就发现），先让它显示出来`);
+        return 'hidden';
+      }
       if (probe.containerFound) {
         readout.containerFound = true;
         readout.anchor = probe.anchor;
@@ -230,25 +249,26 @@ async function waitForFollowsContainer(
 
 /**
  * 一级：在所有窗口里按 URL 找用户本来开着的关注页标签。
- * 多个命中时的选择规则（写死，不随机）：
- * 1. `lastAccessed` 新的赢（最近看过的那个；拿不到这个字段的排最后）；
- * 2. 不分高下时比标签编号，编号大的赢（Chrome 的标签编号按创建递增，等价于"后开的那个"）；
- * 3. 再并列就取窗口编号小的、标签位置靠前的（同一次结果稳定，重跑不变）。
+ * 多个命中时的选择规则（写死，不随机，按顺序比）：
+ * 1. **已经是当前标签的赢**（`tab.active === true`）：前台标签浏览器会正常渲染，能少一次回退；
+ * 2. 再比 `lastAccessed`，新的赢（最近看过的那个；拿不到这个字段的排最后）；
+ * 3. 再比标签编号，大的赢（Chrome 的标签编号按创建递增，等价于"后开的那个"）；
+ * 4. 最后比窗口编号小的、标签位置靠前的（同一次结果稳定，重跑不变）。
  */
 function pickMostRecent(tabs: chrome.tabs.Tab[]): chrome.tabs.Tab | null {
+  const flag = (tab: chrome.tabs.Tab): number => (tab.active === true ? 1 : 0);
+  const seen = (tab: chrome.tabs.Tab): number => (typeof tab.lastAccessed === 'number' ? tab.lastAccessed : -1);
+  const identity = (tab: chrome.tabs.Tab): number => (typeof tab.id === 'number' ? tab.id : -1);
+  const windowOf = (tab: chrome.tabs.Tab): number => (typeof tab.windowId === 'number' ? tab.windowId : Number.MAX_SAFE_INTEGER);
+  const indexOf = (tab: chrome.tabs.Tab): number => (typeof tab.index === 'number' ? tab.index : Number.MAX_SAFE_INTEGER);
   let best: chrome.tabs.Tab | null = null;
   for (const tab of tabs) {
     if (best === null) { best = tab; continue; }
-    const leftSeen = typeof tab.lastAccessed === 'number' ? tab.lastAccessed : -1;
-    const rightSeen = typeof best.lastAccessed === 'number' ? best.lastAccessed : -1;
-    if (leftSeen !== rightSeen) { if (leftSeen > rightSeen) best = tab; continue; }
-    const leftId = typeof tab.id === 'number' ? tab.id : -1;
-    const rightId = typeof best.id === 'number' ? best.id : -1;
-    if (leftId !== rightId) { if (leftId > rightId) best = tab; continue; }
-    const leftWindow = typeof tab.windowId === 'number' ? tab.windowId : Number.MAX_SAFE_INTEGER;
-    const rightWindow = typeof best.windowId === 'number' ? best.windowId : Number.MAX_SAFE_INTEGER;
-    if (leftWindow !== rightWindow) { if (leftWindow < rightWindow) best = tab; continue; }
-    if ((typeof tab.index === 'number' ? tab.index : Number.MAX_SAFE_INTEGER) < (typeof best.index === 'number' ? best.index : Number.MAX_SAFE_INTEGER)) best = tab;
+    if (flag(tab) !== flag(best)) { if (flag(tab) > flag(best)) best = tab; continue; }
+    if (seen(tab) !== seen(best)) { if (seen(tab) > seen(best)) best = tab; continue; }
+    if (identity(tab) !== identity(best)) { if (identity(tab) > identity(best)) best = tab; continue; }
+    if (windowOf(tab) !== windowOf(best)) { if (windowOf(tab) < windowOf(best)) best = tab; continue; }
+    if (indexOf(tab) < indexOf(best)) best = tab;
   }
   return best;
 }
@@ -274,9 +294,10 @@ async function findExistingFollowsTab(steps: string[]): Promise<FollowsTarget | 
     steps.push('一级：找到的关注页标签读不到编号');
     return null;
   }
+  const front = picked?.active === true;
   steps.push(matches.length > 1
-    ? `一级：${matches.length} 个关注页标签里取了最近看过的那个（标签 ${tabId}）`
-    : `一级：用你本来开着的关注页标签（标签 ${tabId}）`);
+    ? `一级：${matches.length} 个关注页标签里取了${front ? '当前正显示着的那一个' : '最近看过的那一个'}（标签 ${tabId}）`
+    : `一级：用你本来开着的关注页标签（标签 ${tabId}${front ? '，正在显示' : ''}）`);
   return { tabId, url: String(picked?.url ?? ''), level: 'existing-tab', openedBy: 'user' };
 }
 
@@ -336,11 +357,13 @@ async function closeOwnTab(tabId: number, opened: Set<number>): Promise<void> {
  * - `ok`：读到了结果而且条目够；
  * - `no-page`：标签里的页面没出来（注入一直失败或到上限没成功过一次）；
  * - `no-container`：页面出来了，但关注列表容器一直没出现（没登录 / 被挡 / 页面结构变了）；
+ * - `hidden-tab`：页面在看不见的标签里（`document.visibilityState = 'hidden'`），列表不会加载完整，
+ *   这一轮不采（实测：隐藏标签滚满 120 轮仍只有 9 条），改用前台标签再试；
  * - `incomplete`：容器有了、也读到了，但条目没加载完整；
  * - `no-result`：注入跑成了却读不出形状对的结果。
  */
 interface AttemptOutcome {
-  kind: 'ok' | 'no-page' | 'no-container' | 'incomplete' | 'no-result';
+  kind: 'ok' | 'no-page' | 'no-container' | 'hidden-tab' | 'incomplete' | 'no-result';
   /** 一句白话说明（进 steps 与失败提示） */
   text: string;
   collection: StripchatFollowCollection | null;
@@ -369,6 +392,11 @@ async function attemptCollect(
   const ready = await waitForFollowsContainer(target, steps, readout);
   if (ready === 'no-page') return { kind: 'no-page', text: '标签里的页面没出来', collection: null };
   if (ready === 'no-container') return { kind: 'no-container', text: '页面出来了，但这一页里没出现关注列表', collection: null };
+  if (ready === 'hidden') {
+    // 隐藏的标签不滚：浏览器不渲染它，列表不会继续加载（12-01 真站：同一枚标签隐藏时停在 67 条，
+    // 切到前台滚 32 轮拿到 97 条）
+    return { kind: 'hidden-tab', text: '这一页在看不见的标签里，列表不会加载完整', collection: null };
+  }
   try {
     const collection = await collectOnce(target, args);
     if (collection === null) {
@@ -400,11 +428,18 @@ function failureOf(outcome: AttemptOutcome, triedForeground: boolean): { reason:
         : '页面已经打开，但这一页里没出现关注列表。请确认这个浏览器里已经登录 StripChat，再点一次。',
     };
   }
+  if (outcome.kind === 'hidden-tab') {
+    return { reason: 'follows-not-loaded', message: '这一页在看不见的浏览器标签里，列表加载不完整。再点一次就会把它显示出来采集。' };
+  }
   if (outcome.kind === 'no-result') {
     return { reason: 'collect-failed', message: `${outcome.text}，这次没采集。` };
   }
   if (triedForeground) {
     return { reason: 'follows-not-loaded', message: `已经换到前台标签又试了一轮，这一页还是没加载完整（${outcome.text}）。等列表全部显示出来后再点一次。` };
+  }
+  if (outcome.kind === 'incomplete') {
+    // 这一类换前台没用（实测前后台加载一样），只说清"还没全出来"和下一步
+    return { reason: 'follows-not-loaded', message: `这一页的列表还没全部出来（${outcome.text}）。再点一次试试；关注很多时可能要等一会儿。` };
   }
   return { reason: 'follows-not-loaded', message: `这一页要显示出来才能加载完整（${outcome.text}）。请打开 StripChat 的关注页，等列表全部显示后，再回来点一次。` };
 }
@@ -421,8 +456,11 @@ function failureOf(outcome: AttemptOutcome, triedForeground: boolean): { reason:
 function describeShortfall(collection: StripchatFollowCollection | null): string {
   if (collection === null) return '页面没能读出关注列表';
   if (!collection.containerFound) return '这一页里没找到关注列表';
-  if (collection.truncated) return '滚到底了还没加载完（轮次用尽）';
+  if (collection.finishedBy === 'hit-limit' || collection.truncated) return '没滚完：到了轮数/时间上限时页面还在长';
+  // 主判据：这一轮必须"确认滚完"（滚到底且高度与条数都稳住，或达到页面自报总数）
+  if (!collection.finished) return `没确认滚完（完成来路：${collection.finishedBy}）`;
   const announced = collection.announcedTotal;
+  // 总数未知（这站就不自报）时，"比自报少两成"这条兜底等于没装：能不能放行只看上面的滚完判据
   if (typeof announced !== 'number' || announced <= 0) return '';
   if (collection.renderedCount >= announced) return '';
   if (collection.morePending) return `页面自报 ${announced} 条，标签里只出来 ${collection.renderedCount} 条，页面说还没加载完`;
@@ -433,7 +471,7 @@ function describeShortfall(collection: StripchatFollowCollection | null): string
 
 /** 每轮尝试的读数各算各的（返回里给的是最后一次用到的那一轮）。 */
 function freshReadout(): ReadinessReadout {
-  return { probes: 0, waitedMs: 0, pageReached: false, containerFound: false, anchor: '', itemRoots: 0, readyState: '' };
+  return { probes: 0, waitedMs: 0, pageReached: false, containerFound: false, anchor: '', itemRoots: 0, readyState: '', visibility: '' };
 }
 
 /** 组装返回里的标签诊断（每一级都记进了 steps；就绪过程的四项读数用最后一次尝试的）。 */
@@ -458,6 +496,9 @@ function buildTrace(
     anchor: readout.anchor,
     probes: readout.probes,
     readyWaitMs: readout.waitedMs,
+    visibility: readout.visibility,
+    finished: collection?.finished === true,
+    finishedBy: projectFinishedBy(collection?.finishedBy),
     rounds: collection?.rounds ?? 0,
     itemCount: collection?.items.length ?? 0,
     renderedCount: collection?.renderedCount ?? 0,
@@ -499,34 +540,38 @@ export async function runStripchatFollowsCollect(
     let readout = freshReadout();
     let outcome = await attemptCollect(target, args, steps, readout);
 
-    // 三级：标签在后台时 Chrome 会压住渲染与定时器，懒加载列表可能根本不触发——不足就换前台再试
+    // 三级：页面没出来 / 没有列表容器 / 标签是看不见的（visibility=hidden）⇒ 换前台标签再试一次。
+    // 真站 12-01 实测：扩展用 active:false 自开的标签里 `document.visibilityState` 就是 hidden，
+    // 滚动滚满 120 轮也只有 9 条 ⇒ 这种一轮不值得再滚，直接把页面显示出来再采。
+    // 已经看得见但条目没滚完的（visible + hit-limit）不换前台：换标签不会多出条目，按没加载完返回。
     if (outcome.kind !== 'ok') {
-      if (fallback === 'hint') {
-        steps.push(`三级：按设置不再自动重试——${outcome.text}`);
+      const worthRetrying = outcome.kind === 'no-page' || outcome.kind === 'no-container' || outcome.kind === 'hidden-tab';
+      if (fallback === 'hint' || !worthRetrying) {
+        steps.push(!worthRetrying
+          ? `不再重试：页面已经是显示状态，列表却没加载完，换标签也不会多出来——${outcome.text}`
+          : `三级：按设置不再自动重试——${outcome.text}`);
         if (target.openedBy === 'extension') await closeOwnTab(target.tabId, opened);
         const failure = failureOf(outcome, false);
         const response: StripchatFollowsResponse = { ok: false, reason: failure.reason, message: failure.message, tab: buildTrace(target, outcome.collection, opened, steps, readout) };
         await closeAll();
         return response;
       }
-      steps.push(`三级：${outcome.text}，改用前台标签再试一次`);
+      steps.push(`三级：${outcome.text}，把这一页显示出来再试一次`);
       const previous = target;
-      const previousReadout = readout;
-      let next: FollowsTarget | null;
-      if (previous.openedBy === 'extension') {
-        // 自己开的后台标签先关掉，再开一个前台标签从头加载（沿用"自开的标签必须关掉"）
-        await closeOwnTab(previous.tabId, opened);
-        next = await openFollowsTab(true, steps, opened);
+      // 不再另开一枚标签：同一枚标签切到前台就行。真站实测另开一枚会重复加载同一页，
+      // 第二次加载反而一条关注都没渲染出来（12-01 读数：前台新标签 rounds=120 / 条目 0）
+      const next: FollowsTarget = { ...previous };
+      if (typeof chrome.tabs.update === 'function') {
+        try {
+          await chrome.tabs.update(previous.tabId, { active: true });
+          steps.push(`三级：把标签 ${previous.tabId} 切到前台，让页面正常渲染`);
+        } catch {
+          steps.push('三级：切不到前台，就地再试一轮');
+        }
       } else {
-        // 用户本来开着的标签：只切到前台，绝不关
-        await activateExistingTab(previous.tabId, steps);
-        next = { ...previous, level: 'existing-tab' };
+        steps.push('三级：切不到前台，就地再试一轮');
       }
-      if (next === null) {
-        const response: StripchatFollowsResponse = { ok: false, reason: 'no-tab-available', message: '开不出前台的关注页标签，稍后再点一次', tab: buildTrace(previous, outcome.collection, opened, steps, previousReadout) };
-        await closeAll();
-        return response;
-      }
+      if (previous.level === 'opened-background') next.level = 'opened-foreground';
       target = next;
       readout = freshReadout();
       outcome = await attemptCollect(target, args, steps, readout);

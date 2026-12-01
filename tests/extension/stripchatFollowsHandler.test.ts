@@ -13,6 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runStripchatFollowsCollect, STRIPCHAT_FOLLOWS_MESSAGE_TYPE } from '../../apps/extension/src/apps/background/stripchatFollowsHandler';
+import { runStripchatFollowRound } from '../../apps/extension/src/dashboard/stripchatFollowsEntry';
 import { isStripchatFollowsRequest } from '../../apps/extension/src/shared/protocols/stripchatFollowsMessage';
 import { collectStripchatFollows, probeStripchatFollowsPage } from '../../apps/extension/src/features/siteSupport/adapters/stripchatFollows';
 import { STRIPCHAT_FOLLOWS_URL } from '../../apps/extension/src/features/siteSupport/adapters/stripchat';
@@ -36,14 +37,17 @@ function fullCollection(overrides: Record<string, unknown> = {}) {
     announcedTotal: 5,
     morePending: false,
     truncated: false,
-    rounds: 3,
+    rounds: 6,
+    // 采集器确认滚完才会被当完整列表（12-01 真站事故：67/97 的残缺列表被判成完整）
+    finished: true,
+    finishedBy: 'bottom-stable',
     ...overrides,
   };
 }
 
 /** 后台标签里常见的"渲染不足"形态：容器在但条目没跟着加载出来。 */
 function partialCollection() {
-  return fullCollection({ renderedCount: 2, items: fullCollection().items.slice(0, 2), announcedTotal: 40, morePending: true, rounds: 1 });
+  return fullCollection({ renderedCount: 2, items: fullCollection().items.slice(0, 2), announcedTotal: 40, morePending: true, rounds: 1, finished: false, finishedBy: 'hit-limit' });
 }
 
 interface StubTab {
@@ -76,6 +80,7 @@ interface StubOptions {
 /** 探针回给后台的形状（合成值）。 */
 interface FakeProbe {
   readyState: string;
+  visibilityState?: string;
   hasBody: boolean;
   bodyTextLength: number;
   containerFound: boolean;
@@ -85,13 +90,18 @@ interface FakeProbe {
 }
 
 /** 第一探就命中关注列表容器（正常页）。 */
-function readyProbe(tab: StubTab): FakeProbe {
-  return { readyState: 'complete', hasBody: true, bodyTextLength: 4200, containerFound: true, anchor: 'FavoritesList', itemRoots: 5, url: tab.url };
+function readyProbe(tab: StubTab, visibility = 'visible'): FakeProbe {
+  return { readyState: 'complete', hasBody: true, bodyTextLength: 4200, containerFound: true, anchor: 'FavoritesList', itemRoots: 5, url: tab.url, visibilityState: visibility };
 }
 
 /** 页面加载完了但没有列表（登录墙 / 被挡 / 结构变了）。 */
 function noContainerProbe(tab: StubTab): FakeProbe {
-  return { readyState: 'complete', hasBody: true, bodyTextLength: 180, containerFound: false, anchor: '', itemRoots: 0, url: tab.url };
+  return { readyState: 'complete', hasBody: true, bodyTextLength: 180, containerFound: false, anchor: '', itemRoots: 0, url: tab.url, visibilityState: 'visible' };
+}
+
+/** 标签看不见（扩展自开的后台标签就是这个形态）：容器在，但页面不会继续渲染。 */
+function hiddenProbe(tab: StubTab): FakeProbe {
+  return readyProbe(tab, 'hidden');
 }
 
 /** 造一套最小 Chrome API 替身：记录开过哪些标签、关过哪些标签、注入打到哪个标签。 */
@@ -239,7 +249,7 @@ describe('一级：在所有窗口按 URL 找现成的关注页标签', () => {
     const r2 = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(r2.ok && r2.tab.tabId).toBe(12);
     expect(second.injections.map(item => item.tabId)).toEqual(first.injections.map(item => item.tabId));
-    expect(r2.ok && r2.tab.steps[0]).toContain('3 个关注页标签里取了最近看过的那个');
+    expect(r2.ok && r2.tab.steps[0]).toContain('3 个关注页标签里取了最近看过的那一个');
   });
 
   it('最近看过都读不到时按编号从大到小取（同一次结果稳定）', async () => {
@@ -295,8 +305,9 @@ describe('二级：一个都没有就自己开后台标签', () => {
       if (response.ok) return;
       expect(response.reason).toBe('page-not-ready');
       expect(response.message).toContain('没出来');
-      expect(stub.created).toHaveLength(2);
-      expect(stub.created[1]?.properties?.active).toBe(true);
+      // 再试用的是同一枚标签（切到前台），不是再开一枚
+      expect(stub.created).toHaveLength(1);
+      expect(stub.activated).toEqual([stub.created[0]?.tab.id]);
       expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
       expect(response.tab?.pageReached).toBe(false);
       expect(response.tab?.containerFound).toBe(false);
@@ -319,7 +330,8 @@ describe('二级：一个都没有就自己开后台标签', () => {
       expect(response.message).toContain('已经打开');
       expect(response.message).toContain('没出现关注列表');
       expect(response.message).toContain('登录');
-      expect(stub.created).toHaveLength(2);
+      expect(stub.created).toHaveLength(1);
+      expect(stub.activated).toEqual([stub.created[0]?.tab.id]);
       expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
       // 诊断里"页面出来了"与"容器没出来"必须分开看得见
       expect(response.tab?.pageReached).toBe(true);
@@ -363,71 +375,117 @@ describe('二级：一个都没有就自己开后台标签', () => {
 });
 
 describe('三级：后台标签里渲染不足要回退，不许把没加载完的列表当完整列表', () => {
-  it('默认做法：关掉后台标签、重开前台标签再试一次，成功就回前台那一轮的结果', async () => {
+  it('页面出来了但没有列表：把同一枚自开标签切到前台再试一次，成功就回那一轮的结果', async () => {
     const stub = makeChrome({
       tabs: [],
-      resultFor: (_tab, count) => (count === 1 ? partialCollection() : fullCollection({ renderedCount: 40, announcedTotal: 40, items: fullCollection().items, rounds: 9 })),
+      resultFor: (_tab, count) => (count === 1
+        ? fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null, finished: false, finishedBy: 'none' })
+        : fullCollection({ renderedCount: 97, items: fullCollection().items, announcedTotal: 0, rounds: 22 })),
     });
     const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(true);
     if (!response.ok) return;
-    expect(stub.created).toHaveLength(2);
-    expect(stub.created[1]?.properties).toEqual({ url: FOLLOWS_URL, active: true });
+    // 不再另开第二枚标签：真站实测重复加载同一页反而一条都渲染不出来
+    expect(stub.created).toHaveLength(1);
+    expect(stub.activated).toEqual([stub.created[0]?.tab.id]);
     expect(response.tab.level).toBe('opened-foreground');
     expect(response.tab.openedBy).toBe('extension');
     // 两个自开标签都关掉，一个不留
     expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
     expect(response.tab.tabClosed).toBe(true);
-    expect(response.tab.rounds).toBe(9);
-    expect(response.tab.renderedCount).toBe(40);
-    expect(response.tab.announcedTotal).toBe(40);
-    expect(response.tab.itemCount).toBe(5);
+    expect(response.tab.rounds).toBe(22);
+    expect(response.tab.renderedCount).toBe(97);
+    expect(response.tab.finished).toBe(true);
+    expect(response.tab.finishedBy).toBe('bottom-stable');
     expect(response.tab.steps.some(step => step.startsWith('三级'))).toBe(true);
   });
 
-  it('containerFound=false 也算渲染不足，同样触发回退', async () => {
-    const stub = makeChrome({
-      tabs: [],
-      resultFor: (_tab, count) => (count === 1 ? fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null }) : fullCollection()),
-    });
-    const response = await runStripchatFollowsCollect(request(), dashboardSender());
-    expect(response.ok).toBe(true);
-    expect(stub.created[1]?.properties?.active).toBe(true);
-    expect(stub.removed).toHaveLength(2);
-  });
-
-  it('truncated=true（轮次用尽没追平）也算不足，绝不按成功返回', async () => {
-    const stub = makeChrome({
-      tabs: [],
-      resultFor: (_tab, count) => (count === 1 ? fullCollection({ truncated: true }) : fullCollection()),
-    });
-    const response = await runStripchatFollowsCollect(request(), dashboardSender());
-    expect(response.ok).toBe(true);
-    expect(stub.created).toHaveLength(2);
-  });
-
-  it('前台再试一轮还是不足：回 follows-not-loaded 加一句人话，不把残缺条目交出去', async () => {
+  it('没确认滚完（finished=false）不换前台再试：直接按"列表还没全部出来"返回，自开标签照样关掉', async () => {
     const stub = makeChrome({ tabs: [], resultFor: () => partialCollection() });
     const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(false);
     if (response.ok) return;
+    // 实测后台标签与前台一样能加载（12-01 前后台对照），换前台再试只会把同一份残缺列表再取一遍
+    expect(stub.created).toHaveLength(1);
+    expect(stub.injections).toHaveLength(1);
     expect(response.reason).toBe('follows-not-loaded');
-    expect(response.collection === undefined).toBe(true);
-    expect(typeof response.message).toBe('string');
-    expect(response.message).toContain('已经换到前台标签又试了一轮');
-    expect(response.tab?.level).toBe('opened-foreground');
+    expect(response.message).toContain('还没全部出来');
+    expect(response.tab?.finished).toBe(false);
+    expect(response.tab?.finishedBy).toBe('hit-limit');
     expect(response.tab?.announcedTotal).toBe(40);
     expect(response.tab?.renderedCount).toBe(2);
     expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
   });
 
-  it('tabFallback:hint 时不再自动重试：关掉自开标签，只回一句人话提示', async () => {
-    const stub = makeChrome({ tabs: [], resultFor: () => partialCollection() });
-    const response = await runStripchatFollowsCollect(request({ tabFallback: 'hint' }), dashboardSender());
+  it('到轮数上限（truncated=true）也按没滚完返回，绝不按成功交出残缺列表', async () => {
+    const stub = makeChrome({ tabs: [], resultFor: () => fullCollection({ finished: false, finishedBy: 'hit-limit', truncated: true }) });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(false);
     if (response.ok) return;
     expect(response.reason).toBe('follows-not-loaded');
-    expect(response.message).toContain('请打开 StripChat 的关注页，等列表全部显示后');
+    expect(response.tab?.finishedBy).toBe('hit-limit');
+    expect((response as { collection?: unknown }).collection).toBeUndefined();
+    expect(stub.injections).toHaveLength(1);
+    expect(stub.removed).toHaveLength(1);
+  });
+
+  it('总数未知但已确认滚完 ⇒ 通过（不再拿"比自报少两成"当兜底）', async () => {
+    const stub = makeChrome({ tabs: [], resultFor: () => fullCollection({ announcedTotal: 0, renderedCount: 97, rounds: 30 }) });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(response.tab.announcedTotal).toBe(0);
+    expect(response.tab.finishedBy).toBe('bottom-stable');
+    expect(stub.created).toHaveLength(1);
+  });
+
+  it('标签是看不见的（visibility=hidden）：不滚满上限，立刻换前台标签再采一次', async () => {
+    // 真站 12-01 实测：扩展用 active:false 自开的标签里 document.visibilityState 就是 hidden，
+    // 页面只渲染到 9 条就停住；再滚满 120 轮也是 9 条。这一轮必须直接换前台，不能空转。
+    let stubRef: { created: Array<{ tab: StubTab }> } | null = null;
+    const stub = makeChrome({
+      tabs: [],
+      // 探针按"这枚标签是不是前台"回答：后台标签 visible=false，切到前台后才 visible=true
+      probeFor: (tab) => (tab.active === true ? readyProbe(tab) : hiddenProbe(tab)),
+    });
+    stubRef = stub;
+    void stubRef;
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(stub.created).toHaveLength(1);
+    expect(stub.activated).toEqual([stub.created[0]?.tab.id]);
+    expect(stub.injections).toHaveLength(1);
+    expect(response.tab.level).toBe('opened-foreground');
+    expect(response.tab.visibility).toBe('visible');
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+    expect(response.tab.steps.some(step => step.includes('看不见的标签'))).toBe(true);
+  });
+
+  it('切到前台后还是看不见（比如整个窗口被最小化）：按"看不见标签"回失败，不交残缺列表', async () => {
+    const stub = makeChrome({ tabs: [], probeFor: (tab) => hiddenProbe(tab) });
+    const response = await runStripchatFollowsCollect(request(), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('follows-not-loaded');
+    expect(response.message).toContain('看不见的浏览器标签');
+    expect(stub.created).toHaveLength(1);
+    expect(stub.activated).toEqual([stub.created[0]?.tab.id]);
+    expect(stub.injections).toHaveLength(0);
+    expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
+    expect(response.tab?.visibility).toBe('hidden');
+  });
+
+  it('tabFallback:hint 时连"没有列表"也不再自动重试：关掉自开标签，只回一句人话提示', async () => {
+    const stub = makeChrome({
+      tabs: [],
+      resultFor: () => fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null, finished: false, finishedBy: 'none' }),
+    });
+    const response = await runStripchatFollowsCollect(request({ tabFallback: 'hint' }), dashboardSender());
+    expect(response.ok).toBe(false);
+    if (response.ok) return;
+    expect(response.reason).toBe('follows-container-missing');
+    expect(response.message).toContain('请确认这个浏览器里已经登录');
     expect(stub.created).toHaveLength(1);
     expect(stub.created[0]?.properties?.active).toBe(false);
     expect(stub.removed).toEqual([stub.created[0]?.tab.id]);
@@ -435,10 +493,12 @@ describe('三级：后台标签里渲染不足要回退，不许把没加载完�
     expect(response.tab?.steps.some(step => step.includes('不再自动重试'))).toBe(true);
   });
 
-  it('不足是从用户本来开着的标签里发现的：切它到前台再试，绝不关掉它', async () => {
+  it('"没有列表"是从用户本来开着的标签里发现的：切它到前台再试，绝不关掉它', async () => {
     const stub = makeChrome({
       tabs: [{ id: 33, url: 'https://zh.stripchat.com/favorites', lastAccessed: 1700000000000 }],
-      resultFor: (_tab, count) => (count === 1 ? partialCollection() : fullCollection()),
+      resultFor: (_tab, count) => (count === 1
+        ? fullCollection({ containerFound: false, renderedCount: 0, items: [], announcedTotal: null, finished: false, finishedBy: 'none' })
+        : fullCollection()),
     });
     const response = await runStripchatFollowsCollect(request(), dashboardSender());
     expect(response.ok).toBe(true);
@@ -518,7 +578,7 @@ describe('判别力：这几条行为被用例钉住', () => {
     // 容器已出现这一轮能正常进滚动轮次：采集回了几轮，返回里就记几轮
     expect(response.tab.probes).toBeGreaterThanOrEqual(1);
     expect(response.tab.readyWaitMs).toBeGreaterThanOrEqual(0);
-    expect(response.tab.rounds).toBe(3);
+    expect(response.tab.rounds).toBe(6);
     expect(response.tab.anchor).toBe('FavoritesList');
     expect(stub.removed).toEqual(stub.created.map(item => item.tab.id));
   });
@@ -542,6 +602,48 @@ describe('判别力：这几条行为被用例钉住', () => {
     expect(stub.created[0]?.properties).toEqual({ url: FOLLOWS_URL, active: false });
     expect(response.tab.openedBy).toBe('extension');
     expect(response.tab.steps[0]).toContain('没有找到已经打开的关注页标签');
+  });
+});
+
+describe('没确认滚完就不能落笔（12-01 残缺列表事故的兜底门）', () => {
+  /** 直接给入口喂一份后台回传（绕过后台本身），看它会不会把残缺列表当成能落笔的一轮。 */
+  async function roundWith(response: Record<string, unknown>, apply: boolean, writes: number[]) {
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: 'test-extension-id',
+        getURL: (path: string) => `chrome-extension://test-extension-id/${path}`,
+        sendMessage: (_message: unknown, callback: (value: unknown) => void) => { callback(response); },
+        lastError: undefined,
+      },
+    });
+    return runStripchatFollowRound(
+      { apply },
+      { loadActors: async () => [], upsertActor: async (record) => { writes.push(record.id ?? record.name ?? 1); } },
+    );
+  }
+
+  it('总数未知（announcedTotal=0）且没滚到底：计划不可信，一条也不写', async () => {
+    const writes: number[] = [];
+    const collection = fullCollection({ announcedTotal: 0, renderedCount: 67, rounds: 8, finished: false, finishedBy: 'hit-limit' });
+    const result = await roundWith({ ok: true, collection, host: 'www.stripchat.com', tab: { level: 'opened-background', openedBy: 'extension', tabId: 9, tabClosed: true, pageReached: true, containerFound: true, anchor: 'FavoritesList', probes: 3, readyWaitMs: 4000, rounds: 8, finished: false, finishedBy: 'hit-limit', itemCount: 67, renderedCount: 67, announcedTotal: 0, morePending: false, truncated: true, steps: [] } }, true, writes);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.trusted).toBe(false);
+    expect(result.plan.refusal).toBe('not-finished');
+    expect(result.plan.creates).toEqual([]);
+    expect(result.plan.updates).toEqual([]);
+    expect(result.applied).toBe(false);
+    expect(result.written).toBe(0);
+  });
+
+  it('同样这批条目，确认滚完才允许落笔（门不是无脑拒）', async () => {
+    const writes: number[] = [];
+    const collection = fullCollection({ announcedTotal: 0, renderedCount: 97, rounds: 24, finished: true, finishedBy: 'bottom-stable' });
+    const result = await roundWith({ ok: true, collection, host: 'www.stripchat.com', tab: { level: 'opened-background', openedBy: 'extension', tabId: 9, tabClosed: true, pageReached: true, containerFound: true, anchor: 'FavoritesList', probes: 3, readyWaitMs: 4000, rounds: 24, finished: true, finishedBy: 'bottom-stable', itemCount: 97, renderedCount: 97, announcedTotal: 0, morePending: false, truncated: false, steps: [] } }, true, writes);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.trusted).toBe(true);
+    expect(result.plan.creates.length).toBeGreaterThan(0);
   });
 });
 
