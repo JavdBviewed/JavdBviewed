@@ -96,6 +96,9 @@ export class SiteSyncView {
       if (!target) return;
       const action = target.getAttribute('data-sync-action');
       if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
+      // 卡片上的「立即同步」与单站视图共用同一个动作：总览里也要接住，
+      // 不能摆一个点了没反应的按钮（置灰卡另有说明文案）。
+      if (action === 'sync-site') void this.run(this.deps.actions.syncSite(target.getAttribute('data-site') || ''));
       if (action === 'enter') this.enterSite(target.getAttribute('data-site') || '');
     });
     const detail = this.detailRoot();

@@ -253,6 +253,14 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     expect(calls.syncAll).toBe(1);
   });
 
+  it('点总览卡片上的「立即同步」会转给该站的单独动作，只此一次', async () => {
+    const { calls } = makeView(THREE_SITES);
+    (document.querySelector('[data-site-card="javdb"] [data-sync-action="sync-site"]') as HTMLElement).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls.syncSite).toEqual(['javdb']);
+    expect(calls.syncAll).toBe(0);
+  });
+
   it('置灰的按钮点了不发起任何动作', async () => {
     const { calls } = makeView(THREE_SITES);
     const disabled = (document.querySelector('[data-site-card="javbus"]') as HTMLElement).querySelector('button[disabled]') as HTMLButtonElement;

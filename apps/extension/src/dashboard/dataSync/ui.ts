@@ -4,6 +4,7 @@
 
 import { logAsync } from '../logger';
 import { userService } from '../services/userService';
+import { emit } from '../services/eventBus';
 import type { SyncType, SyncProgress, SyncResult } from './types';
 import type { SyncOption, SyncMode } from '../config/syncConfig';
 import { SYNC_OPTIONS } from '../config/syncConfig';
@@ -1049,6 +1050,9 @@ export class SyncUI {
      * 显示错误消息
      */
     public showError(message: string): void {
+        // 失败也要发一条：这一页会显示同步的留痕，跑完一次失败的同步同样要当场重看，
+        // 由数据同步页自己订阅这个消息（见 dashboard/tabs/sync.ts）。
+        emit('data-sync-error', { error: message });
         this.showSyncResult({
             success: false,
             message: message
@@ -1062,6 +1066,9 @@ export class SyncUI {
         // 这些拉取流程读的都是 JavDB 的页面，跑完一次就是 JavDB 这一站同步过一次；
         // 时刻记在同步结束这一刻，不记在界面渲染时（口径见 platform/storage/siteLastSync.ts）。
         void recordSiteSyncCompleted(JAVDB_ACTOR_SOURCE);
+        // 时刻记完就把消息发出去：数据同步页听到后当场重新取数重画，
+        // "上次同步"与计数不用再刷新页面才变新。
+        emit('data-sync-completed', { result });
         this.showSyncResult({
             success: true,
             message: message,

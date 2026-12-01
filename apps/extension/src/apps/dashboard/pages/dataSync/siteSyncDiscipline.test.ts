@@ -49,6 +49,15 @@ describe('数据同步页 · 界面不排定时器', () => {
     expect(source).not.toMatch(/setTimeout\s*\(/);
     expect(source).not.toContain('chrome.alarms');
   });
+
+  // 同步跑完后的当场刷新走的是页面内事件（data-sync-completed / data-sync-error），
+  // 接线页同样不许改成轮询：这里只扫这一页的接线文件，既有拉取流程文件不在射程内。
+  it('页面接线文件里也没有靠定时器轮询刷新的余地', () => {
+    const source = readSource('apps/extension/src/dashboard/tabs/sync.ts');
+    expect(source).not.toMatch(/setInterval\s*\(/);
+    expect(source).not.toMatch(/setTimeout\s*\(/);
+    expect(source).not.toContain('chrome.alarms');
+  });
 });
 
 describe('数据同步页 · 界面只说事实', () => {

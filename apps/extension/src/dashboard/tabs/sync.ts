@@ -4,7 +4,8 @@
 import { showMessage } from '../ui/toast';
 import { logAsync } from '../logger';
 import { initDataSyncSection } from '../dataSync';
-import { on } from '../services/eventBus';
+import { emit, on } from '../services/eventBus';
+import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
@@ -40,9 +41,15 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
       return all;
     };
     const result = await runStripchatFollowRound({ apply: true }, { loadActors, upsertActor: dbActorsPut });
-    if (!result.ok) return `关注页采集没有完成：${result.reason}`;
+    if (!result.ok) {
+        // 这一轮没跑成也发一条：界面可能已经写进一部分结果，这一页要当场重看
+        emit('data-sync-error', { error: result.reason });
+        return `关注页采集没有完成：${result.reason}`;
+    }
     // 采集跑完一轮就是这一站同步过一次：时刻记在这里，不记在界面渲染时
     await recordSiteSyncCompleted(STRIPCHAT_SITE_ID);
+    // 时刻记完发一条，让这一页当场把"上次同步"和计数重看一遍
+    emit('data-sync-completed', { result: { siteId: STRIPCHAT_SITE_ID } });
     if (!result.applied) {
       return result.plan.trusted
         ? '关注列表和本机一致，这次没有要写入的内容'
@@ -57,6 +64,10 @@ export class SyncTab {
     private view: SiteSyncView | null = null;
     /** 最近一次取数结果，用来在提示语里说得出站点名 */
     private lastSources: SiteSyncSources | null = null;
+    /** 事件订阅的解绑句柄，页面释放时逐个调用，不留悬挂监听 */
+    private unsubscribers: Array<() => void> = [];
+    /** 标签页生命周期的登记句柄，用于页面释放时收到 dispose */
+    private lifecycleUnregister: (() => void) | null = null;
 
     /**
      * 初始化数据同步标签页
@@ -158,9 +169,42 @@ export class SyncTab {
     private bindEventBusListeners(): void {
         // 云端登录状态只影响"能不能上云"，不影响这一页显示什么：
         // 每个站点能不能取数据由这一站自己的登录态决定，所以这里不再按账号登录与否整块隐藏。
-        on('user-login-status-changed', () => { void this.refreshView(); });
-        on('user-logout', () => { void this.refreshView(); });
-        on('data-sync-status-changed', () => { void this.refreshView(); });
+        this.unsubscribers.push(
+            on('user-login-status-changed', () => { void this.refreshView(); }),
+            on('user-logout', () => { void this.refreshView(); }),
+            on('data-sync-status-changed', () => { void this.refreshView(); }),
+            // 同步跑完（无论成败）由同步流程本身发消息（见 dataSync/ui.ts 与各站点动作的结束处），
+            // 这里只重新取数、重画，绝不再触发一次同步动作。
+            on('data-sync-completed', () => { void this.refreshView(); }),
+            on('data-sync-error', () => { void this.refreshView(); }),
+        );
+        // 页面释放（关闭、导航重建）时解绑上面的监听；切走不释放，
+        // 事件来了也只是重画一块隐藏的区域，不会报错。
+        if (!this.lifecycleUnregister) {
+            this.lifecycleUnregister = dashboardTabLifecycle.register('tab-sync', {
+                onDispose: () => this.teardownEventListeners(),
+            });
+        }
+    }
+
+    /**
+     * 解绑全部事件监听并释放生命周期登记；下一次进入这一页会重新初始化
+     */
+    private teardownEventListeners(): void {
+        for (const unsubscribe of this.unsubscribers) {
+            try {
+                unsubscribe();
+            } catch (error: any) {
+                logAsync('ERROR', '解绑数据同步页事件监听失败', { error: error.message });
+            }
+        }
+        this.unsubscribers = [];
+        this.lifecycleUnregister?.();
+        this.lifecycleUnregister = null;
+        // 视图连同它在页面元素上挂的点击转接一起放掉，下一次进入重新绑定
+        this.view = null;
+        this.lastSources = null;
+        this.isInitialized = false;
     }
 
     /**
