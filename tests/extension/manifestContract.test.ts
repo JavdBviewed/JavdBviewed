@@ -76,6 +76,9 @@ describe('extension manifest contract', () => {
       '*://javdb.com/*',
       '*://javdb570.com/*',
       '*://javdb575.com/*',
+      // StripChat 关注页采集（12-01）：主域 + 语言子域；只给 host 权限，不做静态内容脚本注入
+      '*://stripchat.com/*',
+      '*://*.stripchat.com/*',
       'https://dav.jianguoyun.com/*',
       'https://*.teracloud.jp/*',
       'https://*.webdav.yandex.com/*',

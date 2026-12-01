@@ -81,9 +81,12 @@ describe('演员库按站点筛', () => {
     expect(before).toContain('javbus');
     expect(before).toContain('missav');
     expect(before).not.toContain('streamer');
+    // StripChat 已登记进站点表（12-01 关注页接入）：登记本身就让选项出现，不依赖库里有记录
+    expect(before).toContain('stripchat');
 
-    const after = buildActorSiteFilterOptions([SITE]).map(option => option.value);
-    expect(after).toEqual([...before, SITE]);
+    // "库里冒出来没登记的站点"用 chaturbate 演示：登记表里没有，出现记录才补一项
+    const after = buildActorSiteFilterOptions(['chaturbate']).map(option => option.value);
+    expect(after).toEqual([...before, 'chaturbate']);
   });
 
   it('选项的显示名是站点名，库里出现未登记的站点也能显示', () => {

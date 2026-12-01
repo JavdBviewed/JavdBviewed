@@ -36,3 +36,28 @@ describe('manifest missav 域名两表锁', () => {
     expect(contentMatches.filter((p) => p.includes('fourhoi'))).toEqual([]);
   });
 });
+
+describe('manifest stripchat 主机权限形态（12-01 关注页采集接入）', () => {
+  // 采集走后台按需注入（chrome.scripting），不做静态内容脚本注入，因此只动 host_permissions 一表。
+  it('显式登记主域与子域两条通配（zh./www. 等语言子域在采集观测中出现过）', () => {
+    expect(hostPermissions).toContain('*://stripchat.com/*');
+    expect(hostPermissions).toContain('*://*.stripchat.com/*');
+  });
+
+  it('stripchat 条目恰为两条，形态钉死（改写法前先过一遍这条的用意）', () => {
+    const family = hostPermissions.filter((p) => p.includes('stripchat'));
+    expect(family.sort()).toEqual(['*://*.stripchat.com/*', '*://stripchat.com/*']);
+  });
+
+  it('不给静态内容脚本注入 stripchat：影片页快照流程与该站无关', () => {
+    expect(contentMatches.filter((p) => p.includes('stripchat'))).toEqual([]);
+  });
+
+  it('头像 CDN 域不在权限清单里：头像只存地址，不经扩展代取图（断言对象是权限清单本身）', () => {
+    expect(hostPermissions.filter((p) => p.includes('doppiocdn'))).toEqual([]);
+    const otherTables = (manifest.content_scripts as Array<{ matches: string[] }>)
+      .flatMap((cs) => cs.matches)
+      .concat(((manifest.web_accessible_resources as Array<{ matches: string[] }>) ?? []).flatMap((r) => r.matches));
+    expect(otherTables.filter((p) => p.includes('doppiocdn'))).toEqual([]);
+  });
+});

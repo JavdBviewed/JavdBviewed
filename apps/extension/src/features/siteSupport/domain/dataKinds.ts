@@ -20,6 +20,9 @@ export const SITE_DATA_KINDS: Readonly<Record<SiteId, readonly SiteDataKind[]>> 
   javdb: ['video', 'newWork', 'enhancedData'],
   javbus: ['video', 'newWork'],
   missav: ['video', 'newWork'],
+  // StripChat 只有主播账号（当前 ID / 历史 ID / 头像）：三类影片数据都没有，登记为空集，
+  // 三条 JavDB 资料流程按"没有这类数据"自然绕开；演员库筛选项与统计会自动多出这一站。
+  stripchat: [],
 };
 
 /**

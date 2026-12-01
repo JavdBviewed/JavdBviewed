@@ -27,6 +27,8 @@
     "*://javdb.com/*",
     "*://javdb570.com/*",
     "*://javdb575.com/*",
+    "*://stripchat.com/*",
+    "*://*.stripchat.com/*",
     "https://dav.jianguoyun.com/*",
     "https://*.teracloud.jp/*",
     "https://*.webdav.yandex.com/*",
