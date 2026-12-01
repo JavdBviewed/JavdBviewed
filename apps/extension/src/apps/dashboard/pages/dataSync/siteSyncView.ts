@@ -1,0 +1,242 @@
+/**
+ * @file siteSyncView.ts
+ * @description 数据同步页的渲染层：站点总览与单站视图，两个画面在同一块区域里切换
+ * @module apps/dashboard/pages/dataSync
+ *
+ * 渲染本身不做任何"自动"的事：不排定时器、不开页即同步。所有动作都要用户点一下才发生。
+ */
+import type { SiteSyncCardModel, SiteSyncModelInput, TodayMetricModel } from './siteSyncModel';
+import {
+  buildSiteCards,
+  buildSiteContentRows,
+  buildSiteStatusLine,
+  buildTodayMetrics,
+} from './siteSyncModel';
+
+/** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
+export interface SiteSyncActions {
+  /** 顶部「全部立即同步」 */
+  syncAll: () => Promise<string> | string;
+  /** 某一站的「立即同步」；返回一句要提示给用户的话 */
+  syncSite: (siteId: string) => Promise<string> | string;
+  /** 单站视图里某一行的「同步」 */
+  syncContent: (siteId: string, rowName: string) => Promise<string> | string;
+  /** 这一站现在有没有可点的单独动作 */
+  canSyncSite: (siteId: string) => boolean;
+}
+
+/** 渲染需要的东西：模型 + 动作 + 提示条。 */
+export interface SiteSyncViewDeps {
+  actions: SiteSyncActions;
+  /** 轻提示（用现成的 toast，不用 alert） */
+  notify: (text: string, tone?: 'info' | 'warn' | 'error') => void;
+}
+
+const OVERVIEW_ID = 'sync-site-overview';
+const DETAIL_ID = 'sync-site-detail';
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 站点总览与单站视图的控制器：只管渲染与点击转接，不持有数据。 */
+export class SiteSyncView {
+  private model: SiteSyncModelInput | null = null;
+  private cards: SiteSyncCardModel[] = [];
+  private activeSiteId: string | null = null;
+  private bound = false;
+
+  constructor(private readonly deps: SiteSyncViewDeps) {}
+
+  /** 换一份数据重画；保持当前停留的画面。 */
+  render(model: SiteSyncModelInput): void {
+    this.model = model;
+    this.cards = buildSiteCards(model);
+    if (this.activeSiteId && !this.cards.some(card => card.siteId === this.activeSiteId)) {
+      this.activeSiteId = null;
+    }
+    this.bindOnce();
+    this.paint();
+  }
+
+  /** 进入某一站的视图。 */
+  enterSite(siteId: string): void {
+    if (!this.cards.some(card => card.siteId === siteId)) return;
+    this.activeSiteId = siteId;
+    this.paint();
+  }
+
+  /** 回到站点总览。 */
+  backToOverview(): void {
+    this.activeSiteId = null;
+    this.paint();
+  }
+
+  private overviewRoot(): HTMLElement | null {
+    return document.getElementById(OVERVIEW_ID);
+  }
+
+  private detailRoot(): HTMLElement | null {
+    return document.getElementById(DETAIL_ID);
+  }
+
+  private bindOnce(): void {
+    if (this.bound) return;
+    this.bound = true;
+    const overview = this.overviewRoot();
+    overview?.addEventListener('click', event => {
+      const target = (event.target as HTMLElement | null)?.closest('[data-sync-action]');
+      if (!target) return;
+      const action = target.getAttribute('data-sync-action');
+      if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
+      if (action === 'enter') this.enterSite(target.getAttribute('data-site') || '');
+    });
+    const detail = this.detailRoot();
+    detail?.addEventListener('click', event => {
+      const target = (event.target as HTMLElement | null)?.closest('[data-sync-action]');
+      if (!target) return;
+      const action = target.getAttribute('data-sync-action');
+      if (action === 'back') this.backToOverview();
+      if (action === 'sync-site') void this.run(this.deps.actions.syncSite(target.getAttribute('data-site') || ''));
+      if (action === 'sync-content') {
+        void this.run(this.deps.actions.syncContent(
+          target.getAttribute('data-site') || '',
+          target.getAttribute('data-row') || '',
+        ));
+      }
+    });
+  }
+
+  private async run(task: string | Promise<string>): Promise<void> {
+    try {
+      const text = await task;
+      if (text) this.deps.notify(text, 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.notify(message || '操作没有完成', 'error');
+    }
+  }
+
+  private paint(): void {
+    const overview = this.overviewRoot();
+    const detail = this.detailRoot();
+    if (!overview || !detail) return;
+    const showDetail = this.activeSiteId !== null;
+    overview.hidden = showDetail;
+    detail.hidden = !showDetail;
+    if (showDetail) {
+      detail.innerHTML = this.renderDetail(this.activeSiteId || '');
+      return;
+    }
+    overview.innerHTML = this.renderOverview();
+  }
+
+  private renderOverview(): string {
+    const cards = this.cards.map(card => this.renderCard(card)).join('');
+    const metrics = buildTodayMetrics(this.model as SiteSyncModelInput)
+      .map(metric => this.renderMetric(metric)).join('');
+    return [
+      `<div class="sync-hero">`,
+      `<div class="sync-hero-text">`,
+      `<span class="sync-eyebrow">DATA SYNC · 多站点</span>`,
+      `<h3 class="sync-title">数据同步中心</h3>`,
+      `<p class="sync-desc">各站点的登录状态、可同步内容与最近一次同步集中在这里。新增站点适配器后会自动出现在下方，不需要改这个页面。</p>`,
+      `</div>`,
+      `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">全部立即同步</button>`,
+      `</div>`,
+      `<div class="sync-section-label">站点（${this.cards.length}）</div>`,
+      `<div class="sync-site-grid">${cards}</div>`,
+      `<div class="sync-section-label sync-today-label">今天</div>`,
+      `<div class="sync-today-grid">${metrics}</div>`,
+      this.renderExplainCard(),
+    ].join('');
+  }
+
+  private renderCard(card: SiteSyncCardModel): string {
+    const chips = card.kindChips.length
+      ? card.kindChips.map(chip => `<span class="sync-chip">${escapeHtml(chip)}</span>`).join('')
+      : `<span class="sync-chip sync-chip-muted">没有登记可同步内容</span>`;
+    const canSync = this.deps.actions.canSyncSite(card.siteId);
+    const syncButton = canSync
+      ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">立即同步</button>`
+      : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="这一站的单独拉取还没有接上">立即同步</button>`;
+    return [
+      `<div class="sync-site-card" data-site-card="${escapeHtml(card.siteId)}">`,
+      `<div class="sync-site-head"><span class="sync-site-name">${escapeHtml(card.name)}</span>`,
+      `<span class="sync-site-session">${escapeHtml(card.sessionText)}</span></div>`,
+      `<span class="sync-pill sync-pill-${card.stateTone}">${escapeHtml(card.stateText)}</span>`,
+      card.lastSyncText ? `<div class="sync-last">上次同步 ${escapeHtml(card.lastSyncText)}</div>` : '',
+      `<div class="sync-kinds-label">可同步内容</div>`,
+      `<div class="sync-chips">${chips}</div>`,
+      `<div class="sync-note">${escapeHtml(card.noteText)}</div>`,
+      `<div class="sync-card-actions">`,
+      `<button type="button" class="sync-btn sync-btn-dark" data-sync-action="enter" data-site="${escapeHtml(card.siteId)}">进入该站点</button>`,
+      syncButton,
+      `</div>`,
+      `</div>`,
+    ].join('');
+  }
+
+  private renderMetric(metric: TodayMetricModel): string {
+    const value = metric.valueText === null ? '—' : escapeHtml(metric.valueText);
+    return [
+      `<div class="sync-metric"${metric.missingSource ? ' data-missing-source="1"' : ''}>`,
+      `<div class="sync-metric-label">${escapeHtml(metric.label)}</div>`,
+      `<div class="sync-metric-value">${value}</div>`,
+      `<div class="sync-metric-note">${escapeHtml(metric.noteText)}</div>`,
+      `</div>`,
+    ].join('');
+  }
+
+  private renderExplainCard(): string {
+    return [
+      `<div class="sync-explain">`,
+      `<h4 class="sync-explain-title">两种"登录"不是一回事</h4>`,
+      `<p class="sync-explain-body">上云用的是 Jav 助手自己的账号；上面每个站点的登录态只决定"这个站点能不能取数据"。某个站点需要重新登录时，其它站点照常同步。</p>`,
+      `<p class="sync-explain-body">浏览器采集的站点不需要把登录态传到云端：数据在你已打开的页面里读取后进入演员库。</p>`,
+      `</div>`,
+    ].join('');
+  }
+
+  private renderDetail(siteId: string): string {
+    const card = this.cards.find(item => item.siteId === siteId);
+    if (!card) return '';
+    const model = this.model as SiteSyncModelInput;
+    const entry = model.sites.find(item => item.siteId === siteId);
+    const rows = entry ? buildSiteContentRows(entry, model) : [];
+    const canSync = this.deps.actions.canSyncSite(siteId);
+
+    const rowHtml = rows.map(row => [
+      `<div class="sync-row" data-row="${escapeHtml(row.name)}">`,
+      `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
+      `<span class="sync-row-desc">${escapeHtml(row.description)}</span>`,
+      `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
+      `<span class="sync-row-state">${row.stateText === null ? '—' : escapeHtml(row.stateText)}</span>`,
+      row.actionable && canSync
+        ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
+        : `<button type="button" class="sync-btn sync-btn-secondary" disabled>同步</button>`,
+      `</div>`,
+    ].join('')).join('');
+
+    return [
+      `<div class="sync-crumb">`,
+      `<button type="button" class="sync-back" data-sync-action="back">返回站点总览</button>`,
+      `<span class="sync-crumb-site">${escapeHtml(card.name)}</span>`,
+      `<span class="sync-crumb-status">${escapeHtml(buildSiteStatusLine(card))}</span>`,
+      `</div>`,
+      `<div class="sync-panel"><h4 class="sync-panel-title">这个站点能同步什么</h4>${rowHtml}</div>`,
+      `<div class="sync-panel"><h4 class="sync-panel-title">最近同步批次</h4>`,
+      `<p class="sync-empty">同步批次还没有记录来源：现在只有运行日志里的一句话，没有按站点、按批次存过数字，所以这里不摆估计数。</p>`,
+      `</div>`,
+      `<div class="sync-explain">`,
+      `<h4 class="sync-explain-title">这个站点的数据从哪来</h4>`,
+      `<p class="sync-explain-body">${escapeHtml(card.noteText)}。${escapeHtml(card.sessionText)}。</p>`,
+      `<p class="sync-explain-body">某一项失败只影响那一项，其它照常；需要重新登录时只有这一站会受影响。</p>`,
+      `</div>`,
+    ].join('');
+  }
+}
