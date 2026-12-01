@@ -1,5 +1,6 @@
 import type { ActorPagedSearchResult, ActorRecord, ActorSubscription } from '../../../types';
 import { matchesActorPlatform, type ActorPlatform } from '../../../shared/records/actorPlatform';
+import { actorMatchesQuery } from '../../../shared/records/actorSearch';
 
 export type ActorBlacklistFilter = 'all' | 'exclude' | 'only';
 export type ActorStatusFilterValue = ActorBlacklistFilter | 'sub_only' | 'sub_exclude';
@@ -58,12 +59,9 @@ export function buildSubscribedActorSearchResult(input: BuildSubscribedActorSear
 
   let actors = (input.actors || []).filter(actor => subscribedActorIds.has(actor.id));
   if (input.platform) actors = actors.filter(actor => matchesActorPlatform(actor, input.platform));
-  const lowerQuery = (input.query || '').trim().toLowerCase();
-  if (lowerQuery) {
-    actors = actors.filter(actor =>
-      (actor.name || '').toLowerCase().includes(lowerQuery)
-      || (Array.isArray(actor.aliases) && actor.aliases.some(alias => String(alias).toLowerCase().includes(lowerQuery))),
-    );
+  if ((input.query || '').trim()) {
+    // 与列表查询、选择器共用同一套匹配口径
+    actors = actors.filter(actor => actorMatchesQuery(actor, input.query));
   }
   if (input.genderFilter) actors = actors.filter(actor => actor.gender === input.genderFilter);
   if (input.categoryFilter) actors = actors.filter(actor => actor.category === input.categoryFilter);

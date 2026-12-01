@@ -1,17 +1,20 @@
 import type { ActorRecord } from '../../../types';
 import { isStreamerActor } from '../../../shared/records/actorPlatform';
+import { buildActorFormerIdHint, matchActorQuery } from '../../../shared/records/actorSearch';
 import { buildStreamerDetail } from './streamerDetailView';
 
 export interface BuildActorCardHtmlOptions {
   viewMode: 'list' | 'card';
   isSubscribed?: boolean;
   showBlacklistBadge?: boolean;
+  /** 当前搜索词；靠曾用 ID 命中时卡片上会多一行来源提示 */
+  query?: string;
 }
 
 export function buildActorCardHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
   // 主播卡片单独一版：没有作品数、没有性别分类、没有增强信息，也没有作品/订阅/刷新入口
   if (isStreamerActor(actor)) {
-    return options.viewMode === 'list' ? buildStreamerListViewHtml(actor) : buildStreamerCardViewHtml(actor);
+    return options.viewMode === 'list' ? buildStreamerListViewHtml(actor, options) : buildStreamerCardViewHtml(actor, options);
   }
   if (options.viewMode === 'list') {
     return buildActorListViewHtml(actor, options);
@@ -19,7 +22,17 @@ export function buildActorCardHtml(actor: ActorRecord, options: BuildActorCardHt
   return buildActorCardViewHtml(actor, options);
 }
 
-function buildStreamerCardViewHtml(actor: ActorRecord): string {
+/**
+ * 靠曾用 ID 搜到时的来源提示。显示的名字仍是当前名字（卡片标题本来就取当前 ID），
+ * 这一行只补一句"你是靠哪个旧 ID 找到他的"。
+ */
+function buildFormerHitHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
+  const hint = buildActorFormerIdHint(matchActorQuery(actor, options.query ?? ''));
+  if (!hint) return '';
+  return `<div class="actor-former-hit">${escapeName(hint)}</div>`;
+}
+
+function buildStreamerCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
   const detail = buildStreamerDetail(actor);
   const formerText = detail.formerNames.length > 0
     ? `<span class="streamer-card-former" title="上次确认 ${escapeName(detail.formerNames[0].name)} 是本人的 ID">换过 ${detail.formerNames.length} 个 ID</span>`
@@ -42,6 +55,7 @@ function buildStreamerCardViewHtml(actor: ActorRecord): string {
                         ${formerText}
                         <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
                     </div>
+                    ${buildFormerHitHtml(actor, options)}
                 </div>
                 <div class="actor-card-actions">
                     <button class="actor-action-btn actor-edit-btn"
@@ -64,7 +78,7 @@ function buildStreamerCardViewHtml(actor: ActorRecord): string {
         `;
 }
 
-function buildStreamerListViewHtml(actor: ActorRecord): string {
+function buildStreamerListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
   const detail = buildStreamerDetail(actor);
   const formerText = detail.formerNames.length > 0
     ? `<span class="streamer-card-former">换过 ${detail.formerNames.length} 个 ID</span>`
@@ -85,6 +99,7 @@ function buildStreamerListViewHtml(actor: ActorRecord): string {
           ${formerText}
           <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
         </div>
+        ${buildFormerHitHtml(actor, options)}
       </div>
       <div class="actor-card-actions">
         <button class="actor-action-btn actor-edit-btn" data-actor-id="${actor.id}" title="看资料">
@@ -139,6 +154,7 @@ function buildActorCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlO
                         <i class="fas fa-copy actor-name-copy-icon"></i>
                     </div>
                     ${buildActorAliasesHtml(actor)}
+                        ${buildFormerHitHtml(actor, options)}
                     <div class="actor-card-meta">
                         <span class="actor-gender actor-gender-${actor.gender}">
                             ${getActorGenderText(actor.gender)}
@@ -311,6 +327,7 @@ function buildActorListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlO
           <i class="fas fa-copy actor-name-copy-icon"></i>
         </div>
         ${buildActorAliasesHtml(actor)}
+        ${buildFormerHitHtml(actor, options)}
         <div class="actor-card-meta">
           <span class="actor-gender actor-gender-${actor.gender}">
             ${getActorGenderText(actor.gender)}

@@ -122,4 +122,32 @@ describe('actor list runtime', () => {
     expect(container.classList.contains('list-view')).toBe(false);
     expect(container.querySelector('.actor-grid')).toBeTruthy();
   });
+
+
+  // 搜索词要带到卡片上：靠曾用 ID 命中时才有那一行来源提示
+  it('passes the current query to card rendering so a former-ID hit is explained', () => {
+    const container = document.createElement('div');
+    const renamed = actor({
+      id: 'live-9',
+      name: 'newbie',
+      source: 'stripchat',
+      aliases: [],
+      identities: [{ siteId: 'stripchat', current: 'newbie', former: ['oldbie'], currentUrl: 'https://zh.stripchat.com/newbie', confirmedAt: 5 }],
+    });
+
+    renderActorListRuntime(container, result([renamed]), {
+      currentQuery: 'oldbie',
+      currentViewMode: 'list',
+      selectedActorIds: new Set(),
+      subscribedActorIds: new Set(),
+      showBlacklistBadge: false,
+      openActorWorks: vi.fn(),
+      selectActor: vi.fn(),
+      setupActorCard: vi.fn(),
+      updateBatchUi: vi.fn(),
+    });
+
+    expect(container.textContent).toContain('newbie');
+    expect(container.textContent).toContain('曾用 ID：oldbie');
+  });
 });

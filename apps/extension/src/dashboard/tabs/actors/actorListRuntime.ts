@@ -47,6 +47,7 @@ export function renderActorListRuntime(
       viewMode: options.currentViewMode,
       isSubscribed: options.subscribedActorIds.has(actor.id),
       showBlacklistBadge: options.showBlacklistBadge,
+      query: options.currentQuery,
     }))
     .join('');
 

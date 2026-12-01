@@ -11,6 +11,7 @@ import { STORAGE_KEYS } from '../../utils/config';
 import type { ActorIndexRecord, ActorRecord, ActorPagedSearchResult } from '../../types';
 import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDelete, dbActorsBulkPut, dbActorsBulkPurge, dbActorsStats, type ActorsQueryParams } from '../../dashboard/dbClient';
 import { actorPlatformOf, matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
+import { actorMatchesQuery } from '../../shared/records/actorSearch';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -98,19 +99,8 @@ export class ActorManager {
      */
     async searchActorsByName(query: string): Promise<ActorRecord[]> {
         await this.initialize();
-        const lowerQuery = query.toLowerCase();
-        
-        return Array.from(this.cache.values()).filter(actor => {
-            // 搜索主名
-            if (actor.name.toLowerCase().includes(lowerQuery)) {
-                return true;
-            }
-            
-            // 搜索别名
-            return actor.aliases.some(alias => 
-                alias.toLowerCase().includes(lowerQuery)
-            );
-        });
+        // 与列表查询同一套匹配口径：展示名、别名、各平台当前用户名与曾用 ID
+        return Array.from(this.cache.values()).filter(actor => actorMatchesQuery(actor, query));
     }
 
     /**
@@ -152,8 +142,7 @@ export class ActorManager {
             // 回退：使用内存缓存进行过滤
             let actors = Array.from(this.cache.values());
             if (query.trim()) {
-                const lowerQuery = query.toLowerCase();
-                actors = actors.filter(actor => actor.name.toLowerCase().includes(lowerQuery) || actor.aliases.some(alias => alias.toLowerCase().includes(lowerQuery)));
+                actors = actors.filter(actor => actorMatchesQuery(actor, query));
             }
             if (genderFilter) actors = actors.filter(actor => actor.gender === genderFilter);
             if (categoryFilter) actors = actors.filter(actor => actor.category === categoryFilter);

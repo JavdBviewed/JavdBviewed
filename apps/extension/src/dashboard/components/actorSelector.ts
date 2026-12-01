@@ -4,6 +4,7 @@
 import { actorManager } from '../../features/actors';
 import { showMessage } from '../ui/toast';
 import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
+import { actorMatchesQuery } from '../../shared/records/actorSearch';
 import type { ActorRecord } from '../../types';
 
 export class ActorSelector {
@@ -394,10 +395,8 @@ export class ActorSelector {
                 return false;
             }
             if (!query) return true;
-            return (
-                actor.name.toLowerCase().includes(query) ||
-                actor.aliases.some((alias) => alias.toLowerCase().includes(query))
-            );
+            // 与演员库列表同一套匹配口径：曾用 ID 也要在选择器里搜得到
+            return actorMatchesQuery(actor, query);
         });
     }
 
