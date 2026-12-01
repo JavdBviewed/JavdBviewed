@@ -9,9 +9,17 @@ export { createSiteRegistry } from './application/siteRegistry';
 export { javdbAdapter, classifyJavdbRoute, collectJavdbListRecordIds } from './adapters/javdb';
 export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
-export { STRIPCHAT_SITE_ID, STRIPCHAT_CANONICAL_ORIGIN, isStripchatHost, isStripchatPageUrl } from './adapters/stripchat';
-export { collectStripchatFollows, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from './adapters/stripchatFollows';
-export type { StripchatFollowCollection, StripchatFollowEntry, StripchatCollectOptions } from './adapters/stripchatFollows';
+export {
+  STRIPCHAT_SITE_ID,
+  STRIPCHAT_CANONICAL_ORIGIN,
+  STRIPCHAT_FOLLOWS_PATH,
+  STRIPCHAT_FOLLOWS_URL,
+  isStripchatHost,
+  isStripchatPageUrl,
+  isStripchatFollowsPageUrl,
+} from './adapters/stripchat';
+export { collectStripchatFollows, probeStripchatFollowsPage, STRIPCHAT_FOLLOWS_SCHEMA_VERSION } from './adapters/stripchatFollows';
+export type { StripchatFollowCollection, StripchatFollowEntry, StripchatCollectOptions, StripchatFollowsProbe } from './adapters/stripchatFollows';
 export { unsupportedPage } from './domain/types';
 export { applyPanelLightTheme } from './lightPanelTheme';
 export {

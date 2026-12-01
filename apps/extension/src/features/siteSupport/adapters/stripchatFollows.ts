@@ -52,22 +52,42 @@ export interface StripchatFollowCollection {
   duplicateDropped: number;
   /** 页面宣告的总数（aria-setsize / data-total 一类）；拿不到就是 null */
   announcedTotal: number | null;
-  /** 页面说有更多但没渲染完（宣告数 > 渲染数，或"加载更多"哨兵未完成） */
+  /** 页面说有更多但没渲染完（宣告数 > 渲染数、"加载更多"哨兵未完成，或到上限还没确认滚完） */
   morePending: boolean;
   /** 轮次用尽仍未追平：结果不完整，调用方必须按错误上报，不许当全量写库 */
   truncated: boolean;
   /** 实际执行的滚动轮数 */
   rounds: number;
+  /**
+   * 这一轮是否**确认滚完**：只有 `bottom-stable` / `announced-total` 两种情况为 true。
+   * false = 结果不完整（到上限、没滚到底、或压根没滚动），调用方必须按错误处理，不许当全量写库。
+   */
+  finished: boolean;
+  /**
+   * 这次是**怎么**判定完成的（外面一眼看出结论的来路）：
+   * - `bottom-stable`：滚到底 + 页面高度连续不变 + 条目数连续不变，且观察窗口够久（见 12-01 成批增长实测）；
+   * - `announced-total`：达到页面自报的总数（`aria-setsize` / `data-total` 一类）且没有"还有更多"信号；
+   * - `hit-limit`：到轮数或时间上限还没满足上面两条 ⇒ 没滚完；
+   * - `none`：没找到列表容器，或 `scroll:'none'` 的只读快照（这一种从不确认完整）。
+   */
+  finishedBy: StripchatFollowsFinishedBy;
 }
+
+/** 完成来路的四种取值（真站 12-01 实测教训：条目数在批次间隙会连着几轮不变，只靠它会把残缺列表判成完整）。 */
+export type StripchatFollowsFinishedBy = 'bottom-stable' | 'announced-total' | 'hit-limit' | 'none';
 
 /** 注入执行的参数（纯 JSON，可被 executeScript 序列化；滚动节奏可注入）。 */
 export interface StripchatCollectOptions {
-  /** 最多滚几轮（默认 40） */
+  /** 最多滚几轮（默认 120；到上限按"没滚完"返回，不当成功） */
   maxRounds?: number;
   /** 每轮滚动后等待多少毫秒再数条目（默认 400） */
   settleMs?: number;
-  /** 连续几轮条目数不再变化算加载完（默认 3） */
+  /** 连续几轮"条目数与页面高度都不变且已滚到底"才算完（默认 8） */
   stableRounds?: number;
+  /** 稳定观察的最短时长（毫秒，默认 20000）：批次间隙数量不变不算完，按秒不按轮 */
+  minObserveMs?: number;
+  /** 滚动总时长上限（毫秒，默认 90000）：到点仍不满足完成判据 ⇒ 按"没滚完"返回 */
+  maxWaitMs?: number;
   /** 是否滚动（默认滚动；'none' 只读当前渲染，供诊断） */
   scroll?: 'page' | 'none';
   /** 诊断/用例用：采集锚点换成指定元素（注入执行时不传，走页面全局 document） */
@@ -75,13 +95,80 @@ export interface StripchatCollectOptions {
 }
 
 /**
+ * 只判"关注列表容器出现了没有"的就绪探针的返回值。
+ */
+export interface StripchatFollowsProbe {
+  /** `document.readyState`（用于认出"页面骨架已到位但列表还没渲染"） */
+  readyState: string;
+  /** 页面有没有 body（注入到还没提交文档时拿不到） */
+  hasBody: boolean;
+  /** 页面正文字符数（只用来分"空白页"与"有内容的页"，不判语义） */
+  bodyTextLength: number;
+  /** 关注列表容器是否出现（三处锚点任一命中） */
+  containerFound: boolean;
+  /** 命中的锚点名；没命中是空串 */
+  anchor: string;
+  /** 页面上已渲染的条目根数量（只数个数，不解析条目） */
+  itemRoots: number;
+  /** 当前页面地址（被踢去登录页/验证页时靠它认；截断防超长） */
+  url: string;
+  /** 页面可见性（`visible` / `hidden`）：后台标签的懒加载是否被压住，靠这个字段判，不靠猜 */
+  visibilityState: string;
+}
+
+/**
+ * 就绪探针：自包含函数，可整段注入页面执行；体内只引用页面全局，参数无。
+ *
+ * 为什么需要它：StripChat 关注页挂着直播长连接，标签状态可能一直不到 `complete`，
+ * 拿状态当"能用"会一直白等；而列表容器出现才是"这一页可以采了"的真信号
+ * （12-01 有头真站实测：不等状态、等容器，页面能渲染出 66→97 个条目根）。
+ * 锚点写法与 `collectStripchatFollows` 的容器定位同一套（类名本身或 `名字#` 前缀），
+ * 但这里**只数存在性，不解析任何条目**——采集解析规则与字段口径一条没动。
+ */
+export function probeStripchatFollowsPage(): StripchatFollowsProbe {
+  const hasClass = (el: Element, name: string): boolean => {
+    for (let index = 0; index < el.classList.length; index += 1) {
+      const token = el.classList[index];
+      if (token === name || (typeof token === 'string' && token.startsWith(name + '#'))) return true;
+    }
+    return false;
+  };
+  // 先用属性包含筛掉绝大多数元素，再按类名逐个核 token：整页扫 classList 太贵，包含匹配又会误命中同前缀的别的类
+  const countByClass = (name: string): number => {
+    let hit = 0;
+    const guess = document.querySelectorAll(`[class*="${name}"]`);
+    for (let index = 0; index < guess.length; index += 1) if (hasClass(guess[index], name)) hit += 1;
+    return hit;
+  };
+  const favorites = countByClass('FavoritesList');
+  const wrappers = countByClass('list-items-container');
+  const roots = countByClass('ModelListPrimitives__itemRoot');
+  const bodyText = document.body && typeof document.body.innerText === 'string' ? document.body.innerText : '';
+  return {
+    readyState: typeof document.readyState === 'string' ? document.readyState : '',
+    hasBody: !!document.body,
+    bodyTextLength: bodyText.length,
+    containerFound: favorites > 0 || wrappers > 0 || roots > 0,
+    anchor: favorites > 0 ? 'FavoritesList' : wrappers > 0 ? 'list-items-container' : roots > 0 ? 'ModelListPrimitives__itemRoot' : '',
+    itemRoots: roots,
+    url: typeof location === 'object' ? String(location.href || '').slice(0, 240) : '',
+    visibilityState: typeof document.visibilityState === 'string' ? document.visibilityState : '',
+  };
+}
+
+/**
  * 在页面里跑一次完整采集（含滚动加载）。自包含：体内只引用参数与页面全局。
  */
 export async function collectStripchatFollows(options?: StripchatCollectOptions): Promise<StripchatFollowCollection> {
   const SCHEMA_VERSION = 1;
-  const maxRounds = typeof options?.maxRounds === 'number' && options.maxRounds > 0 ? Math.floor(options.maxRounds) : 40;
+  const maxRounds = typeof options?.maxRounds === 'number' && options.maxRounds > 0 ? Math.floor(options.maxRounds) : 120;
   const settleMs = typeof options?.settleMs === 'number' && options.settleMs >= 0 ? Math.floor(options.settleMs) : 400;
-  const stableRounds = typeof options?.stableRounds === 'number' && options.stableRounds > 0 ? Math.floor(options.stableRounds) : 3;
+  // 稳定窗口至少 8 轮：真站的下一批是"再多滚几下"才投放的（12-01 实测 67 条之后要再滚约 8 轮、
+  // 约 12 秒才涨到 97），只看连着 3~4 轮不变必然停在半截列表上
+  const stableRounds = typeof options?.stableRounds === 'number' && options.stableRounds > 0 ? Math.floor(options.stableRounds) : 8;
+  // 稳定观察够 20 秒才算完：真站实测 69→97 的批次间隙约 12 秒，窗口必须明显大于这个间隙
+  const minObserveMs = typeof options?.minObserveMs === 'number' && options.minObserveMs >= 0 ? Math.floor(options.minObserveMs) : 20000;
+  const maxWaitMs = typeof options?.maxWaitMs === 'number' && options.maxWaitMs > 0 ? Math.floor(options.maxWaitMs) : 90000;
   const scrollMode = options?.scroll === 'none' ? 'none' : 'page';
 
   // 类名形态匹配：CSS Modules 可能给类名追加 #哈希 后缀；只认名字本身或 名字# 前缀
@@ -196,7 +283,8 @@ export async function collectStripchatFollows(options?: StripchatCollectOptions)
     const scope: Element = options?.root instanceof Element ? (options.root as Element) : document.documentElement;
     const container = locateContainer(scope);
     if (!container) {
-      return { containerFound: false, renderedCount: 0, items: [] as StripchatFollowEntry[], missingStableId: 0, missingUserName: 0, duplicateDropped: 0, announcedTotal: null as number | null, morePending: false };
+      // 容器没出来 = 这一页不认识，finishedBy='none'（既不是滚完也不是到上限），调用方按"没有列表"处理
+      return { containerFound: false, renderedCount: 0, items: [] as StripchatFollowEntry[], missingStableId: 0, missingUserName: 0, duplicateDropped: 0, announcedTotal: null as number | null, morePending: false, finished: false, finishedBy: 'none' };
     }
     const anchors = collectItems(container);
     const items: StripchatFollowEntry[] = [];
@@ -233,25 +321,78 @@ export async function collectStripchatFollows(options?: StripchatCollectOptions)
   };
 
   const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+  // 页面高度：取文档与 body 的较大值（虚拟化列表有时只涨 body 那一路）
+  const pageHeight = (): number => Math.max(document.documentElement?.scrollHeight ?? 0, document.body?.scrollHeight ?? 0);
+  // 是否已经滚到底：滚动位置 + 视口高度覆盖到页面高度（留 8 像素的舍入误差）
+  const atPageBottom = (height: number): boolean => {
+    const top = typeof window.scrollY === 'number' ? window.scrollY : (window.pageYOffset ?? 0);
+    const viewport = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
+    return top + viewport >= height - 8;
+  };
 
   let rounds = 0;
   let lastCount = -1;
+  let lastHeight = -1;
+  let stillHeight = -1;
   let stable = 0;
+  let stableSince = 0;
+  let reachedBottom = false;
+  let finishedBy: StripchatFollowsFinishedBy = 'none';
+  const startedAt = Date.now();
   let snap = snapshot();
-  while (scrollMode === 'page' && snap.containerFound && rounds < maxRounds) {
-    const pendingByCount = snap.announcedTotal !== null && snap.renderedCount < snap.announcedTotal;
-    if (!pendingByCount && !snap.morePending && snap.renderedCount > 0 && snap.renderedCount === lastCount) {
-      stable += 1;
-      if (stable >= stableRounds) break;
-    } else {
+  let height = pageHeight();
+  while (scrollMode === 'page' && snap.containerFound) {
+    const announced = typeof snap.announcedTotal === 'number' && snap.announcedTotal > 0 ? snap.announcedTotal : null;
+    // 完成判据一：页面自报了总数而且已经追上，且没有"还有更多"信号
+    if (announced !== null && snap.renderedCount >= announced && !snap.morePending) {
+      finishedBy = 'announced-total';
+      break;
+    }
+    // 容器在但一条都没渲染出来：等满稳定窗口还是一条没有，就按"没拿到"收工，不白滚到轮数上限
+    if (snap.renderedCount === 0 && Date.now() - startedAt >= minObserveMs) {
+      finishedBy = 'hit-limit';
+      break;
+    }
+    // 到上限仍不满足完成判据 ⇒ 按"没滚完"收工（调用方必须当错误，不许写库）
+    if (rounds >= maxRounds || Date.now() - startedAt >= maxWaitMs) {
+      finishedBy = 'hit-limit';
+      break;
+    }
+    const grew = snap.renderedCount > lastCount || height > lastHeight;
+    const countSame = snap.renderedCount === lastCount && snap.renderedCount > 0;
+    const heightSame = height === lastHeight && height > 0;
+    reachedBottom = atPageBottom(height);
+    if (grew || !countSame || !heightSame) {
+      // 硬保护：条目数或页面高度有过增长 ⇒ 稳定计数与观察窗口一起归零
       stable = 0;
+      stableSince = 0;
+    } else {
+      if (stableSince === 0) stableSince = Date.now();
+      stable += 1;
+      // 完成判据二（主判据）：滚到底 + 高度连续不变 + 条目数连续不变，三者同时成立，
+      // 并且稳定窗口按秒算够 minObserveMs、按轮算够 stableRounds —— 单看条数不变会重演 12-01 的误判
+      if (reachedBottom && stable >= stableRounds && Date.now() - stableSince >= minObserveMs) {
+        finishedBy = 'bottom-stable';
+        break;
+      }
     }
     lastCount = snap.renderedCount;
-    window.scrollTo(0, document.documentElement.scrollHeight || 0);
+    lastHeight = height;
+    // 位置不变时浏览器不发滚动事件，懒加载哨兵也就不会去取下一批：
+    // 页面高度没变化时先往上抬半屏再滚回到底，逼出一次新的滚动（12-01 真站实测卡在 69 条不动）
+    if (height === stillHeight) {
+      const viewport = typeof window.innerHeight === 'number' && window.innerHeight > 0 ? window.innerHeight : 800;
+      window.scrollTo(0, Math.max(0, height - Math.max(400, Math.floor(viewport * 0.6))));
+      await sleep(Math.min(settleMs, 300));
+    }
+    stillHeight = height;
+    window.scrollTo(0, pageHeight());
     await sleep(settleMs);
     rounds += 1;
     snap = snapshot();
+    height = pageHeight();
   }
+  const finished = finishedBy === 'bottom-stable' || finishedBy === 'announced-total';
   const stillPending = (snap.announcedTotal !== null && snap.renderedCount < snap.announcedTotal) || snap.morePending;
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -262,8 +403,11 @@ export async function collectStripchatFollows(options?: StripchatCollectOptions)
     missingUserName: snap.missingUserName,
     duplicateDropped: snap.duplicateDropped,
     announcedTotal: snap.announcedTotal,
-    morePending: snap.morePending || stillPending,
-    truncated: rounds >= maxRounds && stillPending,
+    // 撞上限还没确认滚完 ⇒ 一定还有没拿到的条目，这里必须说"没完"，不许让外面看成已加载完
+    morePending: snap.morePending || stillPending || finishedBy === 'hit-limit',
+    truncated: finishedBy === 'hit-limit',
     rounds,
+    finished,
+    finishedBy,
   };
 }
