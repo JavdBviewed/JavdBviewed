@@ -1,7 +1,7 @@
 import type { ActorRecord } from '../../../types';
-import { isStreamerActor } from '../../../shared/records/actorPlatform';
+import { actorSiteHasVideos } from '../../../features/actors';
 import { buildActorFormerIdHint, matchActorQuery } from '../../../shared/records/actorSearch';
-import { buildStreamerDetail } from './streamerDetailView';
+import { buildActorSiteIdentity } from './actorSiteIdentityView';
 
 export interface BuildActorCardHtmlOptions {
   viewMode: 'list' | 'card';
@@ -12,9 +12,9 @@ export interface BuildActorCardHtmlOptions {
 }
 
 export function buildActorCardHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
-  // 主播卡片单独一版：没有作品数、没有性别分类、没有增强信息，也没有作品/订阅/刷新入口
-  if (isStreamerActor(actor)) {
-    return options.viewMode === 'list' ? buildStreamerListViewHtml(actor, options) : buildStreamerCardViewHtml(actor, options);
+  // 来源站点没有影片的记录单独一版：没有作品数、没有性别分类、没有增强信息，也没有作品/订阅/刷新入口
+  if (!actorSiteHasVideos(actor)) {
+    return options.viewMode === 'list' ? buildSiteListViewHtml(actor, options) : buildSiteCardViewHtml(actor, options);
   }
   if (options.viewMode === 'list') {
     return buildActorListViewHtml(actor, options);
@@ -32,13 +32,13 @@ function buildFormerHitHtml(actor: ActorRecord, options: BuildActorCardHtmlOptio
   return `<div class="actor-former-hit">${escapeName(hint)}</div>`;
 }
 
-function buildStreamerCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
-  const detail = buildStreamerDetail(actor);
+function buildSiteCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
+  const detail = buildActorSiteIdentity(actor);
   const formerText = detail.formerNames.length > 0
-    ? `<span class="streamer-card-former" title="上次确认 ${escapeName(detail.formerNames[0].name)} 是本人的 ID">换过 ${detail.formerNames.length} 个 ID</span>`
+    ? `<span class="site-card-former" title="上次确认 ${escapeName(detail.formerNames[0].name)} 是本人的 ID">换过 ${detail.formerNames.length} 个 ID</span>`
     : '';
   return `
-            <div class="actor-card streamer-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
+            <div class="actor-card site-actor-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
                 <div class="actor-card-avatar-container">
                     <div class="actor-card-avatar" id="actor-avatar-${actor.id}"></div>
                 </div>
@@ -51,9 +51,9 @@ function buildStreamerCardViewHtml(actor: ActorRecord, options: BuildActorCardHt
                         <i class="fas fa-copy actor-name-copy-icon"></i>
                     </div>
                     <div class="actor-card-meta">
-                        <span class="streamer-card-platform">${escapeName(detail.platformLabel)}</span>
+                        <span class="site-card-site">${escapeName(detail.siteLabel)}</span>
                         ${formerText}
-                        <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
+                        <span class="site-card-follow-state">${escapeName(detail.followText)}</span>
                     </div>
                     ${buildFormerHitHtml(actor, options)}
                 </div>
@@ -78,13 +78,13 @@ function buildStreamerCardViewHtml(actor: ActorRecord, options: BuildActorCardHt
         `;
 }
 
-function buildStreamerListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
-  const detail = buildStreamerDetail(actor);
+function buildSiteListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
+  const detail = buildActorSiteIdentity(actor);
   const formerText = detail.formerNames.length > 0
-    ? `<span class="streamer-card-former">换过 ${detail.formerNames.length} 个 ID</span>`
+    ? `<span class="site-card-former">换过 ${detail.formerNames.length} 个 ID</span>`
     : '';
   return `
-    <div class="actor-card streamer-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
+    <div class="actor-card site-actor-card batch-mode" data-actor-id="${actor.id}" data-source="${escapeName(detail.siteId)}" data-fav="${detail.followed ? '1' : '0'}">
       <div class="actor-card-avatar" id="actor-avatar-${actor.id}"></div>
       <div class="actor-card-info">
         <div class="actor-card-name"
@@ -95,9 +95,9 @@ function buildStreamerListViewHtml(actor: ActorRecord, options: BuildActorCardHt
           <i class="fas fa-copy actor-name-copy-icon"></i>
         </div>
         <div class="actor-card-meta">
-          <span class="streamer-card-platform">${escapeName(detail.platformLabel)}</span>
+          <span class="site-card-site">${escapeName(detail.siteLabel)}</span>
           ${formerText}
-          <span class="streamer-card-follow-state">${escapeName(detail.followText)}</span>
+          <span class="site-card-follow-state">${escapeName(detail.followText)}</span>
         </div>
         ${buildFormerHitHtml(actor, options)}
       </div>

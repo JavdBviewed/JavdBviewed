@@ -15,11 +15,10 @@ export {
   adapterDataKinds,
   createDataKindLookup,
   hasDataKind,
-  isStreamerSource,
   siteDataKinds,
+  siteHasDataKind,
   NO_DATA_KINDS,
-  STREAMER_SITE_DATA_KINDS,
-  STREAMER_SITE_IDS,
-  VIDEO_SITE_DATA_KINDS,
+  REGISTERED_SITE_IDS,
+  SITE_DATA_KINDS,
 } from './domain/dataKinds';
 export type { SiteAdapter, SiteContext, SiteDataKind, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';

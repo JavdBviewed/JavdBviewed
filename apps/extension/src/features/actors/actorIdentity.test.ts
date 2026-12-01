@@ -9,8 +9,8 @@ import {
   canRequestActorEnhancement,
   canSubscribeNewWorks,
   findActorIdentity,
-  isJavdbFamilyActor,
-  isStreamerActor,
+  actorSiteHasVideos,
+  isJavdbSourcedActor,
   mergeActorIdentities,
   resolveActorSource,
   unionFormerNames,
@@ -36,8 +36,8 @@ describe('演员来源读取', () => {
     const legacy = actor();
     expect(resolveActorSource(legacy)).toBe('javdb');
     expect('source' in legacy).toBe(false);
-    expect(isJavdbFamilyActor(legacy)).toBe(true);
-    expect(isStreamerActor(legacy)).toBe(false);
+    expect(isJavdbSourcedActor(legacy)).toBe(true);
+    expect(actorSiteHasVideos(legacy)).toBe(true);
   });
 
   it('空串/空格来源也按 javdb 读', () => {
@@ -45,14 +45,27 @@ describe('演员来源读取', () => {
     expect(resolveActorSource(undefined)).toBe('javdb');
   });
 
-  it('站点值来源 → 认定为主播，不再走 JavDB 那套流程', () => {
-    const streamer = actor({ source: 'stripchat' });
-    expect(resolveActorSource(streamer)).toBe('stripchat');
-    expect(isStreamerActor(streamer)).toBe(true);
-    expect(canSubscribeNewWorks(streamer)).toBe(false);
-    expect(canRequestActorEnhancement(streamer)).toBe(false);
+  it('别的站点的来源 → 按站点名判断，不走 JavDB 那套流程', () => {
+    const siteActor = actor({ source: 'stripchat' });
+    expect(resolveActorSource(siteActor)).toBe('stripchat');
+    expect(isJavdbSourcedActor(siteActor)).toBe(false);
+    expect(canSubscribeNewWorks(siteActor)).toBe(false);
+    expect(canRequestActorEnhancement(siteActor)).toBe(false);
+    expect(actorSiteHasVideos(siteActor)).toBe(false);
     expect(canSubscribeNewWorks(actor())).toBe(true);
     expect(canRequestActorEnhancement(actor())).toBe(true);
+  });
+
+  it('站点种类表加一行就自动生效，不靠界面或流程里写站点名', () => {
+    // 未登记的站点没有任何数据种类 → 三类流程都不碰它
+    const unknown = actor({ source: 'some_future_site' });
+    expect(canSubscribeNewWorks(unknown)).toBe(false);
+    expect(canRequestActorEnhancement(unknown)).toBe(false);
+    expect(actorSiteHasVideos(unknown)).toBe(false);
+    // JavBus/MissAV 有影片与新作品，但没有 JavDB 那套增强信息
+    expect(canSubscribeNewWorks(actor({ source: 'javbus' }))).toBe(true);
+    expect(canRequestActorEnhancement(actor({ source: 'javbus' }))).toBe(false);
+    expect(actorSiteHasVideos(actor({ source: 'missav' }))).toBe(true);
   });
 
   it('来源显示名用大白话，没登记的站点原样显示', () => {

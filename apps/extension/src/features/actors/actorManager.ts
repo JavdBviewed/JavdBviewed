@@ -10,8 +10,8 @@ import { getValue, setValue } from '../../utils/storage';
 import { STORAGE_KEYS } from '../../utils/config';
 import type { ActorIndexRecord, ActorRecord, ActorPagedSearchResult } from '../../types';
 import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDelete, dbActorsBulkPut, dbActorsBulkPurge, dbActorsStats, type ActorsQueryParams } from '../../dashboard/dbClient';
-import { actorPlatformOf, matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
+import { countActorsBySourceSite, matchesActorSourceSite } from '../../shared/records/actorSource';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -115,7 +115,7 @@ export class ActorManager {
         genderFilter?: string,
         categoryFilter?: string,
         blacklistFilter: 'all' | 'exclude' | 'only' = 'all',
-        platform?: ActorPlatform
+        site?: string
     ): Promise<ActorPagedSearchResult> {
         await this.initialize();
         // 优先使用 IDB 查询
@@ -125,7 +125,7 @@ export class ActorManager {
                 gender: genderFilter as any,
                 category: categoryFilter as any,
                 blacklist: blacklistFilter,
-                platform,
+                site,
                 sortBy,
                 order: sortOrder,
                 offset: (page - 1) * pageSize,
@@ -146,7 +146,7 @@ export class ActorManager {
             }
             if (genderFilter) actors = actors.filter(actor => actor.gender === genderFilter);
             if (categoryFilter) actors = actors.filter(actor => actor.category === categoryFilter);
-            if (platform) actors = actors.filter(actor => matchesActorPlatform(actor, platform));
+            if (site) actors = actors.filter(actor => matchesActorSourceSite(actor, site));
             if (blacklistFilter === 'exclude') actors = actors.filter(actor => !actor.blacklisted);
             else if (blacklistFilter === 'only') actors = actors.filter(actor => !!actor.blacklisted);
             actors.sort((a, b) => {
@@ -332,8 +332,7 @@ export class ActorManager {
      */
     async getStats(): Promise<{
         total: number;
-        javdbTotal: number;
-        streamerTotal: number;
+        bySite: Record<string, number>;
         byGender: Record<string, number>;
         byCategory: Record<string, number>;
         recentlyAdded: number; // 最近7天添加的
@@ -345,8 +344,7 @@ export class ActorManager {
             const s = await dbActorsStats();
             return {
                 total: s.total,
-                javdbTotal: s.javdbTotal,
-                streamerTotal: s.streamerTotal,
+                bySite: s.bySite,
                 byGender: s.byGender,
                 byCategory: s.byCategory,
                 recentlyAdded: s.recentlyAdded,
@@ -362,10 +360,7 @@ export class ActorManager {
             let recentlyAdded = 0;
             let recentlyUpdated = 0;
             let blacklisted = 0;
-            let streamerTotal = 0;
             actors.forEach(actor => {
-                // 两个数各算各的：主播不进 JavDB 演员那个数
-                if (actorPlatformOf(actor) === 'streamer') streamerTotal++;
                 byGender[actor.gender] = (byGender[actor.gender] || 0) + 1;
                 byCategory[actor.category] = (byCategory[actor.category] || 0) + 1;
                 if (actor.createdAt > weekAgo) recentlyAdded++;
@@ -374,8 +369,7 @@ export class ActorManager {
             });
             return {
                 total: actors.length,
-                javdbTotal: actors.length - streamerTotal,
-                streamerTotal,
+                bySite: countActorsBySourceSite(actors),
                 byGender,
                 byCategory,
                 recentlyAdded,

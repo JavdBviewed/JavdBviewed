@@ -1,5 +1,5 @@
 import type { ActorRecord } from '../../../types';
-import { isStreamerActor } from '../../../shared/records/actorPlatform';
+import { actorSiteHasVideos } from '../../../features/actors';
 
 type MessageType = 'success' | 'error' | 'info' | 'warning';
 type ConfirmType = 'danger' | 'warning' | 'info';
@@ -45,14 +45,14 @@ export async function openActorWorksWorkflow(actorId: string, deps: OpenActorWor
       return;
     }
 
-    // 直播平台主播没有作品列表，点头像直接开他的平台主页
-    if (isStreamerActor(actor)) {
+    // 来源站点没有影片记录，没有 JavDB 作品页可开，点头像直接开他的平台主页
+    if (!actorSiteHasVideos(actor)) {
       if (!actor.profileUrl) {
-        deps.showMessage('还没有记录这个主播的主页地址', 'info');
+        deps.showMessage('还没有记录这个人的主页地址', 'info');
         return;
       }
       deps.openUrl(actor.profileUrl);
-      void deps.log('INFO', '打开主播主页', { actorId, actorName: actor.name, url: actor.profileUrl });
+      void deps.log('INFO', '打开平台主页', { actorId, actorName: actor.name, url: actor.profileUrl });
       return;
     }
 

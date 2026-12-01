@@ -1,4 +1,3 @@
-import type { ActorPlatform } from '../../../shared/records/actorPlatform';
 import {
   buildActorStatusFilterValue,
   resolveActorStatusFilterState,
@@ -7,6 +6,7 @@ import {
   type ActorStatusFilterValue,
   type ActorSortOrder,
 } from './queryModel';
+import { buildActorSiteFilterOptionHtml, DEFAULT_ACTOR_SITE_FILTER } from './actorSiteFilterModel';
 
 export interface ActorControlsRuntimeHandlers {
   changeQuery(query: string): void;
@@ -15,7 +15,7 @@ export interface ActorControlsRuntimeHandlers {
   changeCategoryFilter(value: string): void;
   changeStatusFilter(state: ActorStatusFilterState): void;
   changeBlacklistFilter(value: ActorBlacklistFilter): void;
-  changePlatformFilter(value: ActorPlatform): void;
+  changeSiteFilter(value: string): void;
   changeSubscribedOnly(value: boolean): void;
   changePageSize(value: number): void;
   refreshActors(): void;
@@ -28,16 +28,29 @@ export interface ActorControlsRuntimeHandlers {
   clearSelection(): void;
 }
 
+/** 用库里实际出现过的来源刷新站点下拉，保持当前选择。 */
+export function syncActorSiteFilterOptions(presentSources: Iterable<string>, doc: Document = document): void {
+  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
+  if (!siteFilter) return;
+  const selected = siteFilter.value || DEFAULT_ACTOR_SITE_FILTER;
+  siteFilter.innerHTML = buildActorSiteFilterOptionHtml(presentSources, selected);
+}
+
 export function setupActorControlsRuntime(
   state: ActorStatusFilterState,
   handlers: ActorControlsRuntimeHandlers,
   doc: Document = document,
   win: Window = window,
 ): void {
-  const platformFilter = doc.getElementById('actorPlatformFilter') as HTMLSelectElement | null;
-  if (platformFilter) {
-    platformFilter.addEventListener('change', () => {
-      handlers.changePlatformFilter(platformFilter.value === 'streamer' ? 'streamer' : 'javdb');
+  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
+  if (siteFilter) {
+    if (!siteFilter.options.length) {
+      siteFilter.innerHTML = buildActorSiteFilterOptionHtml([], state.siteFilter ?? DEFAULT_ACTOR_SITE_FILTER);
+    } else {
+      siteFilter.value = state.siteFilter ?? DEFAULT_ACTOR_SITE_FILTER;
+    }
+    siteFilter.addEventListener('change', () => {
+      handlers.changeSiteFilter(siteFilter.value);
     });
   }
 

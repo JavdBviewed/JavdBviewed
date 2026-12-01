@@ -12,7 +12,7 @@ import { buildNewWorksTrendPointsFromDailyMap, mergeNewWorksDailyStatForTrend } 
 import { getSettings } from '../../utils/storage';
 import { normalizeListRecordForUse } from '../../shared/utils/listRecordHelpers';
 import { cleanVideoRecordInjectedSourceTags } from '../../shared/utils/tagFilter';
-import { matchesActorPlatform, type ActorPlatform } from '../../shared/records/actorPlatform';
+import { matchesActorSourceSite } from '../../shared/records/actorSource';
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
 import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 // 3a 防复活桥：**必须静态 import**。运行时 `import()` 在 MV3 service worker 里被直接拒绝
@@ -1772,8 +1772,8 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
-  /** 平台视图筛选：'javdb' = JavDB 演员（含本地创建），'streamer' = 直播平台主播；缺省不过滤 */
-  platform?: ActorPlatform;
+  /** 按来源站点筛：值就是站点名（'javdb'、'stripchat'…）；缺省不过滤 */
+  site?: string;
 }
 
 export async function actorsPut(record: ActorRecord): Promise<void> {
@@ -1923,14 +1923,14 @@ export async function actorsGetAllRecords(): Promise<ActorRecord[]> {
 }
 
 export async function actorsQuery(params: ActorsQueryParams): Promise<{ items: ActorRecord[]; total: number; }> {
-  const { query = '', gender, category, blacklist = 'all', platform, sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
+  const { query = '', gender, category, blacklist = 'all', site, sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
   const db = await initDB();
   const all = await db.getAll('actors');
   const q = (query || '').trim().toLowerCase();
   let filtered = all.filter((a) => {
     if (a.deletedAt) return false; // 排除已删除记录
-    // 平台视图：默认把直播平台主播挡在 JavDB 演员列表外
-    if (!matchesActorPlatform(a, platform)) return false;
+    // 按来源站点筛：默认视图只看 JavDB 演员，别的站点得切过去
+    if (!matchesActorSourceSite(a, site)) return false;
     if (q) {
       // 匹配口径与其它入口共用一份实现（含各平台当前用户名与曾用 ID）
       if (!actorMatchesQuery(a, q)) return false;

@@ -50,10 +50,8 @@
                 <option value="sub_only">只看已订阅</option>
                 <option value="sub_exclude">已订阅且排除拉黑</option>
             </select>
-            <select id="actorPlatformFilter" title="按平台筛选">
-                <option value="javdb" selected>JavDB 演员</option>
-                <option value="streamer">直播平台主播</option>
-            </select>
+            <!-- 选项由站点登记表在运行时填充，加站点不用改这里 -->
+            <select id="actorSiteFilter" title="按站点筛选"></select>
             <select id="actorSortSelect">
                 <option value="updatedAt_desc">按更新时间排序 (最新)</option>
                 <option value="updatedAt_asc">按更新时间排序 (最旧)</option>

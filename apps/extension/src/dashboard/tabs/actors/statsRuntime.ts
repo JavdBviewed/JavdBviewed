@@ -36,7 +36,7 @@ function syncActorStatsFilterControls(filterState: ActorStatsCardFilterState, do
   const categoryFilter = doc.getElementById('actorCategoryFilter') as HTMLSelectElement | null;
   const blacklistFilter = doc.getElementById('actorBlacklistFilter') as HTMLSelectElement | null;
   const sortSelect = doc.getElementById('actorSortSelect') as HTMLSelectElement | null;
-  const platformFilter = doc.getElementById('actorPlatformFilter') as HTMLSelectElement | null;
+  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
 
   if (searchInput) {
     searchInput.value = filterState.query;
@@ -51,8 +51,8 @@ function syncActorStatsFilterControls(filterState: ActorStatsCardFilterState, do
     blacklistFilter.value = filterState.blacklistFilter;
   }
   // 点统计卡也要把平台下拉对齐，否则界面显示着一个视图、列表是另一个
-  if (platformFilter) {
-    platformFilter.value = filterState.platform;
+  if (siteFilter) {
+    siteFilter.value = filterState.site;
   }
   if (filterState.sortBy && sortSelect) {
     sortSelect.value = filterState.sortBy;

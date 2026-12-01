@@ -56,8 +56,7 @@ const homeStatsSnapshotLoader = createHomeStatsSnapshotLoader({
   })),
   actorsStats: () => dbActorsStats().catch(() => ({
     total: 0,
-    javdbTotal: 0,
-    streamerTotal: 0,
+    bySite: {},
     byGender: {},
     byCategory: {},
     blacklisted: 0,

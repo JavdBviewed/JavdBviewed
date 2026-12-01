@@ -9,17 +9,18 @@
 export { ActorManager, actorManager } from './actorManager';
 export { ActorSyncService, actorSyncService } from './actorSync';
 export {
+  actorSiteHasVideos,
   actorSourceLabel,
   canRequestActorEnhancement,
   canSubscribeNewWorks,
   findActorIdentity,
   indexIdentitiesBySite,
-  isJavdbFamilyActor,
-  isStreamerActor,
+  isJavdbSourcedActor,
   mergeActorIdentities,
   resolveActorSource,
   unionFormerNames,
 } from './actorIdentity';
+export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE, matchesActorSourceSite } from '../../shared/records/actorSource';
 export {
   addPendingRenames,
   loadPendingRenames,
@@ -39,13 +40,19 @@ export type { ActorIdentity, ActorSource } from '../../types';
 export {
   applyConfirmedRename,
   applyRenameFollow,
+  canLookupRename,
+  createRenameLookupBudget,
   decideRenameFollow,
   DEFAULT_RENAME_BACKOFF_MS,
-} from './streamerRenameFollow';
+  DEFAULT_RENAME_DAILY_LOOKUP_LIMIT,
+  recordRenameLookup,
+  renameDayKey,
+} from './identityRenameFollow';
 export type {
   PendingRenameReview,
   RenameCandidate,
   RenameFollowInput,
   RenameFollowOutcome,
   RenameLookup,
-} from './streamerRenameFollow';
+  RenameLookupBudget,
+} from './identityRenameFollow';

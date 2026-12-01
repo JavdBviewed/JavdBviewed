@@ -37,7 +37,7 @@ export async function refreshActorMetadataWorkflow(
     throw new Error('演员不存在');
   }
 
-  // 直播平台主播没有作品、没有 wiki，去 JavDB 抓只会拿回一个不存在的页面
+  // 来源站点不是 JavDB 的记录没有作品、没有 wiki，去 JavDB 抓只会拿回一个不存在的页面
   if (!canRequestActorEnhancement(actor)) {
     throw new Error('这个来源的演员不支持从 JavDB 刷新资料');
   }

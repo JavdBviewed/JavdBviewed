@@ -4,7 +4,6 @@
 import type { LogEntry, VideoRecord, ListRecord, NewWorkRecord } from '../types';
 import type { ViewsDaily, ReportMonthly } from '../types/insights';
 import type { ActorIndexRecord, ActorRecord } from '../types';
-import type { ActorPlatform } from '../shared/records/actorPlatform';
 import { readLocalViewedStatuses } from './localViewedStatus';
 
 export interface MagnetsQueryParams {
@@ -453,8 +452,8 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
-  /** 平台视图：'javdb' = JavDB 演员（含本地创建），'streamer' = 直播平台主播；缺省不过滤 */
-  platform?: ActorPlatform;
+  /** 按来源站点筛：值是站点名（'javdb'、'stripchat'…）；缺省不过滤 */
+  site?: string;
   /** 走 SW 共享 slim 索引快照（仅 id/name/aliases/blacklisted/favorited），内容侧列表用 */
   sharedIndex?: boolean;
 }
@@ -513,8 +512,8 @@ export async function dbActorsQueryIndex(): Promise<{ items: ActorIndexRecord[];
   return { items: resp.items || [], total: resp.total || 0 };
 }
 
-export async function dbActorsStats(): Promise<{ total: number; javdbTotal: number; streamerTotal: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>{
-  const resp = await sendMessage<{ success: true; total: number; javdbTotal: number; streamerTotal: number; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>('DB:ACTORS_STATS');
+export async function dbActorsStats(): Promise<{ total: number; bySite: Record<string, number>; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>{
+  const resp = await sendMessage<{ success: true; total: number; bySite: Record<string, number>; byGender: Record<string, number>; byCategory: Record<string, number>; blacklisted: number; recentlyAdded: number; recentlyUpdated: number; }>('DB:ACTORS_STATS');
   // @ts-ignore
   return resp;
 }

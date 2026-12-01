@@ -7,7 +7,7 @@
  * 待确认项若住在 settings 里，用户存一次设置就可能把它们整块抹掉。
  * 存放的是人还没表态的线索，丢了就等于那次平台反查白做。
  */
-import type { PendingRenameReview } from './streamerRenameFollow';
+import type { PendingRenameReview } from './identityRenameFollow';
 import { getValue, setValue } from '../../utils/storage';
 import { STORAGE_KEYS } from '../../utils/config';
 
@@ -27,7 +27,7 @@ function isReviewShape(value: unknown): value is PendingRenameReview {
 
 /** 读回待确认列表；结构不对的条目读不出来（不猜、不补默认值）。 */
 export async function loadPendingRenames(): Promise<PendingRenameReview[]> {
-  const stored = await getValue<unknown>(STORAGE_KEYS.STREAMER_RENAME_REVIEWS, []);
+  const stored = await getValue<unknown>(STORAGE_KEYS.ACTOR_RENAME_REVIEWS, []);
   if (!Array.isArray(stored)) return [];
   return stored.filter(isReviewShape).map(review => ({
     ...review,
@@ -37,7 +37,7 @@ export async function loadPendingRenames(): Promise<PendingRenameReview[]> {
 
 /** 整表写入。调用方负责给出完整列表（确认/取消后各删一条再写回）。 */
 export async function savePendingRenames(reviews: readonly PendingRenameReview[]): Promise<void> {
-  await setValue(STORAGE_KEYS.STREAMER_RENAME_REVIEWS, reviews.map(review => ({ ...review })));
+  await setValue(STORAGE_KEYS.ACTOR_RENAME_REVIEWS, reviews.map(review => ({ ...review })));
 }
 
 /**

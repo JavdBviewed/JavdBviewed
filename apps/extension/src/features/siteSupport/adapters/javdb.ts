@@ -8,6 +8,7 @@ import { observeSinglePage, observeMovieCards, type ParsedMovieCard } from '../a
 import { pageLocale, sourceText } from './pageValues';
 import { explicitCode, safeHttpUrl as safeUrl } from './pageValues';
 import { unsupportedPage, type MovieBinding, type MovieSnapshot, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
+import { SITE_DATA_KINDS } from '../domain/dataKinds';
 
 const ENTITY_ROUTES: EntityRoutes = { actor: 'actors', director: 'directors', maker: 'makers', publisher: 'publishers', series: 'series' };
 /** 真页已证的单分类查询和厂商下载筛选；未注册参数不被静默剥离。 */
@@ -127,7 +128,7 @@ function listPage(context: SiteContext, document: Document, parsed: ParsedMovieC
 export const javdbAdapter: SiteAdapter = {
   siteId: 'javdb',
   // JavDB 是三类数据齐全的老站点：影片、新作品订阅、番号增强信息。上层按这份声明决定要不要走这些流程。
-  dataKinds: ['video', 'newWork', 'enhancedData'],
+  dataKinds: SITE_DATA_KINDS.javdb,
   classifyRoute: classifyJavdbRoute,
   resolveEntityRef: resolveJavdbEntityRef,
   observe(context, document, initial, onPage) {

@@ -15,7 +15,7 @@ import type {
 import { actorManager } from './actorManager';
 import { getSettings } from '../../utils/storage';
 import { isCloudflareChallenge } from '../../dashboard/dataSync/cloudflareVerification';
-import { isJavdbFamilyActor, mergeActorIdentities, resolveActorSource } from './actorIdentity';
+import { isJavdbSourcedActor, mergeActorIdentities, resolveActorSource } from './actorIdentity';
 
 /**
  * 将 JavDB 同步拿到的演员合并到本地既有记录（纯函数，供 saveActorsToDatabase 与单测共用）。
@@ -75,12 +75,13 @@ export function mergeSyncedActor(
 /**
  * JavDB 演员同步能不能动这条本地记录。
  *
- * 直播平台主播记录归自己管：同步拉回来的是 JavDB 的展示字段（性别、分类、作品数、头像、
- * `syncInfo.source='javdb'`），套到主播身上就是把一个不存在的页面当成他的资料。
+ * 来源是别的站点的记录归那个站点管：同步拉回来的是 JavDB 的展示字段（性别、分类、作品数、头像、
+ * `syncInfo.source='javdb'`），套到别的站点的记录身上就是把一个不存在的页面当成他的资料。
+ * 判断依据是这条记录来自哪个站点：本地这条若归别的站点管，JavDB 同步一个字都不改。
  * 存量记录没有 source 字段，按 JavDB 演员处理，行为与之前逐字一致。
  */
 export function isJavdbSyncTarget(existingActor: ActorRecord | null | undefined): boolean {
-  return isJavdbFamilyActor(existingActor);
+  return isJavdbSourcedActor(existingActor);
 }
 
 export class ActorSyncService {
@@ -623,7 +624,7 @@ export class ActorSyncService {
 
                 const existingActor = await actorManager.getActorById(actor.id);
 
-                // 按来源跳过：本地这条若是直播平台主播，JavDB 同步一个字都不改（见 isJavdbSyncTarget）
+                // 按来源站点跳过：本地这条若归别的站点管，JavDB 同步一个字都不改（见 isJavdbSyncTarget）
                 if (existingActor && !isJavdbSyncTarget(existingActor)) {
                     console.log(`跳过演员 ${actor.name} (${actor.id})：本地记录的来源是 ${resolveActorSource(existingActor)}，不归 JavDB 同步管`);
                     result.skipped++;

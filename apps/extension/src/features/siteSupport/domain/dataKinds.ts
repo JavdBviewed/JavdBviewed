@@ -1,63 +1,61 @@
 /**
  * @file dataKinds.ts
- * @description 站点数据种类：声明的唯一事实源 + 按种类判断的工具函数
+ * @description 站点数据种类：按站点名登记，适配器引用同一份表
  * @module features/siteSupport
+ *
+ * 值只有"有没有这类数据"，不含任何内容类别：站点名本身就是判断依据。
+ * 未登记的站点（含以后新加的直播平台）回答空集，即"没有影片、没有新作品、没有增强信息"，
+ * 于是影片类流程自动不会去碰它——不需要为此新增一个类别取值。
  */
 import type { SiteAdapter, SiteDataKind, SiteId } from './types';
 
-/** 没有任何数据种类可声明时的空集（未知站点、未声明的适配器都用它）。 */
+/** 没有任何数据种类可声明时的空集（未登记站点、未声明的适配器都用它）。 */
 export const NO_DATA_KINDS: readonly SiteDataKind[] = [];
 
 /**
- * 影片类站点（JavDB / JavBus / MissAV）共有的数据种类。
- * 适配器从这里取值声明，避免同一个判断抄三遍。
+ * 按站点名登记的数据种类表。这是唯一的表：适配器从这里取自己的声明，
+ * 只有站点名、拿不到适配器实例的地方（例如一条演员记录的来源）也查这张表。
  */
-export const VIDEO_SITE_DATA_KINDS: readonly SiteDataKind[] = ['video', 'newWork'];
+export const SITE_DATA_KINDS: Readonly<Record<SiteId, readonly SiteDataKind[]>> = {
+  javdb: ['video', 'newWork', 'enhancedData'],
+  javbus: ['video', 'newWork'],
+  missav: ['video', 'newWork'],
+};
 
 /**
- * 只有主播身份的站点（直播平台）声明的数据种类：有当前用户名与平台承认的历史用户名，
- * 没有影片、没有新作品、没有增强信息。
+ * 已登记的站点名单（就是上面这张表的键）。
+ * 新站点接入时在这张表里登记一行——哪怕它没有影片类数据（值为空集），
+ * 演员库的筛选项与统计就会自动多出一项，不需要在界面里加站点名。
  */
-export const STREAMER_SITE_DATA_KINDS: readonly SiteDataKind[] = ['streamer'];
+export const REGISTERED_SITE_IDS: readonly SiteId[] = Object.keys(SITE_DATA_KINDS);
 
-/** 直播平台站点的已知标识；接入哪个平台就往这里加一条，界面与隔离判断都读它。 */
-export const STREAMER_SITE_IDS: readonly SiteId[] = ['stripchat'];
-
-/**
- * 取适配器声明的数据种类。缺省 = 空集：没声明就当没有，不拿站点名去猜。
- */
-export function adapterDataKinds(adapter: Pick<SiteAdapter, 'dataKinds'> | undefined): readonly SiteDataKind[] {
-  return adapter?.dataKinds ?? NO_DATA_KINDS;
+/** 取某个站点的数据种类；未登记返回空集。 */
+export function siteDataKinds(siteId: SiteId | undefined): readonly SiteDataKind[] {
+  if (!siteId) return NO_DATA_KINDS;
+  return SITE_DATA_KINDS[siteId] ?? NO_DATA_KINDS;
 }
 
-/** 这一组种类里是否有某类数据。入参允许缺省（老记录、未声明的适配器）。 */
+/**
+ * 取适配器声明的数据种类。适配器没写就按站点名查表，两者必须一致（用例钉住）。
+ */
+export function adapterDataKinds(adapter: Pick<SiteAdapter, 'siteId' | 'dataKinds'> | undefined): readonly SiteDataKind[] {
+  if (!adapter) return NO_DATA_KINDS;
+  return adapter.dataKinds ?? siteDataKinds(adapter.siteId);
+}
+
+/** 这一组种类里是否有某类数据。入参允许缺省（老记录、未登记的站点）。 */
 export function hasDataKind(kinds: readonly SiteDataKind[] | undefined, kind: SiteDataKind): boolean {
   return Array.isArray(kinds) && kinds.includes(kind);
 }
 
-/**
- * 按站点标识查数据种类：手上只有一条记录的来源、没有适配器实例时用。
- *
- * 已知直播平台按 `STREAMER_SITE_DATA_KINDS` 回答；其余站点未登记时返回空集，
- * 按"没有这类数据"处理——不做站点名猜测，也不默认当影片站。
- */
-export function siteDataKinds(siteId: SiteId | undefined): readonly SiteDataKind[] {
-  if (!siteId) return NO_DATA_KINDS;
-  return STREAMER_SITE_IDS.includes(siteId) ? STREAMER_SITE_DATA_KINDS : NO_DATA_KINDS;
+/** 某个站点的来源是否携带某类数据。记录层用它决定跳过什么、显示什么。 */
+export function siteHasDataKind(siteId: SiteId | undefined, kind: SiteDataKind): boolean {
+  return hasDataKind(siteDataKinds(siteId), kind);
 }
 
 /**
- * 该来源是否是"只有主播身份"的站点：声明了 streamer 且没有影片。
- * 记录层用它决定"这条记录要不要走 JavDB 那套影片流程"。
- */
-export function isStreamerSource(siteId: SiteId | undefined): boolean {
-  const kinds = siteDataKinds(siteId);
-  return hasDataKind(kinds, 'streamer') && !hasDataKind(kinds, 'video');
-}
-
-/**
- * 由适配器列表建查询表：注册了哪些站点、各自有哪些数据种类，界面按这份表列平台。
- * 与 `siteDataKinds` 互补——注册表知道的以注册表为准，没注册的落到站点标识表。
+ * 由适配器列表建查询表（注册了哪些站点、各自有哪些数据种类）。
+ * 没登记的站点落回 `siteDataKinds`，保持一处口径。
  */
 export function createDataKindLookup(
   entries: ReadonlyArray<{ siteId: SiteId; dataKinds?: readonly SiteDataKind[] }>,

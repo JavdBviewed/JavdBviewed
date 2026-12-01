@@ -1,5 +1,5 @@
 /**
- * @file manager.streamerSubscription.test.ts
+ * @file manager.siteSubscription.test.ts
  * @description 隔离用例：直播平台主播不产生新作品订阅（订阅上行会让云端反复抓不存在的 JavDB 演员页）
  * @module features/newWorks
  */

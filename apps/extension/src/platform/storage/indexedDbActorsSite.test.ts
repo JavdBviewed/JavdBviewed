@@ -1,5 +1,5 @@
 /**
- * @file indexedDbActorsPlatform.test.ts
+ * @file indexedDbActorsSite.test.ts
  * @description 演员查询的平台视图：默认视图不把主播混进来，切到主播视图才出得来
  * @module platform/storage
  */
@@ -85,51 +85,53 @@ beforeEach(() => {
   initDB.mockResolvedValue(makeFakeDb([JAVDB_ACTOR, STREAMER_ACTOR, LOCAL_ACTOR]));
 });
 
-describe('演员查询按平台筛', () => {
-  it('不传 platform 时行为与改动前一致：三件都返回', async () => {
+describe('演员查询按来源站点筛', () => {
+  it('不传 site 时行为与改动前一致：三件都返回', async () => {
     const { actorsQuery } = await import('./indexedDb');
     const { items, total } = await actorsQuery({ offset: 0, limit: 50 });
     expect(items.map(item => item.id).sort()).toEqual(['javdb-1', 'live-1', 'local-1']);
     expect(total).toBe(3);
   });
 
-  it("platform='javdb' 只看演员视图（本地添加也算这一侧）", async () => {
+  it("site='javdb' 只看 JavDB 演员（本地添加也算这一侧）", async () => {
     const { actorsQuery } = await import('./indexedDb');
-    const { items } = await actorsQuery({ platform: 'javdb', offset: 0, limit: 50 });
+    const { items } = await actorsQuery({ site: 'javdb', offset: 0, limit: 50 });
     expect(items.map(item => item.id).sort()).toEqual(['javdb-1', 'local-1']);
   });
 
-  it("platform='streamer' 只看主播", async () => {
+  it("site='stripchat' 按站点名筛，筛选项的值就是站点名", async () => {
     const { actorsQuery } = await import('./indexedDb');
-    const { items } = await actorsQuery({ platform: 'streamer', offset: 0, limit: 50 });
+    const { items } = await actorsQuery({ site: 'stripchat', offset: 0, limit: 50 });
     expect(items.map(item => item.id)).toEqual(['live-1']);
     expect(items[0]?.identities?.[0]?.former).toEqual(['oldbie']);
+    // 类别名不是合法站点：按"没有这个站点的记录"处理，不会把主播塞进来
+    const category = await actorsQuery({ site: 'streamer', offset: 0, limit: 50 });
+    expect(category.items).toEqual([]);
   });
 
   it('分页总数跟着视图走，不会把被筛掉的算进去', async () => {
     const { actorsQuery } = await import('./indexedDb');
-    const javdb = await actorsQuery({ platform: 'javdb', offset: 0, limit: 1 });
-    const streamer = await actorsQuery({ platform: 'streamer', offset: 0, limit: 1 });
+    const javdb = await actorsQuery({ site: 'javdb', offset: 0, limit: 1 });
+    const streamer = await actorsQuery({ site: 'stripchat', offset: 0, limit: 1 });
     expect(javdb.total).toBe(2);
     expect(streamer.total).toBe(1);
   });
 });
 
-describe('演员概览两个数', () => {
+describe('演员概览按站点分', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     initDB.mockResolvedValue(makeFakeDb([JAVDB_ACTOR, STREAMER_ACTOR, LOCAL_ACTOR]));
   });
 
-  it('JavDB 演员数与主播数各算各的，相加才是总数', async () => {
+  it('每个站点各一个数，相加才是总数', async () => {
     const { actorsStats } = await import('./indexedDb');
 
     const stats = await actorsStats();
 
-    // 存量两条（无 source）+ 本地创建一条 = 2 名 JavDB 演员口径；主播单独 1 名
-    expect(stats.javdbTotal).toBe(2);
-    expect(stats.streamerTotal).toBe(1);
+    // 存量两条（无 source）+ 本地创建一条 = JavDB 站点 2；stripchat 单独 1
+    expect(stats.bySite).toEqual({ javdb: 2, stripchat: 1 });
     expect(stats.total).toBe(3);
-    expect(stats.javdbTotal + stats.streamerTotal).toBe(stats.total);
+    expect(Object.values(stats.bySite).reduce((sum, count) => sum + count, 0)).toBe(stats.total);
   });
 });

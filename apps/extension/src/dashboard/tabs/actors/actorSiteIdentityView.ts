@@ -1,32 +1,32 @@
 /**
- * @file streamerDetailView.ts
- * @description 主播资料视图：只给头像、当前 ID、历史 ID、平台、主页和关注状态
+ * @file actorSiteIdentityView.ts
+ * @description 站点演员资料：只给头像、当前 ID、历史 ID、站点、主页和关注状态
  * @module dashboard/tabs/actors
  *
- * 直播平台没有影片、没有导演、没有增强信息，这些一块都不出现在这里。
+ * 来源站点没有影片、没有导演、没有增强信息，这些一块都不出现在这里；站点名就是它自己的名字，不再归到一个类别里。
  */
 import type { ActorIdentity, ActorRecord } from '../../../types';
 import { actorSourceLabel, findActorIdentity } from '../../../features/actors';
 
-export interface StreamerFormerName {
+export interface IdentityFormerName {
   name: string;
   /** 历史名各自的确切确认时间页面没存（只存最近一次），列表统一显示这条身份的确认时间 */
   confirmedAt: number;
 }
 
-export interface StreamerDetailSections {
+export interface ActorSiteIdentitySections {
   /** 展示名（当前 ID） */
   displayName: string;
   /** 内部编号：改名换平台都不变，界面说"这是我们库里的编号" */
   internalId: string;
   /** 平台显示名，例如 StripChat */
-  platformLabel: string;
+  siteLabel: string;
   /** 平台标识 */
   siteId: string;
   /** 当前 ID（平台此刻能访问到的那个用户名） */
   currentId: string;
   /** 历史 ID 列表 */
-  formerNames: StreamerFormerName[];
+  formerNames: IdentityFormerName[];
   /** 主页 */
   homeUrl: string;
   /** 头像 */
@@ -45,15 +45,15 @@ function formatConfirmedDate(confirmedAt: number): string {
 }
 
 /** 时间戳转成界面能读的日期文本；没有值给"未确认"。 */
-export function formatStreamerConfirmTime(confirmedAt: number): string {
+export function formatIdentityConfirmTime(confirmedAt: number): string {
   return confirmedAt ? formatConfirmedDate(confirmedAt) : '未确认';
 }
 
 /**
- * 从演员记录取出主播资料。没有任何平台身份时按记录本身兜底，
+ * 从演员记录取出这个人在站点上的资料。没有任何身份信息时按记录本身兜底，
  * 界面仍只显示这些字段——不去凑作品数、也不显示导演。
  */
-export function buildStreamerDetail(actor: ActorRecord, siteId?: string): StreamerDetailSections {
+export function buildActorSiteIdentity(actor: ActorRecord, siteId?: string): ActorSiteIdentitySections {
   const identity: ActorIdentity | undefined = siteId
     ? findActorIdentity(actor, siteId)
     : (actor.identities ?? [])[0];
@@ -63,7 +63,7 @@ export function buildStreamerDetail(actor: ActorRecord, siteId?: string): Stream
   return {
     displayName: identity?.current || actor.name,
     internalId: actor.id,
-    platformLabel: identity?.siteId ? actorSourceLabel(identity.siteId) : fallbackPlatform,
+    siteLabel: identity?.siteId ? actorSourceLabel(identity.siteId) : fallbackPlatform,
     siteId: identity?.siteId ?? String(actor.source ?? ''),
     currentId: identity?.current || actor.name,
     formerNames: (identity?.former ?? []).map(name => ({
@@ -90,39 +90,39 @@ function escapeHtml(value: string): string {
  * 资料区里的历史 ID 一行行列出来，每个都带确认时间。
  * 没有历史 ID 时给一句大白话说明，不留空块。
  */
-export function buildStreamerFormerNamesHtml(detail: StreamerDetailSections): string {
+export function buildActorSiteFormerNamesHtml(detail: ActorSiteIdentitySections): string {
   if (detail.formerNames.length === 0) {
-    return '<p class="streamer-former-empty">还没有换过 ID。</p>';
+    return '<p class="site-former-empty">还没有换过 ID。</p>';
   }
   const rows = detail.formerNames.map(former => `
-            <li class="streamer-former-item">
-                <span class="streamer-former-name">${escapeHtml(former.name)}</span>
-                <span class="streamer-former-time">${formatStreamerConfirmTime(former.confirmedAt)} 确认</span>
+            <li class="site-former-item">
+                <span class="site-former-name">${escapeHtml(former.name)}</span>
+                <span class="site-former-time">${formatIdentityConfirmTime(former.confirmedAt)} 确认</span>
             </li>`).join('');
-  return `<ul class="streamer-former-list">${rows}</ul>`;
+  return `<ul class="site-former-list">${rows}</ul>`;
 }
 
-/** 主播资料整块内容（供详情面板插入）。 */
-export function buildStreamerDetailHtml(actor: ActorRecord, siteId?: string): string {
-  const detail = buildStreamerDetail(actor, siteId);
+/** 站点资料整块内容（供详情面板插入）。 */
+export function buildActorSiteIdentityHtml(actor: ActorRecord, siteId?: string): string {
+  const detail = buildActorSiteIdentity(actor, siteId);
   const avatarHtml = detail.avatarUrl
-    ? `<img class="streamer-avatar" src="${escapeHtml(detail.avatarUrl)}" alt="${escapeHtml(detail.displayName)} 的头像">`
-    : '<div class="streamer-avatar streamer-avatar-empty">无头像</div>';
+    ? `<img class="site-avatar" src="${escapeHtml(detail.avatarUrl)}" alt="${escapeHtml(detail.displayName)} 的头像">`
+    : '<div class="site-avatar site-avatar-empty">无头像</div>';
   const homeHtml = detail.homeUrl
-    ? `<a class="streamer-home-link" href="${escapeHtml(detail.homeUrl)}" target="_blank" rel="noreferrer">打开主页</a>`
-    : '<span class="streamer-home-missing">还没有主页地址</span>';
+    ? `<a class="site-home-link" href="${escapeHtml(detail.homeUrl)}" target="_blank" rel="noreferrer">打开主页</a>`
+    : '<span class="site-home-missing">还没有主页地址</span>';
 
   return `
-        <div class="streamer-detail" data-actor-id="${escapeHtml(detail.internalId)}">
+        <div class="site-identity" data-actor-id="${escapeHtml(detail.internalId)}">
             ${avatarHtml}
-            <div class="streamer-detail-main">
-                <div class="streamer-row"><span class="streamer-label">当前 ID</span><span class="streamer-value">${escapeHtml(detail.currentId)}</span></div>
-                <div class="streamer-row"><span class="streamer-label">平台</span><span class="streamer-value">${escapeHtml(detail.platformLabel)}</span></div>
-                <div class="streamer-row"><span class="streamer-label">关注状态</span><span class="streamer-value">${escapeHtml(detail.followText)}</span></div>
-                <div class="streamer-row"><span class="streamer-label">主页</span><span class="streamer-value">${homeHtml}</span></div>
-                <div class="streamer-former-block">
-                    <span class="streamer-label">历史 ID</span>
-                    ${buildStreamerFormerNamesHtml(detail)}
+            <div class="site-identity-main">
+                <div class="site-row"><span class="site-label">当前 ID</span><span class="site-value">${escapeHtml(detail.currentId)}</span></div>
+                <div class="site-row"><span class="site-label">站点</span><span class="site-value">${escapeHtml(detail.siteLabel)}</span></div>
+                <div class="site-row"><span class="site-label">关注状态</span><span class="site-value">${escapeHtml(detail.followText)}</span></div>
+                <div class="site-row"><span class="site-label">主页</span><span class="site-value">${homeHtml}</span></div>
+                <div class="site-former-block">
+                    <span class="site-label">历史 ID</span>
+                    ${buildActorSiteFormerNamesHtml(detail)}
                 </div>
             </div>
     </div>
@@ -133,27 +133,27 @@ export function buildStreamerDetailHtml(actor: ActorRecord, siteId?: string): st
  * 资料弹窗外壳：复用演员库里"查看资料"这一条入口，但内容只有上面这些字段。
  * 没有作品区、没有增强信息、没有导演。
  */
-export function buildStreamerDetailModalHtml(actor: ActorRecord): string {
-    const detail = buildStreamerDetail(actor);
+export function buildActorSiteIdentityModalHtml(actor: ActorRecord): string {
+    const detail = buildActorSiteIdentity(actor);
     return `
-        <div class="streamer-detail-modal" data-actor-id="${escapeHtml(detail.internalId)}">
-            <div class="streamer-detail-modal-header">
-                <h3>${escapeHtml(detail.platformLabel)} 主播 · ${escapeHtml(detail.displayName)}</h3>
-                <button type="button" class="streamer-detail-close" title="关闭">×</button>
+        <div class="site-identity-modal" data-actor-id="${escapeHtml(detail.internalId)}">
+            <div class="site-identity-modal-header">
+                <h3>${escapeHtml(detail.siteLabel)} · ${escapeHtml(detail.displayName)}</h3>
+                <button type="button" class="site-identity-close" title="关闭">×</button>
             </div>
-            ${buildStreamerDetailHtml(actor)}
+            ${buildActorSiteIdentityHtml(actor)}
         </div>
     `;
 }
 
 /** 渲染并挂上关闭事件；返回清理函数。 */
-export function showStreamerDetailModal(
+export function showActorSiteIdentityModal(
     actor: ActorRecord,
     host: HTMLElement = document.body,
     doc: Document = document,
 ): () => void {
     const panel = doc.createElement('div');
-    panel.innerHTML = buildStreamerDetailModalHtml(actor);
+    panel.innerHTML = buildActorSiteIdentityModalHtml(actor);
     const root = panel.firstElementChild as HTMLElement | null;
     if (!root) return () => {};
     host.appendChild(root);
@@ -161,6 +161,6 @@ export function showStreamerDetailModal(
     const close = () => {
         if (root.parentElement) root.parentElement.removeChild(root);
     };
-    root.querySelector('.streamer-detail-close')?.addEventListener('click', close);
+    root.querySelector('.site-identity-close')?.addEventListener('click', close);
     return close;
 }

@@ -13,10 +13,10 @@ import {
     buildSubscribedActorSearchResult,
 } from './actors/queryModel';
 import {
-    DEFAULT_ACTOR_PLATFORM_FILTER,
-    type ActorPlatformFilter,
-} from './actors/platformFilterModel';
-import { showStreamerDetailModal } from './actors/streamerDetailView';
+    DEFAULT_ACTOR_SITE_FILTER,
+    normalizeActorSiteFilter,
+} from './actors/actorSiteFilterModel';
+import { showActorSiteIdentityModal } from './actors/actorSiteIdentityView';
 import { buildRenameReviewHtml, buildRenameReviewRows } from './actors/renameReviewView';
 import { setupRenameReviewRuntime } from './actors/renameReviewRuntime';
 import {
@@ -26,7 +26,7 @@ import {
     removePendingRenames,
     type PendingRenameReview,
 } from '../../features/actors';
-import { isStreamerActor } from '../../shared/records/actorPlatform';
+import { actorSiteHasVideos } from '../../features/actors';
 import { buildActorPaginationHtml } from './actors/paginationModel';
 import {
     applyActorPageSelection,
@@ -51,7 +51,7 @@ import { runActorBatchWorkflow } from './actors/batchActionWorkflow';
 import { copyActorNameRuntime } from './actors/actorClipboardRuntime';
 import { renderActorStats } from './actors/statsRuntime';
 import { renderActorListRuntime } from './actors/actorListRuntime';
-import { setupActorControlsRuntime, syncActorViewModeButton } from './actors/actorControlsRuntime';
+import { setupActorControlsRuntime, syncActorSiteFilterOptions, syncActorViewModeButton } from './actors/actorControlsRuntime';
 import { readActorViewMode, writeActorViewMode, type ActorViewMode } from './actors/viewPreferenceModel';
 import { scheduleActorAliasesOverflowCheck, toggleActorAliasesExpansion } from './actors/actorAliasRuntime';
 import {
@@ -70,8 +70,8 @@ export class ActorsTab {
     private currentGenderFilter = '';
     private currentCategoryFilter = '';
     private currentBlacklistFilter: 'all' | 'exclude' | 'only' = 'all';
-    /** 平台视图：默认只看 JavDB 演员，主播要切到「直播平台主播」才出现 */
-    private currentPlatformFilter: ActorPlatformFilter = DEFAULT_ACTOR_PLATFORM_FILTER;
+    /** 当前来源站点视图：默认只看 JavDB 演员，别的站点要切过去 */
+    private currentSiteFilter = DEFAULT_ACTOR_SITE_FILTER;
     private subscribedOnly: boolean = false;
     private isLoading = false;
     public isInitialized = false;
@@ -83,8 +83,8 @@ export class ActorsTab {
     private actorsDataUpdatedHandler: (() => void) | null = null;
     private restoreRefreshTimer: number | null = null;
     private initialStatsCancel: (() => void) | null = null;
-    /** 主播资料面板的关闭钩子（切平台/离开页面时释放） */
-    private streamerDetailCleanup: (() => void) | null = null;
+    /** 站点资料面板的关闭钩子（切站点/离开页面时释放） */
+    private siteIdentityPanelCleanup: (() => void) | null = null;
     /** 待确认的改名（采集层交进来，界面列出来等人点） */
     private pendingRenames: PendingRenameReview[] = [];
     /** 隐藏期间数据有变更：恢复时基于该标志决定是否刷新（避免同数据双渲染，S1 §9.2） */
@@ -129,6 +129,7 @@ export class ActorsTab {
         setupActorControlsRuntime({
             subscribedOnly: this.subscribedOnly,
             blacklistFilter: this.currentBlacklistFilter,
+            siteFilter: this.currentSiteFilter,
         }, {
             changeQuery: query => {
                 this.currentQuery = query;
@@ -151,8 +152,8 @@ export class ActorsTab {
                 this.currentPage = 1;
                 this.loadActors();
             },
-            changePlatformFilter: value => {
-                this.currentPlatformFilter = value;
+            changeSiteFilter: value => {
+                this.currentSiteFilter = normalizeActorSiteFilter(value);
                 this.currentPage = 1;
                 this.loadActors();
             },
@@ -250,7 +251,7 @@ export class ActorsTab {
                     this.currentGenderFilter || undefined,
                     this.currentCategoryFilter || undefined,
                     this.currentBlacklistFilter,
-                    this.currentPlatformFilter
+                    this.currentSiteFilter
                 );
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -272,7 +273,7 @@ export class ActorsTab {
                     genderFilter: this.currentGenderFilter || undefined,
                     categoryFilter: this.currentCategoryFilter || undefined,
                     blacklistFilter: this.currentBlacklistFilter,
-                    platform: this.currentPlatformFilter,
+                    site: this.currentSiteFilter,
                 });
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -340,7 +341,7 @@ export class ActorsTab {
         stats?.replaceChildren();
         this.renderedActorSnapshot = null;
         this.showLoading(false);
-        this.closeStreamerDetail();
+        this.closeSiteIdentityPanel();
     }
 
     /**
@@ -406,9 +407,9 @@ export class ActorsTab {
         });
     }
 
-    private closeStreamerDetail(): void {
-        this.streamerDetailCleanup?.();
-        this.streamerDetailCleanup = null;
+    private closeSiteIdentityPanel(): void {
+        this.siteIdentityPanelCleanup?.();
+        this.siteIdentityPanelCleanup = null;
     }
 
     private cancelInitialStatsRefresh(): void {
@@ -478,7 +479,7 @@ export class ActorsTab {
             selectedActorIds: this.selectedActors,
             subscribedActorIds: subscribedSet,
             showBlacklistBadge: !!this.settings?.actorLibrary.blacklist.showBadge,
-            platformFilter: this.currentPlatformFilter,
+            siteFilter: this.currentSiteFilter,
             openActorWorks: actorId => this.openActorWorks(actorId),
             selectActor: (actorId, isSelected) => this.handleActorSelection(actorId, isSelected),
             setupActorCard: actor => this.setupActorCardEventListeners(actor),
@@ -584,6 +585,7 @@ export class ActorsTab {
         try {
             const stats = await actorManager.getStats();
             if (!this.active) return;
+            syncActorSiteFilterOptions(Object.keys(stats.bySite ?? {}));
             const statsEl = document.getElementById('actorStatsContainer');
 
             if (statsEl) {
@@ -593,8 +595,8 @@ export class ActorsTab {
                         this.currentGenderFilter = nextFilterState.genderFilter;
                         this.currentCategoryFilter = nextFilterState.categoryFilter;
                         this.currentBlacklistFilter = nextFilterState.blacklistFilter;
-                        // 点「JavDB 演员」/「直播平台主播」两张卡各看各的数
-                        this.currentPlatformFilter = nextFilterState.platform;
+                        // 点哪个站点的卡就看哪个站点的数，各算各的
+                        this.currentSiteFilter = nextFilterState.site;
 
                         if (nextFilterState.sortBy) {
                             this.currentSort = 'updatedAt';
@@ -657,10 +659,10 @@ export class ActorsTab {
      * 显示演员编辑模态框
      */
     private showActorEditModal(actor: ActorRecord): void {
-        // 主播资料只有头像、当前 ID、历史 ID、平台、主页和关注状态，不给它 JavDB 那套编辑表单
-        if (isStreamerActor(actor)) {
+        // 站点资料只有头像、当前 ID、历史 ID、站点、主页和关注状态，不给它 JavDB 那套编辑表单
+        if (!actorSiteHasVideos(actor)) {
             this.disposeActorPanels();
-            this.streamerDetailCleanup = showStreamerDetailModal(actor);
+            this.siteIdentityPanelCleanup = showActorSiteIdentityModal(actor);
             return;
         }
 

@@ -1,6 +1,6 @@
 /**
- * @file streamerRenameFollow.ts
- * @description 主播改名跟随的状态机（纯函数）：平台反查结果由调用方注入，本模块不碰页面也不碰网络
+ * @file identityRenameFollow.ts
+ * @description 改名跟随的状态机（纯函数）：平台反查结果由调用方注入，本模块不碰页面也不碰网络
  * @module features/actors
  *
  * 为什么能自动跟随：凭据来自平台本身——在平台搜索旧 ID，平台会说这个旧 ID 属于谁。

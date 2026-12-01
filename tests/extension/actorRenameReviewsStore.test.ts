@@ -1,5 +1,5 @@
 /**
- * @file streamerRenameReviewsStore.test.ts
+ * @file actorRenameReviewsStore.test.ts
  * @description 待确认改名的存放：写进去、读得回、确认或取消即清除；保存设置不许抹掉它们
  * @module tests/extension
  *
@@ -47,9 +47,9 @@ describe('待确认改名存放', () => {
     await savePendingRenames([review()]);
 
     const snapshot = getChromeStorageSnapshot();
-    expect(snapshot[STORAGE_KEYS.STREAMER_RENAME_REVIEWS]).toHaveLength(1);
+    expect(snapshot[STORAGE_KEYS.ACTOR_RENAME_REVIEWS]).toHaveLength(1);
     expect(snapshot[STORAGE_KEYS.SETTINGS]).toBeUndefined();
-    expect(STORAGE_KEYS.STREAMER_RENAME_REVIEWS).not.toBe(STORAGE_KEYS.SETTINGS);
+    expect(STORAGE_KEYS.ACTOR_RENAME_REVIEWS).not.toBe(STORAGE_KEYS.SETTINGS);
   });
 
   it('重新打开后仍在（读回逐字一致，没有内存缓存假象）', async () => {
@@ -113,7 +113,7 @@ describe('待确认改名存放', () => {
   it('没有任何过期时间字段：存的就是用户还没表态的线索', async () => {
     await savePendingRenames([review({ foundAt: 1 } as Partial<PendingRenameReview>) as never]);
 
-    const stored = await getValue<unknown[]>(STORAGE_KEYS.STREAMER_RENAME_REVIEWS, []);
+    const stored = await getValue<unknown[]>(STORAGE_KEYS.ACTOR_RENAME_REVIEWS, []);
     const serialized = JSON.stringify(stored);
 
     for (const forbidden of ['expiresAt', 'expireAt', 'ttl', 'cleanAt', 'deletedAt']) {
@@ -153,7 +153,7 @@ describe('待确认改名存放', () => {
 
   it('读回时结构不对的条目不猜不补', async () => {
     setChromeStorage({
-      [STORAGE_KEYS.STREAMER_RENAME_REVIEWS]: [
+      [STORAGE_KEYS.ACTOR_RENAME_REVIEWS]: [
         review(),
         null,
         { actorId: 'x' },

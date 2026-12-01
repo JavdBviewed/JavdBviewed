@@ -12,7 +12,7 @@ function renderControls() {
     <select id="actorGenderFilter"><option value=""></option><option value="female"></option><option value="male"></option></select>
     <select id="actorCategoryFilter"><option value=""></option><option value="censored"></option><option value="uncensored"></option></select>
     <select id="actorBlacklistFilter"><option value="exclude"></option><option value="only"></option></select>
-    <select id="actorPlatformFilter"><option value="javdb"></option><option value="streamer"></option></select>
+    <select id="actorSiteFilter"><option value="javdb">JavDB</option><option value="stripchat">StripChat</option></select>
     <select id="actorSortSelect"><option value="name"></option><option value="updatedAt"></option></select>
     <div id="actorStatsContainer"></div>
   `;
@@ -47,7 +47,7 @@ describe('actor stats runtime', () => {
       genderFilter: 'female',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
     });
     expect(loadActors).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-filter="female"]')?.classList.contains('active')).toBe(true);
@@ -73,7 +73,7 @@ describe('actor stats runtime', () => {
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
       sortBy: 'updatedAt',
       order: 'desc',
     });
@@ -82,15 +82,14 @@ describe('actor stats runtime', () => {
 });
 
 // 两张卡各切各的视图，且下拉跟着走
-describe('actor stats 平台两张卡', () => {
-  it('点主播卡切到主播视图并同步下拉', () => {
+describe('actor stats 站点卡', () => {
+  it('点站点卡切到那个站点的视图并同步下拉', () => {
     const container = renderControls();
     const onFilterSelected = vi.fn();
 
     renderActorStats(container, {
       total: 10,
-      javdbTotal: 8,
-      streamerTotal: 2,
+      bySite: { javdb: 8, stripchat: 2 },
       byGender: {},
       byCategory: {},
       blacklisted: 0,
@@ -98,11 +97,11 @@ describe('actor stats 平台两张卡', () => {
     }, { onFilterSelected, loadActors: vi.fn() });
 
     expect(container.querySelector('[data-filter="javdb"] .stat-value')?.textContent).toBe('8');
-    expect(container.querySelector('[data-filter="streamer"] .stat-value')?.textContent).toBe('2');
+    expect(container.querySelector('[data-filter="stripchat"] .stat-value')?.textContent).toBe('2');
 
-    container.querySelector<HTMLElement>('[data-filter="streamer"]')?.click();
+    container.querySelector<HTMLElement>('[data-filter="stripchat"]')?.click();
 
-    expect(onFilterSelected).toHaveBeenCalledWith(expect.objectContaining({ platform: 'streamer' }));
-    expect((document.getElementById('actorPlatformFilter') as HTMLSelectElement).value).toBe('streamer');
+    expect(onFilterSelected).toHaveBeenCalledWith(expect.objectContaining({ site: 'stripchat' }));
+    expect((document.getElementById('actorSiteFilter') as HTMLSelectElement).value).toBe('stripchat');
   });
 });

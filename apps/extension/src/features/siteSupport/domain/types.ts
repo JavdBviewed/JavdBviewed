@@ -12,8 +12,8 @@ export type SiteId = string;
 /**
  * 一个站点能承载的数据种类。
  *
- * 存在的理由：直播平台只有主播身份（当前 ID、历史 ID、头像），没有影片、没有新作品、没有增强信息。
- * 如果各处写 `if (siteId === 'stripchat')`，接入第四个站点时一定漏掉某处，主播就会被当成
+ * 存在的理由：有的站点只有平台账号身份（当前 ID、历史 ID、头像），没有影片、没有新作品、没有增强信息。
+ * 如果各处写 `if (siteId === 'stripchat')`，接入第五个站点时一定漏掉某处，那个站点的记录就会被当成
  * JavDB 演员去抓不存在的页面。适配器声明一次，上层只问"有没有这类数据"。
  */
 export type SiteDataKind =
@@ -22,9 +22,7 @@ export type SiteDataKind =
   /** 演员有新作品可监控（会产生订阅） */
   | 'newWork'
   /** 影片可请求增强信息（番号那套补全） */
-  | 'enhancedData'
-  /** 有平台主播身份：当前用户名 + 平台承认的历史用户名 + 头像 */
-  | 'streamer';
+  | 'enhancedData';
 export interface SiteEntityRef {
   siteId: SiteId;
   kind: 'movie' | 'actor' | 'series' | 'maker' | 'publisher' | 'director' | 'genre';

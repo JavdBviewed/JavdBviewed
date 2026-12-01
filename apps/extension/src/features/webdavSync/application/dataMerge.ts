@@ -514,7 +514,7 @@ function smartMergeActorRecord(local: ActorRecord, cloud: ActorRecord): ActorRec
     if (identities) {
         merged.identities = identities;
     }
-    // 来源跟着"有身份的那一侧"走，避免出现主播记录被合并成 JavDB 演员
+    // 来源跟着"有身份的那一侧"走，避免别的站点的记录被合并成 JavDB 演员
     if (!merged.source) {
         merged.source = local.source ?? cloud.source;
     }

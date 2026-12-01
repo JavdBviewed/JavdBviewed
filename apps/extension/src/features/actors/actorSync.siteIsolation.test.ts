@@ -1,5 +1,5 @@
 /**
- * @file actorSync.streamer.test.ts
+ * @file actorSync.siteIsolation.test.ts
  * @description 隔离用例：JavDB 演员同步按来源跳过直播平台主播，不覆盖他的展示字段
  * @module features/actors
  */

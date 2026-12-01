@@ -4,6 +4,7 @@ import { readMissavIdentityFacts, missavIdentityClass } from './missavIdentity';
 import { observeMovieCards, observeSinglePage, type ParsedMovieCard } from '../application/pageObservation';
 import { pageLocale, safeHttpUrl, sourceText } from './pageValues';
 import { unsupportedPage, type SiteAdapter, type SiteContext, type SitePage, type SiteRoute } from '../domain/types';
+import { SITE_DATA_KINDS } from '../domain/dataKinds';
 // locale/dmNN 前缀可选与番号形态校验的单一口径见 missavPaths（2026-11-17 locale 无关化：主形态不带 locale）。
 import { extractMissavMovieSlug, missavHomePath, missavSavedPath, missavLocales } from './missavPaths';
 // 演员路由三形态（2026-11-16 真页 href 实测：无 locale、dm+无 locale、带 locale）；slug 保留百分号编码原段，与 resolveMissavEntityRef 同口径不解码。
@@ -72,7 +73,7 @@ function refreshMissavListLayout(expectedUrl: string): boolean {
 export const missavAdapter: SiteAdapter = {
   siteId: 'missav',
   // MissAV 有影片与来源演员的新作检查，没有 JavDB 那套番号增强信息。
-  dataKinds: ['video', 'newWork'],
+  dataKinds: SITE_DATA_KINDS.missav,
   // MissAV 作品页与 JavDB/JavBus 同语义：进入详情即视为已浏览，由详情页状态控件自动录入
   // （2026-11-18 三站对齐；复用 JavBus 已验证链路，用户侧受「访问录入番号库」开关门控）。
   autoRecordViewedOnDetail: true,

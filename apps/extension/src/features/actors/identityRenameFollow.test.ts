@@ -1,5 +1,5 @@
 /**
- * @file streamerRenameFollow.test.ts
+ * @file identityRenameFollow.test.ts
  * @description 主播改名跟随状态机：唯一命中自动跟随、多候选/对不上交人确认、失败退避不猜测
  * @module features/actors
  *
@@ -16,7 +16,7 @@ import {
   DEFAULT_RENAME_BACKOFF_MS,
   recordRenameLookup,
   renameDayKey,
-} from './streamerRenameFollow';
+} from './identityRenameFollow';
 import type { ActorRecord } from '../../types';
 
 const NOW = 1_760_000_000_000;

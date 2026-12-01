@@ -1,51 +1,53 @@
+/**
+ * @file statsFilterModel.ts
+ * @description 演员库概览统计卡 → 列表筛选条件：站点卡切站点视图，属性卡保持原样
+ * @module dashboard/tabs/actors
+ */
 import type { ActorBlacklistFilter, ActorSortOrder } from './queryModel';
-import type { ActorPlatform } from '../../../shared/records/actorPlatform';
+import { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE } from '../../../shared/records/actorSource';
 
 export interface ActorStatsCardFilterState {
   query: string;
   genderFilter: string;
   categoryFilter: string;
   blacklistFilter: ActorBlacklistFilter;
-  /** 平台视图：点统计卡时一起切，默认卡是 JavDB 演员 */
-  platform: ActorPlatform;
+  /** 点统计卡时一起切的来源站点（值是站点名） */
+  site: string;
   sortBy?: 'updatedAt';
   order?: ActorSortOrder;
 }
 
+const PROPERTY_FILTERS = new Set(['female', 'male', 'censored', 'uncensored', 'blacklisted', 'recentlyAdded']);
+
+/**
+ * 把统计卡的 data-filter 值换成筛选条件。
+ * 除原有的属性卡之外，任何值都按站点名处理（站点卡的数据来自站点登记表），
+ * 这样加一个站点不用回来加分支。
+ */
 export function resolveActorStatsCardFilter(filterType: string | null): ActorStatsCardFilterState | null {
+  if (!filterType) return null;
+  const base = createBaseState();
+
   switch (filterType) {
-    case 'javdb':
     case 'all':
-      return createBaseState();
-    case 'streamer':
-      // 主播卡：只切平台视图，性别/分类那套对主播没意义
-      return { ...createBaseState(), platform: 'streamer' };
+      return base;
     case 'female':
     case 'male':
-      return {
-        ...createBaseState(),
-        genderFilter: filterType,
-      };
+      return { ...base, genderFilter: filterType };
     case 'censored':
     case 'uncensored':
-      return {
-        ...createBaseState(),
-        categoryFilter: filterType,
-      };
+      return { ...base, categoryFilter: filterType };
     case 'blacklisted':
-      return {
-        ...createBaseState(),
-        blacklistFilter: 'only',
-      };
+      return { ...base, blacklistFilter: 'only' };
     case 'recentlyAdded':
-      return {
-        ...createBaseState(),
-        sortBy: 'updatedAt',
-        order: 'desc',
-      };
+      return { ...base, sortBy: 'updatedAt', order: 'desc' };
     default:
-      return null;
+      break;
   }
+
+  // 站点卡：值就是站点名；本地创建不是站点，不当卡片处理
+  if (PROPERTY_FILTERS.has(filterType) || filterType === LOCAL_ACTOR_SOURCE) return null;
+  return { ...base, site: filterType };
 }
 
 function createBaseState(): ActorStatsCardFilterState {
@@ -54,6 +56,6 @@ function createBaseState(): ActorStatsCardFilterState {
     genderFilter: '',
     categoryFilter: '',
     blacklistFilter: 'exclude',
-    platform: 'javdb',
+    site: JAVDB_ACTOR_SOURCE,
   };
 }

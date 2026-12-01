@@ -1,21 +1,23 @@
 /**
  * @file actorIdentity.ts
- * @description 演员平台身份的读写口径：来源判定、身份查找与历史名合并（纯函数，不碰网络与页面）
+ * @description 演员平台身份与来源站口的读写口径：身份查找、历史名合并、按站点的数据种类判断
  * @module features/actors
  */
 import type { ActorIdentity, ActorRecord, ActorSource } from '../../types';
+// 只取站点种类这张表（纯数据 + 纯函数）：不引 siteSupport 的装配入口，避免把适配器拖进演员这条链
+import { siteHasDataKind } from '../siteSupport/domain/dataKinds';
 import {
-  isJavdbFamilyActor,
-  isStreamerActor,
+  JAVDB_ACTOR_SOURCE,
+  LOCAL_ACTOR_SOURCE,
+  isJavdbSourcedActor,
   resolveActorSource,
-} from '../../shared/records/actorPlatform';
+} from '../../shared/records/actorSource';
 
-// 来源口径的唯一实现放在 shared/records（IndexedDB 查询层也要用），这里原样转出去，
+// 来源站点的读取口径放在 shared（IndexedDB 查询层也要用），这里原样转出去，
 // 让 features/actors 的调用方不必跨层引用。
-export { isJavdbFamilyActor, isStreamerActor, resolveActorSource };
-export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE } from '../../shared/records/actorPlatform';
+export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE, isJavdbSourcedActor, resolveActorSource };
 
-/** 平台来源给用户看的名字；没配过的站点标识原样显示，不瞎猜。 */
+/** 平台来源给用户看的名字；没登记过的站点原样显示站点名，不瞎猜。 */
 const ACTOR_SOURCE_LABELS: Readonly<Record<string, string>> = {
   javdb: 'JavDB',
   local: '本地添加',
@@ -28,22 +30,10 @@ export function actorSourceLabel(source: ActorSource | undefined): string {
   return ACTOR_SOURCE_LABELS[resolved] ?? resolved;
 }
 
-/**
- * 能不能给这条记录建"新作品"订阅。
- *
- * 订阅上行后，云端会拿演员编号去拼 JavDB 演员页反复抓；主播进去就是每轮抓一个不存在的页面。
- * 所以直播平台主播一律不订阅。
- */
-export function canSubscribeNewWorks(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
-  return isJavdbFamilyActor(actor);
-}
-
-/**
- * 要不要为这条记录请求增强信息、写作品链接与作品数。
- * 那套数据只有 JavDB 有，主播记录一个字段都不写。
- */
-export function canRequestActorEnhancement(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
-  return isJavdbFamilyActor(actor);
+/** 这条记录的来源站点是否携带某类数据（本地创建的按 JavDB 站点算）。 */
+function actorSiteHasKind(actor: Pick<ActorRecord, 'source'> | null | undefined, kind: 'video' | 'newWork' | 'enhancedData'): boolean {
+  const source = resolveActorSource(actor);
+  return siteHasDataKind(source === LOCAL_ACTOR_SOURCE ? JAVDB_ACTOR_SOURCE : source, kind);
 }
 
 /** 取该演员在某个平台上的身份；没有则 undefined。 */
@@ -59,6 +49,29 @@ export function indexIdentitiesBySite(identities: readonly ActorIdentity[] | und
     if (!bySite.has(identity.siteId)) bySite.set(identity.siteId, identity);
   }
   return bySite;
+}
+
+/**
+ * 能不能给这条记录建"新作品"订阅。
+ *
+ * 依据是来源站点有没有新作品这类数据，不再问"它是不是主播"：订阅上行后云端会拿演员编号
+ * 去拼 JavDB 演员页反复抓，来源站点没有新作品就别进这个集合。
+ */
+export function canSubscribeNewWorks(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
+  return actorSiteHasKind(actor, 'newWork');
+}
+
+/**
+ * 要不要为这条记录请求增强信息、写作品链接与作品数。
+ * 同样是按来源站点的数据种类判断：没声明这类数据的站点一个字段都不写。
+ */
+export function canRequestActorEnhancement(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
+  return actorSiteHasKind(actor, 'enhancedData');
+}
+
+/** 这条记录的来源站点有没有影片（决定作品区、读态对齐这些要不要出现）。 */
+export function actorSiteHasVideos(actor: Pick<ActorRecord, 'source'> | null | undefined): boolean {
+  return actorSiteHasKind(actor, 'video');
 }
 
 /**
@@ -82,8 +95,8 @@ export function unionFormerNames(
 
 /**
  * 合并同一平台的两个身份（本机与另一台设备各有一份）：
- * - 当前名取"确认时间更新"的那一份；时间相同保留第一份，不随机翻面
- * - 历史名取并集去重，且把另一份的当前名一并当作历史名收进来（它确实被这个人用过）
+ * - 当前名取"确认时间更新"的那一份；时间相同保留本机，不随机翻面
+ * - 历史名取并集去重，并把另一份的当前名一并当作历史名收进来（它确实被这个人用过）
  * - 平台编号任一份有就留下
  */
 export function mergeIdentityPair(local: ActorIdentity, cloud: ActorIdentity): ActorIdentity {
@@ -91,7 +104,6 @@ export function mergeIdentityPair(local: ActorIdentity, cloud: ActorIdentity): A
   const kept = localNewer ? local : cloud;
   const other = localNewer ? cloud : local;
   const former = unionFormerNames(kept.former, other.former);
-  // 另一份的当前名对本人来说也是用过的旧名，除非它就是保留下来的那个当前名
   const merged = other.current && other.current !== kept.current
     ? unionFormerNames(former, [other.current])
     : former;

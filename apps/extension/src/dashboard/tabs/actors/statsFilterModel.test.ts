@@ -8,19 +8,19 @@ describe('actors stats filter model', () => {
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
     });
   });
 
-  // 两张卡各看各的：点演员卡看演员，点主播卡看主播，互不混
-  it('maps the two platform cards to their own view', () => {
-    expect(resolveActorStatsCardFilter('javdb')?.platform).toBe('javdb');
-    expect(resolveActorStatsCardFilter('streamer')).toEqual({
+  // 站点卡的值就是站点名，不是类别名
+  it('maps a site card to that site', () => {
+    expect(resolveActorStatsCardFilter('javdb')?.site).toBe('javdb');
+    expect(resolveActorStatsCardFilter('stripchat')).toEqual({
       query: '',
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'streamer',
+      site: 'stripchat',
     });
   });
 
@@ -30,21 +30,21 @@ describe('actors stats filter model', () => {
       genderFilter: 'female',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
     });
     expect(resolveActorStatsCardFilter('uncensored')).toEqual({
       query: '',
       genderFilter: '',
       categoryFilter: 'uncensored',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
     });
     expect(resolveActorStatsCardFilter('blacklisted')).toEqual({
       query: '',
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'only',
-      platform: 'javdb',
+      site: 'javdb',
     });
   });
 
@@ -54,13 +54,17 @@ describe('actors stats filter model', () => {
       genderFilter: '',
       categoryFilter: '',
       blacklistFilter: 'exclude',
-      platform: 'javdb',
+      site: 'javdb',
       sortBy: 'updatedAt',
       order: 'desc',
     });
   });
 
-  it('returns null for unknown card filters', () => {
-    expect(resolveActorStatsCardFilter('unknown')).toBeNull();
+  it('returns null for empty or non-site card values', () => {
+    expect(resolveActorStatsCardFilter(null)).toBeNull();
+    expect(resolveActorStatsCardFilter('')).toBeNull();
+    expect(resolveActorStatsCardFilter('unknown_future_card')).not.toBeNull();
+    // 本地创建不是一个站点，不当站点卡处理
+    expect(resolveActorStatsCardFilter('local')).toBeNull();
   });
 });

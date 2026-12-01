@@ -190,11 +190,17 @@ describe('演员搜索的各条入口', () => {
     expect(idsOf(upper.items)).toEqual(idsOf(lower.items));
   });
 
-  it('JavDB 演员的搜索行为与改前逐字一致（不看 identities，只看展示名与别名）', async () => {
+  // 这条只碰 JavDB 演员：不看 identities，改前改后必须逐字一样
+  it('JavDB 演员的搜索行为与改前逐字一致（只看展示名与别名）', async () => {
     expect(idsOf((await actorsQuery({ query: '有码', offset: 0, limit: 50 })).items)).toEqual(['javdb-1']);
     expect(idsOf((await actorsQuery({ query: '别名甲', offset: 0, limit: 50 })).items)).toEqual(['javdb-1']);
+    expect(idsOf((await actorsQuery({ query: '女优', offset: 0, limit: 50 })).items)).toEqual(['javdb-1']);
+    expect(idsOf((await actorsQuery({ query: '另一位', offset: 0, limit: 50 })).items)).toEqual(['javdb-2']);
     expect(idsOf((await actorsQuery({ query: 'nz', offset: 0, limit: 50 })).items)).toEqual([]);
-    expect(idsOf((await actorsQuery({ query: 'firstbie', offset: 0, limit: 50 })).items)).toEqual(['live-1']);
+    expect(idsOf((await actorsQuery({ query: 'zzz', offset: 0, limit: 50 })).items)).toEqual([]);
+  });
+
+  it('空查询不过滤，三类记录都按原样返回', async () => {
     expect(idsOf((await actorsQuery({ query: '', offset: 0, limit: 50 })).items)).toEqual(['javdb-1', 'javdb-2', 'live-1']);
   });
 });

@@ -53,12 +53,12 @@ export const STORAGE_KEYS = {
     NEW_WORKS_CONFIG: 'new_works_config',
 
     /**
-     * 主播待确认改名（12-01 直播平台接入）：独立存储键，不塞进 settings。
+     * 待确认的演员改名（直播平台接入）：独立存储键，不塞进 settings。
      * 设置页保存是"按表单重建整个 settings 对象再写回"，待确认项若住在 settings 里，
      * 用户存一次设置就可能把它们整块抹掉——那是还没确认就先丢数据。
      * 生命周期只靠"确认或取消即清除"：不设过期、不设条数上限、不静默淘汰。
      */
-    STREAMER_RENAME_REVIEWS: 'streamer_rename_reviews',
+    ACTOR_RENAME_REVIEWS: 'actor_rename_reviews',
     
     // 高级搜索方案存储键
     ADV_SEARCH_PRESETS: 'adv_search_presets',

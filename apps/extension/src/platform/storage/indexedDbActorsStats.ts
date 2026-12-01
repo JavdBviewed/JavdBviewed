@@ -5,14 +5,12 @@
  */
 import { initDB } from './indexedDbConnection';
 
-import { actorPlatformOf } from '../../shared/records/actorPlatform';
+import { countActorsBySourceSite } from '../../shared/records/actorSource';
 
 export interface ActorsStats {
   total: number;
-  /** JavDB 侧演员数（含本地创建），不含直播平台主播 */
-  javdbTotal: number;
-  /** 直播平台主播数；与 `javdbTotal` 各算各的，两个数相加才等于 `total` */
-  streamerTotal: number;
+  /** 按来源站点分的记录数：键是站点名（'javdb'、'stripchat'…），各站点相加等于 `total` */
+  bySite: Record<string, number>;
   byGender: Record<string, number>;
   byCategory: Record<string, number>;
   blacklisted: number;
@@ -31,7 +29,7 @@ export async function actorsStats(): Promise<ActorsStats> {
   );
   // IndexedDB does not support boolean index keys, so legacy `blacklisted`
   // values are absent from `by_blacklisted` and must be counted directly.
-  // 同一份全量顺带按平台分两个数：来源没有索引，也不必为它升库版本。
+  // 同一份全量顺带按来源站点分组：站点名没有索引，也不必为它升库版本。
   const allActors = await store.getAll();
   const [
     total, female, male, unknownGender, censored, uncensored, western, unknownCategory, recentlyAdded, recentlyUpdated,
@@ -50,8 +48,7 @@ export async function actorsStats(): Promise<ActorsStats> {
 
   return {
     total,
-    javdbTotal: allActors.filter((actor: any) => actorPlatformOf(actor) === 'javdb').length,
-    streamerTotal: allActors.filter((actor: any) => actorPlatformOf(actor) === 'streamer').length,
+    bySite: countActorsBySourceSite(allActors as Array<{ source?: string }>),
     byGender: { female, male, unknown: unknownGender },
     byCategory: { censored, uncensored, western, unknown: unknownCategory },
     blacklisted: allActors.filter((actor: any) => actor?.blacklisted === true).length,

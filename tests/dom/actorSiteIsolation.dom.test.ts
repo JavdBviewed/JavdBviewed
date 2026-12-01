@@ -1,5 +1,5 @@
 /**
- * @file streamerIsolation.dom.test.ts
+ * @file actorSiteIsolation.dom.test.ts
  * @description 隔离用例（界面侧）：主播不请求增强信息、不打开 JavDB 演员页
  * @module tests/dom
  */
@@ -70,7 +70,7 @@ describe('主播不参与 JavDB 资料刷新', () => {
   });
 });
 
-describe('主播没有作品区', () => {
+describe('没有影片的站点记录不进作品入口', () => {
   it('点头像开的是平台主页，不是 JavDB 演员页', async () => {
     const openUrl = vi.fn();
     const buildActorUrl = vi.fn(async () => 'https://javdb.com/actors/live-1');
@@ -104,7 +104,7 @@ describe('主播没有作品区', () => {
     await openActorWorksWorkflow('live-1', deps);
 
     expect(openUrl).not.toHaveBeenCalled();
-    expect(showMessage).toHaveBeenCalledWith('还没有记录这个主播的主页地址', 'info');
+    expect(showMessage).toHaveBeenCalledWith('还没有记录这个人的主页地址', 'info');
   });
 
   it('JavDB 演员仍开作品页', async () => {

@@ -211,7 +211,7 @@ export class NewWorksManager {
             throw new Error(`演员 ${actorId} 不存在`);
         }
 
-        // 直播平台主播不产生新作品订阅：订阅上行后云端会拿编号去拼 JavDB 演员页反复抓
+        // 来源站点没有新作品这类数据就不产生订阅：订阅上行后云端会拿编号去拼 JavDB 演员页反复抓
         if (!canSubscribeNewWorks(actor)) {
             throw new Error(`${actor.name} 来自${actorSourceLabel(actor.source)}，这个来源没有新作品可订阅`);
         }

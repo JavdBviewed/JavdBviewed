@@ -12,7 +12,7 @@
  * 演员记录的来源。
  * - `'javdb'`：JavDB 演员（**存量数据没有这个字段，读取时一律按 `'javdb'` 处理，不迁移不回填**）
  * - `'local'`：扩展内手动创建
- * - 其余值取站点适配层的站点标识（如 `'stripchat'`），代表直播平台主播记录
+ * - 其余值就是站点注册表里的站点名（如 `'stripchat'`），代表那个站点的账号记录
  */
 export type ActorSource = 'javdb' | 'local' | (string & {});
 
@@ -43,12 +43,12 @@ export interface ActorRecord {
   id: string;
   name: string;
   /**
-   * 记录来源。缺省即 `'javdb'`（存量数据全部如此），直播平台主播写站点标识。
+   * 记录来源，值就是站点名。缺省即 `'javdb'`（存量数据全部如此），别的站点写各自站点名。
    * 读侧请用 `resolveActorSource()`，不要直接判空——判定口径集中在那里。
    */
   source?: ActorSource;
   /**
-   * 平台身份列表（直播平台主播使用）。缺省 = 没有，不作为 JavDB 演员的判定依据。
+   * 各站点上的身份列表（一个站点一条）。缺省 = 没有；判断记录归哪个站点看 `source`，不看这里。
    * 内部编号 `id` 才是身份：改名、换平台都不动它。
    */
   identities?: ActorIdentity[];
