@@ -40,6 +40,7 @@ import { mountDashboardReleaseAnnouncement } from './releaseAnnouncementBootstra
 import { reportDashboardOpenTelemetry } from './telemetryDashboardOpen';
 import { installDashboardConsoleProxy } from './consoleBootstrap';
 import { installStructureProbeConsoleEntry } from '../../dashboard/structureProbeEntry';
+import { installStripchatFollowConsoleEntry } from '../../dashboard/stripchatFollowsEntry';
 import { initializeDashboardPrivacy, registerDashboardPrivacyLockHandler } from './privacyBootstrap';
 import {
     initializeDashboardThemeEarly,
@@ -65,6 +66,8 @@ initializeDashboardThemeEarly();
 installDashboardConsoleProxy();
 // 结构探针入口：只在扩展页面控制台可用，用于按真实 DOM 定解析层
 installStructureProbeConsoleEntry();
+// StripChat 关注页采集入口：控制台一行，先出计划再谈落笔（默认只读）
+installStripchatFollowConsoleEntry();
 
 // 图片显示开关（设备本地）：先绑 DOM 协调器再异步播种存储；数据渲染远晚于此 promise，
 // init 前默认开启，init 读到关时经订阅即时回写根属性（首屏竞态仅多默认态一瞬，不发多余请求之外的口子由消费点闸住）。
