@@ -7,7 +7,7 @@
 import { BaseSettingsPanel } from '../base/BaseSettingsPanel';
 import { STATE } from '../../../state';
 import { getValue } from '../../../../utils/storage';
-import { sendToJavdbSiteTabs } from '../../../../utils/javdbSiteTabs';
+import { sendToInjectableSiteTabs } from '../../../../utils/injectableSiteTabs';
 import { showMessage } from '../../../ui/toast';
 import type { ExtensionSettings, KeywordFilterRule } from '../../../../types';
 import type { SettingsValidationResult, SettingsSaveResult } from '../types';
@@ -981,7 +981,7 @@ export class EnhancementSettings extends BaseSettingsPanel {
             // 统一小写 settings-updated（带 payload，内容主路由可识别；大写 SETTINGS_UPDATED
             // 冗余双发已移除，2026-09-27 审计 B6）。原 *://javdb.com/* 单域查询漏镜像域 tab
             // （javdb570/575），2026-09-29 broadcasthosts 线改走共享 helper。
-            void sendToJavdbSiteTabs({ type: 'settings-updated', settings: newSettings });
+            void sendToInjectableSiteTabs({ type: 'settings-updated', settings: newSettings });
 
             return {
                 success: true,

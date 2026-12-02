@@ -1,8 +1,8 @@
 /**
- * @file javdbSiteTabs.test.ts
- * @description 站点 tab 广播 helper 单测（09-29-settings-broadcast-hosts）：
+ * @file injectableSiteTabs.test.ts
+ * @description 可注入站点 tab 广播 helper 单测（09-29-settings-broadcast-hosts；12-02 从 javdbSiteTabs 改名，行为一字未改）：
  *   ① 纯函数模式构造（manifest 注入/缺省 chrome 读取/过滤/保序去重/空源兜底）；
- *   ② sendToJavdbSiteTabs 广播行为（tab.id 去重/单 tab 失败静默/恒 resolve）；
+ *   ② sendToInjectableSiteTabs 广播行为（tab.id 去重/单 tab 失败静默/恒 resolve）；
  *   ③ 广播点走 helper 的源码级锁定（legacy EnhancementSettings.ts 不再硬编码
  *      `*://javdb.com/*` tabs.query）。
  * @module tests/tests
@@ -12,7 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { getJavdbSiteTabUrlPatterns, sendToJavdbSiteTabs } from '../apps/extension/src/utils/javdbSiteTabs';
+import { getInjectableSiteTabUrlPatterns, sendToInjectableSiteTabs } from '../apps/extension/src/utils/injectableSiteTabs';
+import { hostMatchesJavdbFamily } from '../apps/extension/src/features/cloudSync/javdbSessionVault';
 
 /** 与 src/manifest.json content_scripts[0].matches 一致的站点主机集（09-29 基线）。 */
 const SITE_PATTERNS = [
@@ -48,30 +49,30 @@ function stubChromeWithManifest(patterns: string[] | null, tabs: Array<{ id?: nu
   return { query, sendMessage };
 }
 
-describe('getJavdbSiteTabUrlPatterns（纯函数）', () => {
+describe('getInjectableSiteTabUrlPatterns（纯函数）', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it('manifest 注入：返回站点主机集且保序（与 src/manifest.json 基线一致）', () => {
-    expect(getJavdbSiteTabUrlPatterns(REALISTIC_MANIFEST)).toEqual(SITE_PATTERNS);
+    expect(getInjectableSiteTabUrlPatterns(REALISTIC_MANIFEST)).toEqual(SITE_PATTERNS);
   });
 
   it('含主域模式 *://javdb.com/*（主域 tab 可达性回归锁）', () => {
-    const p = getJavdbSiteTabUrlPatterns(REALISTIC_MANIFEST);
+    const p = getInjectableSiteTabUrlPatterns(REALISTIC_MANIFEST);
     expect(p).toContain('*://javdb.com/*');
     expect(p).toContain('*://*.javdb.com/*');
   });
 
   it('排除非站点条目：localhost/115/captchaapi/<all_urls>', () => {
-    const p = getJavdbSiteTabUrlPatterns(REALISTIC_MANIFEST);
+    const p = getInjectableSiteTabUrlPatterns(REALISTIC_MANIFEST);
     for (const bad of ['http://localhost/*', 'http://127.0.0.1/*', '*://115.com/*', '*://captchaapi.115.com/*', '<all_urls>']) {
       expect(p).not.toContain(bad);
     }
   });
 
   it('通配子域（*.javdb.com）与裸域（javdb570.com）均保留', () => {
-    const p = getJavdbSiteTabUrlPatterns(REALISTIC_MANIFEST);
+    const p = getInjectableSiteTabUrlPatterns(REALISTIC_MANIFEST);
     expect(p).toContain('*://*.javdb.com/*');
     expect(p).toContain('*://javdb570.com/*');
     expect(p).toContain('*://javdb575.com/*');
@@ -84,37 +85,37 @@ describe('getJavdbSiteTabUrlPatterns（纯函数）', () => {
         { matches: ['*://javdb575.com/*'] },
       ],
     };
-    expect(getJavdbSiteTabUrlPatterns(m)).toEqual(['*://javdb575.com/*', '*://javdb.com/*']);
+    expect(getInjectableSiteTabUrlPatterns(m)).toEqual(['*://javdb575.com/*', '*://javdb.com/*']);
   });
 
   it('manifest=null/undefined 且无 chrome → 空数组（不抛错）', () => {
-    expect(getJavdbSiteTabUrlPatterns(null)).toEqual([]);
-    expect(getJavdbSiteTabUrlPatterns(undefined)).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns(null)).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns(undefined)).toEqual([]);
   });
 
   it('manifest 缺 content_scripts / 空 matches → 空数组', () => {
-    expect(getJavdbSiteTabUrlPatterns({})).toEqual([]);
-    expect(getJavdbSiteTabUrlPatterns({ content_scripts: [{ js: ['x.ts'] }] })).toEqual([]);
-    expect(getJavdbSiteTabUrlPatterns({ content_scripts: [{}] })).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns({})).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns({ content_scripts: [{ js: ['x.ts'] }] })).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns({ content_scripts: [{}] })).toEqual([]);
   });
 
   it('manifest 无站点条目（仅 localhost/115）→ 空数组', () => {
     const m = { content_scripts: [{ matches: ['http://localhost/*', '*://115.com/*'] }] };
-    expect(getJavdbSiteTabUrlPatterns(m)).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns(m)).toEqual([]);
   });
 
   it('缺省路径：读 chrome.runtime.getManifest()（运行时形态）', () => {
     stubChromeWithManifest(SITE_PATTERNS, []);
-    expect(getJavdbSiteTabUrlPatterns()).toEqual(SITE_PATTERNS);
+    expect(getInjectableSiteTabUrlPatterns()).toEqual(SITE_PATTERNS);
   });
 
   it('缺省路径：manifest 无站点条目 → 空数组', () => {
     stubChromeWithManifest(['*://115.com/*'], []);
-    expect(getJavdbSiteTabUrlPatterns()).toEqual([]);
+    expect(getInjectableSiteTabUrlPatterns()).toEqual([]);
   });
 });
 
-describe('sendToJavdbSiteTabs（广播行为）', () => {
+describe('sendToInjectableSiteTabs（广播行为）', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -128,7 +129,7 @@ describe('sendToJavdbSiteTabs（广播行为）', () => {
     ];
     const { query, sendMessage } = stubChromeWithManifest(SITE_PATTERNS, tabs);
     const settings = { display: { hideViewed: true } };
-    const n = await sendToJavdbSiteTabs({ type: 'settings-updated', settings });
+    const n = await sendToInjectableSiteTabs({ type: 'settings-updated', settings });
 
     expect(query).toHaveBeenCalledWith({ url: SITE_PATTERNS }, expect.any(Function));
     expect(n).toBe(2);
@@ -144,7 +145,7 @@ describe('sendToJavdbSiteTabs（广播行为）', () => {
     ];
     const { sendMessage } = stubChromeWithManifest(SITE_PATTERNS, tabs);
     sendMessage.mockImplementationOnce(() => Promise.reject(new Error('Could not establish connection')));
-    const n = await sendToJavdbSiteTabs({ type: 'settings-updated' });
+    const n = await sendToInjectableSiteTabs({ type: 'settings-updated' });
     expect(n).toBe(2);
     expect(sendMessage).toHaveBeenCalledTimes(2);
   });
@@ -155,13 +156,13 @@ describe('sendToJavdbSiteTabs（广播行为）', () => {
     sendMessage.mockImplementationOnce(() => {
       throw new Error('sync throw');
     });
-    const n = await sendToJavdbSiteTabs({ type: 'settings-updated' });
+    const n = await sendToInjectableSiteTabs({ type: 'settings-updated' });
     expect(n).toBe(2);
   });
 
   it('无站点模式（无 chrome）→ resolve(0)，不调 tabs.query', async () => {
     // 不 stub chrome：node 环境无全局 chrome
-    const n = await sendToJavdbSiteTabs({ type: 'settings-updated' });
+    const n = await sendToInjectableSiteTabs({ type: 'settings-updated' });
     expect(n).toBe(0);
   });
 
@@ -175,7 +176,7 @@ describe('sendToJavdbSiteTabs（广播行为）', () => {
       },
       runtime: { lastError: null, getManifest: () => ({ content_scripts: [{ matches: SITE_PATTERNS }] }) },
     });
-    const n = await sendToJavdbSiteTabs({ type: 'settings-updated' });
+    const n = await sendToInjectableSiteTabs({ type: 'settings-updated' });
     expect(n).toBe(0);
   });
 });
@@ -222,17 +223,17 @@ describe('广播点走 helper（源码级锁定）', () => {
       'utf8',
     );
     expect(stripComments(file)).not.toContain(HARDCODED_QUERY);
-    expect(file).toContain('from \'../../../../utils/javdbSiteTabs\'');
-    expect(file).toContain('sendToJavdbSiteTabs({ type: \'settings-updated\', settings: newSettings })');
+    expect(file).toContain('from \'../../../../utils/injectableSiteTabs\'');
+    expect(file).toContain('sendToInjectableSiteTabs({ type: \'settings-updated\', settings: newSettings })');
   });
 
-  it('settingsPersist.ts：notifyJavdbTabsSettingsUpdated 运行时代码不再硬编码单域 tabs.query', () => {
+  it('settingsPersist.ts：notifySiteTabsSettingsUpdated 运行时代码不再硬编码单域 tabs.query', () => {
     const file = readFileSync(
       path.join(__dirname, '../apps/extension/src/apps/dashboard/pages/settings/shared/settingsPersist.ts'),
       'utf8',
     );
     expect(stripComments(file)).not.toContain(HARDCODED_QUERY);
-    expect(file).toContain('sendToJavdbSiteTabs({ type: \'settings-updated\' })');
+    expect(file).toContain('sendToInjectableSiteTabs({ type: \'settings-updated\' })');
   });
 
   it('enhancementSettingsActions.ts：broadcastEnhancementSettings 运行时代码不再硬编码单域 tabs.query', () => {
@@ -241,7 +242,7 @@ describe('广播点走 helper（源码级锁定）', () => {
       'utf8',
     );
     expect(stripComments(file)).not.toContain(HARDCODED_QUERY);
-    expect(file).toContain('sendToJavdbSiteTabs({ type: \'settings-updated\', settings })');
+    expect(file).toContain('sendToInjectableSiteTabs({ type: \'settings-updated\', settings })');
   });
 
   it('全仓 src 非测试源码：硬编码单域 tabs.query 零残留（注释内死代码不计）', () => {
@@ -267,7 +268,7 @@ describe('广播点走 helper（源码级锁定）', () => {
   });
 });
 
-describe('settingsPersist.notifyJavdbTabsSettingsUpdated（运行时锁定）', () => {
+describe('settingsPersist.notifySiteTabsSettingsUpdated（运行时锁定）', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -276,9 +277,43 @@ describe('settingsPersist.notifyJavdbTabsSettingsUpdated（运行时锁定）', 
     const tabs = [{ id: 31, url: 'https://javdb570.com/?vst=0' }];
     const { query, sendMessage } = stubChromeWithManifest(SITE_PATTERNS, tabs);
     const mod = await import('../apps/extension/src/apps/dashboard/pages/settings/shared/settingsPersist');
-    mod.notifyJavdbTabsSettingsUpdated();
+    mod.notifySiteTabsSettingsUpdated();
     expect(query).toHaveBeenCalledWith({ url: SITE_PATTERNS }, expect.any(Function));
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(31, { type: 'settings-updated' });
+  });
+});
+
+describe('防误用闸 · 可注入站点集合 ≠ 会话登录态域家族（12-02 改名时加）', () => {
+  const srcRoot = path.join(__dirname, '../apps/extension/src');
+
+  it('本模块真值上与 JavDB 会话家族不同：含 JavBus 注入面，却不含会话侧认得的换号镜像', () => {
+    const patterns = getInjectableSiteTabUrlPatterns({ content_scripts: [{ matches: SITE_PATTERNS }] });
+    // 注入面里有 JavBus（有意的：manifest 就给它注了 content script）
+    expect(patterns).toContain('*://*.javbus.com/*');
+    // 而 JavDB 的会话家族不认 JavBus 域（12-02 摘掉的那处污染，别拿这个集合当家族用）
+    expect(hostMatchesJavdbFamily('www.javbus.com')).toBe(false);
+    // 反向：会话家族认得的换号镜像，注入面里没有（manifest 没列）→ 两个集合方向不同，不可互换
+    expect(hostMatchesJavdbFamily('javdb568.com')).toBe(true);
+    expect(patterns.some((p) => p.includes('javdb568'))).toBe(false);
+  });
+
+  it('会话侧模块不许 import 这个广播 helper（把注入面当家族用的路要断掉）', () => {
+    for (const rel of [
+      'features/cloudSync/siteSessionVault.ts',
+      'features/cloudSync/javdbSessionVault.ts',
+      'shared/protocols/siteSessionCookies.ts',
+      'shared/siteLines.ts',
+    ]) {
+      const code = stripComments(readFileSync(path.join(srcRoot, rel), 'utf8'));
+      expect(code, rel).not.toContain('injectableSiteTabs');
+    }
+  });
+
+  it('这个广播 helper 也不许 import 会话家族判定（反向同一条路）', () => {
+    const code = stripComments(readFileSync(path.join(srcRoot, 'utils/injectableSiteTabs.ts'), 'utf8'));
+    for (const banned of ['siteSessionVault', 'javdbSessionVault', 'hostMatchesDomainFamily', 'hostMatchesJavdbFamily', 'siteLines']) {
+      expect(code, banned).not.toContain(banned);
+    }
   });
 });

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { ExtensionSettings } from '../../../../../types';
 import { getSettings, saveSettings } from '../../../../../utils/storage';
-import { sendToJavdbSiteTabs } from '../../../../../utils/javdbSiteTabs';
+import { sendToInjectableSiteTabs } from '../../../../../utils/injectableSiteTabs';
 
 export { getSettings, saveSettings };
 
@@ -57,9 +57,9 @@ export async function syncDashboardState(settings: ExtensionSettings): Promise<v
  * 目标=manifest content_scripts 站点主机集（主域+镜像，09-29-settings-broadcast-hosts）；
  * 内容侧收到后自行读存储刷新（本消息不带 payload）。
  */
-export function notifyJavdbTabsSettingsUpdated(): void {
+export function notifySiteTabsSettingsUpdated(): void {
   try {
-    void sendToJavdbSiteTabs({ type: 'settings-updated' });
+    void sendToInjectableSiteTabs({ type: 'settings-updated' });
   } catch {
     /* ignore */
   }
