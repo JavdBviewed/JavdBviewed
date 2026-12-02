@@ -1,0 +1,30 @@
+# 行尾规矩：仓库内一律 LF，签出也是 LF
+# 起因（2026-12-02 实测）：本仓此前无此文件，某工具一次就翻了 101 个文件的行尾，
+# 造出 4.6 万行假改动并伪装成"3 个文件冲突"。云端仓早有约束，所以噪声只出现在这里。
+* text=auto eol=lf
+
+# 脚本必须是 LF（CRLF 会让 sh 直接执行失败）
+*.sh    text eol=lf
+*.bash  text eol=lf
+
+# Windows 专用文件保留 CRLF（当前仓内没有，写上以防将来加入）
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# 二进制一律不碰
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.zip   binary
+*.gz    binary
+*.tar   binary
+*.mp4   binary
+*.pdf   binary
+*.pen   binary
