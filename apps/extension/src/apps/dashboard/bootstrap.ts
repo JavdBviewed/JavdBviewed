@@ -41,6 +41,7 @@ import { reportDashboardOpenTelemetry } from './telemetryDashboardOpen';
 import { installDashboardConsoleProxy } from './consoleBootstrap';
 import { installStructureProbeConsoleEntry } from '../../dashboard/structureProbeEntry';
 import { installStripchatFollowConsoleEntry } from '../../dashboard/stripchatFollowsEntry';
+import { installBackupDiagConsoleEntry } from '../../dashboard/backupDiagEntry';
 import { initializeDashboardPrivacy, registerDashboardPrivacyLockHandler } from './privacyBootstrap';
 import {
     initializeDashboardThemeEarly,
@@ -68,6 +69,8 @@ installDashboardConsoleProxy();
 installStructureProbeConsoleEntry();
 // StripChat 关注页采集入口：控制台一行，先出计划再谈落笔（默认只读）
 installStripchatFollowConsoleEntry();
+// 资料备份诊断入口：控制台一行，只读列出本机六张表里卡住备份的段位/行/键/规则（不回显任何值）
+installBackupDiagConsoleEntry();
 
 // 图片显示开关（设备本地）：先绑 DOM 协调器再异步播种存储；数据渲染远晚于此 promise，
 // init 前默认开启，init 读到关时经订阅即时回写根属性（首屏竞态仅多默认态一瞬，不发多余请求之外的口子由消费点闸住）。

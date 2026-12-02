@@ -8,12 +8,36 @@
  *    （互斥规则按 legacyRecordId/sourceTarget 分两行）在 v6 通过。
  * c. 垃圾仍拒：sv1 带 inheritedAt、sv2 出现在 version5、tags 非字符串数组、
  *    mediaStateOverrides 未知键、sourceType 越域。
+ * d. **从写入点/类型推导的漂移闸**（取代只锁合成夹具的口径）：movieStates 的可行键面
+ *    由「初始行 / 三种写请求 / 旧库继承 / 旧库写桥 / 云下行」逐条跑出来，加上
+ *    SiteMovieRecord 接口声明的键，一起对备份白名单做差集；来源五段同理。
+ *    任何一处「代码会写但清单没放」当场红（夹具锁不住的那类）。
  */
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { SITE_MOVIE_BACKUP_OPTIONAL_KEYS, validateSourceLibraryBackup } from '../../apps/extension/src/features/workMetadata/sourceLibraryBackup';
 import { buildInheritedRow } from '../../apps/extension/src/features/siteData/legacyInheritance';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
+import { initialLocalMovie, changeLocalMovieChoice } from '../../apps/extension/src/features/workMetadata/automaticMovieState';
+import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
+import { changeSubscription, startScan, advanceScan, mergeDiscovery, changeDiscoveryState } from '../../apps/extension/src/features/sourceSubscriptions/state';
+import { writeNativeFavorite } from '../../apps/extension/src/features/workMetadata/nativeFavoriteWrite';
 import type { VideoRecord } from '../../apps/extension/src/types';
+
+/** version:6 下校验侧真正放行的行键（sv1 与 sv2 两档）。 */
+function allowedStateKeys(schemaVersion: 1 | 2): Set<string> {
+  const keys = new Set<string>([...REQUIRED, ...SITE_MOVIE_BACKUP_OPTIONAL_KEYS.base]);
+  for (const [gate, gateKeys] of Object.entries(SITE_MOVIE_BACKUP_OPTIONAL_KEYS.byVersion)) {
+    if (6 >= Number(gate)) for (const key of gateKeys) keys.add(key);
+  }
+  if (schemaVersion === 2) for (const key of SITE_MOVIE_BACKUP_OPTIONAL_KEYS.sv2Only) keys.add(key);
+  return keys;
+}
+/** 键面差集：写入点会产出的键 − 校验放行的键。 */
+function drift(written: Iterable<string>, allowed: ReadonlySet<string>): string[] {
+  return [...new Set(written)].filter(key => !allowed.has(key)).sort();
+}
 
 const REQUIRED = ['key', 'schemaVersion', 'ref', 'status', 'updatedAt', 'bindingRevision'];
 

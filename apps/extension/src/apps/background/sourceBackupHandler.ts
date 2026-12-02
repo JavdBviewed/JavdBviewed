@@ -1,8 +1,14 @@
 /** @file sourceBackupHandler.ts @description 仅Dashboard可访问的来源资料本地备份入口 @module apps/background */
 import { isSourceLibrarySenderAllowed } from './sourceMovieReadHandler';
 import { parseSourceLibraryBackup } from '../../features/workMetadata/sourceLibraryBackup';
+import { isBackupShapeError } from '../../features/workMetadata/backupViolation';
 import { readSourceLibraryBackup, importSourceLibraryBackup } from '../../platform/storage/sourceBackupStore';
 import type { SourceBackupResponse } from '../../shared/protocols/sourceLibraryBackup';
+/** 校验定位 → 对外人话：带上「哪一段、第几行、哪个键、哪条规则」，绝不带字段值。 */
+function locate(error: unknown, action: string): string {
+  if (!isBackupShapeError(error)) return `${action}失败：资料备份内容没有通过检查；现有资料未被覆盖`;
+  return `${action}失败：本机资料里有备份不接受的内容 —— ${error.message}。现有资料未被覆盖`;
+}
 export async function handleSourceBackup(message: unknown, sender: chrome.runtime.MessageSender): Promise<SourceBackupResponse> {
   if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的来源资料页操作备份' };
   try {
@@ -21,5 +27,8 @@ export async function handleSourceBackup(message: unknown, sender: chrome.runtim
       }).catch(() => {});
     }
     return { success: true, summary };
-  } catch { return { success: false, error: '资料备份读取或导入失败，请检查文件后重试；现有资料未被覆盖' }; }
+  } catch (error) {
+    const exporting = !!message && typeof message === 'object' && (message as { type?: unknown }).type === 'SOURCE_BACKUP:EXPORT';
+    return { success: false, error: locate(error, exporting ? '导出资料备份' : '导入资料备份') };
+  }
 }
