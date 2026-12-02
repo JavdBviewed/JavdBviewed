@@ -17,19 +17,60 @@ export interface SiteLineTypeMeta {
   defaultPrimary: string;
   /** 内置已适配域名（不属于用户线路实体，作为自动判定基线） */
   builtinHosts: readonly string[];
+  /**
+   * 这一站的**域族形状规则**（2026-12-02 加）：一条规则描述"这一族的可注册域长什么样"。
+   * 命中规则的域名整族算这一站（含任意级子域），不必每换一个镜像就往 `builtinHosts` 里补一条。
+   * 留空 = 这一站**没有可信形状可写**，只按 `builtinHosts` ∪ 用户配置线路判定（宁缺勿编）。
+   * 判定实现见本文件 `hostMatchesSiteHostFamilyRules`；会话登录态的域家族读取见
+   * `features/cloudSync/siteSessionVault.ts` 的 `readSiteHostFamily`。
+   */
+  hostFamilyRules?: readonly SiteHostFamilyRule[];
 }
+
+/**
+ * 域族形状规则：按"可注册域"（主机名最后两段）整段比对，所以仿冒后缀在结构上就进不来——
+ * `javdb.com.evil.com` 的可注册域是 `evil.com`，`javdb568.evil.com` 同理（写法口径沿用
+ * `features/siteSupport/adapters/stripchat.ts` 的 `isStripchatHost`：整段相等或以点分隔）。
+ */
+export interface SiteHostFamilyRule {
+  /** 品牌标签：可注册域的第一段必须以它开头（`javdb`） */
+  brand: string;
+  /** 品牌标签后是否允许出现轮换的数字（`javdb570`/`javdb568` 这一类镜像换号） */
+  numbered: boolean;
+  /** 这一族在用的顶级域，只登记有仓内证据的，一个都不多写（同 missav 三分法的定罪纪律） */
+  tlds: readonly string[];
+}
+
+/**
+ * 在用的 JavDB 编号镜像是既成事实，不必逐条登记：
+ * 域名表里已有 `javdb570.com`/`javdb575.com`（本文件下方与 `siteSessionCookies.ts`），
+ * 中文显示名表也把这两域叫"镜像 1/镜像 2"（`siteLineDisplayNames.ts:20-21`），
+ * 线路用例里 `javdb36.com`/`javdb100.com`/`javdb200.com` 都是用户自配的同类镜像
+ * （`siteLines.test.ts:159-172`）。形状只有一个变量：数字会变、顶级域仍是 .com。
+ *
+ * 刻意**不**把 `.cc`/`.me`/`.fun` 之类写进来：本仓没有任何一处证据说它们是 JavDB 官方域，
+ * 写进去就是编造判定边界（这些形状也正好是仿冒注册爱用的）。需要时按证据补 `tlds`，
+ * 或者由用户在"线路管理"里加一条线路（线路域名本来就并入域家族）。
+ */
+const JAVDB_HOST_FAMILY_RULES: readonly SiteHostFamilyRule[] = [
+  { brand: 'javdb', numbered: true, tlds: ['com'] },
+];
 
 export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
   javdb: {
     id: 'javdb',
     label: 'JavDB',
     defaultPrimary: 'https://javdb.com',
+    // 下面这几个是**已知示例**，不是判定边界：镜像换号由 hostFamilyRules 覆盖
     builtinHosts: ['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com'],
+    hostFamilyRules: JAVDB_HOST_FAMILY_RULES,
   },
   javbus: {
     id: 'javbus',
     label: 'JavBus',
     defaultPrimary: 'https://www.javbus.com',
+    // 不写域族规则：JavBus 的镜像是换牌子不是换号（seejav.cyou/busjav.cyou/fanbus.cyou），
+    // 任何按 `javbus` 品牌写的形状规则都覆盖不到它们，写了只会给出假安全感
     builtinHosts: ['javbus.com', 'www.javbus.com'],
   },
   missav: {
@@ -45,8 +86,78 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     // 封面/预览资产域 fourhoi.com=官方 CDN（Referer 门+真实片段 206），纯 <img>/<a> 展示不做站点身份，勿加入本表（判定见 domain-fix.md）。
     // 本表是 missav 官方域唯一事实源：siteRegistry/popup 判定/线路基线直读，SITE_SESSION_SPECS.missav.builtinHosts 派生自它。
     builtinHosts: ['missav.ws', 'missav.ai', 'missav.cm', 'missav.cyou', 'missav.vip', 'missav.run', 'missav.chat', 'missav.cloud'],
+    // 不写域族规则（12-02 复核）：仿冒 farm `missav123.com` 与官方域只差一个数字段，
+    // 任何 `missav`+数字 的形状规则都会把已定罪的仿冒域放进来；只认上面这张定罪表
   },
 };
+
+/** 这一站登记的域族形状规则；没登记返回空表（= 只按域名清单判定），调用方不必各自判空 */
+export function siteHostFamilyRules(siteId: unknown): readonly SiteHostFamilyRule[] {
+  if (typeof siteId !== 'string' || !siteId) return [];
+  return SITE_LINE_TYPE_META[siteId as SiteLineType]?.hostFamilyRules ?? [];
+}
+
+/**
+ * 取主机名的可注册域（最后两段，小写、去端口）。
+ * 非法写法一律给空串：空值、带协议/路径/查询串、带尾点（`javdb568.com.` 这种根点写法
+ * 是 DNS 全限定写法，站点身份不接受）、前导点、空标签与纯数字尾段（IP 直连）。
+ */
+export function registrableDomainOf(host: unknown): string {
+  if (typeof host !== 'string') return '';
+  const raw = host.trim().toLowerCase();
+  if (!raw || raw.endsWith('.') || raw.startsWith('.') || raw.startsWith('[')) return '';
+  if (/[/?#@\\]/.test(raw)) return '';
+  const withoutPort = raw.replace(/:\d+$/, '');
+  const labels = withoutPort.split('.');
+  if (labels.length < 2) return '';
+  const tail = labels[labels.length - 1];
+  // 纯数字尾段说明这是 IP 而不是域名
+  if (!tail || /^\d+$/.test(tail)) return '';
+  if (labels.some((label) => !label)) return '';
+  return `${labels[labels.length - 2]}.${tail}`;
+}
+
+/**
+ * host 是否命中给定域族形状规则之一（整段比对可注册域，不做子串包含）。
+ * 拿不到可注册域（非法写法）直接 false——非法主机名不当作任何站的域族。
+ */
+export function hostMatchesSiteHostFamilyRules(host: unknown, rules: readonly SiteHostFamilyRule[]): boolean {
+  if (!rules || rules.length === 0) return false;
+  const registrable = registrableDomainOf(host);
+  if (!registrable) return false;
+  const split = registrable.indexOf('.');
+  const label = registrable.slice(0, split);
+  const tld = registrable.slice(split + 1);
+  return rules.some((rule) => {
+    if (!rule || !rule.brand) return false;
+    if (!rule.tlds.some((t) => t === tld)) return false;
+    if (label === rule.brand) return true;
+    if (!rule.numbered) return false;
+    return label.startsWith(rule.brand) && /^\d+$/.test(label.slice(rule.brand.length));
+  });
+}
+
+/**
+ * 域族判定的唯一入口（12-02）：**已知示例域** ∪ **域族形状规则**，两条通道任一命中即算同族。
+ *
+ * 两条通道都拒绝仿冒后缀，口径与 `features/siteSupport/adapters/stripchat.ts` 的
+ * `isStripchatHost` 一致（整段相等或以点分隔的后缀，不做子串包含）：
+ * - 清单通道：`h === d || h.endsWith('.' + d)` ⇒ `javdb.com.evil.com` 拒；
+ * - 规则通道：先把 host 收敛成可注册域再整段比对 ⇒ `javdb568.evil.com`、`eviljavdb.com` 拒。
+ *
+ * cookie 的域属性写法 `.javdb.com`（前导点）照常命中；带尾点的 `javdb568.com.` 是非法主机名写法，一律拒。
+ */
+export function hostMatchesDomainFamily(
+  host: unknown,
+  hosts: readonly string[],
+  rules: readonly SiteHostFamilyRule[] = [],
+): boolean {
+  if (typeof host !== 'string') return false;
+  const h = host.trim().toLowerCase().replace(/^\.+/, '');
+  if (!h || h.endsWith('.')) return false;
+  if ((hosts ?? []).some((d) => h === d || h.endsWith(`.${d}`))) return true;
+  return hostMatchesSiteHostFamilyRules(h, rules);
+}
 
 export function isSiteLineType(value: unknown): value is SiteLineType {
   return typeof value === 'string' && (SITE_LINE_TYPES as readonly string[]).includes(value);

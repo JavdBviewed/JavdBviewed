@@ -17,7 +17,13 @@
  */
 import type { VaultItem } from '@javdb/sync-protocol';
 import { PROTOCOL_VERSION, SyncHttpError, type ApiClient, type AuthenticatedRequestOptions } from '@javdb/sync-client';
-import { originOf, SITE_LINE_TYPE_META } from '../../shared/siteLines';
+import {
+  hostMatchesDomainFamily,
+  originOf,
+  siteHostFamilyRules,
+  SITE_LINE_TYPE_META,
+  type SiteHostFamilyRule,
+} from '../../shared/siteLines';
 import { loadCloudSettings } from './cloudSettingsStorage';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
 import { scheduleEnqueue } from './enqueueLocalChange';
@@ -83,6 +89,12 @@ export interface SiteSessionSpec {
   neverRestoreNames: readonly string[];
   /** 域家族基线（builtin ∪ 用户配置线路 host 由 readSiteFamilyHosts 合并） */
   builtinHosts: readonly string[];
+  /**
+   * 这一站的域族形状规则（镜像换号靠它，不靠往 `builtinHosts` 里追加域名）。
+   * 来源是站点注册表 `SITE_LINE_TYPE_META[site].hostFamilyRules`；空表 = 这一站没有可信形状，
+   * 只按域名清单判定（宁缺勿编，理由逐站写在那张表的注释里）。
+   */
+  hostFamilyRules: readonly SiteHostFamilyRule[];
   /** 无线路配置时的活动 origin 兜底 */
   defaultOrigin: string;
 }
@@ -100,6 +112,7 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     coreCookieNames: ['_jdb_session'],
     neverRestoreNames: ['cf_clearance'],
     builtinHosts: [...JAVDB_MIRROR_HOSTS],
+    hostFamilyRules: siteHostFamilyRules('javdb'),
     defaultOrigin: 'https://javdb.com',
   },
   javbus: {
@@ -114,6 +127,7 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     neverRestoreNames: ['cf_clearance'],
     builtinHosts: ['javbus.com', 'www.javbus.com',
       ...JAVBUS_DEFAULT_MIRRORS.flatMap((d) => [d, `www.${d}`])],
+    hostFamilyRules: siteHostFamilyRules('javbus'),
     defaultOrigin: 'https://www.javbus.com',
   },
   missav: {
@@ -129,6 +143,7 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     // 注入域表派生自 SITE_LINE_TYPE_META.missav.builtinHosts（2026-11-20 定案：唯一域名表，禁止在此另写字面量族）；
     // 三分法（官方族/仿冒 farm/存疑掉线）判定注释见 shared/siteLines.ts missav 块。
     builtinHosts: SITE_LINE_TYPE_META.missav.builtinHosts,
+    hostFamilyRules: siteHostFamilyRules('missav'),
     defaultOrigin: 'https://missav.ws',
   },
 };
@@ -163,6 +178,7 @@ function resolveSiteFamilySpec(siteId: string): SiteSessionSpec {
     coreCookieNames: [],
     neverRestoreNames: policy?.storeOnlyNames ?? [],
     builtinHosts: policy?.builtinHosts ?? [],
+    hostFamilyRules: policy?.hostFamilyRules ?? siteHostFamilyRules(siteId),
     defaultOrigin: `https://${policy?.builtinHosts[0] ?? siteId}`,
   };
 }
@@ -182,8 +198,30 @@ export function resolveSiteSessionSpec(siteId: string): SiteSessionSpec | undefi
     coreCookieNames: policy.sessionCookieNames.filter(name => !policy.storeOnlyNames.includes(name)),
     neverRestoreNames: policy.storeOnlyNames,
     builtinHosts: policy.builtinHosts,
+    hostFamilyRules: policy.hostFamilyRules ?? siteHostFamilyRules(siteId),
     defaultOrigin: `https://${policy.builtinHosts[0] ?? siteId}`,
   };
+}
+
+/**
+ * 这一站的域族形状规则：规格表带的 ∪ cookie 清单登记的 ∪ 站点注册表登记的（按 brand+数字位+TLD 去重）。
+ * 三处都读，是为了"规则登记一次、线路管理与会话采集同一族判定"——
+ * 不会出现"线路页认这个域、同步页说没有登录态"的两处不一致。
+ */
+function siteFamilyRulesFor(siteId: string, spec: SiteSessionSpec): readonly SiteHostFamilyRule[] {
+  const keyOf = (rule: SiteHostFamilyRule): string => `${rule.brand}|${rule.numbered}|${rule.tlds.join(',')}`;
+  const merged = new Map<string, SiteHostFamilyRule>();
+  const sources: Array<readonly SiteHostFamilyRule[]> = [
+    spec.hostFamilyRules,
+    siteSessionCookiePolicy(siteId)?.hostFamilyRules ?? [],
+    siteHostFamilyRules(siteId),
+  ];
+  for (const list of sources) {
+    for (const rule of list) {
+      if (rule && rule.brand) merged.set(keyOf(rule), rule);
+    }
+  }
+  return Array.from(merged.values());
 }
 
 export type SiteSessionPushFailure = 'no-credentials' | 'no-cookies' | 'push-failed' | 'session-locked' | 'session-invalid' | 'session-unavailable' | 'session-conflict' | 'identity-changed';
@@ -204,11 +242,40 @@ export type SiteSessionVaultOptions = { vaultApi?: VaultApiLike };
 // 纯函数
 // ---------------------------------------------------------------------------
 
-/** host 是否属于给定域家族（后缀匹配含裸域；javbus.com.evil.com 类仿冒后缀拒绝） */
-export function hostMatchesSiteFamily(host: string, familyHosts: readonly string[]): boolean {
-  const h = String(host || '').toLowerCase().replace(/^\./, '');
-  if (!h) return false;
-  return familyHosts.some((d) => h === d || h.endsWith(`.${d}`));
+/**
+ * 一个站点当前的域家族：域名清单 + 域族形状规则。
+ * 清单只回答"已知哪几个域"，规则回答"这一族的域长什么样"——镜像换号不必修清单。
+ */
+export interface SiteHostFamily {
+  hosts: readonly string[];
+  rules: readonly SiteHostFamilyRule[];
+}
+
+/**
+ * host 是否属于给定域家族。两条通道任一命中即算，两条都拒绝仿冒后缀：
+ * 1) 域名清单：整段相等或以点分隔的后缀（cookie 的 `.javdb.com` 写法也吃）——
+ *    这条口径一个字没改，`javbus.com.evil.com` 仍然进不来；
+ * 2) 域族形状规则：先把 host 收敛成**可注册域**（尾两段）再整段比对，
+ *    所以 `javdb.com.evil.com`（可注册域 evil.com）、`javdb568.evil.com`、`eviljavdb.com` 照样拒绝。
+ *
+ * 尾点写法（`javdb568.com.`）不是合法的站点主机名，两条通道都不认。
+ *
+ * 判定本体在 `shared/siteLines.ts` 的 `hostMatchesDomainFamily`（唯一一处），
+ * 这里只是把域家族入参拆开转发；JavDB 自己的既有上行路径也走同一处，不再各写一套。
+ */
+export function hostMatchesSiteFamily(
+  host: string,
+  familyHosts: readonly string[],
+  familyRules: readonly SiteHostFamilyRule[] = [],
+): boolean {
+  return hostMatchesDomainFamily(host, familyHosts, familyRules);
+}
+
+/** 域家族入参归一：给数组（只有清单）还是给 SiteHostFamily（清单 + 规则）都接 */
+function familyArgs(family: readonly string[] | SiteHostFamily): { hosts: readonly string[]; rules: readonly SiteHostFamilyRule[] } {
+  if (!family) return { hosts: [], rules: [] };
+  if (!('hosts' in family)) return { hosts: family as readonly string[], rules: [] };
+  return { hosts: family.hosts ?? [], rules: family.rules ?? [] };
 }
 
 function normalizeHost(rawDomain: string | undefined): string | null {
@@ -226,17 +293,21 @@ export function cookieNameMatchesSpec(name: string, spec: SiteSessionSpec): bool
   return spec.cookiePatterns.some((re) => re.test(name));
 }
 
-/** 从 cookie 全量列表裁剪站点会话子集（白名单名 ∪ 模式，且域∈家族交集） */
+/**
+ * 从 cookie 全量列表裁剪站点会话子集（白名单名 ∪ 模式，且域∈家族交集）。
+ * 第三个入参给域名清单（老写法，只按清单判）或整份域家族（清单 + 域族形状规则）都接。
+ */
 export function filterSiteSessionCookies(
   cookies: Array<{ name: string; value?: string; domain?: string; hostOnly?: boolean }>,
   spec: SiteSessionSpec,
-  familyHosts: readonly string[],
+  family: readonly string[] | SiteHostFamily,
 ): SiteSessionCookieSnapshot {
+  const { hosts, rules } = familyArgs(family);
   const out: Record<string, string> = {};
   let host: string | null = null;
   for (const c of cookies || []) {
     if (!cookieNameMatchesSpec(c.name, spec)) continue;
-    if (!hostMatchesSiteFamily(c.domain || '', familyHosts)) continue;
+    if (!hostMatchesSiteFamily(c.domain || '', hosts, rules)) continue;
     if (typeof c.value !== 'string') continue;
     out[c.name] = c.value;
     if (host === null) host = normalizeHost(c.domain);
@@ -288,12 +359,25 @@ async function readRoutes(): Promise<Record<string, unknown> | undefined> {
   }
 }
 
-/** 站点域家族 = spec builtinHosts ∪ 用户配置线路 hosts（采集/恢复共用口径） */
-export async function readSiteFamilyHosts(siteType: SiteSessionType | string): Promise<string[]> {
+/**
+ * 站点域家族 = spec 域名清单 ∪ 站点注册表的域名清单 ∪ 用户配置线路 hosts，
+ * 再带上这一站在站点注册表里登记的域族形状规则（没登记就是空表，只按清单判）。
+ * 采集/探针/恢复/watcher 共用这一个口径，避免"探针说有、上传传不上"这类两处不一致。
+ */
+export async function readSiteHostFamily(siteType: SiteSessionType | string): Promise<SiteHostFamily> {
   const spec = resolveSiteFamilySpec(siteType);
   const routes = await readRoutes();
   const configured = routeBlockHosts(routes?.[siteType]);
-  return Array.from(new Set([...spec.builtinHosts, ...configured]));
+  const metaHosts = (SITE_LINE_TYPE_META as Record<string, { builtinHosts?: readonly string[] } | undefined>)[siteType]?.builtinHosts ?? [];
+  return {
+    hosts: Array.from(new Set([...spec.builtinHosts, ...metaHosts, ...configured])),
+    rules: siteFamilyRulesFor(siteType, spec),
+  };
+}
+
+/** 站点域家族的域名清单部分（只要清单的调用方用这个；采集/探针请改用 readSiteHostFamily） */
+export async function readSiteFamilyHosts(siteType: SiteSessionType | string): Promise<string[]> {
+  return Array.from((await readSiteHostFamily(siteType)).hosts);
 }
 
 function getAllCookies(): Promise<Array<chrome.cookies.Cookie | { name: string; value?: string; domain?: string }>> {
@@ -312,8 +396,8 @@ function getAllCookies(): Promise<Array<chrome.cookies.Cookie | { name: string; 
 export async function collectSiteSessionCookies(siteType: SiteSessionPushType | string): Promise<SiteSessionCookieSnapshot> {
   const spec = resolveSiteSessionSpec(siteType);
   if (!spec) return { cookies: {}, host: null };
-  const [cookies, hosts] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteType)]);
-  return filterSiteSessionCookies(cookies, spec, hosts);
+  const [cookies, family] = await Promise.all([getAllCookies(), readSiteHostFamily(siteType)]);
+  return filterSiteSessionCookies(cookies, spec, family);
 }
 
 // ---------------------------------------------------------------------------
@@ -513,16 +597,17 @@ function activeOriginFor(siteType: SiteSessionType, routes: Record<string, unkno
 export function pickLocalCoreSessionCookies(
   cookies: ReadonlyArray<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
   coreCookieNames: readonly string[],
-  familyHosts: readonly string[],
+  family: readonly string[] | SiteHostFamily,
   options: { requireUnexpired?: boolean; now?: number } = {},
 ): { present: boolean; expiresAt: number | null } {
   const nowMs = options.now ?? Date.now();
+  const { hosts, rules } = familyArgs(family);
   let present = false;
   let expiresAt: number | null = null;
   for (const cookie of cookies || []) {
     if (!coreCookieNames.includes(cookie.name || '')) continue;
     if (!cookie.value) continue;
-    if (!hostMatchesSiteFamily(cookie.domain || '', familyHosts)) continue;
+    if (!hostMatchesSiteFamily(cookie.domain || '', hosts, rules)) continue;
     const expiry = typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0
       ? cookie.expirationDate * 1000
       : null;
@@ -547,8 +632,12 @@ export async function readLocalSiteSessionPresence(
     return { siteId, checkable: false, present: false, expiresAt: null };
   }
   try {
-    const [cookies, hosts] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteId)]);
-    const found = pickLocalCoreSessionCookies(cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>, spec.coreCookieNames, hosts);
+    const [cookies, family] = await Promise.all([getAllCookies(), readSiteHostFamily(siteId)]);
+    const found = pickLocalCoreSessionCookies(
+      cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
+      spec.coreCookieNames,
+      family,
+    );
     return { siteId, checkable: true, present: found.present, expiresAt: found.expiresAt };
   } catch {
     return { siteId, checkable: true, present: false, expiresAt: null };
@@ -570,11 +659,11 @@ export async function restoreSiteSessionVaultCookies(
     if (!cfg.enabled) return { ok: false, reason: 'gated' };
     const [settings, session] = await Promise.all([loadCloudSettings(), loadCloudSession()]);
     if (!settings.accountPassword || !session?.accessToken || !session.userId) return { ok: false, reason: 'gated' };
-    const [cookies, hosts, routes] = await Promise.all([getAllCookies(), readSiteFamilyHosts(siteType), readRoutes()]);
+    const [cookies, family, routes] = await Promise.all([getAllCookies(), readSiteHostFamily(siteType), readRoutes()]);
     const hasLocalCore = pickLocalCoreSessionCookies(
       cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
       spec.coreCookieNames,
-      hosts,
+      family,
       { requireUnexpired: true },
     ).present;
     if (hasLocalCore) return { ok: true, sets: 0, origin: activeOriginFor(siteType, routes, spec), skipped: 'local-present' };
@@ -661,7 +750,8 @@ export function initSiteSessionCookieWatcher(): void {
         const spec = resolveSiteSessionSpec(siteType);
         if (!spec) continue;
         if (!cookieNameMatchesSpec(cookie.name || '', spec)) continue;
-        if (hostMatchesSiteFamily(cookie.domain || '', await readSiteFamilyHosts(siteType))) {
+        const family = await readSiteHostFamily(siteType);
+        if (hostMatchesSiteFamily(cookie.domain || '', family.hosts, family.rules)) {
           hit = siteType;
           break;
         }
