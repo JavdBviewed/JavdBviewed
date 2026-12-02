@@ -9,6 +9,9 @@ import { SettingField } from '../../../../../ui/patterns/SettingField/SettingFie
 import { SettingSelect } from '../../../../../ui/patterns/SettingSelect/SettingSelect';
 import { SettingToggleRow } from '../../../../../ui/patterns/SettingToggleRow/SettingToggleRow';
 import { CrosslineSessionSettings } from './CrosslineSessionSettings';
+import { AlertBox } from '../shared/AlertBox';
+// 站点外观包停用总闸：false 时卡内不出任何可点开关（避免「点了没反应」的入口），设置值原样保留。
+import { SITE_APPEARANCE_ENABLED } from '../../../../../features/siteAppearance';
 import type { EnhancementSettingsFormState } from './enhancementSettingsModel';
 import {
   SettingSection,
@@ -36,50 +39,60 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
 
       <SettingSection
         title="JavDB 页面外观包"
-        description="仅调整页面阅读层次，不改变列表列数、卡片尺寸或现有交互。"
+        description={SITE_APPEARANCE_ENABLED
+          ? '仅调整页面阅读层次，不改变列表列数、卡片尺寸或现有交互。'
+          : '该功能已停用，页面外观包不再改动 JavDB 页面。'}
       >
-        <SettingToggleRow
-          id="enableSiteAppearance"
-          label="启用页面外观包"
-          description="默认关闭；启用后可按页面区域单独关闭样式。"
-          checked={form.enableSiteAppearance}
-          onChange={(v) => setToggle('enableSiteAppearance', v)}
-        />
-        {form.enableSiteAppearance ? (
-          <div id="siteAppearanceSections" className="grid gap-1 sm:grid-cols-2">
+        {SITE_APPEARANCE_ENABLED ? (
+          <>
             <SettingToggleRow
-              id="siteAppearanceListCards"
-              label="列表卡片"
-              checked={form.siteAppearanceListCards}
-              onChange={(v) => setToggle('siteAppearanceListCards', v)}
+              id="enableSiteAppearance"
+              label="启用页面外观包"
+              description="默认关闭；启用后可按页面区域单独关闭样式。"
+              checked={form.enableSiteAppearance}
+              onChange={(v) => setToggle('enableSiteAppearance', v)}
             />
+            {form.enableSiteAppearance ? (
+              <div id="siteAppearanceSections" className="grid gap-1 sm:grid-cols-2">
+                <SettingToggleRow
+                  id="siteAppearanceListCards"
+                  label="列表卡片"
+                  checked={form.siteAppearanceListCards}
+                  onChange={(v) => setToggle('siteAppearanceListCards', v)}
+                />
+                <SettingToggleRow
+                  id="siteAppearanceDetailAndRelated"
+                  label="详情与相关作品"
+                  checked={form.siteAppearanceDetailAndRelated}
+                  onChange={(v) => setToggle('siteAppearanceDetailAndRelated', v)}
+                />
+                <SettingToggleRow
+                  id="siteAppearanceMagnetList"
+                  label="磁力列表"
+                  checked={form.siteAppearanceMagnetList}
+                  onChange={(v) => setToggle('siteAppearanceMagnetList', v)}
+                />
+                <SettingToggleRow
+                  id="siteAppearancePreviewImages"
+                  label="预览图"
+                  checked={form.siteAppearancePreviewImages}
+                  onChange={(v) => setToggle('siteAppearancePreviewImages', v)}
+                />
+              </div>
+            ) : null}
             <SettingToggleRow
-              id="siteAppearanceDetailAndRelated"
-              label="详情与相关作品"
-              checked={form.siteAppearanceDetailAndRelated}
-              onChange={(v) => setToggle('siteAppearanceDetailAndRelated', v)}
+              id="siteAppearanceAutoExpandReplaceTip"
+              label="自动展开替换提示"
+              description="独立生效；仅处理页面新增的替换提示，不改写正文。"
+              checked={form.siteAppearanceAutoExpandReplaceTip}
+              onChange={(v) => setToggle('siteAppearanceAutoExpandReplaceTip', v)}
             />
-            <SettingToggleRow
-              id="siteAppearanceMagnetList"
-              label="磁力列表"
-              checked={form.siteAppearanceMagnetList}
-              onChange={(v) => setToggle('siteAppearanceMagnetList', v)}
-            />
-            <SettingToggleRow
-              id="siteAppearancePreviewImages"
-              label="预览图"
-              checked={form.siteAppearancePreviewImages}
-              onChange={(v) => setToggle('siteAppearancePreviewImages', v)}
-            />
-          </div>
-        ) : null}
-        <SettingToggleRow
-          id="siteAppearanceAutoExpandReplaceTip"
-          label="自动展开替换提示"
-          description="独立生效；仅处理页面新增的替换提示，不改写正文。"
-          checked={form.siteAppearanceAutoExpandReplaceTip}
-          onChange={(v) => setToggle('siteAppearanceAutoExpandReplaceTip', v)}
-        />
+          </>
+        ) : (
+          <AlertBox type="info" icon={null}>
+            该功能已停用，这里不再提供开关；此前保存的分区选择原样保留，功能恢复后继续生效。
+          </AlertBox>
+        )}
       </SettingSection>
 
       <SettingSection title="排序增强">

@@ -5,6 +5,17 @@
  */
 import type { SiteAppearanceSettings } from '../../types';
 
+/**
+ * 站点外观包功能总闸（代码级停用，不是用户设置项）。
+ *
+ * 停用背景：外观包使用频率太低，12-02 拍板「先停用，以后再说」——代码与资源全部保留，只关入口。
+ * false 时：不注入 `<style>`、不打 `data-x-javdb-appearance` 根属性、不注册替换提示观察器。
+ *
+ * 恢复方法：把本行改回 `export const SITE_APPEARANCE_ENABLED: boolean = true;` 即可，
+ *           内容脚本入口、设置页卡片与功能树开关都按本常量派生，无需改动其它任何文件。
+ */
+export const SITE_APPEARANCE_ENABLED: boolean = false;
+
 const STYLE_ID = 'x-javdb-site-appearance';
 const ROOT_ATTRIBUTE = 'data-x-javdb-appearance';
 
@@ -12,6 +23,14 @@ const ROOT_ATTRIBUTE = 'data-x-javdb-appearance';
 export function isJavdbAppearanceSupportedHost(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase();
   return normalized === 'javdb.com' || normalized.endsWith('.javdb.com');
+}
+
+/**
+ * 当前页面是否应注入外观包：总闸 ∧ 域名面。
+ * 域名判定保持原样（停用不顺手改域名口径），总闸关闭时一律不生效。
+ */
+export function isSiteAppearanceActive(hostname: string): boolean {
+  return SITE_APPEARANCE_ENABLED && isJavdbAppearanceSupportedHost(hostname);
 }
 
 function normalizeSettings(input: Partial<SiteAppearanceSettings> | undefined): SiteAppearanceSettings {
@@ -174,3 +193,19 @@ export class SiteAppearanceManager {
 export const siteAppearanceManager = typeof document === 'undefined'
   ? null
   : new SiteAppearanceManager(document);
+
+/**
+ * 内容脚本唯一入口：页面启动与设置更新都走这里，避免停用判定在各调用点各写一套。
+ * 非激活态（含总闸停用）只做清理，不注册任何监听。
+ */
+export function syncSiteAppearance(
+  manager: SiteAppearanceManager | null,
+  hostname: string,
+  settings: Partial<SiteAppearanceSettings> | undefined,
+): void {
+  if (!isSiteAppearanceActive(hostname)) {
+    manager?.destroy();
+    return;
+  }
+  manager?.apply(settings);
+}

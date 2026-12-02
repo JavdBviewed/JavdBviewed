@@ -95,6 +95,8 @@ function readInitialSlug(): string {
 }
 
 function stageMasterState(form: EnhancementSettingsFormState, node: (typeof ENHANCEMENT_FEATURE_TREE)[number]): string {
+  // disabled：功能整体停用（如站点外观包），状态位不得再显示「已开启/恒开」
+  if (node.switchMode === 'disabled') return '已停用';
   if (node.switchMode === 'alwaysOn') return '恒开';
   if (node.switchMode === 'external') return '后端控制';
   if (!node.masterKey) return '无主开关';
@@ -105,6 +107,7 @@ function stageMasterState(form: EnhancementSettingsFormState, node: (typeof ENHA
 
 function countEnabledFeatures(form: EnhancementSettingsFormState): number {
   return ENHANCEMENT_FEATURE_TREE.filter((node) => {
+    if (node.switchMode === 'disabled') return false;
     if (node.switchMode === 'alwaysOn' || node.switchMode === 'external') return true;
     if (!node.masterKey) return false;
     return !!form[node.masterKey as keyof EnhancementSettingsFormState];

@@ -40,7 +40,8 @@ describe('enhancementFeatureTree 注册表', () => {
   it('每节点有 tabId 分组、masterKey 或显式 switchMode', () => {
     ENHANCEMENT_FEATURE_TREE.forEach((node) => {
       expect(['list', 'video', 'actor', 'other']).toContain(node.tabId);
-      expect(['toggle', 'alwaysOn', 'none', 'external']).toContain(node.switchMode);
+      // 'disabled' = 功能整体停用档（站点外观包 12-02 停用启用），形态仍由渲染层单点判定
+      expect(['toggle', 'alwaysOn', 'none', 'external', 'disabled']).toContain(node.switchMode);
       if (node.switchMode === 'toggle') expect(typeof node.masterKey).toBe('string');
     });
   });

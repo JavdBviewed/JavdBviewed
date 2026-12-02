@@ -6,6 +6,8 @@
  * @module apps/dashboard/pages/settings/enhancement
  */
 import { getListCardPriority } from './listCardPriority';
+// 站点外观包停用总闸（12-02）：卡与树行的开关形态按它派生，恢复该常量即回到 toggle。
+import { SITE_APPEARANCE_ENABLED } from '../../../../../features/siteAppearance';
 
 export type EnhancementFeatureTabId = 'list' | 'video' | 'actor' | 'other';
 
@@ -14,8 +16,11 @@ export type EnhancementFeatureTabId = 'list' | 'video' | 'actor' | 'other';
  * - toggle：行内开关直接读写 masterKey；
  * - alwaysOn：卡主开关为 disabled 恒开断言的卡（高清封面、列表显示控制），行内无开关（置「—」）；
  * - none：无单一总开关的卡，masterKey 为行内开关的代理键（渲染层标注）。
+ * - external：开关由后端态控制（跨线路登录态），树只读；
+ * - disabled：功能整体停用（总闸关闭），卡内与树内都不出可动开关，并按「关闭」渲染，
+ *             避免留下点了没反应的入口；masterKey 保留仅作字段归属与恢复参照。
  */
-export type FeatureSwitchMode = 'toggle' | 'alwaysOn' | 'none' | 'external';
+export type FeatureSwitchMode = 'toggle' | 'alwaysOn' | 'none' | 'external' | 'disabled';
 
 export type EnhancementFeatureNode = {
   /** 锚点标识：#enh-<slug>，kebab-case，全局唯一，避开保留字 */
@@ -77,7 +82,15 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   { slug: 'actor-time-segmentation', title: '影片分段显示', tabId: 'actor', masterKey: 'aeEnableTimeSegmentationDivider', switchMode: 'toggle' },
   // —— 全局与其他 ——
   { slug: 'library-match', title: '本地媒体库匹配', tabId: 'other', masterKey: 'enableLibraryMatchStatus', switchMode: 'toggle' },
-  { slug: 'site-appearance', title: 'JavDB 页面外观包', tabId: 'other', masterKey: 'enableSiteAppearance', switchMode: 'toggle' },
+  // 停用期登记 disabled 且 masterKey 置空：树行出「—」并按「关闭」渲染、不计入开启数（不留可点的死开关）。
+  // masterKey 的真实键为 enableSiteAppearance，总闸改回 true 后本行自动恢复 toggle 形态。
+  {
+    slug: 'site-appearance',
+    title: 'JavDB 页面外观包',
+    tabId: 'other',
+    masterKey: SITE_APPEARANCE_ENABLED ? 'enableSiteAppearance' : null,
+    switchMode: SITE_APPEARANCE_ENABLED ? 'toggle' : 'disabled',
+  },
   { slug: 'list-sorting', title: '排序增强', tabId: 'other', masterKey: 'enableListSorting', switchMode: 'toggle' },
   { slug: 'popularity-effects', title: '影片热度特效', tabId: 'other', masterKey: 'enablePopularityEffects', switchMode: 'toggle' },
   { slug: 'scroll-paging', title: '启用滚动翻页', tabId: 'other', masterKey: 'enableScrollPaging', switchMode: 'toggle' },

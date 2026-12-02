@@ -9,6 +9,8 @@ import type { DimKey } from '@javdb/video-category-dict';
 import { EnhancementFeatureCard, type EnhancementFeatureMeta } from './EnhancementFeatureCard';
 import type { CardPriorityInfo } from './listCardPriority';
 import type { EnhancementSettingsFormState } from './enhancementSettingsModel';
+// 站点外观包停用总闸：设置页的卡片状态与开关形态都按它派生，避免出现「点了没反应」的入口。
+import { SITE_APPEARANCE_ENABLED } from '../../../../../features/siteAppearance';
 
 /**
  * 演员页「默认过滤条件」影片类别维度分组（08-29-actor-passthrough-category-filter P2）：
@@ -79,7 +81,8 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '演员操作按钮': { icon: '👤', status: '可用', tone: 'available', sites: 'JavDB + JavBus（JavBus 半边默认关，需演员页增强站点位；库内身份键带站点前缀，按钮位待真机转正）', effect: '为演员名称提供收藏、拉黑和订阅等快捷操作。' },
   '影片类别过滤': { icon: '🏷️', status: '可用', tone: 'available', sites: 'JavDB', effect: '浏览演员页时只显示勾选类别的影片，切换演员自动应用条件' },
   '影片分段显示': { icon: '🗓️', status: '可用', tone: 'available', sites: 'JavDB', effect: '按时间阈值在演员作品列表中插入分隔线。' },
-  'JavDB 页面外观包': { icon: '🎨', status: '测试中', tone: 'beta', sites: 'JavDB', effect: '仅增强页面阅读层次，不改变原有业务交互。' },
+  // 12-02 停用（入口保留、功能不生效）：status/tone 与卡内开关都由 SITE_APPEARANCE_ENABLED 派生，恢复该常量即回到「测试中」。
+  'JavDB 页面外观包': { icon: '🎨', status: SITE_APPEARANCE_ENABLED ? '测试中' : '已停用', tone: SITE_APPEARANCE_ENABLED ? 'beta' : 'neutral', sites: 'JavDB', effect: '仅增强页面阅读层次，不改变原有业务交互。' },
   '排序增强': { icon: '↕️', status: '可用', tone: 'available', sites: 'JavDB', effect: '提供列表排序控制和追加结果时的排序策略。' },
   '影片热度特效': { icon: '📈', status: '可用', tone: 'available', sites: 'JavDB', effect: '按评分和评价数突出列表中的热门影片。' },
   '启用滚动翻页': { icon: '📜', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '滚动到页面底部时自动加载下一页列表。', riskNotice: '连续加载会增加站点请求次数，遇到限速时请暂停或关闭。' },

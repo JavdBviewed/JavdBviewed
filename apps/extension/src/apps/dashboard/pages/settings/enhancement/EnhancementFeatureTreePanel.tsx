@@ -27,6 +27,7 @@ function isNodeOn(node: EnhancementFeatureNode, form: EnhancementSettingsFormSta
   if (node.switchMode === 'alwaysOn') return true;
   // external：主开关是跨线路会话后端态（JAVDB_CROSSLINE:SET_ENABLED），树上按可达展示、不可切换
   if (node.switchMode === 'external') return true;
+  // disabled：功能整体停用（如站点外观包），树上按关闭渲染且不可切换，不留「点了没反应」的入口
   if (!node.masterKey) return false;
   return !!form[node.masterKey as keyof EnhancementSettingsFormState];
 }
@@ -102,6 +103,8 @@ function TreeRow({
             title={
               node.switchMode === 'external'
                 ? '开关由跨线路会话后端控制，请在右侧卡片内切换'
+                : node.switchMode === 'disabled'
+                  ? '该功能已停用，开关不再生效'
                 : '该卡恒开（卡内标注「始终开启」），无行内开关'
             }
           >—</span>

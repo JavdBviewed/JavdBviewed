@@ -69,7 +69,7 @@ import { shouldInstallStandaloneListObserver } from './listObserverPolicy';
 import { loadCurrentPageRecordState } from '../../features/contentState/recordCache';
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { classifyJavdbRoute } from '../../features/siteSupport';
-import { isJavdbAppearanceSupportedHost, siteAppearanceManager } from '../../features/siteAppearance';
+import { siteAppearanceManager, syncSiteAppearance } from '../../features/siteAppearance';
 import { applySiteAdRemoval } from '../../features/siteAdRemoval';
 import {
     ContentScreenshotBlurController,
@@ -194,9 +194,9 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
     const embyLibraryStatePromise = getValue<EmbyLibraryState>(STORAGE_KEYS.EMBY_LIBRARY_STATE, { entries: {}, updatedAt: 0 });
 
     STATE.settings = settings;
-    if (isJavdbAppearanceSupportedHost(window.location.hostname)) {
-        siteAppearanceManager?.apply(settings.siteAppearance);
-    }
+    // 站点外观包入口：停用（SITE_APPEARANCE_ENABLED=false，12-02）时只做清理，不注入样式也不注册观察器；
+    // 恢复只需把 features/siteAppearance/index.ts 里的该常量改回 true，本行不用动。
+    syncSiteAppearance(siteAppearanceManager, window.location.hostname, settings.siteAppearance);
 
     if (getContentPageKind(window.location)) {
         initOrchestrator.add('critical', () => {

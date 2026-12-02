@@ -21,7 +21,8 @@ import { magnetCommentQuickSearchManager } from '../../features/magnets';
 import { renderDetailLibraryStatus } from '../../features/embyLibrary/content/statusBadges';
 import type { EmbyLibraryState } from '../../features/embyLibrary/types';
 import { destroySuperRankingNav, initializeSuperRankingNav, isSuperRankingSupportedHost } from '../../features/rankings';
-import { isJavdbAppearanceSupportedHost, siteAppearanceManager } from '../../features/siteAppearance';
+// isJavdbAppearanceSupportedHost 在本文件还被「实体快捷收藏」的站点门复用，停用外观包不能改动它的判定。
+import { isJavdbAppearanceSupportedHost, siteAppearanceManager, syncSiteAppearance } from '../../features/siteAppearance';
 import { resyncStatusFaviconForCurrentPage, resyncStatusTitleForCurrentPage } from '../../features/videoStatus/statusManager';
 import { resyncNavbarBadge } from './pageChrome';
 import { collectionQuickActionsManager } from '../../features/collectionQuick';
@@ -87,11 +88,8 @@ export function installContentMessageRouter(): void {
                 } catch (e) {
                     log('Failed to resync entity quick collection after settings update:', e as any);
                 }
-                if (isJavdbAppearanceSupportedHost(window.location.hostname)) {
-                    siteAppearanceManager?.apply(settings.siteAppearance);
-                } else {
-                    siteAppearanceManager?.destroy();
-                }
+                // 站点外观包入口：与页面启动同一条判定，停用期只清理痕迹（总闸见 features/siteAppearance）。
+                syncSiteAppearance(siteAppearanceManager, window.location.hostname, settings.siteAppearance);
                 try {
                     if (isSuperRankingSupportedHost() && (settings.userExperience as any)?.enableSuperRanking !== false) {
                         initializeSuperRankingNav();
