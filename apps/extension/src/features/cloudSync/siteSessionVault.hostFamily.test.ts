@@ -17,6 +17,7 @@ import { siteSessionCookiePolicy } from '../../shared/protocols/siteSessionCooki
 import {
   SITE_SESSION_SPECS,
   collectSiteSessionCookies,
+  fetchSiteSessionOnDemand,
   hostMatchesSiteFamily,
   readLocalSiteSessionPresence,
 } from './siteSessionVault';
@@ -61,6 +62,12 @@ function makeChromeStub(cookies: CookieStub[] = [], routes?: Record<string, unkn
     },
     runtime: { id: 'test-extension-id', lastError: undefined },
   });
+}
+
+function makeVaultApi() {
+  const putVault = vi.fn(async (_id: string, body: { item: Record<string, unknown> }) => ({ ...body.item }));
+  const listVault = vi.fn(async () => ({ items: [] }));
+  return { api: { putVault, listVault, deleteVault: vi.fn() } as never, putVault };
 }
 
 const JAVDB_MIRROR_COOKIES: CookieStub[] = [
@@ -159,3 +166,75 @@ describe('上行采集 · 镜像域也要真采到', () => {
   });
 });
 
+describe('fetchSiteSessionOnDemand（点一次取一次）', () => {
+  it('取到了就上传：写进既有那枚 vault 项，并报条数', async () => {
+    makeChromeStub(JAVDB_MIRROR_COOKIES);
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('javdb', { vaultApi: api });
+
+    expect(result).toEqual({ siteId: 'javdb', outcome: 'fetched', cookieCount: 3, host: 'javdb568.com' });
+    // 现成通道 = 既有 JavDB 那枚 vault 项，没有第二条上传路径
+    expect(putVault).toHaveBeenCalledTimes(1);
+    expect(putVault.mock.calls[0]?.[0]).toBe('javdb-session');
+    expect(JSON.stringify(putVault.mock.calls[0])).not.toContain(SENTINEL);
+  });
+
+  it('浏览器里确实没有这些名字：报 absent，一次 vault 都不碰', async () => {
+    makeChromeStub([{ name: '_ga', value: 'GA1.3.x', domain: '.javdb568.com' }]);
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('javdb', { vaultApi: api });
+
+    expect(result).toEqual({ siteId: 'javdb', outcome: 'absent' });
+    expect(putVault).not.toHaveBeenCalled();
+  });
+
+  it('这一站还没登记要取哪些名字：报 unlisted，不去猜、也不上传', async () => {
+    makeChromeStub([{ name: 'sess', value: SENTINEL, domain: 'stripchat.com' }]);
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('stripchat', { vaultApi: api });
+
+    expect(result.outcome).toBe('unlisted');
+    if (result.outcome !== 'unlisted') throw new Error('unreachable');
+    // 待核实要问什么列在登记表里，界面与报告都指得回这一处
+    expect(result.reconQuestions.length).toBeGreaterThan(0);
+    expect(putVault).not.toHaveBeenCalled();
+  });
+
+  it('压根没登记的站点同样走 unlisted（不当成"浏览器里没有"）', async () => {
+    makeChromeStub([]);
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('never-registered', { vaultApi: api });
+
+    expect(result).toEqual({ siteId: 'never-registered', outcome: 'unlisted', reconQuestions: [] });
+    expect(putVault).not.toHaveBeenCalled();
+  });
+
+  it('云端没配好时如实报 failed，不糊成"没有登录态"', async () => {
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn((_keys: unknown, cb: (items: Record<string, unknown>) => void) => queueMicrotask(() => cb({}))),
+          set: vi.fn((_i: unknown, cb?: () => void) => queueMicrotask(() => cb?.())),
+          remove: vi.fn((_k: unknown, cb?: () => void) => queueMicrotask(() => cb?.())),
+        },
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+      cookies: {
+        getAll: vi.fn((_q: unknown, cb: (list: CookieStub[]) => void) => queueMicrotask(() => cb(JAVDB_MIRROR_COOKIES))),
+        set: vi.fn(),
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+      runtime: { id: 'test-extension-id', lastError: undefined },
+    });
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('javdb', { vaultApi: api });
+
+    expect(result).toEqual({ siteId: 'javdb', outcome: 'failed', reason: 'no-credentials' });
+    expect(putVault).not.toHaveBeenCalled();
+  });
+});

@@ -563,6 +563,51 @@ export async function pushSiteSessionsIfEnabled(reason: string, options: SiteSes
 }
 
 // ---------------------------------------------------------------------------
+// 手动获取（数据同步页「获取登录态」/「全部获取」按钮）
+// ---------------------------------------------------------------------------
+
+/**
+ * 手动获取一次的结果。四种状态各说各话，不合并：
+ * - `fetched`：本机读到了、也传上云端了（带条数与命中域）；
+ * - `absent`：本机浏览器里没有这一站登记的那几个名字（要用户先去站点登录）；
+ * - `unlisted`：这一站还没登记要取哪些名字（没清单，或清单标着待实勘核实）——
+ *   这一种**不能**说成"没有登录态"，因为我们压根没去查名字；
+ * - `failed`：本机读到了，但云端这次没收下（带原因码，界面翻成人话）。
+ * 任何一路都不带 cookie 名与值，只带条数、域名与原因码。
+ */
+export type SiteSessionFetchResult =
+  | { outcome: 'fetched'; siteId: string; cookieCount: number; host: string }
+  | { outcome: 'absent'; siteId: string }
+  | { outcome: 'unlisted'; siteId: string; reconQuestions: readonly string[] }
+  | { outcome: 'failed'; siteId: string; reason: SiteSessionPushFailure };
+
+/**
+ * 点一次取一次：读本机浏览器里这一站的登录态 → 走既有通道传云端。
+ *
+ * 复用现成通道 `pushSiteSessionVault`（采集 → 加密 → 写 vault 项），不新造上传路径；
+ * 本机那份登录态就是浏览器自己的存储，仓里没有第二处"本地会话库"可写。
+ * javdb 也走这一路：它的规格（vault 项 id/类别/派生盐/名字表）与既有 JavDB 上行路径同值，
+ * 写的本来就是同一枚 vault 项，不存在第二条通道。
+ *
+ * 只由人点击发起：本函数不排定时器、不做自动重试、也不在打开页面时自己跑。
+ */
+export async function fetchSiteSessionOnDemand(
+  siteId: string,
+  options: SiteSessionVaultOptions = {},
+): Promise<SiteSessionFetchResult> {
+  // 先分清"没登记要取哪些名字"与"登记了但浏览器里没有"——这两种必须说不同的话
+  const spec = resolveSiteSessionSpec(siteId);
+  if (!spec) {
+    return { siteId, outcome: 'unlisted', reconQuestions: siteSessionCookiePolicy(siteId)?.reconQuestions ?? [] };
+  }
+  const result = await pushSiteSessionVault(siteId, 'manual-fetch', options);
+  if (result.ok) return { siteId, outcome: 'fetched', cookieCount: result.cookieCount, host: result.host };
+  // 清单已确认登记，所以这一路只会是"浏览器里没有这些名字"
+  if (result.reason === 'no-cookies') return { siteId, outcome: 'absent' };
+  return { siteId, outcome: 'failed', reason: result.reason };
+}
+
+// ---------------------------------------------------------------------------
 // 下行恢复
 // ---------------------------------------------------------------------------
 

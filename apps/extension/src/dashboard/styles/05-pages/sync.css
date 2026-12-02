@@ -2211,6 +2211,16 @@
     border-radius: 12px;
 }
 
+/* 顶部两个动作（全部立即同步 / 全部获取）：只排布局，配色沿用 .sync-btn-* */
+.sync-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
 .sync-eyebrow {
     display: block;
     font-size: 11px;
@@ -2466,6 +2476,14 @@
 .sync-crumb-status {
     font-size: 12px;
     color: var(--text-secondary);
+}
+
+/* 单站视图面包屑里的那个动作按钮：跟着面包屑走一行，用卡片按钮的紧凑尺寸 */
+.sync-crumb .sync-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-primary);
+    font-size: 13px;
 }
 
 .sync-panel {

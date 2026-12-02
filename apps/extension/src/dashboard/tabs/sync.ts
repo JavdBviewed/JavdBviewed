@@ -8,6 +8,7 @@ import { emit, on } from '../services/eventBus';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
+import { fetchEverySiteSession, fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
@@ -95,6 +96,17 @@ export class SyncTab {
             if (!handler) return '这一站的单独拉取还没有接上';
             return handler(siteId);
         };
+        // 「获取登录态」的两个入口共用这一份接线：取数走现成通道（fetchSiteSessionOnDemand →
+        // pushSiteSessionVault），刷新靠 12-01 就接通的这两个现成事件，不新增事件名、不排定时器。
+        const sessionFetchEvents = {
+            emitFetched: (payload: { siteId?: string; siteIds?: string[]; cookieCount: number }) => {
+                emit('data-sync-completed', { result: payload });
+            },
+            emitNotFetched: (payload: { error: string }) => {
+                emit('data-sync-error', payload);
+            },
+            displayNameOf: (siteId: string): string => this.lastSources?.displayNameOf(siteId) || siteId,
+        };
         const actions: SiteSyncActions = {
             syncAll: async () => {
                 const { runCloudSyncExclusive } = await import('../../features/cloudSync');
@@ -105,6 +117,8 @@ export class SyncTab {
             },
             syncSite,
             syncContent: async (siteId, rowName) => `${rowName}：${await syncSite(siteId)}`,
+            fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents),
+            fetchAllSessions: () => fetchEverySiteSession(this.cardSiteIds(), sessionFetchEvents),
             canSyncSite: siteId => Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId),
             siteActionHint: siteId => {
                 if (Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId)) return '';
@@ -140,6 +154,11 @@ export class SyncTab {
             logAsync('ERROR', '读取站点同步信息失败', { error: error.message });
             showMessage('读取站点同步信息失败', 'error');
         }
+    }
+
+    /** 这一页画出来的站点清单（「全部获取」就按它逐站跑，不在接线里写死站点名） */
+    private cardSiteIds(): string[] {
+        return (this.lastSources?.model.sites ?? []).map(entry => entry.siteId);
     }
 
     /**
