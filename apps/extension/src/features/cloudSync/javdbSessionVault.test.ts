@@ -177,6 +177,16 @@ describe('javdbSessionVault cookie 过滤（纯函数）', () => {
     expect(hostMatchesJavdbFamily('evil.com')).toBe(false);
   });
 
+  // 12-02：这一路与数据同步页探针共用同一处域族判定，镜像换号不再两头不一致
+  it('换号镜像命中，四类仿冒写法照样拒绝', () => {
+    expect(hostMatchesJavdbFamily('javdb568.com')).toBe(true);
+    expect(hostMatchesJavdbFamily('.www.javdb568.com')).toBe(true);
+    expect(hostMatchesJavdbFamily('eviljavdb.com')).toBe(false);
+    expect(hostMatchesJavdbFamily('javdb568.evil.com')).toBe(false);
+    expect(hostMatchesJavdbFamily('javdb568.com.')).toBe(false);
+    expect(hostMatchesJavdbFamily('javdb.cc')).toBe(false);
+  });
+
   it('空输入 → 空子集 + host null', () => {
     const snap = filterJavdbSessionCookies([]);
     expect(snap.cookies).toEqual({});

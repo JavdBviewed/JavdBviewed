@@ -6,6 +6,7 @@
  * 清单写成可读的名字而不是一个正则一把梭：读的人要能一眼看出"这个站点上传哪几项、为什么"。
  * 值本身永远不进日志、报错、测试输出与报告——这里只出现名字。
  */
+import { SITE_LINE_TYPE_META, type SiteHostFamilyRule } from '../siteLines';
 
 /** 与登录无关的cookie名（精确匹配）：统计、广告、引导与界面偏好类。 */
 export const SESSION_IRRELEVANT_COOKIE_NAMES: readonly string[] = [
@@ -57,8 +58,19 @@ export interface SiteSessionCookiePolicy {
   sessionCookieSuffixes: readonly string[];
   /** 只存不注入的项（绑定当前浏览器/IP，换机器注入只会干扰站点重新出挑战） */
   storeOnlyNames: readonly string[];
-  /** 域名家族基线；用户配置的线路域名在读取时并入 */
+  /**
+   * 域名家族基线；用户配置的线路域名在读取时并入。
+   * ⚠️ 这一列是**已知示例**，不是判定边界：镜像换号（`javdb568.com` 这一类）由下面的
+   * `hostFamilyRules` 覆盖，用户自己加的线路域名也一并计入。判定实现见
+   * `features/cloudSync/siteSessionVault.ts` 的 `hostMatchesSiteFamily`。
+   */
   builtinHosts: readonly string[];
+  /**
+   * 这一族的域名形状规则（按可注册域整段比对，仿冒后缀进不来）。
+   * 留空 = 这一站没有可信形状可写，只按域名清单 + 用户线路判定（宁缺勿编）。
+   * 规则与逐站的取舍理由都在 `shared/siteLines.ts`：域名表和域族形状同一处登记，不另造一套。
+   */
+  hostFamilyRules?: readonly SiteHostFamilyRule[];
   /**
    * 清单待实勘核实：为真时采集直接返回空集（不上传、不猜名字）。
    * 依据只能是真实登录态下看到的cookie名；在拿到之前宁可什么都不传。
@@ -84,7 +96,11 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
     sessionCookieNames: ['_jdb_session', 'over18', 'cf_clearance'],
     sessionCookieSuffixes: [],
     storeOnlyNames: ['cf_clearance'],
-    builtinHosts: ['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com'],
+    // 域名清单跟着站点注册表走，不在这里再抄一份字面量族（12-02 复核：这份写死的 4 域
+    // 就是数据同步页假阴性的根因——JavDB 换号镜像 javdb568.com 一类不在其中）。
+    // 判定边界 = 已知示例域 ∪ 用户线路域名 ∪ 下面的域族形状规则。
+    builtinHosts: SITE_LINE_TYPE_META.javdb.builtinHosts,
+    hostFamilyRules: SITE_LINE_TYPE_META.javdb.hostFamilyRules,
     pendingRecon: false,
     reconQuestions: [],
   },
@@ -95,6 +111,8 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
     storeOnlyNames: [],
     // 域名家族按站点主域后缀匹配（zh./de. 等语言子域自然覆盖）
     builtinHosts: ['stripchat.com'],
+    // 不写域族形状规则：这一族只定过 stripchat.com 一个可注册域，语言子域靠后缀匹配就够；
+    // 是否还有别的官方域列在 reconQuestions 里等实勘，不先编形状。
     pendingRecon: true,
     reconQuestions: [
       '登录态由哪个cookie名维持（会话令牌名，以及是否有 CSRF 双提项）',

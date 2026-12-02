@@ -21,6 +21,7 @@ const UI_LAYERS = [
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncSources.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch.ts',
   'apps/extension/src/dashboard/partials/tabs/sync.html',
 ];
 
@@ -65,6 +66,7 @@ describe('数据同步页 · 界面只说事实', () => {
     'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
     'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
     'apps/extension/src/dashboard/partials/tabs/sync.html',
+    'apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch.ts',
   ])('%s 里没有登录态有效性的断言词', (file) => {
     const source = readSource(file);
     for (const banned of ['凭据有效', '需要重新登录', '登录已失效', '凭据过期']) {
@@ -76,5 +78,41 @@ describe('数据同步页 · 界面只说事实', () => {
     const view = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
     expect(view).toContain('站点（${this.cards.length}）');
     expect(view).not.toMatch(/站点（\d/);
+  });
+});
+
+describe('数据同步页 · 获取登录态只复用现成通道与现成事件', () => {
+  const FETCH_LAYER = 'apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch.ts';
+  const WIRING = 'apps/extension/src/dashboard/tabs/sync.ts';
+
+  it('上传走既有 pushSiteSessionVault，页面这层不自己拼请求', () => {
+    // 按钮层只调 fetchSiteSessionOnDemand，后者调 pushSiteSessionVault；这里没有第二个上传出口
+    const fetch = readSource(FETCH_LAYER);
+    expect(fetch).toContain('fetchSiteSessionOnDemand');
+    expect(fetch).not.toMatch(/fetch\s*\(/);
+    expect(fetch).not.toContain('putVault');
+    const vault = readSource('apps/extension/src/features/cloudSync/siteSessionVault.ts');
+    expect(vault).toMatch(/export async function pushSiteSessionVault/);
+    expect(vault).toContain('pushSiteSessionVault(siteId, \'manual-fetch\', options)');
+  });
+
+  it('当场刷新只用已有的两个事件名，不新增事件、不查表造新名', () => {
+    const bus = readSource('apps/extension/src/dashboard/services/eventBus.ts');
+    expect(bus).toContain("'data-sync-completed'");
+    expect(bus).toContain("'data-sync-error'");
+    // 按钮层自己不喊新事件名：事件名只出现在接线页那两行既有 emit 上
+    const fetch = readSource(FETCH_LAYER);
+    expect(fetch).not.toMatch(/emit\(\s*['"`]/);
+    const wiring = readSource(WIRING);
+    expect(wiring).toContain("emit('data-sync-completed', { result: payload })");
+    expect(wiring).toContain("emit('data-sync-error', payload)");
+  });
+
+  it('采集与上传只由点击发起：接线页把两个按钮接到按钮层', () => {
+    const wiring = readSource(WIRING);
+    expect(wiring).toContain('fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents)');
+    expect(wiring).toContain('fetchAllSessions: () => fetchEverySiteSession(this.cardSiteIds(), sessionFetchEvents)');
+    // 站点清单跟着这一页画出来的卡走，不在接线里写死站点名
+    expect(wiring).toContain('this.lastSources?.model.sites ?? []');
   });
 });

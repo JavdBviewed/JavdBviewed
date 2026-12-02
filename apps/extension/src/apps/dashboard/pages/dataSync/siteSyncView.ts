@@ -22,6 +22,10 @@ export interface SiteSyncActions {
   syncSite: (siteId: string) => Promise<string> | string;
   /** 单站视图里某一行的「同步」 */
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
+  /** 每张站点卡与单站视图的「获取登录态」：点一次就从本机浏览器取一次并传上云 */
+  fetchSession: (siteId: string) => Promise<string> | string;
+  /** 总览顶部「全部获取」：把这一页列出的站点逐站取一次 */
+  fetchAllSessions: () => Promise<string> | string;
   /** 这一站现在有没有可点的单独动作 */
   canSyncSite: (siteId: string) => boolean;
   /** 这一站没有单独动作时，为什么没有 */
@@ -96,9 +100,11 @@ export class SiteSyncView {
       if (!target) return;
       const action = target.getAttribute('data-sync-action');
       if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
+      if (action === 'fetch-all') void this.run(this.deps.actions.fetchAllSessions());
       // 卡片上的「立即同步」与单站视图共用同一个动作：总览里也要接住，
       // 不能摆一个点了没反应的按钮（置灰卡另有说明文案）。
       if (action === 'sync-site') void this.run(this.deps.actions.syncSite(target.getAttribute('data-site') || ''));
+      if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(target.getAttribute('data-site') || ''));
       if (action === 'enter') this.enterSite(target.getAttribute('data-site') || '');
     });
     const detail = this.detailRoot();
@@ -108,6 +114,7 @@ export class SiteSyncView {
       const action = target.getAttribute('data-sync-action');
       if (action === 'back') this.backToOverview();
       if (action === 'sync-site') void this.run(this.deps.actions.syncSite(target.getAttribute('data-site') || ''));
+      if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(target.getAttribute('data-site') || ''));
       if (action === 'sync-content') {
         void this.run(this.deps.actions.syncContent(
           target.getAttribute('data-site') || '',
@@ -152,7 +159,10 @@ export class SiteSyncView {
       `<h3 class="sync-title">数据同步中心</h3>`,
       `<p class="sync-desc">各站点的登录状态、可同步内容与最近一次同步集中在这里。新增站点适配器后会自动出现在下方，不需要改这个页面。</p>`,
       `</div>`,
+      `<div class="sync-hero-actions">`,
       `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">全部立即同步</button>`,
+      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-all">全部获取</button>`,
+      `</div>`,
       `</div>`,
       `<div class="sync-section-label">站点（${this.cards.length}）</div>`,
       `<div class="sync-site-grid">${cards}</div>`,
@@ -170,6 +180,9 @@ export class SiteSyncView {
     const syncButton = canSync
       ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">立即同步</button>`
       : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(this.deps.actions.siteActionHint(card.siteId))}">立即同步</button>`;
+    // 「获取登录态」不置灰：这一站到底登记没登记，点了要听得到回话（三种结果分开说）。
+    // 摆一个灰按钮什么信息都不给，等于把"还没登记要取哪些登录态"糊成"不能点"。
+    const fetchButton = `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(card.siteId)}">获取登录态</button>`;
     return [
       `<div class="sync-site-card" data-site-card="${escapeHtml(card.siteId)}">`,
       `<div class="sync-site-head"><span class="sync-site-name">${escapeHtml(card.name)}</span>`,
@@ -182,6 +195,7 @@ export class SiteSyncView {
       `<div class="sync-card-actions">`,
       `<button type="button" class="sync-btn sync-btn-dark" data-sync-action="enter" data-site="${escapeHtml(card.siteId)}">进入该站点</button>`,
       syncButton,
+      fetchButton,
       `</div>`,
       `</div>`,
     ].join('');
@@ -234,6 +248,8 @@ export class SiteSyncView {
       `<button type="button" class="sync-back" data-sync-action="back">返回站点总览</button>`,
       `<span class="sync-crumb-site">${escapeHtml(card.name)}</span>`,
       `<span class="sync-crumb-status">${escapeHtml(buildSiteStatusLine(card))}</span>`,
+      // 单站视图里也给这一站一个「获取登录态」：与卡片上那个按钮同一个动作
+      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       `</div>`,
       `<div class="sync-panel"><h4 class="sync-panel-title">这个站点能同步什么</h4>${rowHtml}</div>`,
       summary ? [

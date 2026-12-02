@@ -26,6 +26,7 @@ import { loadCloudSession } from './chromeTokenStore';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
 import { siteSessionItemId, siteSessionKind, siteSessionSalt } from '../../shared/protocols/siteSessionContract';
+import { hostMatchesDomainFamily, siteHostFamilyRules } from '../../shared/siteLines';
 
 // kind/盐/id 由站点名派生（跨仓契约见 shared/protocols/siteSessionContract）：
 // javdb 派生出来的值与生产现值逐字相同，不改名也不迁移。
@@ -72,10 +73,17 @@ export type JavdbSessionVaultOptions = { vaultApi?: VaultApiLike };
 // 纯函数
 // ---------------------------------------------------------------------------
 
-/** host 是否属于 javdb 镜像域家族（后缀匹配；javdb.com.evil.com 类仿冒后缀拒绝） */
+/**
+ * host 是否属于 javdb 镜像域家族。
+ *
+ * 12-02 改：判定本体挪到 `shared/siteLines.ts` 的 `hostMatchesDomainFamily`，
+ * 与数据同步页探针/上行采集同一处口径——之前这里只认 `JAVDB_MIRROR_HOSTS` 那 4 个域，
+ * 用户在 `javdb568.com` 这类换号镜像上登录着，这一路同样采不到（同一个假阴性的第二份拷贝）。
+ * 域名清单继续拒绝仿冒后缀（`javdb.com.evil.com`），域族规则只覆盖有证据的 `javdb<数字>.com`。
+ * `JAVDB_MIRROR_HOSTS` 本身的值一个字没动（既有用例钉着它）。
+ */
 export function hostMatchesJavdbFamily(host: string): boolean {
-  const h = String(host || '').toLowerCase().replace(/^\./, '');
-  return JAVDB_MIRROR_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+  return hostMatchesDomainFamily(host, JAVDB_MIRROR_HOSTS, siteHostFamilyRules('javdb'));
 }
 
 function normalizeHost(rawDomain: string | undefined): string | null {
