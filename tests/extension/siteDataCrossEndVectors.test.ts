@@ -1,98 +1,269 @@
 /**
- * site-data 跨端键形态对照（P7b：接线不私改协议，用断言锁定扩展侧派生与
- * Cloud Go 侧 internal/sitedata/keys.go 逐字一致；期望串为 keys.go 字面转写，
- * 来源行号注释在各用例内。JCS 序列化本体向量见 siteDataJcs.test.ts（r1.2 J01–J07，Go 同源）。
+ * @file siteDataCrossEndVectors.test.ts
+ * @description 跨端规范键向量对照（扩展侧）。唯一来源 = tests/fixtures/siteDataCrossEndKeyVectors.json，
+ *   云端 internal/sitedata/crossend_vectors_test.go 读的是**同一份文件**（不是副本、不是抄写）。
+ *   本文件把输入喂进扩展真实实现（makeSiteDataLogicalKey / makeSiteDataObservationKey /
+ *   valueFingerprint / proofFingerprint / siteDataObservationId），逐条比对键文本、UTF-8 字节数、
+ *   字节 hex、SHA-256 与接受/拒因——**比字节，不比形状**。
+ *
+ * 这一版取代 2026-11 那份"键形态对照"：旧版只比数组形状不比字节，且注释里的 keys.go 行号
+ *   （keys.go:1290 / "keys.go 里有 SourceHeadKey"）已对不上 v2.0（keys.go 实际 325 行，
+ *   HeadKey 在 event.go:90，ObservationEventKey 在 event.go:74）。过期引用比没测试更危险，
+ *   所以行号注释全部撤掉，改成"两端共读同一份向量文件"。
+ *   旧版 13 条的覆盖去向见 .trellis 报告 2026-12-02-cross-end-key-vectors.md 第 5 节。
+ *
+ * 已知单端差异（不在本端掩盖）：verdict=go-rejects 的条目扩展构造层放行，是同层次对照里
+ *   登记过的事实（sameLayerGoVsExtProduction 字段写明生产层是否同拒；字段名 513B 那条是真不一致，
+ *   见一致性报告 §6.1）。
+ * @module tests/extension
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  bytesToHex,
+  jcsCanonicalize,
+  proofFingerprint,
+  sha256Hex,
+  valueFingerprint,
+  type JcsValue,
+} from '@javdb/sync-protocol';
 import {
   makeSiteDataLogicalKey,
   makeSiteDataObservationKey,
 } from '../../apps/extension/src/shared/protocols/siteDataPartition';
-import { valueFingerprint, proofFingerprint } from '@javdb/sync-protocol';
+import { siteDataObservationId } from '../../apps/extension/src/shared/protocols/siteDataObservation';
 
-const STREAM = '0123456789abcdef0123456789abcdef';
-const SITE_JAVDB = ['site', 1, 'javdb', 'movie', 'ABC-123'];
-const ACTOR = ['site', 1, 'javdb', 'actor', 'act-9'];
-const SLOT_TITLE: unknown[] = ['field', 1, SITE_JAVDB, 'title', 'und'];
-const FP64 = 'a'.repeat(64);
+interface SideExpectation {
+  accept: boolean;
+  err?: string;
+  keyJson?: string;
+  keyHex?: string;
+  byteLength?: number;
+  sha256?: string;
+  preimage?: string;
+}
 
-describe('site-data 键形态跨端对照（Go keys.go 字面）', () => {
-  it('site：["site",1,siteId,kind,externalId]（keys.go SiteRef）', () => {
-    const key = makeSiteDataLogicalKey('site', ['javdb', 'movie', 'ABC-123']);
-    expect(key.keyJson).toBe('["site",1,"javdb","movie","ABC-123"]');
+interface KeyVector {
+  id: string;
+  group: string;
+  note: string;
+  verdict: string;
+  categories: string[];
+  label: string;
+  members: JcsValue[];
+  sameLayerGoVsExtProduction?: string;
+  go: SideExpectation;
+  ts: SideExpectation;
+}
+
+interface FingerprintVector {
+  id: string;
+  group: string;
+  note: string;
+  verdict: string;
+  categories: string[];
+  op: string;
+  value?: JcsValue;
+  sourceSlot?: JcsValue;
+  identityFacts?: JcsValue;
+  streamId?: string;
+  sampleSeq?: number;
+  observationId?: string;
+  knownDifference?: string;
+  go: SideExpectation;
+  ts: SideExpectation;
+}
+
+interface CrossEndFixture {
+  kind: string;
+  revision: string;
+  status: string;
+  verdictCounts: Record<string, number>;
+  coverage: { labels: string[]; categories: string[]; minVectors: number };
+  relatedFixtures: {
+    r12EncodingVectors: { repoPath: string; sha256: string; bytes: number; vectorIds: string[]; rejectIds: string[] };
+  };
+  keyVectors: KeyVector[];
+  fingerprintVectors: FingerprintVector[];
+}
+
+const FIXTURE_PATH = resolve(__dirname, '../fixtures/siteDataCrossEndKeyVectors.json');
+const fx = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as CrossEndFixture;
+
+expect(fx.kind).toBe('cross-end-key-vectors');
+
+/** 单端接受结果：键文本 + 字节数 + hex + SHA256 全部逐字比对（不比形状）。 */
+function expectAccept(actual: SideExpectation, want: SideExpectation, id: string): void {
+  expect(actual.keyJson, `${id}: 键文本（JCS 规范 UTF-8）`).toBe(want.keyJson);
+  expect(actual.byteLength, `${id}: 键字节数`).toBe(want.byteLength);
+  expect(actual.keyHex, `${id}: 键 UTF-8 字节 hex`).toBe(want.keyHex);
+  expect(actual.sha256, `${id}: 键 SHA256`).toBe(want.sha256);
+  // 键 hex 必须就是键文本的 UTF-8 字节（防"文本一套、字节一套"）
+  expect(actual.keyHex, `${id}: keyHex 与 keyJson 的 UTF-8 字节不符`).toBe(
+    bytesToHex(new TextEncoder().encode(actual.keyJson ?? '')),
+  );
+}
+
+function runKeyVector(v: KeyVector): SideExpectation {
+  const key = makeSiteDataLogicalKey(v.label, v.members);
+  return {
+    accept: true,
+    keyJson: key.keyJson,
+    byteLength: key.sizeBytes,
+    keyHex: key.keyHex,
+    sha256: sha256Hex(key.keyBytes),
+  };
+}
+
+function runFingerprintVector(v: FingerprintVector): SideExpectation {
+  if (v.op === 'valueFingerprint') {
+    const value = v.value as JcsValue;
+    return {
+      accept: true,
+      preimage: jcsCanonicalize(['value', 1, value]),
+      sha256: valueFingerprint(value),
+    };
+  }
+  if (v.op === 'proofFingerprint') {
+    const slot = v.sourceSlot as JcsValue;
+    const facts = v.identityFacts as JcsValue;
+    return {
+      accept: true,
+      preimage: jcsCanonicalize(['identity-proof', 1, slot, facts]),
+      sha256: proofFingerprint(slot, facts),
+    };
+  }
+  if (v.op === 'observationId') {
+    const slot = v.sourceSlot as JcsValue[];
+    const streamId = v.streamId as string;
+    return {
+      accept: true,
+      preimage: jcsCanonicalize(['observation-id', 1, streamId, slot, v.sampleSeq as number]),
+      sha256: siteDataObservationId(streamId, slot, v.sampleSeq as number),
+    };
+  }
+  if (v.op === 'observationRecordKey') {
+    const key = makeSiteDataObservationKey(v.observationId as string);
+    return {
+      accept: true,
+      preimage: key.keyJson,
+      keyJson: key.keyJson,
+      byteLength: key.sizeBytes,
+      keyHex: bytesToHex(key.keyBytes),
+    };
+  }
+  throw new Error(`unknown op ${v.op}`);
+}
+
+describe('跨端键向量：12 种逻辑键逐字节对照（唯一来源 siteDataCrossEndKeyVectors.json）', () => {
+  it.each(fx.keyVectors)('$id（$label / $verdict）', (v) => {
+    let actual: SideExpectation;
+    try {
+      actual = runKeyVector(v as KeyVector);
+    } catch (e) {
+      actual = { accept: false, err: e instanceof Error ? e.message : String(e) };
+    }
+    if (!v.ts.accept) {
+      expect(actual.accept, `${v.id}: 期望扩展拒绝，实测接受（键=${actual.keyJson}）`).toBe(false);
+      if (v.ts.err) expect(actual.err ?? '').toContain(v.ts.err);
+      return;
+    }
+    if (!actual.accept) {
+      throw new Error(`${v.id}: 期望扩展接受，实测拒绝：${actual.err}`);
+    }
+    expectAccept(actual, v.ts, v.id);
+  });
+});
+
+describe('跨端键向量：指纹与观察身份逐字节对照', () => {
+  it.each(fx.fingerprintVectors)('$id（$op / $verdict）', (v) => {
+    let actual: SideExpectation;
+    try {
+      actual = runFingerprintVector(v as FingerprintVector);
+    } catch (e) {
+      actual = { accept: false, err: e instanceof Error ? e.message : String(e) };
+    }
+    if (!v.ts.accept) {
+      expect(actual.accept, `${v.id}: 期望扩展拒绝，实测接受`).toBe(false);
+      if (v.ts.err) expect(actual.err ?? '').toContain(v.ts.err);
+      return;
+    }
+    if (!actual.accept) {
+      throw new Error(`${v.id}: 期望扩展接受，实测拒绝：${actual.err}`);
+    }
+    expect(actual.preimage, `${v.id}: 规范前像`).toBe(v.ts.preimage);
+    if (v.op === 'observationRecordKey') {
+      expect(actual.byteLength, `${v.id}: 记录键字节数`).toBe(v.ts.byteLength);
+      expect(actual.keyHex, `${v.id}: 记录键 hex`).toBe(v.ts.keyHex);
+      // 旧版唯一保留的本地态断言：IDB 位置键 = 'o:' + 规范字节 hex（与云端 66B 表示不同，见 knownDifference）
+      const key = makeSiteDataObservationKey(v.observationId as string);
+      expect(key.keyHex).toBe(`o:${actual.keyHex}`);
+      return;
+    }
+    expect(actual.sha256, `${v.id}: SHA256 摘要`).toBe(v.ts.sha256);
+    // 摘要必须等于对期望前像取散列（防"前像一套、摘要一套"）
+    expect(sha256Hex(new TextEncoder().encode(v.ts.preimage ?? '')), `${v.id}: 摘要与前像不自洽`).toBe(v.ts.sha256);
+  });
+});
+
+describe('跨端键向量：唯一来源自身的口径闸', () => {
+  const all = (): Array<KeyVector | FingerprintVector> => [...fx.keyVectors, ...fx.fingerprintVectors];
+
+  it('覆盖闸：12 种键标签与全部类别都必须有向量（少一组即红，不许静默少测）', () => {
+    const seenLabel = new Set(fx.keyVectors.map((v) => v.label));
+    const seenCats = new Set(all().flatMap((v) => v.categories));
+    expect(fx.coverage.labels.length).toBe(12);
+    for (const label of fx.coverage.labels) {
+      expect(seenLabel.has(label), `键标签 ${label} 无任何向量 ⇒ 覆盖缺失`).toBe(true);
+    }
+    for (const cat of fx.coverage.categories) {
+      expect(seenCats.has(cat), `类别 ${cat} 无任何向量 ⇒ 覆盖缺失`).toBe(true);
+    }
   });
 
-  it('field：["field",1,siteRef,field,locale]（keys.go SourceSlot :162-183）', () => {
-    const key = makeSiteDataLogicalKey('field', [SITE_JAVDB, 'title', 'und']);
-    expect(key.keyJson).toBe('["field",1,["site",1,"javdb","movie","ABC-123"],"title","und"]');
+  it('覆盖闸：条数必须等于 coverage.minVectors（删组要显式改数，不许悄悄少测）', () => {
+    expect(all().length).toBe(fx.coverage.minVectors);
   });
 
-  it('source-head：["source-head",1,streamId,sourceSlot]（keys.go SourceHeadKey）', () => {
-    const key = makeSiteDataLogicalKey('source-head', [STREAM, SLOT_TITLE]);
-    expect(JSON.parse(key.keyJson)).toEqual(['source-head', 1, STREAM, SLOT_TITLE]);
+  it('一致性闸：verdict 与实际 accept 相符，both-accept 条目两端期望必须逐字相同', () => {
+    for (const v of all()) {
+      const pair = [v.go.accept, v.ts.accept];
+      if (v.verdict === 'both-accept') {
+        expect(pair, `${v.id}: verdict 与 accept 不符`).toEqual([true, true]);
+        expect(v.go, `${v.id}: both-accept 却两端不同`).toEqual(v.ts);
+      } else if (v.verdict === 'both-accept-known-difference') {
+        expect(pair, `${v.id}: verdict 与 accept 不符`).toEqual([true, true]);
+        expect(v.knownDifference ?? '', `${v.id}: 两端不同却没写 knownDifference`).not.toBe('');
+      } else if (v.verdict === 'both-reject') {
+        expect(pair, `${v.id}: verdict 与 accept 不符`).toEqual([false, false]);
+      } else if (v.verdict === 'go-rejects') {
+        expect(pair, `${v.id}: verdict 与 accept 不符`).toEqual([false, true]);
+        expect(v.sameLayerGoVsExtProduction, `${v.id}: go-rejects 必须标注生产层结论`).toBeTruthy();
+      } else if (v.verdict === 'ts-rejects') {
+        expect(pair, `${v.id}: verdict 与 accept 不符`).toEqual([true, false]);
+      } else {
+        throw new Error(`${v.id}: 未登记的 verdict=${v.verdict}`);
+      }
+    }
   });
 
-  it('source-participation：版本=1，成员 [streamId, sourceSlot]（keys.go）', () => {
-    const key = makeSiteDataLogicalKey('source-participation', [STREAM, SLOT_TITLE]);
-    expect(JSON.parse(key.keyJson)).toEqual(['source-participation', 1, STREAM, SLOT_TITLE]);
+  it('唯一来源闸：本文件与 siteDataJcs.test.ts 不得把期望值抄成字面量', () => {
+    const scanned = ['siteDataCrossEndVectors.test.ts', 'siteDataJcs.test.ts'];
+    const hex64 = /[0-9a-f]{64}/;
+    for (const name of scanned) {
+      const src = readFileSync(resolve(__dirname, name), 'utf8');
+      expect(hex64.test(src), `${name}: 源码里出现 64 位 hex 期望值字面量 ⇒ 又开始抄向量了，改回读唯一来源`).toBe(false);
+      expect(src, `${name}: 不再读跨端 fixture ⇒ 唯一来源被绕开`).toMatch(/siteData(CrossEndKeyVectors|R12EncodingVectors|R17ProofVectors)\.json/);
+    }
   });
 
-  it('candidate：["candidate",1,sourceSlot,coverage,valueFingerprint]，coverage 字面位 members[1]（keys.go :1290 处 CandidateKey 同形）', () => {
-    const key = makeSiteDataLogicalKey('candidate', [SLOT_TITLE, 'complete', FP64]);
-    expect(JSON.parse(key.keyJson)).toEqual(['candidate', 1, SLOT_TITLE, 'complete', FP64]);
-  });
-
-  it('subscription：版本=1，固定尾成员 "new-works"（keys.go SubscriptionKey）', () => {
-    const key = makeSiteDataLogicalKey('subscription', [ACTOR, 'new-works']);
-    expect(JSON.parse(key.keyJson)).toEqual(['subscription', 1, ACTOR, 'new-works']);
-  });
-
-  it('discovery：版本=1，成员 [movieSiteRef, subscriptionKey值]（keys.go DiscoveryKey）', () => {
-    const sub = makeSiteDataLogicalKey('subscription', [ACTOR, 'new-works']);
-    const key = makeSiteDataLogicalKey('discovery', [SITE_JAVDB, JSON.parse(sub.keyJson)]);
-    expect(JSON.parse(key.keyJson)).toEqual(['discovery', 1, SITE_JAVDB, ['subscription', 1, ACTOR, 'new-works']]);
-  });
-
-  it('discovery-state：版本=1，dimension 仅 read|hidden（keys.go DiscoveryStateKey）', () => {
-    const work = ['work', 1, SITE_JAVDB];
-    const key = makeSiteDataLogicalKey('discovery-state', [work, 'read']);
-    expect(JSON.parse(key.keyJson)).toEqual(['discovery-state', 1, work, 'read']);
-    expect(() => makeSiteDataLogicalKey('discovery-state', [work, 'viewed'])).toThrow();
-  });
-
-  it('decision：版本=1，idx0 ∈ site|legacy（keys.go DecisionKey）', () => {
-    const key = makeSiteDataLogicalKey('decision', ['site', SITE_JAVDB]);
-    expect(JSON.parse(key.keyJson)).toEqual(['decision', 1, 'site', SITE_JAVDB]);
-    expect(() => makeSiteDataLogicalKey('decision', ['actor', SITE_JAVDB])).toThrow();
-  });
-
-  it('legacy：["legacy",1,"video",id] 固定字面 "video"（keys.go LegacyRef）', () => {
-    const key = makeSiteDataLogicalKey('legacy', ['video', 'r1234567']);
-    expect(key.keyJson).toBe('["legacy",1,"video","r1234567"]');
-  });
-
-  it('observation 键：64hex 字符串，keyHex = "o:"+UTF8 hex（siteDataPartition observationIdKeyHex）', () => {
-    const key = makeSiteDataObservationKey('b'.repeat(64));
-    expect(key.keyJson).toBe('b'.repeat(64));
-    const utf8Hex = [...new TextEncoder().encode('b'.repeat(64))].map(b => b.toString(16).padStart(2, '0')).join('');
-    expect(key.keyHex).toBe('o:' + utf8Hex);
-  });
-
-  it('键预算：keyBytes 恒为 keyJson 的 UTF-8 字节，≤4096B（keys.go KeyMaxBytes）', () => {
-    const key = makeSiteDataLogicalKey('field', [SITE_JAVDB, 'title', 'und']);
-    expect(Array.from(new TextEncoder().encode(key.keyJson))).toEqual(Array.from(key.keyBytes));
-    expect(key.sizeBytes).toBe(key.keyBytes.length);
-  });
-
-  it('指纹公式对照 Go fingerprints.go:11 注释字面：valueFingerprint=hex(SHA256(JCS(["value",1,v])))', async () => {
-    const v = { text: '标题' };
-    const jcs = '["value",1,{"text":"标题"}]';
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jcs));
-    const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-    expect(valueFingerprint(v)).toBe(hex);
-    const slot: unknown[] = ['field', 1, SITE_JAVDB, 'code', 'und'];
-    const proofJcs = '["identity-proof",1,["field",1,["site",1,"javdb","movie","ABC-123"],"code","und"],[]]';
-    const pd = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(proofJcs));
-    expect(proofFingerprint(slot, [])).toBe([...new Uint8Array(pd)].map(b => b.toString(16).padStart(2, '0')).join(''));
+  it('唯一来源钉：编码向量 fixture（siteDataJcs.test.ts 与云端 jcs_test.go 共读那份）未被就地改', () => {
+    const pin = fx.relatedFixtures.r12EncodingVectors;
+    expect(pin.vectorIds.length).toBe(8);
+    expect(pin.rejectIds.length).toBe(4);
+    const buf = readFileSync(resolve(__dirname, '..', '..', pin.repoPath));
+    expect(buf.length).toBe(pin.bytes);
+    expect(sha256Hex(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))).toBe(pin.sha256);
   });
 });

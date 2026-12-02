@@ -1,0 +1,2680 @@
+{
+ "kind": "cross-end-key-vectors",
+ "revision": "x1.0",
+ "status": "joint-oracle-read-by-both-ends",
+ "purpose": "规范键两端各算一遍。本文件是两端共读的**唯一来源**：扩展 apps/extension/src/shared/protocols/siteDataPartition.ts 的 makeSiteDataLogicalKey 与云端 internal/sitedata（keys.go / event.go / value_accessors.go / fingerprints.go）各自跑一遍，逐字节比键文本、字节数、hex、SHA256 与接受/拒绝。期望值不抄进任何一端源码。",
+ "consumers": [
+  "JavdBviewed/tests/extension/siteDataCrossEndVectors.test.ts（扩展 vitest）",
+  "JavdBviewed-Cloud/internal/sitedata/crossend_vectors_test.go（云端 go test）"
+ ],
+ "measuredOn": {
+  "date": "2026-12-02",
+  "cloud": {
+   "line": "v2.0",
+   "commit": "a9db83f1421c8b324dd4ca7eec5a5e258c54adc3"
+  },
+  "extension": {
+   "line": "v3.0",
+   "commit": "113d3710c1a205fc9c4c6e89179403db55964f9a"
+  },
+  "report": ".trellis/tasks/11-20-cloud-2-0-plan/research/2026-12-02-cross-end-key-consistency.md",
+  "method": "go test 与 tsx 各跑一遍真实实现后回填；两端 accept 条目的 keyJson/keyHex/byteLength/sha256 实测逐条相同（唯一表示差 F08 见该条 knownDifference）。"
+ },
+ "rules": [
+  "两端各自读同一份文件：任何一端改算法或改期望，另一端的用例当场红。",
+  "新增/删除向量必须同步 coverage.minVectors 与 labels/categories，否则覆盖闸红。",
+  "verdict=go-rejects 的条目带 sameLayerGoVsExtProduction：reject = 扩展出站生产校验（siteDataOperations.ts）同层实测也拒（构造层放行只是层次差）；accept = 已登记的真不一致；unmeasured = §4 同层次对照未覆盖，别当已核实。",
+  "实现按已知修法变更时（例如给字段名补 512B 上限），必须同批改本文件并在报告里说明，两端一起改、一起重测、一起更新。"
+ ],
+ "verdictCounts": {
+  "both-accept": 52,
+  "go-rejects": 21,
+  "both-reject": 5,
+  "both-accept-known-difference": 1
+ },
+ "coverage": {
+  "labels": [
+   "site",
+   "legacy",
+   "work",
+   "field",
+   "source-head",
+   "source-participation",
+   "candidate",
+   "subscription",
+   "discovery",
+   "discovery-state",
+   "decision",
+   "suggestion"
+  ],
+  "categories": [
+   "control-chars",
+   "empty-string",
+   "fingerprint-literal",
+   "key-label",
+   "length-4096",
+   "length-512",
+   "length-513",
+   "literal-enum",
+   "nested-array",
+   "non-ascii-value",
+   "number-float",
+   "object-member-order",
+   "observation-id",
+   "string-case",
+   "string-fullwidth",
+   "string-space",
+   "unicode-nfc-nfd"
+  ],
+  "minVectors": 79
+ },
+ "relatedFixtures": {
+  "r12EncodingVectors": {
+   "repoPath": "tests/fixtures/siteDataR12EncodingVectors.json",
+   "sha256": "395cc470c8755136e85a7f64b429d314e81c868d5f663f38f1bb9a121bd9d788",
+   "bytes": 3612,
+   "vectorIds": [
+    "J01",
+    "J02",
+    "J03",
+    "J04",
+    "J05a",
+    "J05b",
+    "J06",
+    "J07"
+   ],
+   "rejectIds": [
+    "J08",
+    "J09",
+    "J10",
+    "J11"
+   ],
+   "note": "JCS 编码向量的唯一来源就是这一份（扩展 tests/fixtures 内，随仓版本化）。云端 internal/sitedata/jcs_test.go 与扩展 tests/extension/siteDataJcs.test.ts 共读它；本条 sha256 是钉：谁就地改了这份 fixture 而不同步更新这里，两端当场红。工作区 .trellis 下 2026-11-08-p7a-r1.2-encoding-vectors.json 是历史调研留档，2026-12-02 实测与这份逐字节相同（cmp 退出码 0，SHA256 一致），此后以仓内这份为准。"
+  }
+ },
+ "keyVectors": [
+  {
+   "id": "B01-site",
+   "group": "labels",
+   "note": "SiteRef 基本形",
+   "categories": [
+    "key-label"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javdb",
+    "movie",
+    "ABC-123"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d",
+    "byteLength": 36,
+    "sha256": "9bbb1873208dc3a8ef48bf471d2cac1a4cfc9b63dcf12edd849d003c1a750740"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d",
+    "byteLength": 36,
+    "sha256": "9bbb1873208dc3a8ef48bf471d2cac1a4cfc9b63dcf12edd849d003c1a750740"
+   }
+  },
+  {
+   "id": "B02-legacy",
+   "group": "labels",
+   "note": "LegacyRef 基本形",
+   "categories": [
+    "key-label"
+   ],
+   "verdict": "both-accept",
+   "label": "legacy",
+   "members": [
+    "video",
+    "r1234567"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"legacy\",1,\"video\",\"r1234567\"]",
+    "keyHex": "5b226c6567616379222c312c22766964656f222c227231323334353637225d",
+    "byteLength": 31,
+    "sha256": "b98e23c8ac476368871b2894c595b22834230e38beb49f890dc745fd51af9298"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"legacy\",1,\"video\",\"r1234567\"]",
+    "keyHex": "5b226c6567616379222c312c22766964656f222c227231323334353637225d",
+    "byteLength": 31,
+    "sha256": "b98e23c8ac476368871b2894c595b22834230e38beb49f890dc745fd51af9298"
+   }
+  },
+  {
+   "id": "B03-work-movie",
+   "group": "labels",
+   "note": "WorkKey（movie 种子）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "work",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]]",
+    "keyHex": "5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d",
+    "byteLength": 47,
+    "sha256": "cdf8b739462c75083d15781f54cd6453c13582ef2893cea0a3281681f1f2fad3"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]]",
+    "keyHex": "5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d",
+    "byteLength": 47,
+    "sha256": "cdf8b739462c75083d15781f54cd6453c13582ef2893cea0a3281681f1f2fad3"
+   }
+  },
+  {
+   "id": "B04-work-legacy",
+   "group": "labels",
+   "note": "WorkKey（legacy 种子）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "work",
+   "members": [
+    [
+     "legacy",
+     1,
+     "video",
+     "r1234567"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"work\",1,[\"legacy\",1,\"video\",\"r1234567\"]]",
+    "keyHex": "5b22776f726b222c312c5b226c6567616379222c312c22766964656f222c227231323334353637225d5d",
+    "byteLength": 42,
+    "sha256": "3037c1f2446d90c53dfe73ae63180929d0bd7ce8fc4798b4c349009784a3a278"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"work\",1,[\"legacy\",1,\"video\",\"r1234567\"]]",
+    "keyHex": "5b22776f726b222c312c5b226c6567616379222c312c22766964656f222c227231323334353637225d5d",
+    "byteLength": 42,
+    "sha256": "3037c1f2446d90c53dfe73ae63180929d0bd7ce8fc4798b4c349009784a3a278"
+   }
+  },
+  {
+   "id": "B05-slot-title",
+   "group": "labels",
+   "note": "SourceSlot（und）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    "und"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d",
+    "byteLength": 62,
+    "sha256": "c7d88c5b913f675131fe17e355957232eec9b7dcb97eee00d09b444a9191e2c5"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d",
+    "byteLength": 62,
+    "sha256": "c7d88c5b913f675131fe17e355957232eec9b7dcb97eee00d09b444a9191e2c5"
+   }
+  },
+  {
+   "id": "B06-slot-zhhant",
+   "group": "labels",
+   "note": "SourceSlot（zh-Hant）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    "zh-Hant"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"zh-Hant\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c227a682d48616e74225d",
+    "byteLength": 66,
+    "sha256": "4567ed8c967b4c3241142580e278c3e6e9c5a0901467580295de8909bf6b005f"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"zh-Hant\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c227a682d48616e74225d",
+    "byteLength": 66,
+    "sha256": "4567ed8c967b4c3241142580e278c3e6e9c5a0901467580295de8909bf6b005f"
+   }
+  },
+  {
+   "id": "B16-source-head",
+   "group": "labels",
+   "note": "source-head 观察头键",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "source-head",
+   "members": [
+    "0123456789abcdef0123456789abcdef",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"source-head\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d68656164222c312c223031323334353637383961626364656630313233343536373839616263646566222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 115,
+    "sha256": "d63aa1ce709c7b0592631aaed8bd5915fc5a9603817456a5add097857c7e983d"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"source-head\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d68656164222c312c223031323334353637383961626364656630313233343536373839616263646566222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 115,
+    "sha256": "d63aa1ce709c7b0592631aaed8bd5915fc5a9603817456a5add097857c7e983d"
+   }
+  },
+  {
+   "id": "B07-participation",
+   "group": "labels",
+   "note": "SourceParticipationKey",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "source-participation",
+   "members": [
+    "0123456789abcdef0123456789abcdef",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"source-participation\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d70617274696369706174696f6e222c312c223031323334353637383961626364656630313233343536373839616263646566222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 124,
+    "sha256": "bf728f9659452081e58cdf8a48db9f481c45d1dcbe6b669d35ac224fae8f8df9"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"source-participation\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d70617274696369706174696f6e222c312c223031323334353637383961626364656630313233343536373839616263646566222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 124,
+    "sha256": "bf728f9659452081e58cdf8a48db9f481c45d1dcbe6b669d35ac224fae8f8df9"
+   }
+  },
+  {
+   "id": "B08-candidate",
+   "group": "labels",
+   "note": "CandidateKey",
+   "categories": [
+    "key-label",
+    "nested-array",
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "label": "candidate",
+   "members": [
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ],
+    "complete",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"candidate\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],\"complete\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+    "keyHex": "5b2263616e646964617465222c312c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d2c22636f6d706c657465222c2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161225d",
+    "byteLength": 156,
+    "sha256": "39ef3cb78956c2370fb7a0e2527046f5cdea00d0087f17030fc5d8255c1a8095"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"candidate\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],\"complete\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+    "keyHex": "5b2263616e646964617465222c312c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d2c22636f6d706c657465222c2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161225d",
+    "byteLength": 156,
+    "sha256": "39ef3cb78956c2370fb7a0e2527046f5cdea00d0087f17030fc5d8255c1a8095"
+   }
+  },
+  {
+   "id": "B09-subscription",
+   "group": "labels",
+   "note": "SubscriptionKey",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "subscription",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "actor",
+     "act-9"
+    ],
+    "new-works"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"subscription\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],\"new-works\"]",
+    "keyHex": "5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c226e65772d776f726b73225d",
+    "byteLength": 65,
+    "sha256": "e36086fba08977dadeec7c2a8290f9cdfdb02ee818afc8a64669c6207a453ab7"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"subscription\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],\"new-works\"]",
+    "keyHex": "5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c226e65772d776f726b73225d",
+    "byteLength": 65,
+    "sha256": "e36086fba08977dadeec7c2a8290f9cdfdb02ee818afc8a64669c6207a453ab7"
+   }
+  },
+  {
+   "id": "B10-discovery",
+   "group": "labels",
+   "note": "DiscoveryKey",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "discovery",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    [
+     "subscription",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "actor",
+      "act-9"
+     ],
+     "new-works"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"discovery\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],[\"subscription\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],\"new-works\"]]",
+    "keyHex": "5b22646973636f76657279222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c226e65772d776f726b73225d5d",
+    "byteLength": 118,
+    "sha256": "d0db65d0874e0747bbdddba3114a70a832689f442f5fc63c0e6521847ffe70eb"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"discovery\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],[\"subscription\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],\"new-works\"]]",
+    "keyHex": "5b22646973636f76657279222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c226e65772d776f726b73225d5d",
+    "byteLength": 118,
+    "sha256": "d0db65d0874e0747bbdddba3114a70a832689f442f5fc63c0e6521847ffe70eb"
+   }
+  },
+  {
+   "id": "B11-discovery-state-read",
+   "group": "labels",
+   "note": "DiscoveryStateKey(read)",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "discovery-state",
+   "members": [
+    [
+     "work",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ]
+    ],
+    "read"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"discovery-state\",1,[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"read\"]",
+    "keyHex": "5b22646973636f766572792d7374617465222c312c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2272656164225d",
+    "byteLength": 76,
+    "sha256": "d325bbbfc922494934262d2957abb81f5f6fe43423e363250ab3828c59fe35f9"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"discovery-state\",1,[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"read\"]",
+    "keyHex": "5b22646973636f766572792d7374617465222c312c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2272656164225d",
+    "byteLength": 76,
+    "sha256": "d325bbbfc922494934262d2957abb81f5f6fe43423e363250ab3828c59fe35f9"
+   }
+  },
+  {
+   "id": "B12-discovery-state-hidden",
+   "group": "labels",
+   "note": "DiscoveryStateKey(hidden)",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "discovery-state",
+   "members": [
+    [
+     "work",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ]
+    ],
+    "hidden"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"discovery-state\",1,[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"hidden\"]",
+    "keyHex": "5b22646973636f766572792d7374617465222c312c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2268696464656e225d",
+    "byteLength": 78,
+    "sha256": "5ad9a8cf0b70f318f665f226cb597dbeb1bce604888eb29e71b2c824a72b425f"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"discovery-state\",1,[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"hidden\"]",
+    "keyHex": "5b22646973636f766572792d7374617465222c312c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2268696464656e225d",
+    "byteLength": 78,
+    "sha256": "5ad9a8cf0b70f318f665f226cb597dbeb1bce604888eb29e71b2c824a72b425f"
+   }
+  },
+  {
+   "id": "B13-decision-site",
+   "group": "labels",
+   "note": "人工决定键（site）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "decision",
+   "members": [
+    "site",
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"decision\",1,\"site\",[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]]",
+    "keyHex": "5b226465636973696f6e222c312c2273697465222c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d",
+    "byteLength": 58,
+    "sha256": "d664a5914a80716882b585a90a73c3e67ab70149297b0c7d93a9336d46ce60ff"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"decision\",1,\"site\",[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]]",
+    "keyHex": "5b226465636973696f6e222c312c2273697465222c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d",
+    "byteLength": 58,
+    "sha256": "d664a5914a80716882b585a90a73c3e67ab70149297b0c7d93a9336d46ce60ff"
+   }
+  },
+  {
+   "id": "B14-decision-legacy",
+   "group": "labels",
+   "note": "人工决定键（legacy）",
+   "categories": [
+    "key-label",
+    "nested-array"
+   ],
+   "verdict": "both-accept",
+   "label": "decision",
+   "members": [
+    "legacy",
+    [
+     "legacy",
+     1,
+     "video",
+     "r1234567"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"decision\",1,\"legacy\",[\"legacy\",1,\"video\",\"r1234567\"]]",
+    "keyHex": "5b226465636973696f6e222c312c226c6567616379222c5b226c6567616379222c312c22766964656f222c227231323334353637225d5d",
+    "byteLength": 55,
+    "sha256": "1c3cd54c6b8fbc366178801f68ad40d42a53f50075d3576e8ac2313524d99da9"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"decision\",1,\"legacy\",[\"legacy\",1,\"video\",\"r1234567\"]]",
+    "keyHex": "5b226465636973696f6e222c312c226c6567616379222c5b226c6567616379222c312c22766964656f222c227231323334353637225d5d",
+    "byteLength": 55,
+    "sha256": "1c3cd54c6b8fbc366178801f68ad40d42a53f50075d3576e8ac2313524d99da9"
+   }
+  },
+  {
+   "id": "B15-suggestion",
+   "group": "labels",
+   "note": "自动建议键",
+   "categories": [
+    "key-label",
+    "nested-array",
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "label": "suggestion",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    [
+     "work",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ]
+    ],
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"suggestion\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+    "keyHex": "5b2273756767657374696f6e222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161225d",
+    "byteLength": 168,
+    "sha256": "192ae6cfef0bb95fbf5bcdc6b70c75c3afdc44e91050c2588f1edbeadb2e764f"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"suggestion\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+    "keyHex": "5b2273756767657374696f6e222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161225d",
+    "byteLength": 168,
+    "sha256": "192ae6cfef0bb95fbf5bcdc6b70c75c3afdc44e91050c2588f1edbeadb2e764f"
+   }
+  },
+  {
+   "id": "A01-code-plain",
+   "group": "encoding",
+   "note": "普通番号",
+   "categories": [
+    "string-case"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "SSIS-123"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"SSIS-123\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22535349532d313233225d",
+    "byteLength": 38,
+    "sha256": "261ce6bf7f3d70019553457b60a06855871dadf16a299c4949bda3034921f914"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"SSIS-123\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22535349532d313233225d",
+    "byteLength": 38,
+    "sha256": "261ce6bf7f3d70019553457b60a06855871dadf16a299c4949bda3034921f914"
+   }
+  },
+  {
+   "id": "A04-mixed-case",
+   "group": "encoding",
+   "note": "全小写番号（大小写不折叠）",
+   "categories": [
+    "string-case"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "ssis-123"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ssis-123\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22737369732d313233225d",
+    "byteLength": 38,
+    "sha256": "a9f40f1e69763e8efdc707db1b56bbb87c862f208e44685d4de837452f965ecf"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ssis-123\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22737369732d313233225d",
+    "byteLength": 38,
+    "sha256": "a9f40f1e69763e8efdc707db1b56bbb87c862f208e44685d4de837452f965ecf"
+   }
+  },
+  {
+   "id": "A02-suffix-jp",
+   "group": "encoding",
+   "note": "-JP 后缀",
+   "categories": [
+    "string-case"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "SSIS-123-JP"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"SSIS-123-JP\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22535349532d3132332d4a50225d",
+    "byteLength": 41,
+    "sha256": "df95918a4da205bf7ee2c46234783249bea60212e879c155a35195c49c03007a"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"SSIS-123-JP\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22535349532d3132332d4a50225d",
+    "byteLength": 41,
+    "sha256": "df95918a4da205bf7ee2c46234783249bea60212e879c155a35195c49c03007a"
+   }
+  },
+  {
+   "id": "A05-edge-spaces",
+   "group": "encoding",
+   "note": "前后空格不 trim",
+   "categories": [
+    "string-space"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    " SSIS-123 "
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\" SSIS-123 \"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2220535349532d31323320225d",
+    "byteLength": 40,
+    "sha256": "dc8f80b10779a5ffc5f6668765263c38ccd5451a48fbe18acb6dc10e132b79cc"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\" SSIS-123 \"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2220535349532d31323320225d",
+    "byteLength": 40,
+    "sha256": "dc8f80b10779a5ffc5f6668765263c38ccd5451a48fbe18acb6dc10e132b79cc"
+   }
+  },
+  {
+   "id": "A05b-space-only",
+   "group": "encoding",
+   "note": "纯空格 externalId",
+   "categories": [
+    "string-space",
+    "empty-string"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    " "
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\" \"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2220225d",
+    "byteLength": 31,
+    "sha256": "af246ccfa96daa4d057c89eb25eea717e6233dc5630c62a31f17a6e76e43ca52"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\" \"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2220225d",
+    "byteLength": 31,
+    "sha256": "af246ccfa96daa4d057c89eb25eea717e6233dc5630c62a31f17a6e76e43ca52"
+   }
+  },
+  {
+   "id": "A06-fullwidth",
+   "group": "encoding",
+   "note": "全角字母数字",
+   "categories": [
+    "string-fullwidth"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "ＳＳＩＳ－１２３"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ＳＳＩＳ－１２３\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22efbcb3efbcb3efbca9efbcb3efbc8defbc91efbc92efbc93225d",
+    "byteLength": 54,
+    "sha256": "8bded2202e68ad587c5f23601c8974efe1641e83cbf99575521a6dfd2eb8a548"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ＳＳＩＳ－１２３\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22efbcb3efbcb3efbca9efbcb3efbc8defbc91efbc92efbc93225d",
+    "byteLength": 54,
+    "sha256": "8bded2202e68ad587c5f23601c8974efe1641e83cbf99575521a6dfd2eb8a548"
+   }
+  },
+  {
+   "id": "A07a-nfd-kana",
+   "group": "encoding",
+   "note": "假名分解形（NFD）",
+   "categories": [
+    "unicode-nfc-nfd"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "ガぽ"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ガぽ\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22e382ace381bd225d",
+    "byteLength": 36,
+    "sha256": "5452b685d6e1e92c2d09dd0f0d102434525ea9f27efa76ed798fd60ee00c3fcc"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ガぽ\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22e382ace381bd225d",
+    "byteLength": 36,
+    "sha256": "5452b685d6e1e92c2d09dd0f0d102434525ea9f27efa76ed798fd60ee00c3fcc"
+   }
+  },
+  {
+   "id": "A07b-nfc-kana",
+   "group": "encoding",
+   "note": "假名组合形（NFC）",
+   "categories": [
+    "unicode-nfc-nfd"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "がほ"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"がほ\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22e3818ce381bb225d",
+    "byteLength": 36,
+    "sha256": "e4095d0d05923f7df2d7a59f98ed19068cd8fea2580b58a787826d1b5fd3f9ff"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"がほ\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22e3818ce381bb225d",
+    "byteLength": 36,
+    "sha256": "e4095d0d05923f7df2d7a59f98ed19068cd8fea2580b58a787826d1b5fd3f9ff"
+   }
+  },
+  {
+   "id": "A09-actor-name-ja",
+   "group": "encoding",
+   "note": "非 ASCII 演员名做 externalId",
+   "categories": [
+    "non-ascii-value"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javdb",
+    "actor",
+    "波多野結衣"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"actor\",\"波多野結衣\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c226163746f72222c22e6b3a2e5a49ae9878ee7b590e8a1a3225d",
+    "byteLength": 44,
+    "sha256": "a16b356afe0b9f4d8f25d594c58135a3c7a0e3e9c574eb52eeae90e8c2fc7cbe"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"actor\",\"波多野結衣\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c226163746f72222c22e6b3a2e5a49ae9878ee7b590e8a1a3225d",
+    "byteLength": 44,
+    "sha256": "a16b356afe0b9f4d8f25d594c58135a3c7a0e3e9c574eb52eeae90e8c2fc7cbe"
+   }
+  },
+  {
+   "id": "A15-emoji",
+   "group": "encoding",
+   "note": "增补平面 emoji",
+   "categories": [
+    "non-ascii-value"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "AB😀CD"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"AB😀CD\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c224142f09f98804344225d",
+    "byteLength": 38,
+    "sha256": "8b97464fde48b923c2713bebb209c00742674b0edc3ea78ca08ff035742491ae"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"AB😀CD\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c224142f09f98804344225d",
+    "byteLength": 38,
+    "sha256": "8b97464fde48b923c2713bebb209c00742674b0edc3ea78ca08ff035742491ae"
+   }
+  },
+  {
+   "id": "A10-quote-backslash",
+   "group": "encoding",
+   "note": "双引号与反斜杠转义",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "A\"B\\C"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"A\\\"B\\\\C\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22415c22425c5c43225d",
+    "byteLength": 37,
+    "sha256": "ef288d7501534626f687dda355f411a96b077143ab40b2f728603e50d24153a3"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"A\\\"B\\\\C\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22415c22425c5c43225d",
+    "byteLength": 37,
+    "sha256": "ef288d7501534626f687dda355f411a96b077143ab40b2f728603e50d24153a3"
+   }
+  },
+  {
+   "id": "A11-escapes",
+   "group": "encoding",
+   "note": "换行/制表/退格/换页",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "a\nb\tc\bd\fe"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a\\nb\\tc\\bd\\fe\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22615c6e625c74635c62645c6665225d",
+    "byteLength": 43,
+    "sha256": "032ef1871b16a9b49fe2ec846ba5f04410d702f3602d42068d0745b8cd331e37"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a\\nb\\tc\\bd\\fe\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22615c6e625c74635c62645c6665225d",
+    "byteLength": 43,
+    "sha256": "032ef1871b16a9b49fe2ec846ba5f04410d702f3602d42068d0745b8cd331e37"
+   }
+  },
+  {
+   "id": "A12-controls",
+   "group": "encoding",
+   "note": "U+0001/U+000F/U+001F",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "\u0001\u000f\u001f"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"\\u0001\\u000f\\u001f\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225c75303030315c75303030665c7530303166225d",
+    "byteLength": 48,
+    "sha256": "ffdc41ef4861129b60b8ef2ee64ae1759712a2a218f2a98d6603ba6d690a20b2"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"\\u0001\\u000f\\u001f\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225c75303030315c75303030665c7530303166225d",
+    "byteLength": 48,
+    "sha256": "ffdc41ef4861129b60b8ef2ee64ae1759712a2a218f2a98d6603ba6d690a20b2"
+   }
+  },
+  {
+   "id": "A13-del-007f",
+   "group": "encoding",
+   "note": "DEL U+007F 原样输出",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "ab"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ab\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22617f62225d",
+    "byteLength": 33,
+    "sha256": "7b317d98f1c683ca4e670ef3da75d33a771f98f172aa9c5aef5e1e02364d4090"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"ab\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22617f62225d",
+    "byteLength": 33,
+    "sha256": "7b317d98f1c683ca4e670ef3da75d33a771f98f172aa9c5aef5e1e02364d4090"
+   }
+  },
+  {
+   "id": "A14-solidus",
+   "group": "encoding",
+   "note": "正斜杠不转义",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "a/b/c"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a/b/c\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22612f622f63225d",
+    "byteLength": 35,
+    "sha256": "a9ff516c27fa32727d3dafb5f18587dea44cae12580efccb3606dc64c1f0aad2"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a/b/c\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22612f622f63225d",
+    "byteLength": 35,
+    "sha256": "a9ff516c27fa32727d3dafb5f18587dea44cae12580efccb3606dc64c1f0aad2"
+   }
+  },
+  {
+   "id": "A27-nbsp-ideographic",
+   "group": "encoding",
+   "note": "不换行空格+全角空格",
+   "categories": [
+    "string-space",
+    "string-fullwidth"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "a b　c"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a b　c\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2261c2a062e3808063225d",
+    "byteLength": 38,
+    "sha256": "e7b7c6ae0f78b8a255b5d0bedcde4f7515dcc7e4187512af28dd1c16ce9cd6df"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a b　c\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c2261c2a062e3808063225d",
+    "byteLength": 38,
+    "sha256": "e7b7c6ae0f78b8a255b5d0bedcde4f7515dcc7e4187512af28dd1c16ce9cd6df"
+   }
+  },
+  {
+   "id": "A19-null-byte",
+   "group": "encoding",
+   "note": "NUL 字节",
+   "categories": [
+    "control-chars"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "a\u0000b"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a\\u0000b\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22615c753030303062225d",
+    "byteLength": 38,
+    "sha256": "1157fead999da5f1d5f6dbf324c30b4ec139c38b090590065a56254bc7a1c7fb"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"a\\u0000b\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22615c753030303062225d",
+    "byteLength": 38,
+    "sha256": "1157fead999da5f1d5f6dbf324c30b4ec139c38b090590065a56254bc7a1c7fb"
+   }
+  },
+  {
+   "id": "A20-field-nonascii",
+   "group": "encoding",
+   "note": "非 ASCII 字段名",
+   "categories": [
+    "non-ascii-value",
+    "key-label"
+   ],
+   "verdict": "both-accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "タイトル",
+    "ja"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"タイトル\",\"ja\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c22e382bfe382a4e38388e383ab222c226a61225d",
+    "byteLength": 68,
+    "sha256": "d652d4c631d926bb9d0050f885ec38fd73afb77ed24231432f52c7dbb09ba9a2"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"タイトル\",\"ja\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c22e382bfe382a4e38388e383ab222c226a61225d",
+    "byteLength": 68,
+    "sha256": "d652d4c631d926bb9d0050f885ec38fd73afb77ed24231432f52c7dbb09ba9a2"
+   }
+  },
+  {
+   "id": "A17-long-500",
+   "group": "length",
+   "note": "externalId 500B",
+   "categories": [
+    "length-512"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858225d",
+    "byteLength": 530,
+    "sha256": "aa65135019e58b53fc4cf32a9606239b546c9e31d1a01a5ca9bd3f6388f0a1d0"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858225d",
+    "byteLength": 530,
+    "sha256": "aa65135019e58b53fc4cf32a9606239b546c9e31d1a01a5ca9bd3f6388f0a1d0"
+   }
+  },
+  {
+   "id": "C02-extid-512",
+   "group": "length",
+   "note": "externalId 512B（上界）",
+   "categories": [
+    "length-512"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959225d",
+    "byteLength": 542,
+    "sha256": "a3b44576ed9cb135eea357f2c4f39acae0cddc116a494579a1b4dbd49806122f"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c225959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959225d",
+    "byteLength": 542,
+    "sha256": "a3b44576ed9cb135eea357f2c4f39acae0cddc116a494579a1b4dbd49806122f"
+   }
+  },
+  {
+   "id": "C03-extid-513",
+   "group": "length",
+   "note": "externalId 513B（越界）",
+   "categories": [
+    "length-513"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959595959225d",
+    "byteLength": 543,
+    "sha256": "1a0d1764148e22d34b13eb77ea20c32a2e107cfac83e2c661b8caf4d1102e8c3"
+   }
+  },
+  {
+   "id": "C04-extid-513-nonascii",
+   "group": "length",
+   "note": "171 个假名=513B",
+   "categories": [
+    "length-513",
+    "non-ascii-value"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    "あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182e38182225d",
+    "byteLength": 543,
+    "sha256": "5bc5fa650235d758e6bcc5b83d76d32cdd14b035920ae6630a3458d45601c204"
+   }
+  },
+  {
+   "id": "D07-field-512",
+   "group": "length",
+   "note": "字段名 512B（上界）",
+   "categories": [
+    "length-512"
+   ],
+   "verdict": "both-accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "und"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c226666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666222c22756e64225d",
+    "byteLength": 569,
+    "sha256": "b2e08d3b0f86b0c6551ff5760612a9854ee23b448bb7401c868f84c7655868f9"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c226666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666222c22756e64225d",
+    "byteLength": 569,
+    "sha256": "b2e08d3b0f86b0c6551ff5760612a9854ee23b448bb7401c868f84c7655868f9"
+   }
+  },
+  {
+   "id": "D06-field-513",
+   "group": "length",
+   "note": "字段名 513B（云端拒/扩展构造层放行）",
+   "categories": [
+    "length-513"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "und"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c22666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666222c22756e64225d",
+    "byteLength": 570,
+    "sha256": "02a45d9be6d9f2d9a3b22706cb5e9879d25bee472d8fb93ac6755bc4f6910db6"
+   }
+  },
+  {
+   "id": "C25-key-1050",
+   "group": "length",
+   "note": "整键 1050B（未越 4096 的大键）",
+   "categories": [
+    "length-512",
+    "length-4096"
+   ],
+   "verdict": "both-accept",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "und"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"],\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c226565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565225d2c226464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464222c22756e64225d",
+    "byteLength": 1050,
+    "sha256": "9754e6637e126f27d5ff3e86128a0746de9fe922bdb23d24896bdf46bc569951"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"],\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c226565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565225d2c226464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464222c22756e64225d",
+    "byteLength": 1050,
+    "sha256": "9754e6637e126f27d5ff3e86128a0746de9fe922bdb23d24896bdf46bc569951"
+   }
+  },
+  {
+   "id": "D08-over-4096",
+   "group": "length",
+   "note": "槽字段名 5000 字符 ⇒ 整键越 4096",
+   "categories": [
+    "length-4096"
+   ],
+   "verdict": "both-reject",
+   "label": "source-participation",
+   "members": [
+    "0123456789abcdef0123456789abcdef",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: logical key exceeds 4096 bytes"
+   },
+   "ts": {
+    "accept": false,
+    "err": "logical-key-too-large: logical key 5119B exceeds 4096B"
+   }
+  },
+  {
+   "id": "D09-head-over-4096",
+   "group": "length",
+   "note": "观察头键越 4096",
+   "categories": [
+    "length-4096"
+   ],
+   "verdict": "both-reject",
+   "label": "source-head",
+   "members": [
+    "0123456789abcdef0123456789abcdef",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: logical key exceeds 4096 bytes"
+   },
+   "ts": {
+    "accept": false,
+    "err": "logical-key-too-large: logical key 5110B exceeds 4096B"
+   }
+  },
+  {
+   "id": "C06-siteid-32",
+   "group": "length",
+   "note": "站点 id 32 字符（上界）",
+   "categories": [
+    "length-512"
+   ],
+   "verdict": "both-accept",
+   "label": "site",
+   "members": [
+    "s0000000000000000000000000000000",
+    "movie",
+    "A"
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"s0000000000000000000000000000000\",\"movie\",\"A\"]",
+    "keyHex": "5b2273697465222c312c227330303030303030303030303030303030303030303030303030303030303030222c226d6f766965222c2241225d",
+    "byteLength": 57,
+    "sha256": "c8b3a2a222ee9e7545de54cd9318280f40ad7141b2cf69ba9b64c58c04674bc6"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"s0000000000000000000000000000000\",\"movie\",\"A\"]",
+    "keyHex": "5b2273697465222c312c227330303030303030303030303030303030303030303030303030303030303030222c226d6f766965222c2241225d",
+    "byteLength": 57,
+    "sha256": "c8b3a2a222ee9e7545de54cd9318280f40ad7141b2cf69ba9b64c58c04674bc6"
+   }
+  },
+  {
+   "id": "C07-siteid-33",
+   "group": "length",
+   "note": "站点 id 33 字符",
+   "categories": [
+    "length-513"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "s00000000000000000000000000000000",
+    "movie",
+    "A"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid siteId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"s00000000000000000000000000000000\",\"movie\",\"A\"]",
+    "keyHex": "5b2273697465222c312c22733030303030303030303030303030303030303030303030303030303030303030222c226d6f766965222c2241225d",
+    "byteLength": 58,
+    "sha256": "f9907fe59c3b595f6b9f16fe76aa3e507b7c4dfaa8dda2d8f080221097c5afee"
+   }
+  },
+  {
+   "id": "A16-empty-extid",
+   "group": "rejects",
+   "note": "externalId 空串",
+   "categories": [
+    "empty-string"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "javbus",
+    "movie",
+    ""
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javbus\",\"movie\",\"\"]",
+    "keyHex": "5b2273697465222c312c226a6176627573222c226d6f766965222c22225d",
+    "byteLength": 30,
+    "sha256": "a604e65c980511f1d113ce003a74267fdc4b86d2baaba161e7a17fdf8a4482ca"
+   }
+  },
+  {
+   "id": "C05-siteid-upper",
+   "group": "rejects",
+   "note": "站点 id 含大写",
+   "categories": [
+    "literal-enum",
+    "string-case"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "JavDB",
+    "movie",
+    "A"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid siteId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"JavDB\",\"movie\",\"A\"]",
+    "keyHex": "5b2273697465222c312c224a61764442222c226d6f766965222c2241225d",
+    "byteLength": 30,
+    "sha256": "65a660914a0d4635a61b5af6702247a3282a1058eb5d9d9c422be5289a22a16b"
+   }
+  },
+  {
+   "id": "C08-siteid-digit-start",
+   "group": "rejects",
+   "note": "站点 id 数字开头",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "1javdb",
+    "movie",
+    "A"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid siteId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"1javdb\",\"movie\",\"A\"]",
+    "keyHex": "5b2273697465222c312c22316a61766462222c226d6f766965222c2241225d",
+    "byteLength": 31,
+    "sha256": "356b8aa51a81bd9f425c3c4a4629e0b88759be245e474f15fcfccf7a52df9d7a"
+   }
+  },
+  {
+   "id": "C09-kind-video",
+   "group": "rejects",
+   "note": "kind=video 不在闭集",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "site",
+   "members": [
+    "javdb",
+    "video",
+    "A"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid kind"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"video\",\"A\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c22766964656f222c2241225d",
+    "byteLength": 30,
+    "sha256": "1ff5232fc79aca73e991e9b8858c6038ab8603bce5be8283d4d29ec7c464ca98"
+   }
+  },
+  {
+   "id": "C10-kind-tag",
+   "group": "rejects",
+   "note": "kind=tag 不在闭集",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "unmeasured",
+   "label": "site",
+   "members": [
+    "javdb",
+    "tag",
+    "A"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid kind"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"site\",1,\"javdb\",\"tag\",\"A\"]",
+    "keyHex": "5b2273697465222c312c226a61766462222c22746167222c2241225d",
+    "byteLength": 28,
+    "sha256": "1f84461cf5d2f2c4b6c253ddb5e78148dceecb45f51c452ff37e28052c3bb151"
+   }
+  },
+  {
+   "id": "C11-locale-zh",
+   "group": "rejects",
+   "note": "locale=zh 不在闭集",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    "zh"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid locale"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"zh\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c227a68225d",
+    "byteLength": 61,
+    "sha256": "1392ff5177cd0d4ffa47993e5c9914badc21982127dc21e03858ca1c28c7899b"
+   }
+  },
+  {
+   "id": "C12-locale-empty",
+   "group": "rejects",
+   "note": "locale 空串",
+   "categories": [
+    "literal-enum",
+    "empty-string"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    ""
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid locale"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22225d",
+    "byteLength": 59,
+    "sha256": "9e53b37dbd2ee27f94532aa86e23ed7487f985806db98861cbbe93e86c4db463"
+   }
+  },
+  {
+   "id": "C13-field-empty",
+   "group": "rejects",
+   "note": "字段名空串",
+   "categories": [
+    "empty-string"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "field",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "",
+    "und"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"\",\"und\"]",
+    "keyHex": "5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c22222c22756e64225d",
+    "byteLength": 57,
+    "sha256": "7a855e9a3b693fed5ce15d996929d512f97df309f0f963a101d06836ace8de72"
+   }
+  },
+  {
+   "id": "C15-streamid-31",
+   "group": "rejects",
+   "note": "streamId 31 位",
+   "categories": [
+    "length-512",
+    "literal-enum"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "source-participation",
+   "members": [
+    "0123456789abcdef0123456789abcde",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid streamId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"source-participation\",1,\"0123456789abcdef0123456789abcde\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d70617274696369706174696f6e222c312c2230313233343536373839616263646566303132333435363738396162636465222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 123,
+    "sha256": "adaba5c211612c090aade6528c42d25f7cf5ba83e2a59c200fa16a3cf27e81bf"
+   }
+  },
+  {
+   "id": "C16-streamid-upper",
+   "group": "rejects",
+   "note": "streamId 大写",
+   "categories": [
+    "literal-enum",
+    "string-case"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "source-participation",
+   "members": [
+    "0123456789ABCDEF0123456789abcdef",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid streamId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"source-participation\",1,\"0123456789ABCDEF0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d70617274696369706174696f6e222c312c223031323334353637383941424344454630313233343536373839616263646566222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 124,
+    "sha256": "2f661786ba11bbf41f1b3ea45d34430e4410086c1f35ca168d8905549a946964"
+   }
+  },
+  {
+   "id": "C18-fp-63",
+   "group": "rejects",
+   "note": "值指纹 63 位",
+   "categories": [
+    "length-512",
+    "fingerprint-literal"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "candidate",
+   "members": [
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ],
+    "complete",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid 64-hex fingerprint"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"candidate\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],\"complete\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+    "keyHex": "5b2263616e646964617465222c312c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d2c22636f6d706c657465222c22616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161225d",
+    "byteLength": 155,
+    "sha256": "419624081190b672a9240e74f94d530e1e35488d08b79541d23d878ab32f826b"
+   }
+  },
+  {
+   "id": "C19-fp-upper",
+   "group": "rejects",
+   "note": "值指纹大写",
+   "categories": [
+    "literal-enum",
+    "string-case"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "candidate",
+   "members": [
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ],
+    "complete",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid 64-hex fingerprint"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"candidate\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],\"complete\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"]",
+    "keyHex": "5b2263616e646964617465222c312c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d2c22636f6d706c657465222c2241414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141225d",
+    "byteLength": 156,
+    "sha256": "aa9cef5fa4ddfb3631b5b78b9dd58bc5ee82751a8c40963f50a9dbf91cb2ed47"
+   }
+  },
+  {
+   "id": "C17-coverage-other",
+   "group": "rejects",
+   "note": "coverage=full 不在闭集",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "both-reject",
+   "label": "candidate",
+   "members": [
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ],
+    "full",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid coverage"
+   },
+   "ts": {
+    "accept": false,
+    "err": "logical-key-literal: candidate[1] must be one of complete/partial"
+   }
+  },
+  {
+   "id": "C20-dimension-viewed",
+   "group": "rejects",
+   "note": "dimension=viewed 不在闭集",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "both-reject",
+   "label": "discovery-state",
+   "members": [
+    [
+     "work",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ]
+    ],
+    "viewed"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid discovery dimension"
+   },
+   "ts": {
+    "accept": false,
+    "err": "logical-key-literal: discovery-state[1] must be one of read/hidden"
+   }
+  },
+  {
+   "id": "C21-decision-actor",
+   "group": "rejects",
+   "note": "决定键 kind=actor",
+   "categories": [
+    "literal-enum"
+   ],
+   "verdict": "both-reject",
+   "label": "decision",
+   "members": [
+    "actor",
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid decision kind"
+   },
+   "ts": {
+    "accept": false,
+    "err": "logical-key-literal: decision[0] must be one of site/legacy"
+   }
+  },
+  {
+   "id": "C22-work-actor-seed",
+   "group": "rejects",
+   "note": "WorkKey 种子指向 actor",
+   "categories": [
+    "literal-enum",
+    "nested-array"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "work",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "actor",
+     "act-9"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: work seed must be movie SiteRef or video LegacyRef"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"work\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"]]",
+    "keyHex": "5b22776f726b222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d5d",
+    "byteLength": 45,
+    "sha256": "a54e6821d2eb0ce5f27614390f696a4693f1c074454f7ef193215fa63307462d"
+   }
+  },
+  {
+   "id": "C23-sub-kind-movie",
+   "group": "rejects",
+   "note": "订阅键指向 movie",
+   "categories": [
+    "literal-enum",
+    "nested-array"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "unmeasured",
+   "label": "subscription",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "new-works"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid kind"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"subscription\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"new-works\"]",
+    "keyHex": "5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c226e65772d776f726b73225d",
+    "byteLength": 67,
+    "sha256": "2610c85679b344d98c114bffc27eeede2490fc12d7802013fb0c910f9e709ccd"
+   }
+  },
+  {
+   "id": "C24-disc-kind-actor",
+   "group": "rejects",
+   "note": "发现键指向 actor",
+   "categories": [
+    "literal-enum",
+    "nested-array"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "unmeasured",
+   "label": "discovery",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "actor",
+     "act-9"
+    ],
+    [
+     "subscription",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "actor",
+      "act-9"
+     ],
+     "new-works"
+    ]
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: parse: bad discovery key"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"discovery\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],[\"subscription\",1,[\"site\",1,\"javdb\",\"actor\",\"act-9\"],\"new-works\"]]",
+    "keyHex": "5b22646973636f76657279222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c5b22737562736372697074696f6e222c312c5b2273697465222c312c226a61766462222c226163746f72222c226163742d39225d2c226e65772d776f726b73225d5d",
+    "byteLength": 116,
+    "sha256": "ca0e2d51f0bd38e9ee02a93d916892a286aca1677b95a890275a5faca887d67f"
+   }
+  },
+  {
+   "id": "C26-legacy-empty",
+   "group": "rejects",
+   "note": "legacyId 空串",
+   "categories": [
+    "empty-string"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "reject",
+   "label": "legacy",
+   "members": [
+    "video",
+    ""
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid externalId"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"legacy\",1,\"video\",\"\"]",
+    "keyHex": "5b226c6567616379222c312c22766964656f222c22225d",
+    "byteLength": 23,
+    "sha256": "c8159a79cfec76de68d49725d2154bb1c69242cab1de1dbb3122dabf4de51e54"
+   }
+  },
+  {
+   "id": "C27-sugg-fp-bad",
+   "group": "rejects",
+   "note": "建议键证据指纹非法",
+   "categories": [
+    "literal-enum",
+    "fingerprint-literal"
+   ],
+   "verdict": "go-rejects",
+   "sameLayerGoVsExtProduction": "unmeasured",
+   "label": "suggestion",
+   "members": [
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    [
+     "work",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ]
+    ],
+    "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+   ],
+   "go": {
+    "accept": false,
+    "err": "sitedata: invalid 64-hex fingerprint"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"suggestion\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],[\"work\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"]],\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"]",
+    "keyHex": "5b2273756767657374696f6e222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c5b22776f726b222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d5d2c227a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a225d",
+    "byteLength": 168,
+    "sha256": "65590f78474011ea2d7fc4e62f47de5c9dc474bcff528f0bcc5ead637343b4f7"
+   }
+  },
+  {
+   "id": "D04-stream-31",
+   "group": "rejects",
+   "note": "观察头 streamId 31 位",
+   "categories": [
+    "length-512",
+    "literal-enum"
+   ],
+   "verdict": "both-accept",
+   "label": "source-head",
+   "members": [
+    "0123456789abcdef0123456789abcde",
+    [
+     "field",
+     1,
+     [
+      "site",
+      1,
+      "javdb",
+      "movie",
+      "ABC-123"
+     ],
+     "title",
+     "und"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "keyJson": "[\"source-head\",1,\"0123456789abcdef0123456789abcde\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d68656164222c312c2230313233343536373839616263646566303132333435363738396162636465222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 114,
+    "sha256": "b1b182f3dd74bca82cc73d98adcb939b1035f7b061f8187f067c6f64ace34d21"
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "[\"source-head\",1,\"0123456789abcdef0123456789abcde\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"]]",
+    "keyHex": "5b22736f757263652d68656164222c312c2230313233343536373839616263646566303132333435363738396162636465222c5b226669656c64222c312c5b2273697465222c312c226a61766462222c226d6f766965222c224142432d313233225d2c227469746c65222c22756e64225d5d",
+    "byteLength": 114,
+    "sha256": "b1b182f3dd74bca82cc73d98adcb939b1035f7b061f8187f067c6f64ace34d21"
+   }
+  }
+ ],
+ "fingerprintVectors": [
+  {
+   "id": "F01-value-object-order",
+   "group": "fingerprints",
+   "note": "对象成员乱序 + 大小写混排",
+   "categories": [
+    "object-member-order"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": {
+    "b": 1,
+    "B": 2,
+    "a": 3,
+    "aa": 4,
+    "": 5,
+    "😀": 6
+   },
+   "go": {
+    "accept": true,
+    "sha256": "fd82af21a7b6d993cd0467baf681fea7fe63d989b89cc7fb067fb9a7db1ec65d",
+    "preimage": "[\"value\",1,{\"B\":2,\"a\":3,\"aa\":4,\"b\":1,\"😀\":6,\"\":5}]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,{\"B\":2,\"a\":3,\"aa\":4,\"b\":1,\"😀\":6,\"\":5}]",
+    "sha256": "fd82af21a7b6d993cd0467baf681fea7fe63d989b89cc7fb067fb9a7db1ec65d"
+   }
+  },
+  {
+   "id": "F02-value-float-forms",
+   "group": "fingerprints",
+   "note": "浮点最简形式（4.50/2e-3/1e-7/1e21/-0）",
+   "categories": [
+    "number-float"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": [
+    -0.0,
+    4.5,
+    0.002,
+    1e-07,
+    1e+21,
+    1.5e-08,
+    1e+23,
+    100.0
+   ],
+   "go": {
+    "accept": true,
+    "sha256": "4334855bf21380bc3b9093fb3e18c8ea9935b1cb0e667e0b540433da4c2ab2a0",
+    "preimage": "[\"value\",1,[0,4.5,0.002,1e-7,1e+21,1.5e-8,1e+23,100]]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,[0,4.5,0.002,1e-7,1e+21,1.5e-8,1e+23,100]]",
+    "sha256": "4334855bf21380bc3b9093fb3e18c8ea9935b1cb0e667e0b540433da4c2ab2a0"
+   }
+  },
+  {
+   "id": "F03-value-string",
+   "group": "fingerprints",
+   "note": "纯字符串值",
+   "categories": [
+    "non-ascii-value"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": "波多野結衣",
+   "go": {
+    "accept": true,
+    "sha256": "0307ad2c0b7ab97e484a020a86a00bf03ab2f5832a796debf4dfae9abd078ab1",
+    "preimage": "[\"value\",1,\"波多野結衣\"]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,\"波多野結衣\"]",
+    "sha256": "0307ad2c0b7ab97e484a020a86a00bf03ab2f5832a796debf4dfae9abd078ab1"
+   }
+  },
+  {
+   "id": "F04-value-typed-locale",
+   "group": "fingerprints",
+   "note": "带 lang 的 typed value（非 ASCII 标题）",
+   "categories": [
+    "non-ascii-value",
+    "string-fullwidth"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": {
+    "lang": "ja",
+    "text": "标题 <tag> &amp; \"q\" 'a' ＳＳＩＳ－１２３"
+   },
+   "go": {
+    "accept": true,
+    "sha256": "450d21c0a674b76cca7a5e2bfc32293e2ff767cd656ffc7896b4ade5b8798067",
+    "preimage": "[\"value\",1,{\"lang\":\"ja\",\"text\":\"标题 <tag> &amp; \\\"q\\\" 'a' ＳＳＩＳ－１２３\"}]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,{\"lang\":\"ja\",\"text\":\"标题 <tag> &amp; \\\"q\\\" 'a' ＳＳＩＳ－１２３\"}]",
+    "sha256": "450d21c0a674b76cca7a5e2bfc32293e2ff767cd656ffc7896b4ade5b8798067"
+   }
+  },
+  {
+   "id": "F05-value-nested-order",
+   "group": "fingerprints",
+   "note": "嵌套对象成员序 + 数组顺序保持",
+   "categories": [
+    "object-member-order"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": {
+    "z": {
+     "n": 1,
+     "m": [
+      3,
+      1,
+      2
+     ]
+    },
+    "A": [
+     {
+      "k": "v",
+      "J": 0
+     }
+    ]
+   },
+   "go": {
+    "accept": true,
+    "sha256": "1fe4f40d06dcee36a4bc68c96d4eb733d7f8f03413e82d2c828c82565a7684ce",
+    "preimage": "[\"value\",1,{\"A\":[{\"J\":0,\"k\":\"v\"}],\"z\":{\"m\":[3,1,2],\"n\":1}}]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,{\"A\":[{\"J\":0,\"k\":\"v\"}],\"z\":{\"m\":[3,1,2],\"n\":1}}]",
+    "sha256": "1fe4f40d06dcee36a4bc68c96d4eb733d7f8f03413e82d2c828c82565a7684ce"
+   }
+  },
+  {
+   "id": "F06-value-empty-string",
+   "group": "fingerprints",
+   "note": "空串值",
+   "categories": [
+    "empty-string"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": "",
+   "go": {
+    "accept": true,
+    "sha256": "22dde99a9087fdd47276fb45665191309b6062856b2901f5775f960590275100",
+    "preimage": "[\"value\",1,\"\"]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,\"\"]",
+    "sha256": "22dde99a9087fdd47276fb45665191309b6062856b2901f5775f960590275100"
+   }
+  },
+  {
+   "id": "B19-value-fingerprint",
+   "group": "fingerprints",
+   "note": "报告 B19 同输入（对象值）",
+   "categories": [
+    "object-member-order",
+    "non-ascii-value"
+   ],
+   "verdict": "both-accept",
+   "op": "valueFingerprint",
+   "value": {
+    "text": "标题"
+   },
+   "go": {
+    "accept": true,
+    "sha256": "9fcdf7b3741769dc4ded1410a8ada908f8a2641205ea01d94d5f92fa9c2d453a",
+    "preimage": "[\"value\",1,{\"text\":\"标题\"}]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"value\",1,{\"text\":\"标题\"}]",
+    "sha256": "9fcdf7b3741769dc4ded1410a8ada908f8a2641205ea01d94d5f92fa9c2d453a"
+   }
+  },
+  {
+   "id": "B21-proof-empty",
+   "group": "fingerprints",
+   "note": "证明指纹（空事实）",
+   "categories": [
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "op": "proofFingerprint",
+   "sourceSlot": [
+    "field",
+    1,
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "code",
+    "und"
+   ],
+   "identityFacts": [],
+   "go": {
+    "accept": true,
+    "sha256": "c88bad4f88182b7844668ae5158f0bbe06227aa6d562b384d80e2c4c18ff3b48",
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[]]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[]]",
+    "sha256": "c88bad4f88182b7844668ae5158f0bbe06227aa6d562b384d80e2c4c18ff3b48"
+   }
+  },
+  {
+   "id": "B22-proof-facts",
+   "group": "fingerprints",
+   "note": "证明指纹（含事实）",
+   "categories": [
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "op": "proofFingerprint",
+   "sourceSlot": [
+    "field",
+    1,
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "code",
+    "und"
+   ],
+   "identityFacts": [
+    [
+     "region",
+     "jp"
+    ],
+    [
+     "uncensored",
+     true
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "sha256": "05d78f40565f29b31c1f12fdf1285acf62debbd72b9d79cc7d71438b55510a79",
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[[\"region\",\"jp\"],[\"uncensored\",true]]]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[[\"region\",\"jp\"],[\"uncensored\",true]]]",
+    "sha256": "05d78f40565f29b31c1f12fdf1285acf62debbd72b9d79cc7d71438b55510a79"
+   }
+  },
+  {
+   "id": "F07-proof-nfd",
+   "group": "fingerprints",
+   "note": "证明指纹（NFD/NFC 事实值）",
+   "categories": [
+    "unicode-nfc-nfd",
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "op": "proofFingerprint",
+   "sourceSlot": [
+    "field",
+    1,
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "code",
+    "und"
+   ],
+   "identityFacts": [
+    [
+     "label",
+     "ガぽ"
+    ],
+    [
+     "label2",
+     "がほ"
+    ]
+   ],
+   "go": {
+    "accept": true,
+    "sha256": "a19eab516a888ab9cd29fb5d62154cd16fcaf2a8ce6a425942c489dc1dcb2468",
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[[\"label\",\"ガぽ\"],[\"label2\",\"がほ\"]]]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"identity-proof\",1,[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"code\",\"und\"],[[\"label\",\"ガぽ\"],[\"label2\",\"がほ\"]]]",
+    "sha256": "a19eab516a888ab9cd29fb5d62154cd16fcaf2a8ce6a425942c489dc1dcb2468"
+   }
+  },
+  {
+   "id": "B17-observation-id",
+   "group": "fingerprints",
+   "note": "观察身份（seq=1）",
+   "categories": [
+    "observation-id",
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "op": "observationId",
+   "sourceSlot": [
+    "field",
+    1,
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    "und"
+   ],
+   "streamId": "0123456789abcdef0123456789abcdef",
+   "sampleSeq": 1,
+   "go": {
+    "accept": true,
+    "sha256": "b547028ecac488042a04c152ba5a3548a1204d34656015bbc4cd3a7d7d053f16",
+    "preimage": "[\"observation-id\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],1]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"observation-id\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],1]",
+    "sha256": "b547028ecac488042a04c152ba5a3548a1204d34656015bbc4cd3a7d7d053f16"
+   }
+  },
+  {
+   "id": "B18-observation-id-seq9",
+   "group": "fingerprints",
+   "note": "观察身份（seq=9）",
+   "categories": [
+    "observation-id",
+    "fingerprint-literal"
+   ],
+   "verdict": "both-accept",
+   "op": "observationId",
+   "sourceSlot": [
+    "field",
+    1,
+    [
+     "site",
+     1,
+     "javdb",
+     "movie",
+     "ABC-123"
+    ],
+    "title",
+    "und"
+   ],
+   "streamId": "0123456789abcdef0123456789abcdef",
+   "sampleSeq": 9,
+   "go": {
+    "accept": true,
+    "sha256": "e687ec15957787a4387ef837d1cb41eb10badd7e416d477d416e15cbac81546d",
+    "preimage": "[\"observation-id\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],9]"
+   },
+   "ts": {
+    "accept": true,
+    "preimage": "[\"observation-id\",1,\"0123456789abcdef0123456789abcdef\",[\"field\",1,[\"site\",1,\"javdb\",\"movie\",\"ABC-123\"],\"title\",\"und\"],9]",
+    "sha256": "e687ec15957787a4387ef837d1cb41eb10badd7e416d477d416e15cbac81546d"
+   }
+  },
+  {
+   "id": "F08-observation-record-key",
+   "group": "fingerprints",
+   "note": "source-observation 记录键（两端表示不同，见一致性报告 §6.4）",
+   "categories": [
+    "observation-id"
+   ],
+   "verdict": "both-accept-known-difference",
+   "op": "observationRecordKey",
+   "observationId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "go": {
+    "accept": true,
+    "keyJson": "\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"",
+    "keyHex": "226262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626222",
+    "byteLength": 66,
+    "preimage": "\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\""
+   },
+   "ts": {
+    "accept": true,
+    "keyJson": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "preimage": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "keyHex": "62626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262",
+    "byteLength": 64
+   },
+   "knownDifference": "source-observation 记录键两端字节表示不同（云端 event.go ObservationEventKey 带 JSON 引号 66B；扩展 siteDataPartition.makeSiteDataObservationKey 用裸 64-hex 64B + 本地 o: 前缀）。wire 上两边都发裸串，云端从不下发它的 66B，所以不构成交换面；见一致性报告 §6.4。本条按各自表示分别钉住，不许谁悄悄改成一样。"
+  }
+ ]
+}
