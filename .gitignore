@@ -144,3 +144,6 @@ tests/extension-e2e/_tmp*
 # syncthing 冲突残留（自动清理对象，禁止入库）
 *.sync-conflict-*
 .worktrees/
+
+# 编辑器/工具生成的备份副本，不入库
+*.backup
