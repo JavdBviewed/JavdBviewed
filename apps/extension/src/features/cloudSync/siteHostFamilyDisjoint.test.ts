@@ -16,9 +16,10 @@ import {
   SITE_LINE_TYPE_META,
   hostMatchesDomainFamily,
   originOf,
+  siteHostFamilyRules,
   type SiteHostFamilyRule,
 } from '../../shared/siteLines';
-import { SITE_SESSION_COOKIE_POLICIES, listedSessionCookieSites } from '../../shared/protocols/siteSessionCookies';
+import { SITE_SESSION_COOKIE_POLICIES, listedSessionCookieSites, siteSessionCookiePolicy } from '../../shared/protocols/siteSessionCookies';
 import { createDefaultRouteSettings, type RouteSettings } from '../routeManagement/defaultRoutes';
 import { JAVDB_MIRROR_HOSTS } from './javdbSessionVault';
 import { SITE_SESSION_SPECS, readSiteHostFamily } from './siteSessionVault';
@@ -215,5 +216,37 @@ describe('防漂移闸 · 用户自配线路的并入只吃本站那一段', () 
     for (const host of javdb.hosts) {
       expect(hostMatchesDomainFamily(host, javbus.hosts, javbus.rules), `javdb 的 ${host} 落进了 javbus 家族`).toBe(false);
     }
+  });
+});
+
+describe('防漂移闸 · 同族域名表只登记一处（12-02 第③项）', () => {
+  it('JavDB 的家族清单就是站点注册表里那一行本身，不是抄出来的第二份', () => {
+    const source = SITE_LINE_TYPE_META.javdb.builtinHosts;
+    // 断同引用：谁再复制一份字面量清单，这里立刻红——内容相等也不许，漂就是从"各自一份"开始的
+    expect(JAVDB_MIRROR_HOSTS).toBe(source);
+    expect(SITE_SESSION_SPECS.javdb.builtinHosts).toBe(source);
+    expect(siteSessionCookiePolicy('javdb')?.builtinHosts).toBe(source);
+    // 摊平后的家族 = 这一份 + 出厂默认线路那几项，不该再有第四处往里塞域名
+    const expected = new Set([...source, ...routeHostsBySite(createDefaultRouteSettings(1760000000000)).javdb]);
+    expect([...familyOf('javdb').hosts].sort()).toEqual(Array.from(expected).sort());
+  });
+
+  it('统一到线路表那 4 项之后，接受集一个字没变（www.javdb.com 本来就被后缀匹配命中）', () => {
+    const rules = siteHostFamilyRules('javdb');
+    const oldList = ['javdb.com', 'javdb570.com', 'javdb575.com'];
+    const newList = SITE_LINE_TYPE_META.javdb.builtinHosts;
+    const probes = [
+      'javdb.com', 'www.javdb.com', 'm.javdb.com', 'a.www.javdb.com', 'javdb570.com', 'javdb575.com',
+      'javdb568.com', 'www.javdb568.com', '.javdb568.com', 'db-mirror.example',
+      'javdb.com.evil.com', 'eviljavdb.com', 'javdb568.evil.com', 'javdb568.com.',
+      'javbus.com', 'www.javbus.com', 'missav.ws', 'stripchat.com', 'javdb.cc', '',
+    ];
+    for (const host of probes) {
+      expect(hostMatchesDomainFamily(host, newList, rules), host)
+        .toBe(hostMatchesDomainFamily(host, oldList, rules));
+    }
+    // 顺带钉住"这条族确实认 www.javdb.com"（统一前后的真值都在这里，不靠"看起来一样"）
+    expect(hostMatchesDomainFamily('www.javdb.com', newList, rules)).toBe(true);
+    expect(hostMatchesDomainFamily('javbus.com', newList, rules)).toBe(false);
   });
 });

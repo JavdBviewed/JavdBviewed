@@ -130,6 +130,15 @@ describe('数据同步页探针 · 按域族判', () => {
     expect(found).toMatchObject({ siteId: 'javdb', checkable: true, present: true });
   });
 
+  // 12-02 第③项统一到线路表那 4 项之后，`www.javdb.com` 这一格的行为要显式钉住（不许"看起来一样"就放过）
+  it('用户在 www.javdb.com 上登录着：探针照样说"有"，命中域就是 www.javdb.com', async () => {
+    makeChromeStub([{ name: '_jdb_session', value: SENTINEL, domain: '.www.javdb.com' }]);
+    const found = await readLocalSiteSessionPresence('javdb');
+    expect(found.present).toBe(true);
+    const snapshot = await collectSiteSessionCookies('javdb');
+    expect(snapshot.host).toBe('www.javdb.com');
+  });
+
   it('仿冒域上存着同名 cookie：探针仍然说没有（放宽没把边界放宽）', async () => {
     for (const spoof of ['javdb.com.evil.com', 'eviljavdb.com', 'javdb568.evil.com', 'javdb568.com.']) {
       makeChromeStub([{ name: '_jdb_session', value: SENTINEL, domain: `.${spoof}` }]);

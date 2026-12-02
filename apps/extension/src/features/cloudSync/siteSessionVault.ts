@@ -111,7 +111,9 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     cookiePatterns: [],
     coreCookieNames: ['_jdb_session'],
     neverRestoreNames: ['cf_clearance'],
-    builtinHosts: [...JAVDB_MIRROR_HOSTS],
+    // 直接引用同一份域名表（不复制）：JavDB 的家族只在站点注册表里登记一次，
+    // 与 JavDB 既有上行路径 javdbSessionVault.JAVDB_MIRROR_HOSTS 同引用（用例钉住）。
+    builtinHosts: JAVDB_MIRROR_HOSTS,
     hostFamilyRules: siteHostFamilyRules('javdb'),
     defaultOrigin: 'https://javdb.com',
   },

@@ -9,6 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROTOCOL_VERSION } from '@javdb/sync-client';
+import { SITE_LINE_TYPE_META } from '../../shared/siteLines';
 import type { VaultItem } from '@javdb/sync-protocol';
 
 const enqueueMocks = vi.hoisted(() => ({
@@ -129,7 +130,11 @@ describe('javdbSessionVault C1 加密互操作', () => {
     // filterJavdbSessionCookies 把 JavBus 域上的 cookie（含 Cloudflare 通用名 cf_clearance）
     // 当成 JavDB 的自己人采走。这里从 4 域收窄到 3 域是**收紧**判定边界，不是放宽断言；
     // 两站家族不相交由 siteHostFamilyDisjoint.test.ts 那道闸钉住。
-    expect(JAVDB_MIRROR_HOSTS).toEqual(['javdb.com', 'javdb570.com', 'javdb575.com']);
+    // 12-02 第③项：这一列不再是自己写死的清单，而是**站点注册表里 JavDB 那一行本身**（同引用）。
+    // 于是"同族两处登记、改一处漏一处"这个根因没了：线路表 4 项（含 www.javdb.com）现在就是家族清单。
+    // 接受集没变——www.javdb.com 本来就通过 javdb.com 的点分隔后缀命中（用例见 siteHostFamilyDisjoint.test.ts）。
+    expect(JAVDB_MIRROR_HOSTS).toBe(SITE_LINE_TYPE_META.javdb.builtinHosts);
+    expect([...JAVDB_MIRROR_HOSTS]).toEqual(['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com']);
     expect(JAVDB_SESSION_VAULT_ITEM_ID).toBe('javdb-session');
     expect(JAVDB_SESSION_VAULT_KIND).toBe('javdb-session');
   });
