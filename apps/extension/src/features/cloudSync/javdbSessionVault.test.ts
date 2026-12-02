@@ -125,7 +125,11 @@ describe('javdbSessionVault C1 加密互操作', () => {
     expect(JAVDB_SESSION_SALT).toBe('javdb-session-v1');
     expect(JAVDB_SESSION_PBKDF2_ITERATIONS).toBe(210000);
     expect(JAVDB_SESSION_COOKIE_WHITELIST).toEqual(['_jdb_session', 'cf_clearance', 'over18']);
-    expect(JAVDB_MIRROR_HOSTS).toEqual(['javdb.com', 'javdb570.com', 'javdb575.com', 'javbus.com']);
+    // 12-02 改锁：`javbus.com` 是 JavBus 的主域，不属于 JavDB 家族——留在这一列里会让
+    // filterJavdbSessionCookies 把 JavBus 域上的 cookie（含 Cloudflare 通用名 cf_clearance）
+    // 当成 JavDB 的自己人采走。这里从 4 域收窄到 3 域是**收紧**判定边界，不是放宽断言；
+    // 两站家族不相交由 siteHostFamilyDisjoint.test.ts 那道闸钉住。
+    expect(JAVDB_MIRROR_HOSTS).toEqual(['javdb.com', 'javdb570.com', 'javdb575.com']);
     expect(JAVDB_SESSION_VAULT_ITEM_ID).toBe('javdb-session');
     expect(JAVDB_SESSION_VAULT_KIND).toBe('javdb-session');
   });
@@ -276,11 +280,35 @@ describe('javdbSessionVault 推送门控', () => {
   });
 
   it('collectJavdbSessionCookies 走 chrome.cookies.getAll（回调形态）', async () => {
-    const stub = makeChromeStub({ cookies: [{ name: 'over18', value: '1', domain: 'javbus.com' }] });
+    // 夹具原来用的是 javbus.com——那正是本次要摘掉的跨站污染，改回 JavDB 自己的镜像域，
+    // 这条用例的本意只是验证 getAll 的回调形态与首个命中域被记为 host。
+    const stub = makeChromeStub({ cookies: [{ name: 'over18', value: '1', domain: 'javdb570.com' }] });
     const snap = await collectJavdbSessionCookies();
     expect(snap.cookies).toEqual({ over18: '1' });
-    expect(snap.host).toBe('javbus.com');
+    expect(snap.host).toBe('javdb570.com');
     expect(stub.getStore()).toBeDefined();
+  });
+
+  // 12-02：cf_clearance 是 Cloudflare 的通用名，JavDB 与 JavBus 两站都可能出这个名字，
+  // 名字白名单挡不住它——只能靠域家族把别站的域挡在外面。
+  it('JavBus 域上的 cf_clearance 不再被当成 JavDB 的会话项采走', async () => {
+    const stub = makeChromeStub({
+      cookies: [
+        { name: 'cf_clearance', value: 'from-javbus', domain: '.javbus.com' },
+        { name: 'over18', value: '1', domain: '.javbus.com' },
+      ],
+    });
+    const snap = await collectJavdbSessionCookies();
+    expect(snap.cookies).toEqual({});
+    expect(snap.host).toBeNull();
+    expect(stub.getStore()).toBeDefined();
+  });
+
+  it('JavDB 自己域上的 cf_clearance 照旧采到（没把这一项一起摘掉）', async () => {
+    makeChromeStub({ cookies: [{ name: 'cf_clearance', value: 'from-javdb', domain: '.javdb.com' }] });
+    const snap = await collectJavdbSessionCookies();
+    expect(Object.keys(snap.cookies)).toEqual(['cf_clearance']);
+    expect(snap.host).toBe('javdb.com');
   });
 });
 

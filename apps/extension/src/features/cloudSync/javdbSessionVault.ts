@@ -39,8 +39,18 @@ export const JAVDB_SESSION_PBKDF2_ITERATIONS = 210000;
 export const JAVDB_SESSION_KEY_LENGTH_BYTES = 32;
 /** 会话 cookie 白名单（批入）：会话核心 + Cloudflare 传输令牌 + 年龄门（最小超集） */
 export const JAVDB_SESSION_COOKIE_WHITELIST = ['_jdb_session', 'cf_clearance', 'over18'] as const;
-/** javdb 镜像域家族（host 后缀匹配，含裸域） */
-export const JAVDB_MIRROR_HOSTS = ['javdb.com', 'javdb570.com', 'javdb575.com', 'javbus.com'] as const;
+/**
+ * javdb 镜像域家族（host 后缀匹配，含裸域）。
+ *
+ * 12-02 修：把 `javbus.com` 从这一列里去掉。它是 **JavBus 的主域，不属于 JavDB 家族**——
+ * 早先大概是为了让 JavDB 的会话恢复能跨站复用，但代价是把 JavBus 域名下的 cookie 当成 JavDB 自己人：
+ * `JAVDB_SESSION_COOKIE_WHITELIST` 里有 Cloudflare 的通用名 `cf_clearance`，两站都可能出这个名字，
+ * 于是 JavBus 上的 `cf_clearance` 会被 `filterJavdbSessionCookies` 采进 JavDB 的会话记录上传。
+ * JavDB 的在用的是 `javdb.com` 与 `javdb<数字>.com` 一族，换号镜像由
+ * `shared/siteLines.ts` 的域族形状规则覆盖，不靠往这一列里加域名。
+ * 两两不相交由 `siteHostFamilyDisjoint.test.ts` 那道闸钉住，将来再粘进来会直接红。
+ */
+export const JAVDB_MIRROR_HOSTS = ['javdb.com', 'javdb570.com', 'javdb575.com'] as const;
 
 export type JavdbSessionPayload = {
   cookies: Record<string, string>;
@@ -80,7 +90,8 @@ export type JavdbSessionVaultOptions = { vaultApi?: VaultApiLike };
  * 与数据同步页探针/上行采集同一处口径——之前这里只认 `JAVDB_MIRROR_HOSTS` 那 4 个域，
  * 用户在 `javdb568.com` 这类换号镜像上登录着，这一路同样采不到（同一个假阴性的第二份拷贝）。
  * 域名清单继续拒绝仿冒后缀（`javdb.com.evil.com`），域族规则只覆盖有证据的 `javdb<数字>.com`。
- * `JAVDB_MIRROR_HOSTS` 本身的值一个字没动（既有用例钉着它）。
+ * 12-02 同日再修：清单里的 `javbus.com` 已摘掉（那是 JavBus 的主域，不该在 JavDB 家族里），
+ * 现在这一列只剩 JavDB 自己的域，跨站污染由 `siteHostFamilyDisjoint.test.ts` 挡住。
  */
 export function hostMatchesJavdbFamily(host: string): boolean {
   return hostMatchesDomainFamily(host, JAVDB_MIRROR_HOSTS, siteHostFamilyRules('javdb'));

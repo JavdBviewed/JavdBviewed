@@ -164,6 +164,33 @@ describe('上行采集 · 镜像域也要真采到', () => {
     const snapshot = await collectSiteSessionCookies('javdb');
     expect(Object.keys(snapshot.cookies)).toEqual(['_jdb_session']);
   });
+
+  // 12-02：JavDB 的域家族曾经含 javbus.com，而 cf_clearance 是 Cloudflare 通用名（两站同名），
+  // 名字表挡不住——只能靠家族把别站的域挡在外面。这两条一起钉住"修了但没修过头"。
+  it('JavBus 域上的 cf_clearance 不进 JavDB 的采集，也不顶掉命中域', async () => {
+    makeChromeStub([
+      { name: 'cf_clearance', value: SENTINEL, domain: '.javbus.com' },
+      { name: '_jdb_session', value: SENTINEL, domain: '.javdb.com' },
+    ]);
+    const snapshot = await collectSiteSessionCookies('javdb');
+    expect(Object.keys(snapshot.cookies)).toEqual(['_jdb_session']);
+    expect(snapshot.host).toBe('javdb.com');
+  });
+
+  it('只有 JavBus 域上的 cf_clearance 时：JavDB 探针说没有（不再被别站的同名键顶成"有"）', async () => {
+    makeChromeStub([{ name: 'cf_clearance', value: SENTINEL, domain: '.javbus.com' }]);
+    const found = await readLocalSiteSessionPresence('javdb');
+    expect(found.present).toBe(false);
+  });
+
+  it('别站域上就算存着 JavDB 的核心键名也不算这一站（修之前这里会误报"有"）', async () => {
+    makeChromeStub([{ name: '_jdb_session', value: SENTINEL, domain: '.javbus.com' }]);
+    const found = await readLocalSiteSessionPresence('javdb');
+    expect(found.present).toBe(false);
+    // 同一个键名放回 JavDB 自己的域里，照旧算有
+    makeChromeStub([{ name: '_jdb_session', value: SENTINEL, domain: '.javdb568.com' }]);
+    expect((await readLocalSiteSessionPresence('javdb')).present).toBe(true);
+  });
 });
 
 describe('fetchSiteSessionOnDemand（点一次取一次）', () => {
