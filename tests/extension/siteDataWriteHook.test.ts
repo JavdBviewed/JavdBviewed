@@ -184,9 +184,10 @@ describe('noteAutomaticGroupTransitions（快照逐成员跃迁，16 op 分块�
 });
 
 describe('noteSourceHeadCaptured → observe 映射矩阵', () => {
-  const head = (fields: Record<string, unknown>, opts?: { localeHint?: string; identity?: unknown }) => ({
+  const head = (fields: Record<string, unknown>, opts?: { localeHint?: string; identity?: unknown; siteId?: string }) => ({
     key: 'k', schemaVersion: 1, revision: 3, observedAt: 1700000000000, signature: 's',
-    ref: REF, sourceUrl: 'https://www.javdb.com/videos/abc123/', localeHint: opts?.localeHint ?? 'zh-TW',
+    ref: { ...REF, ...(opts?.siteId ? { siteId: opts.siteId } : {}) },
+    sourceUrl: 'https://www.javdb.com/videos/abc123/', localeHint: opts?.localeHint ?? 'zh-TW',
     fields, ...(opts?.identity ? { identity: opts.identity } : {}),
   });
 
@@ -232,7 +233,7 @@ describe('noteSourceHeadCaptured → observe 映射矩阵', () => {
     expect(await dbApi.listSiteDataActions(ENDPOINT, {})).toHaveLength(0);
   });
 
-  it('code complete+能力位在场：slot und、facts []、proof 逐字；缺能力位跳过 code', async () => {
+  it('code complete+能力位在场：slot und、facts 发显式 none（不再发空数组）、proof 逐字；缺能力位跳过 code', async () => {
     setContext(['identity-proof-facts/1']);
     const codeHead = head({ code: { value: 'ABC-123', coverage: 'complete' }, identity: undefined }, { identity: { scheme: 'javdb', code: 'ABC-123', facts: [] } });
     await hook.noteSourceHeadCaptured(codeHead as never);
@@ -240,8 +241,11 @@ describe('noteSourceHeadCaptured → observe 映射矩阵', () => {
     expect(op['sourceSlot']).toEqual(['field', 1, ['site', 1, 'javdb', 'movie', 'ABC123'], 'code', 'und']);
     const candidate = op['candidate'] as Record<string, unknown>;
     expect(candidate['value']).toEqual({ raw: 'ABC-123', normalized: 'ABC-123', scheme: 'javdb' });
-    expect(candidate['evidence']).toEqual({ kind: 'detail-field', profile: 'javdb', identityFacts: [] });
-    expect(candidate['proofFingerprint']).toBe(proofFingerprint(op['sourceSlot'] as JcsValue[], []));
+    // 口径 2：读不到版别证据要显式发 none，空数组在云端永远 unknown。
+    expect(candidate['evidence']).toEqual({
+      kind: 'detail-field', profile: 'javdb', identityFacts: [['javdb.edition', 'none']],
+    });
+    expect(candidate['proofFingerprint']).toBe(proofFingerprint(op['sourceSlot'] as JcsValue[], [['javdb.edition', 'none']]));
     await dbApi.closeSiteDataDatabase(); h.clearAll(); await dbApi.ensureSiteDataPartition(ENDPOINT);
     setContext([]); // 能力位缺失：code 必 422，跳过；同 head 的 title 仍入队。
     const mixed = head({ code: { value: 'ABC-123', coverage: 'complete' }, title: { value: 'T', coverage: 'complete' } }, { identity: { scheme: 'javdb', code: 'ABC-123', facts: [] } });
@@ -249,6 +253,36 @@ describe('noteSourceHeadCaptured → observe 映射矩阵', () => {
     const ops = await queuedOps();
     expect(ops).toHaveLength(1);
     expect(((ops[0] as Record<string, never>)['sourceSlot'] as string[])[3]).toBe('title');
+  });
+
+  // 采集层真读到版别事实时原样发出（口径 2 的正面一半）：profile 名 = siteId，
+  // factId 与取值与向量登记逐字一致，proof 覆盖的是发出去的那份事实。
+  it.each([
+    ['javbus', 'javbus.uc', '1'],
+    ['missav', 'missav.edition', 'uncensored'],
+  ] as const)('%s 采到版别事实：evidence/proof 都按这份事实算', async (siteId, factId, value) => {
+    setContext(['identity-proof-facts/1']);
+    await hook.noteSourceHeadCaptured(head(
+      { code: { value: 'ABC-123', coverage: 'complete' } },
+      { siteId, identity: { scheme: 'av-catalog', code: 'ABC-123', facts: [{ name: factId, value }] } },
+    ) as never);
+    const op = (await queuedOps())[0] as Record<string, never>;
+    const candidate = op['candidate'] as Record<string, unknown>;
+    expect(candidate['evidence']).toEqual({ kind: 'detail-field', profile: siteId, identityFacts: [[factId, value]] });
+    expect(candidate['proofFingerprint']).toBe(proofFingerprint(op['sourceSlot'] as JcsValue[], [[factId, value]]));
+  });
+
+  it('采不到事实的站点也发 1 项 none，绝不发空数组（同 seq 换正文会撞 fork，见云端用例）', async () => {
+    setContext(['identity-proof-facts/1']);
+    await hook.noteSourceHeadCaptured(head(
+      { code: { value: 'ABC-123', coverage: 'complete' } },
+      { siteId: 'javbus', identity: { scheme: 'av-catalog', code: 'ABC-123', facts: [] } },
+    ) as never);
+    const op = (await queuedOps())[0] as Record<string, never>;
+    const candidate = op['candidate'] as Record<string, unknown>;
+    const facts = (candidate['evidence'] as { identityFacts: [string, string][] }).identityFacts;
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toEqual(['javbus.uc', 'none']);
   });
 
   it('code coverage=partial：服务端首版必拒，跳过', async () => {

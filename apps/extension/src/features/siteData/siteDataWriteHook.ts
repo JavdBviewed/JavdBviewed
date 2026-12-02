@@ -17,11 +17,19 @@
  *      title={text}、releaseDate={date}、durationMinutes={minutes}、coverImage={url}、
  *      实体类={items:[{siteRef,displayName}]}；locale=localeHint 归一到闭集
  *    {zh-Hans,zh-Hant,ja,en,ko,und}，code 槽固定 'und'；
- *  - evidence={kind:'detail-field', profile:siteId}、validationVersion=1（生产注册表现仅
- *    fixture3 → 服务端回 409 registry-changed，retryable 保留待发，注册落地后自动重放）；
- *  - code/und 槽：coverage 强制 complete（服务端首版规则），identityFacts=[]，能力位
- *    'identity-proof-facts/1' 在场时附 proofFingerprint(slot,[])；能力位缺失则跳过 code 观察
+ *  - evidence={kind:'detail-field', profile:siteId}、validationVersion=1（profile 名恒等于 siteId，
+ *    这条耦合由 siteDataProfileName + 跨端向量 siteDataProfileVectors.json 两端钉住；
+ *    站点 profile 已随 12-02 注册进服务端 sdEvidenceProfiles，未注册站点仍回 409 registry-changed，
+ *    retryable 保留待发）；
+ *  - code/und 槽：coverage 强制 complete（服务端首版规则），identityFacts 发**采集层实测到的版别事实**
+ *    （siteDataIdentityFacts：javbus.uc / missav.edition，采不到发显式 'none'，**不再发空数组**——
+ *    服务端 sdEditionClassFromFacts 只在事实恰好 1 项时判版本，空数组永远 unknown）；能力位
+ *    'identity-proof-facts/1' 在场时附 proofFingerprint(slot, 同一份 facts)；能力位缺失则跳过 code 观察
  *    （服务端必 422）；非 code 槽禁携带 facts/proof（4a 禁止项）；
+ *  - 不回填历史：proofFingerprint 覆盖 identityFacts，出站值从 [] 改成真事实会让同一 stream/slot/seq 的
+ *    正文变化，撞服务端 same-observation-id-diff-body（fork，终态锁回执）。前提是**生产站点数据入库 0 笔**
+ *    （12-02 只读核对），因此本次不迁移、不回填、不改历史；服务端用例
+ *    TestSiteProfileIdentityFactsForkIsDetected 钉住"旧空事实与新真事实不能共存且报错说得出是哪条"。
  *  - streamId 未注册成功（context.streamId=null）→ observe 挂起不入队。
  * @module features/siteData
  */
@@ -31,6 +39,7 @@ import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMov
 import type { SourceEntity, SourceField, SourceMovieHead, SourceFieldName } from '../../shared/protocols/sourceMovie';
 import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition';
 import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
+import { siteDataIdentityFacts, siteDataProfileName } from './siteDataProfiles';
 import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, warmSiteDataRuntime, registerSiteDataReplayFlush } from './siteDataRuntime';
 import { recordSiteDataDrop } from './siteDataDropCounters';
 import { markSiteDataReplay, requeueSiteDataReplay, takeSiteDataReplay } from './siteDataReplayQueue';
@@ -282,11 +291,17 @@ export async function noteSourceHeadCaptured(
     const value = typedFieldValue(head, field, src);
     if (value === null) continue;
     const valueFp = valueFingerprint(value);
-    const evidence: { kind: string; profile: string; identityFacts?: [string, string | boolean][] } = { kind: 'detail-field', profile: head.ref.siteId };
+    const evidence: { kind: string; profile: string; identityFacts?: [string, string | boolean][] } = {
+      kind: 'detail-field',
+      profile: siteDataProfileName(head.ref.siteId),
+    };
     let proof: string | undefined;
     if (isCode) {
-      evidence.identityFacts = [];
-      proof = proofFingerprint(sourceSlot, []);
+      // 采到的版别事实原样发出去；采不到发显式 'none'（不是空数组，见 siteDataProfiles.ts）。
+      const facts = siteDataIdentityFacts(head.ref.siteId, head.identity?.facts);
+      evidence.identityFacts = facts;
+      // proofFingerprint 覆盖 identityFacts：这里必须与上面发出去的同一份，否则服务端重算不符 422。
+      proof = proofFingerprint(sourceSlot, facts);
     }
     try {
       await sender.enqueueObserve({

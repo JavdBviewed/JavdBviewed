@@ -25,6 +25,8 @@ export const SITE_DATA_MAX_IDENTITY_FACTS = 16;
 export const SITE_DATA_MAX_IDENTITY_FACTS_BYTES = 4096;
 export const SITE_DATA_IDENTITY_FACT_ID_MAX_BYTES = 64;
 export const SITE_DATA_IDENTITY_FACT_VALUE_MAX_BYTES = 128;
+/** 字段名（SourceSlot.field）UTF-8 上限，与云端 sitedata.KeyBytes=512 同口径（keys.go:180-182）。 */
+export const SITE_DATA_MAX_FIELD_NAME_BYTES = 512;
 export const SITE_DATA_DISPLAY_NAME_MAX_BYTES = 4096;
 export const SITE_DATA_INTENT_MAX_BYTES = 256;
 
@@ -206,8 +208,10 @@ export function validateSourceSlot(value: unknown, op: string, index: number): v
     throw new SiteDataMutationError('invalid-value', `${field} must be ["field",1,siteRef,field,locale]`, { operationIndex: index, field });
   }
   validateSiteRef(value[2], `${field}.siteRef`, op, index);
-  if (typeof value[3] !== 'string' || value[3].length === 0) {
-    throw new SiteDataMutationError('invalid-value', `${field}.field must be a non-empty string`, { operationIndex: index, field });
+  // 字段名上限与云端 SourceSlot.Value() 同口径（keys.go 的 len(Field) > KeyBytes，KeyBytes=512）。
+  // 缺这一条时扩展构造层放行 513B 字段名、云端拒收，整笔 400——出站比入站松是最坏的方向。
+  if (typeof value[3] !== 'string' || value[3].length === 0 || utf8Bytes(value[3]) > SITE_DATA_MAX_FIELD_NAME_BYTES) {
+    throw new SiteDataMutationError('invalid-value', `${field}.field must be a non-empty string ≤${SITE_DATA_MAX_FIELD_NAME_BYTES}B`, { operationIndex: index, field });
   }
   if (!LOCALES.includes(value[4] as (typeof LOCALES)[number])) {
     throw new SiteDataMutationError('invalid-value', `${field}.locale must be one of ${LOCALES.join('/')}`, { operationIndex: index, field });
@@ -285,8 +289,11 @@ function validateIdentityFacts(value: unknown, op: string, index: number): void 
 
 /**
  * evidence 校验（candidate 级 proofFingerprint 在 observe 校验器里处理）：
- * - movie code/und 观察（能力 identity-proof-facts/1 在场）：identityFacts 必填（可为 []），
+ * - movie code/und 观察（能力 identity-proof-facts/1 在场）：identityFacts 必填，
  *   非规范顺序/重复/越界拒绝（母本§4.1.1）；
+ *   形状仍允许 []（那是「这次采集没有版别证据」的合法 wire 值），但**出站方**从 12-02 起
+ *   改发显式 none（见 siteDataProfiles.ts）：空数组在云端永远 unknown，
+ *   等于把「读不到」和「没这条事实」混成一种写法。
  * - 其余字段：禁止携带 identityFacts。
  */
 function validateEvidenceObject(value: unknown, sourceSlot: readonly unknown[], codeObs: boolean, op: string, index: number): void {
@@ -308,7 +315,7 @@ function validateEvidenceObject(value: unknown, sourceSlot: readonly unknown[], 
   const hasFacts = 'identityFacts' in value;
   if (codeObs) {
     if (!hasFacts) {
-      throw new SiteDataMutationError('invalid-value', 'code observation requires evidence.identityFacts (use [] when none)', { operationIndex: index, field: ef });
+      throw new SiteDataMutationError('invalid-value', 'code observation requires evidence.identityFacts (send [[factId, "none"]] when nothing was collected)', { operationIndex: index, field: ef });
     }
     validateIdentityFacts(value.identityFacts, op, index);
   } else if (hasFacts) {

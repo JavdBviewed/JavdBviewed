@@ -33,6 +33,39 @@ import {
   makeSiteDataObservationKey,
 } from '../../apps/extension/src/shared/protocols/siteDataPartition';
 import { siteDataObservationId } from '../../apps/extension/src/shared/protocols/siteDataObservation';
+import {
+  validateCandidateKey,
+  validateSourceSlot,
+  validateWorkKey,
+} from '../../apps/extension/src/features/siteData/siteDataOperations';
+
+/**
+ * 出站生产校验层（siteDataOperations.ts）的同层次结论重算。
+ * 返回 'reject' / 'accept'；该标签没有可独立调用的出站入口时返回 null（向量里必须标 unmeasured，
+ * 不许标成已核实）。site 标签借 sourceSlot 里的 siteRef 走同一条校验（wire 上 siteRef 只出现在槽里）。
+ */
+function productionLayerVerdict(label: string, members: JcsValue[]): 'reject' | 'accept' | null {
+  const run = (fn: () => void): 'reject' | 'accept' => {
+    try {
+      fn();
+      return 'accept';
+    } catch {
+      return 'reject';
+    }
+  };
+  switch (label) {
+    case 'field':
+      return run(() => validateSourceSlot(['field', 1, ...members], 'observe', 0));
+    case 'site':
+      return run(() => validateSourceSlot(['field', 1, ['site', 1, ...members], 'title', 'und'], 'observe', 0));
+    case 'work':
+      return run(() => validateWorkKey(['work', 1, ...members], 'workKey', 'observe', 0));
+    case 'candidate':
+      return run(() => validateCandidateKey(['candidate', 1, ...members], 'candidateKey', 'observe', 0));
+    default:
+      return null;
+  }
+}
 
 interface SideExpectation {
   accept: boolean;
@@ -80,7 +113,7 @@ interface CrossEndFixture {
   revision: string;
   status: string;
   verdictCounts: Record<string, number>;
-  coverage: { labels: string[]; categories: string[]; minVectors: number };
+  coverage: { labels: string[]; categories: string[]; minVectors: number; minProductionMeasured?: number };
   relatedFixtures: {
     r12EncodingVectors: { repoPath: string; sha256: string; bytes: number; vectorIds: string[]; rejectIds: string[] };
   };
@@ -210,6 +243,24 @@ describe('跨端键向量：指纹与观察身份逐字节对照', () => {
 describe('跨端键向量：唯一来源自身的口径闸', () => {
   const all = (): Array<KeyVector | FingerprintVector> => [...fx.keyVectors, ...fx.fingerprintVectors];
 
+  // 生产层不再只是「记录本」：同层次结论每次跑测都重算一遍。
+  // 补了字段名 512B 上限却没同步 D06-field-513 的结论，这条当场红。
+  it('同层次闸：sameLayerGoVsExtProduction 必须由扩展出站生产校验层实测重算（不是抄录一致性报告）', () => {
+    let measured = 0;
+    for (const v of fx.keyVectors) {
+      if (v.verdict !== 'go-rejects') continue;
+      const actual = productionLayerVerdict(v.label, v.members);
+      if (actual === null) continue; // 该标签没有可独立调用的出站入口，保留 unmeasured 标注
+      measured += 1;
+      const recorded = v.sameLayerGoVsExtProduction;
+      expect(recorded, `${v.id}: 生产层已可实测，结论不能再留 unmeasured`).toBeTruthy();
+      expect(recorded, `${v.id}: 生产层结论与实测不符（改了实现就要同批改向量）`).toBe(actual);
+    }
+    expect(measured, '可实测的生产层对照条数低于登记值 ⇒ 有人把闸拆了').toBeGreaterThanOrEqual(
+      fx.coverage.minProductionMeasured ?? 15,
+    );
+  });
+
   it('覆盖闸：12 种键标签与全部类别都必须有向量（少一组即红，不许静默少测）', () => {
     const seenLabel = new Set(fx.keyVectors.map((v) => v.label));
     const seenCats = new Set(all().flatMap((v) => v.categories));
@@ -249,12 +300,12 @@ describe('跨端键向量：唯一来源自身的口径闸', () => {
   });
 
   it('唯一来源闸：本文件与 siteDataJcs.test.ts 不得把期望值抄成字面量', () => {
-    const scanned = ['siteDataCrossEndVectors.test.ts', 'siteDataJcs.test.ts'];
+    const scanned = ['siteDataCrossEndVectors.test.ts', 'siteDataJcs.test.ts', 'siteDataProfileVectors.test.ts'];
     const hex64 = /[0-9a-f]{64}/;
     for (const name of scanned) {
       const src = readFileSync(resolve(__dirname, name), 'utf8');
       expect(hex64.test(src), `${name}: 源码里出现 64 位 hex 期望值字面量 ⇒ 又开始抄向量了，改回读唯一来源`).toBe(false);
-      expect(src, `${name}: 不再读跨端 fixture ⇒ 唯一来源被绕开`).toMatch(/siteData(CrossEndKeyVectors|R12EncodingVectors|R17ProofVectors)\.json/);
+      expect(src, `${name}: 不再读跨端 fixture ⇒ 唯一来源被绕开`).toMatch(/siteData(CrossEndKeyVectors|R12EncodingVectors|R17ProofVectors|ProfileVectors)\.json/);
     }
   });
 

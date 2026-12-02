@@ -23,8 +23,8 @@
  "rules": [
   "两端各自读同一份文件：任何一端改算法或改期望，另一端的用例当场红。",
   "新增/删除向量必须同步 coverage.minVectors 与 labels/categories，否则覆盖闸红。",
-  "verdict=go-rejects 的条目带 sameLayerGoVsExtProduction：reject = 扩展出站生产校验（siteDataOperations.ts）同层实测也拒（构造层放行只是层次差）；accept = 已登记的真不一致；unmeasured = §4 同层次对照未覆盖，别当已核实。",
-  "实现按已知修法变更时（例如给字段名补 512B 上限），必须同批改本文件并在报告里说明，两端一起改、一起重测、一起更新。"
+  "verdict=go-rejects 的条目带 sameLayerGoVsExtProduction：reject = 扩展出站生产校验（siteDataOperations.ts）同层实测也拒（构造层放行只是层次差）；accept = 已登记的真不一致；unmeasured = 该标签没有可独立调用的出站入口，别当已核实。site/field/work/candidate 四类标签的这条结论每次跑测都重算一遍（扩展用例「同层次闸」），改了实现不同步改本文件即红。",
+  "实现按已知修法变更时（12-02 已发生一次：给字段名补 512B 上限，D06-field-513 从 accept 改成 reject），必须同批改本文件并在报告里说明，两端一起改、一起重测、一起更新。"
  ],
  "verdictCounts": {
   "both-accept": 52,
@@ -66,7 +66,8 @@
    "string-space",
    "unicode-nfc-nfd"
   ],
-  "minVectors": 79
+  "minVectors": 79,
+  "minProductionMeasured": 15
  },
  "relatedFixtures": {
   "r12EncodingVectors": {
@@ -1371,12 +1372,12 @@
   {
    "id": "D06-field-513",
    "group": "length",
-   "note": "字段名 513B（云端拒/扩展构造层放行）",
+   "note": "字段名 513B（两端同拒：云端 keys.go 限 512B，扩展出站层 12-02 起同限）",
    "categories": [
     "length-513"
    ],
    "verdict": "go-rejects",
-   "sameLayerGoVsExtProduction": "accept",
+   "sameLayerGoVsExtProduction": "reject",
    "label": "field",
    "members": [
     [
@@ -1673,12 +1674,12 @@
   {
    "id": "C10-kind-tag",
    "group": "rejects",
-   "note": "kind=tag 不在闭集",
+   "note": "kind=tag 不在闭集（12-02 起生产层可实测：site 标签借 sourceSlot 内的 siteRef 走 validateSourceSlot）",
    "categories": [
     "literal-enum"
    ],
    "verdict": "go-rejects",
-   "sameLayerGoVsExtProduction": "unmeasured",
+   "sameLayerGoVsExtProduction": "reject",
    "label": "site",
    "members": [
     "javdb",

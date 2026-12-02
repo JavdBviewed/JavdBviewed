@@ -1,0 +1,342 @@
+{
+  "kind": "site-profile-registration-vectors",
+  "revision": "p1.0",
+  "status": "joint-oracle-read-by-both-ends",
+  "purpose": "钉住真实站点 profile 注册这条跨端耦合：profile 名恒等于 siteId、每站一个 factId、取值只允许采集层实测到的那批加显式 none。两端各读这一份跑断言，任何一端改名或发明取值当场红。",
+  "consumers": {
+    "extension": [
+      "tests/extension/siteDataProfileVectors.test.ts",
+      "tests/dom/siteProfileFactEnumeration.test.ts"
+    ],
+    "cloud": [
+      "internal/httpapi/site_data_profile_vectors_test.go"
+    ]
+  },
+  "measuredOn": {
+    "date": "2026-12-02",
+    "cloudBaseline": "9001a50d9fd7ce94312ec0debcb714578d28254a",
+    "extensionBaseline": "7d7d3ea653f06d1bab74755706ed451e33be0da0",
+    "collectionProbe": "对真实适配器函数直接跑取值枚举（dom 用例 siteProfileFactEnumeration.test.ts 每次跑测重算，本文件的 collectedValues 必须等于实测集合）",
+    "specRefs": [
+      ".trellis/spec/frontend/site-identity-evidence.md:31",
+      ".trellis/spec/frontend/site-identity-evidence.md:57",
+      "JavdBviewed-Cloud/docs/site-data-sync.md:307",
+      "JavdBviewed-Cloud/docs/site-data-sync.md:311",
+      "JavdBviewed-Cloud/docs/site-data-sync.md:317"
+    ]
+  },
+  "rules": [
+    "两端各自读同一份文件：profile 名、factId、取值、取值→版本类任何一处不一致，改的那一端当场红。",
+    "profile 名恒等于扩展的 siteId（用户 12-02 口径 1）。这条不是为了好看：扩展一直在发 siteId，云端注册表是另一份写死的表，任一端改名另一端就全线 409 unregistered-profile。",
+    "collectedValues 只允许是采集层实测到的取值；每条都要带 file:line 证据。注册表里出现本表没有的取值，云端用例红；本表出现采集层产不出的取值，扩展 dom 枚举用例红。",
+    "\"没有后缀 / 读不到\"必须显式编码成 noneValue，不许用空数组表示（用户 12-02 口径 2）：云端 sdEditionClassFromFacts 只在事实恰好 1 项时判版本。",
+    "none 永远不投版本票（editionClass 空串）。母本 §3.4.1 第3步与 §4.1.1 明写不能默认普通版，规约 Bad case 也列了「把未标注片当标准版」。",
+    "evidence 不足的行留在 unregistered，本次不注册；不许为了让用例绿而把它搬进 profiles。",
+    "profile 注册后不回填历史（用户 12-02 口径 3）：proofFingerprint 覆盖 identityFacts，取值从空数组改成真事实会让旧观察正文变化，同 stream/slot/seq 撞 same-observation-id-diff-body。生产站点数据入库 0 笔是前提，云端用例 TestSiteProfileIdentityFactsForkIsDetected 钉住这种并存必须被发现。"
+  ],
+  "noneValue": "none",
+  "profileNameRule": "evidence.profile === head.ref.siteId === profiles[].profile",
+  "coverage": {
+    "profiles": [
+      "fixture3",
+      "javbus",
+      "missav",
+      "javdb"
+    ],
+    "minProfiles": 4,
+    "minEvidenceStrings": 36,
+    "categories": [
+      "profile-name-coupling",
+      "fact-id-coupling",
+      "collected-value",
+      "read-failure-encoded-as-none",
+      "version-class-mapping",
+      "never-empty-facts",
+      "unregistered-by-lack-of-evidence"
+    ]
+  },
+  "profiles": [
+    {
+      "profile": "fixture3",
+      "siteId": null,
+      "synthetic": true,
+      "categories": [
+        "fact-id-coupling",
+        "version-class-mapping"
+      ],
+      "note": "隔离合成夹具，U18 专用；profile 名不等于任何 siteId，不向真实站点能力表宣告。保留不动（跨端与事务用例依赖它）。",
+      "factId": "fixture-edition-marker",
+      "collectedValues": [],
+      "values": [
+        {
+          "value": "standard",
+          "editionClass": "standard",
+          "origin": "synthetic",
+          "evidence": [
+            "JavdBviewed-Cloud/docs/site-data-sync.md:317 合成规则仅用于 U18"
+          ],
+          "categories": [
+            "fact-id-coupling",
+            "version-class-mapping"
+          ],
+          "catalogClass": "fixture-censored-side"
+        },
+        {
+          "value": "variant",
+          "editionClass": "variant",
+          "origin": "synthetic",
+          "evidence": [
+            "JavdBviewed-Cloud/docs/site-data-sync.md:317 合成规则仅用于 U18"
+          ],
+          "categories": [
+            "fact-id-coupling",
+            "version-class-mapping"
+          ],
+          "catalogClass": "fixture-uncensored-side"
+        }
+      ],
+      "factIdSource": "合成夹具：JavdBviewed-Cloud/docs/site-data-sync.md:317",
+      "syntheticValues": [
+        "standard",
+        "variant"
+      ]
+    },
+    {
+      "profile": "javbus",
+      "siteId": "javbus",
+      "synthetic": false,
+      "categories": [
+        "profile-name-coupling",
+        "fact-id-coupling",
+        "collected-value",
+        "version-class-mapping",
+        "never-empty-facts"
+      ],
+      "evidenceKind": "detail-field",
+      "factId": "javbus.uc",
+      "factIdSource": "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:15",
+      "collectedValues": [
+        "0",
+        "1"
+      ],
+      "readFailurePaths": [
+        "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:6",
+        "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:8",
+        "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:10",
+        "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:13"
+      ],
+      "values": [
+        {
+          "value": "0",
+          "editionClass": "standard",
+          "origin": "collected",
+          "reason": "详情页声明块 var uc = 0 是唯一被读出的取值之一；适配器把它分类成 catalog-censored（有码＝该番号的常规发行版），对云端的两个版本类而言就是 standard。",
+          "evidence": [
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:9 正则只接受 ([01])，故今天不可能产出别的值",
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:15 产出 {name:'javbus.uc', value:match[1]}",
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:22 '0' → catalog-censored",
+            ".trellis/spec/frontend/site-identity-evidence.md:31 uc=0/1 maps to catalog-censored/catalog-uncensored",
+            "tests/dom/sourceIdentityParser.test.ts:7 it.each(['0','1']) 实测产出",
+            ".trellis/spec/frontend/site-identity-evidence.md:31 The current production profile is JavBus only"
+          ],
+          "categories": [
+            "profile-name-coupling",
+            "collected-value",
+            "version-class-mapping"
+          ],
+          "catalogClass": "catalog-censored"
+        },
+        {
+          "value": "1",
+          "editionClass": "variant",
+          "origin": "collected",
+          "reason": "声明块写 var uc = 1 时适配器分类成 catalog-uncensored（无码），即同番号的另一版本。注：规约同一段写明这些类描述的是目录分类，不是画质/语言/剪辑或猜的原始版本；映射成 variant 的取舍与依据见本报告第 2 节。",
+          "evidence": [
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:9 正则只接受 ([01])",
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:22 '1' → catalog-uncensored",
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:49 uncensored → catalog-uncensored（两站同一版本类的对齐点）",
+            "tests/dom/missavAdapter.test.ts:85 missav 侧实测",
+            ".trellis/spec/frontend/site-identity-evidence.md:31 The current production profile is JavBus only"
+          ],
+          "categories": [
+            "collected-value",
+            "version-class-mapping"
+          ],
+          "catalogClass": "catalog-uncensored"
+        },
+        {
+          "value": "none",
+          "editionClass": "",
+          "origin": "read-failure",
+          "reason": "读不到（封面缺失、声明块不唯一、正则不匹配、img 与当前封面不同源）时适配器返回空数组；口径 2 要求把它编成显式 none 而不是空事实集。none 不投版本票。",
+          "evidence": [
+            "apps/extension/src/features/siteSupport/adapters/javbusIdentity.ts:6,8,10,13 四条 return [] 分支",
+            ".trellis/spec/frontend/site-identity-evidence.md:57 Bad case：把未标注片当标准版",
+            "JavdBviewed-Cloud/docs/site-data-sync.md:311 空事实集表示没有足够受认可身份事实，不能默认普通版"
+          ],
+          "categories": [
+            "read-failure-encoded-as-none",
+            "never-empty-facts"
+          ],
+          "catalogClass": "none"
+        }
+      ]
+    },
+    {
+      "profile": "missav",
+      "siteId": "missav",
+      "synthetic": false,
+      "categories": [
+        "profile-name-coupling",
+        "fact-id-coupling",
+        "collected-value",
+        "version-class-mapping",
+        "never-empty-facts"
+      ],
+      "evidenceKind": "detail-field",
+      "factId": "missav.edition",
+      "factIdSource": "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:39",
+      "collectedValues": [
+        "uncensored"
+      ],
+      "readFailurePaths": [
+        "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:36",
+        "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:38"
+      ],
+      "values": [
+        {
+          "value": "uncensored",
+          "editionClass": "",
+          "origin": "collected-unvoted",
+          "reason": "事实照登记、照进 proofFingerprint，但不投版本票：这条读数的取证位置是 canonical URL 的 slug 后缀，母本 §3.4.1 第3步明写不能去 MissAV URL 后缀得到版本证明，扩展规约也写着 JavDB/MissAV classifiers remain unregistered until independently verified。等独立核实后把 \"uncensored\": \"variant\" 搬进注册表 Editions 与本表 editionClass，两端用例同步改。",
+          "evidence": [
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:20 UNCENSORED_VARIANT = '-uncensored-leak'",
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:39 产出 {name:'missav.edition', value:'uncensored'}",
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:49 'uncensored' → catalog-uncensored",
+            "tests/dom/missavAdapter.test.ts:64,76 详情页与 canonical 两条入口实测都产出该值"
+          ],
+          "categories": [
+            "collected-value",
+            "fact-id-coupling"
+          ],
+          "catalogClass": "catalog-uncensored(未批)"
+        },
+        {
+          "value": "none",
+          "editionClass": "",
+          "origin": "read-failure",
+          "reason": "没有 canonical、异域 canonical、带 query/hash、基础 slug 或 -chinese-subtitle 等字幕变体，适配器一律返回空数组。这些都不等于普通版，所以只能编成 none 判 unknown。",
+          "evidence": [
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:11-12 基础 slug 与字幕变体一律不产出版别事实，不伪造",
+            "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:36,38 两条 return [] 分支",
+            "tests/dom/missavAdapter.test.ts:79,82,86 实测：错域与基础/字幕 slug 都不产事实",
+            "JavdBviewed-Cloud/docs/site-data-sync.md:246 不能去 MissAV URL 后缀得到版本证明"
+          ],
+          "categories": [
+            "read-failure-encoded-as-none",
+            "never-empty-facts"
+          ],
+          "catalogClass": "none"
+        }
+      ]
+    },
+    {
+      "profile": "javdb",
+      "siteId": "javdb",
+      "synthetic": false,
+      "categories": [
+        "profile-name-coupling",
+        "fact-id-coupling",
+        "read-failure-encoded-as-none",
+        "never-empty-facts"
+      ],
+      "evidenceKind": "detail-field",
+      "factId": "javdb.edition",
+      "factIdSource": "注册表标识（不是采集层产出）：JavdBviewed/apps/extension/src/features/siteData/siteDataProfiles.ts 的 javdb 行",
+      "collectedValues": [],
+      "readFailurePaths": [
+        "apps/extension/src/features/siteSupport/adapters/javdb.ts（全文没有 identityFacts / identityClass 写入点）"
+      ],
+      "values": [
+        {
+          "value": "none",
+          "editionClass": "",
+          "origin": "no-producer",
+          "reason": "javdb 适配器今天没有任何版别读出，采集层恒为「读不到」。注册 profile 是为了让 javdb 的观察不再被 409 挡在门外；factId 只承载 none，版本判定对 javdb 恒 unknown。要给 javdb 判版本，得先在采集层加真读数，再把取值补进本表。",
+          "evidence": [
+            "JavdBviewed/apps/extension/src/features/siteSupport/adapters/javdb.ts identity 关键字命中 0 处（12-02 实测）",
+            "apps/extension/src/features/siteSupport/domain/dataKinds.ts:21 javdb 只声明 video/newWork/enhancedData，无版别读数",
+            "JavdBviewed-Cloud/docs/site-data-sync.md:246 没有真实证据不能默认普通版"
+          ],
+          "categories": [
+            "fact-id-coupling",
+            "read-failure-encoded-as-none",
+            "never-empty-facts"
+          ],
+          "catalogClass": "none"
+        }
+      ]
+    }
+  ],
+  "unregistered": [
+    {
+      "item": "missav.edition=uncensored → variant（版本类映射）",
+      "decision": "未批，本次不注册为版本证明（取值本身已登记，判 unknown）",
+      "reason": "取证位置是 URL slug 后缀：母本 §3.4.1 第3步「不能去 MissAV URL 后缀得到版本证明」；扩展规约 site-identity-evidence.md 第 31 行「JavDB/MissAV classifiers remain unregistered until independently verified」。两处的判定位置也说明这些类只描述目录分类，不是质量/语言/剪辑或猜的原始版本。",
+      "evidence": [
+        "JavdBviewed-Cloud/docs/site-data-sync.md:246 没有真实证据不能默认普通版，不能去 MissAV URL 后缀得到证明",
+        ".trellis/spec/frontend/site-identity-evidence.md:31 JavDB/MissAV classifiers remain unregistered until independently verified",
+        ".trellis/spec/frontend/site-identity-evidence.md:31 These classes describe catalog categories, not … a guessed original edition",
+        "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:34-39 取证位置取自 link[rel=canonical] 的 slug 后缀"
+      ],
+      "categories": [
+        "unregistered-by-lack-of-evidence",
+        "version-class-mapping"
+      ]
+    },
+    {
+      "item": "-jp / -C 这类番号后缀 → 版本类",
+      "decision": "未定，本次不注册",
+      "reason": "采集层今天根本不产出这类取值。番号归一函数把后缀并进 normalized 番号本身（SSIS-123JP 仍是 SSIS-123JP），带连字符的后缀（SSIS-123-C、SSIS-123-JP、STARS-123-CD1）实测直接归一失败返回 null，没有任何 identityFact 生产者读它。把 -jp/-C 写成注册取值就是凭想象定枚举。",
+      "evidence": [
+        "apps/extension/src/shared/utils/videoCodeExtractor.ts:42-45 normalizeStandardCode 把 suffix 大写拼回番号",
+        "实测：normalizeVideoCodeCandidate('SSIS-123-C'|'SSIS-123-JP'|'ssis-123-c2') = null；'SSIS-123JP' → 'SSIS-123JP'",
+        "apps/extension/src/features/siteSupport/adapters/ 下 identityFacts 写入点只有 javbus.ts:104 与 missav.ts:88,100 三处"
+      ],
+      "categories": [
+        "unregistered-by-lack-of-evidence"
+      ]
+    },
+    {
+      "item": "missav.edition 的「标准版」取值",
+      "decision": "未定，本次不注册（missav 只有 variant 一侧）",
+      "reason": "适配器只在 canonical 带 -uncensored-leak 时产事实，基础 slug 明确不产（规约 Bad case：不把未标注片当标准版；母本 §3.4.1：不能去 MissAV URL 后缀得到证明）。所以 missav 侧没有采集层证据支持的 standard 取值。",
+      "evidence": [
+        "apps/extension/src/features/siteSupport/adapters/missavIdentity.ts:11-13",
+        ".trellis/spec/frontend/site-identity-evidence.md:57",
+        "JavdBviewed-Cloud/docs/site-data-sync.md:246"
+      ],
+      "categories": [
+        "unregistered-by-lack-of-evidence"
+      ]
+    },
+    {
+      "item": "stripchat profile",
+      "decision": "不注册",
+      "reason": "dataKinds 登记为空集，没有 movie 类型主体，写钩子不会为它发 code/und 观察；注册它等于给一条不会发生的路径留口子。",
+      "evidence": [
+        "apps/extension/src/features/siteSupport/domain/dataKinds.ts:26 stripchat: []"
+      ],
+      "categories": [
+        "unregistered-by-lack-of-evidence"
+      ]
+    }
+  ],
+  "relatedFixtures": {
+    "crossEndKeyVectors": {
+      "repoPath": "tests/fixtures/siteDataCrossEndKeyVectors.json",
+      "note": "同一套跨端向量机制：本文件钉 profile/factId/取值，那份钉规范键字节。D06-field-513 的 sameLayerGoVsExtProduction 由扩展生产层实测重算，改了实现不同步改文件即红。",
+      "mustContainCategory": "length-513"
+    }
+  }
+}
