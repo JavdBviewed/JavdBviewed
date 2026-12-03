@@ -40,19 +40,22 @@ import {
   resolveCoverImageUrl,
   resolveMediaSyncGate,
   mediaCopyToBrowseItem,
+  resolveMediaSourceEmptyHint,
   resolvePlaybackChoice,
+  subPathToSourceSelection,
+  upgradeMediaSourceSelection,
   type MediaBrowseItem,
-  type MediaBrowseSource,
   type MediaSyncTarget,
   type MediaSourceChannel,
+  type MediaSourceSelection,
   type MediaCoverViewMode,
   type MediaViewSettings,
   type MediaWatchFilter,
   resolveCarouselDotStep,
   sourceLabel,
-  subPathToFilter,
   writeMediaViewSettings,
 } from './mediaBrowseModel';
+import { MediaSourceFilter } from './MediaSourceFilter';
 import {
   buildMediaCatalogQueryIndex,
   queryMediaCatalogIndex,
@@ -271,7 +274,8 @@ type MediaLibraryPageProps = {
 };
 
 export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
-  const [filter, setFilter] = useState<MediaBrowseSource>('all');
+  // 来源多选：空列表 = 没有做来源筛选（全部来源），命中任一勾选项即保留该条目。
+  const [sourceSelection, setSourceSelection] = useState<MediaSourceSelection>([]);
   const [watchFilter, setWatchFilter] = useState<MediaWatchFilter>('all');
   const [viewSettings, setViewSettings] = useState<MediaViewSettings>(() => readMediaViewSettings());
   const [showViewSettings, setShowViewSettings] = useState(false);
@@ -362,7 +366,7 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
     const apply = () => {
       const state = resolveDashboardNavState(window.location.hash);
       if (state.tabId === 'tab-media') {
-        setFilter(subPathToFilter(state.subPath, sourceChannelsRef.current));
+        setSourceSelection(subPathToSourceSelection(state.subPath, sourceChannelsRef.current));
       }
     };
     apply();
@@ -443,23 +447,20 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
       const channels = buildMediaSourceChannels(settings);
       sourceChannelsRef.current = channels;
       setSourceChannels(channels);
-      setFilter((current) => {
+      setSourceSelection((current) => {
         const navState = resolveDashboardNavState(window.location.hash);
         if (navState.tabId === 'tab-media' && navState.subPath) {
-          return subPathToFilter(navState.subPath, channels);
+          return subPathToSourceSelection(navState.subPath, channels);
         }
-        if (current === 'all') return current;
-        if (current === 'emby' || current === 'jellyfin' || current === '115') {
-          return subPathToFilter(current, channels);
-        }
-        return channels.some((channel) => channel.id === current) ? current : 'all';
+        // 旧的单值状态（emby / jellyfin / 115）先落到具体来源上，再剔除登记表里已经没有的勾选项。
+        return upgradeMediaSourceSelection(current, channels);
       });
       setSyncTargets(buildMediaSyncTargets(settings));
       setEmbyLibraryEnabled(isEmbyLibraryEnabled((settings as any)?.emby));
     } catch {
       sourceChannelsRef.current = [];
       setSourceChannels([]);
-      setFilter('all');
+      setSourceSelection([]);
       setSyncTargets([]);
       setEmbyLibraryEnabled(false);
       setSelectedSyncTargetKeys(new Set());
@@ -1110,16 +1111,21 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
   );
   const catalogQuerySnapshot = useMemo(
     () => queryMediaCatalogIndex(catalogQueryIndex, {
-      filter,
+      sources: sourceSelection,
       query,
       watchFilter,
       channels: sourceChannels,
       resumeLimit: 8,
     }),
-    [catalogQueryIndex, filter, query, watchFilter, sourceChannels],
+    [catalogQueryIndex, sourceSelection, query, watchFilter, sourceChannels],
   );
   const resumeList = catalogQuerySnapshot.resumeItems;
   const list = catalogQuerySnapshot.items;
+  // 空态要跟着「勾了哪些来源」说话：只勾一边就说那一句，两边都在范围内就给两个入口。
+  const sourceEmptyHint = useMemo(
+    () => resolveMediaSourceEmptyHint(sourceSelection, sourceChannels),
+    [sourceSelection, sourceChannels],
+  );
 
   const lastSyncLabel = indexUpdatedAt
     ? `更新于 ${new Date(indexUpdatedAt).toLocaleString()}`
@@ -1241,21 +1247,11 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
             </div>
 
             <div className="ml-view-controls" aria-label="筛选与封面">
-              <label className="ml-select-wrap">
-                <span className="ml-select-label">来源</span>
-                <select
-                  className="ml-select"
-                  value={filter}
-                  data-media-filter={filter}
-                  aria-label="来源筛选"
-                  onChange={(e) => setFilter(e.currentTarget.value as MediaBrowseSource)}
-                >
-                  <option value="all">全部来源</option>
-                  {sourceChannels.map((channel) => (
-                    <option key={channel.id} value={channel.id}>{channel.label}</option>
-                  ))}
-                </select>
-              </label>
+              <MediaSourceFilter
+                channels={sourceChannels}
+                selection={sourceSelection}
+                onSelectionChange={setSourceSelection}
+              />
 
               <label className="ml-select-wrap">
                 <span className="ml-select-label">状态</span>
@@ -1781,9 +1777,7 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
             description={
               usingPreview
                 ? '请先配置一个资料库来源，再回到这里点击「同步资料库」。你也可以同时使用 Emby / Jellyfin 和 115。'
-                : filter === '115'
-                  ? '115 筛选下无条目。请到 115 设置配置片库根目录并点击「立即索引」。'
-                  : '当前筛选下无结果，可切换来源或清空搜索。'
+                : sourceEmptyHint.description
             }
             action={
               usingPreview ? (
@@ -1807,17 +1801,22 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
                   </Button>
                 </div>
               ) : (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    window.location.hash =
-                      filter === '115'
-                        ? '#tab-settings/drive-settings/115'
-                        : '#tab-settings/media-library-settings';
-                  }}
-                >
-                  {filter === '115' ? '前往 115 设置' : '前往 Emby / Jellyfin 设置'}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  {sourceEmptyHint.targets.map((target, index) => (
+                    <Button
+                      key={target}
+                      size="sm"
+                      variant={index === 0 ? 'primary' : 'secondary'}
+                      onClick={() => {
+                        window.location.hash = target === 'drive115'
+                          ? '#tab-settings/drive-settings/115'
+                          : '#tab-settings/media-library-settings';
+                      }}
+                    >
+                      {target === 'drive115' ? '前往 115 设置' : '前往 Emby / Jellyfin 设置'}
+                    </Button>
+                  ))}
+                </div>
               )
             }
           />
@@ -2589,4 +2588,3 @@ function resolveRuntimeText(item: MediaBrowseItem): string {
   const minutes = Math.round(runtimeTicks / 10_000_000 / 60);
   return minutes > 0 ? `${minutes} 分钟` : '';
 }
-
