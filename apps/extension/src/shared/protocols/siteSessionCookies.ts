@@ -78,6 +78,17 @@ export interface SiteSessionCookiePolicy {
   pendingRecon: boolean;
   /** 待核实要确认哪几件事（只写问题，不写值） */
   reconQuestions: readonly string[];
+  /**
+   * 这一站的登录态**要不要**传云端：这一条由登记写死，不从"清单核实了没有"倒推。
+   *
+   * 为什么要单独立一条：12-03 实测到界面把两件事说成一件——StripChat 的清单是待核实空集，
+   * `resolveSiteSessionSpec` 因此返回 undefined，卡片上的胶囊就跟着说"登录态不上传"，
+   * 而同一张卡上的按钮却说"先补齐登记"。两句互相打脸，且都没说准：
+   * 这一站本来就不需要上云凭据（关注列表从已打开页面读，见
+   * `.trellis/tasks/12-01-live-site-streamer-follow/research/2026-12-01-stripchat-page-structure-probe.md:30`），
+   * 而不是"想传但没核实"。
+   */
+  uploadNeeded: boolean;
 }
 
 /**
@@ -103,6 +114,7 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
     hostFamilyRules: SITE_LINE_TYPE_META.javdb.hostFamilyRules,
     pendingRecon: false,
     reconQuestions: [],
+    uploadNeeded: true,
   },
   stripchat: {
     siteId: 'stripchat',
@@ -120,6 +132,9 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
       '是否有年龄门/同意态之类会挡住会话的前置项',
       '域名家族除主域与语言子域外，是否还有其它官方域',
     ],
+    // 这一站的关注列表由扩展在已登录页面本地采集，云端不扫它，所以登录态不需要上云。
+    // 清单仍留待核实：将来若要做云端扫描，先按实勘把名字补进 sessionCookieNames 再改这一条。
+    uploadNeeded: false,
   },
 };
 
@@ -132,6 +147,15 @@ export function siteSessionCookiePolicy(siteId: unknown): SiteSessionCookiePolic
 /** 已登记的站点名（供上层按站点遍历，不写死站点列表）。 */
 export function listedSessionCookieSites(): string[] {
   return Object.keys(SITE_SESSION_COOKIE_POLICIES);
+}
+
+/**
+ * 这一站的登录态要不要传云端。
+ * 清单里没登记的站点按"要"处理——那种情况确实缺的是登记，不是设计取舍。
+ */
+export function siteSessionUploadNeeded(siteId: unknown): boolean {
+  const policy = siteSessionCookiePolicy(siteId);
+  return policy ? policy.uploadNeeded : true;
 }
 
 /**

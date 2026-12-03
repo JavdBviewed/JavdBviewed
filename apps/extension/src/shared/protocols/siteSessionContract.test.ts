@@ -18,6 +18,7 @@ import {
   isSiteSessionPolicyUsable,
   listedSessionCookieSites,
   siteSessionCookiePolicy,
+  siteSessionUploadNeeded,
 } from './siteSessionCookies';
 import {
   JAVDB_SESSION_SALT,
@@ -72,6 +73,9 @@ describe('会话cookie取用清单', () => {
     expect(policy?.storeOnlyNames).toEqual(['cf_clearance']);
     expect(policy?.pendingRecon).toBe(false);
     expect(isSiteSessionPolicyUsable(policy)).toBe(true);
+    // 这一站的登录态确实要上云：JavDB 的云端扫描靠它
+    expect(policy?.uploadNeeded).toBe(true);
+    expect(siteSessionUploadNeeded('javdb')).toBe(true);
   });
 
   it('JavDB 清单里的名字照样命中，分析类不命中', () => {
@@ -93,6 +97,7 @@ describe('会话cookie取用清单', () => {
       builtinHosts: [],
       pendingRecon: false,
       reconQuestions: [],
+      uploadNeeded: true,
     } as const;
     expect(isSiteSessionCookieName('_ga', sloppy)).toBe(false);
     expect(isSiteSessionCookieName('ABTest_x', sloppy)).toBe(false);
@@ -116,6 +121,17 @@ describe('会话cookie取用清单', () => {
     expect(listedSessionCookieSites()).toContain('stripchat');
     // 要核实的问题写清楚了，不是空着等人猜
     expect(policy?.reconQuestions.length).toBeGreaterThan(0);
+    // 「要不要上云」与「核实了没有」是两条独立的登记，不许互相倒推：
+    // 12-03 实测到只靠后者判定时，同一张卡片上胶囊说"登录态不上传"、按钮催"先补齐登记"。
+    expect(policy?.uploadNeeded).toBe(false);
+    expect(siteSessionUploadNeeded('stripchat')).toBe(false);
+  });
+
+  it('清单里没登记的站点按"要上云"处理：宁可多问一句登记，也不把待核实说成不需要', () => {
+    expect(siteSessionUploadNeeded('whoops')).toBe(true);
+    expect(siteSessionUploadNeeded(undefined)).toBe(true);
+    expect(siteSessionUploadNeeded('javbus')).toBe(true);
+    expect(siteSessionUploadNeeded('missav')).toBe(true);
   });
 
   it('没登记的站点没有清单，一切按不采处理', () => {

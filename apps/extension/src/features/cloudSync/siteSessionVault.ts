@@ -37,6 +37,7 @@ import {
   isSiteSessionPolicyUsable,
   listedSessionCookieSites,
   siteSessionCookiePolicy,
+  siteSessionUploadNeeded,
   type SiteSessionCookiePolicy,
 } from '../../shared/protocols/siteSessionCookies';
 import {
@@ -689,6 +690,79 @@ export async function readLocalSiteSessionPresence(
   } catch {
     return { siteId, checkable: true, present: false, expiresAt: null };
   }
+}
+
+/** 实勘清单里的一条：只有名字与属性，**没有值**。 */
+export interface SiteSessionCookieNameEntry {
+  name: string;
+  domain: string;
+  path: string;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string;
+  /** Unix 毫秒；浏览器会话键没有过期时间，为 null */
+  expiresAt: number | null;
+}
+
+/** 一站的 cookie 名实勘结果（全部是本机查得到的事实，不上传任何东西）。 */
+export interface SiteSessionCookieNamesProbe {
+  siteId: string;
+  /** 这一站的登录态要不要传云端（登记写死，不从清单状态倒推） */
+  uploadNeeded: boolean;
+  /** 取用清单是否已核实、可直接用 */
+  verified: boolean;
+  /** 已登记要取的名字；待核实的站点这里是空集 */
+  registeredNames: readonly string[];
+  /** 本机这一站域族下真实存着的 cookie 名（值一律不返回） */
+  items: SiteSessionCookieNameEntry[];
+  /** 与登录无关的分析/实验类名字，单独列出，免得实勘时误当成会话项 */
+  irrelevantNames: readonly string[];
+}
+
+/**
+ * 只读实勘：这一站的域族下，本机浏览器到底存着哪些 cookie 名。
+ *
+ * 为什么要它：清单里写"待核实"的站点，采集会返回空集，于是「获取登录态」只能回一句
+ * "先补齐登记"，而核实要的证据恰恰就是这些名字——形成死循环。这个函数把"看有哪些名字"
+ * 与"取哪些名字上传"分开：它**不受清单是否核实影响**，但**只返回名字与属性**，
+ * 不读值、不写库、不发请求。有了名字才谈得上登记，登记错了也不会把无关项传上去
+ * （上传路径仍按 `sessionCookieNames` 白名单裁剪，一个字没改）。
+ */
+export async function readSiteSessionCookieNames(siteId: string): Promise<SiteSessionCookieNamesProbe> {
+  const policy = siteSessionCookiePolicy(siteId);
+  const [cookies, family] = await Promise.all([getAllCookies(), readSiteHostFamily(siteId)]);
+  const { hosts, rules } = familyArgs(family);
+  const items: SiteSessionCookieNameEntry[] = [];
+  const irrelevant: string[] = [];
+  for (const cookie of (cookies as chrome.cookies.Cookie[]) || []) {
+    const name = cookie && cookie.name ? cookie.name : '';
+    if (!name) continue;
+    if (!hostMatchesSiteFamily(cookie.domain || '', hosts, rules)) continue;
+    if (isSessionIrrelevantCookieName(name)) {
+      irrelevant.push(name);
+      continue;
+    }
+    items.push({
+      name,
+      domain: cookie.domain || '',
+      path: cookie.path || '/',
+      httpOnly: Boolean(cookie.httpOnly),
+      secure: Boolean(cookie.secure),
+      sameSite: String(cookie.sameSite || 'unspecified'),
+      expiresAt: typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0
+        ? cookie.expirationDate * 1000
+        : null,
+    });
+  }
+  items.sort((a, b) => (a.name.localeCompare(b.name) || a.domain.localeCompare(b.domain)));
+  return {
+    siteId,
+    uploadNeeded: siteSessionUploadNeeded(siteId),
+    verified: isSiteSessionPolicyUsable(policy),
+    registeredNames: policy ? [...policy.sessionCookieNames] : [],
+    items,
+    irrelevantNames: Array.from(new Set(irrelevant)).sort(),
+  };
 }
 
 /**

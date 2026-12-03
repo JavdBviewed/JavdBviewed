@@ -35,6 +35,7 @@ import {
   initSiteSessionCookieWatcher,
   pushSiteSessionVault,
   pushSiteSessionsIfEnabled,
+  readSiteSessionCookieNames,
   restoreSiteSessionVaultCookies,
   restoreSiteSessionsIfEnabled,
 } from './siteSessionVault';
@@ -426,5 +427,88 @@ describe('initSiteSessionCookieWatcher', () => {
     initSiteSessionCookieWatcher();
     initSiteSessionCookieWatcher();
     expect(stub.listenerCount()).toBe(1);
+  });
+});
+
+describe('readSiteSessionCookieNames（只读实勘：只给名字，不给值）', () => {
+  const STRIPCHAT_COOKIES: CookieStub[] = [
+    { name: 'stripchat_com_sessionId', value: 'SHOULD-NEVER-LEAK-a', domain: '.stripchat.com', path: '/', secure: true, httpOnly: true, expirationDate: 1_893_456_000 },
+    { name: 'stripchat_com_sessionRemember', value: 'SHOULD-NEVER-LEAK-b', domain: '.stripchat.com', path: '/', secure: true },
+    { name: 'isVisitorsAgreementAccepted', value: '1', domain: '.stripchat.com', path: '/' },
+    { name: '_ga', value: 'SHOULD-NEVER-LEAK-c', domain: '.stripchat.com', path: '/' },
+    { name: 'evil_session', value: 'SHOULD-NEVER-LEAK-d', domain: 'stripchat.com.evil.com', path: '/' },
+    { name: 'localeDomain', value: 'zh', domain: '.zh.stripchat.com', path: '/' },
+  ];
+
+  it('清单待核实的站点也照样给出名字：这个入口存在的全部理由', async () => {
+    const stub = makeChromeStub({ cookies: STRIPCHAT_COOKIES });
+    const fetchSpy = vi.fn(async () => { throw new Error('实勘不该发请求'); });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const probe = await readSiteSessionCookieNames('stripchat');
+
+    // 待核实：verified=false、已登记名字为空——但本机存着什么名字照样查得到
+    expect(probe.verified).toBe(false);
+    expect(probe.registeredNames).toEqual([]);
+    // 要不要上云是另一条登记，不由上面那两个状态倒推
+    expect(probe.uploadNeeded).toBe(false);
+    const names = probe.items.map((item) => item.name);
+    expect(names).toContain('stripchat_com_sessionId');
+    expect(names).toContain('stripchat_com_sessionRemember');
+    expect(names).toContain('isVisitorsAgreementAccepted');
+    // 语言子域按域族后缀进来
+    expect(names).toContain('localeDomain');
+    // 仿冒后缀进不来
+    expect(names).not.toContain('evil_session');
+    // 分析与实验类单独列出，不当成会话项
+    expect(names).not.toContain('_ga');
+    expect(probe.irrelevantNames).toContain('_ga');
+    // 值一律不出门：整个返回值里搜不到任何一个原值
+    const serialized = JSON.stringify(probe);
+    for (const leak of ['SHOULD-NEVER-LEAK-a', 'SHOULD-NEVER-LEAK-b', 'SHOULD-NEVER-LEAK-c', 'SHOULD-NEVER-LEAK-d']) {
+      expect(serialized).not.toContain(leak);
+    }
+    // 只读：不写 cookie、不发请求
+    expect(stub.getSetCalls()).toHaveLength(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // 过期时刻换算成毫秒；会话键为 null
+    const sessionId = probe.items.find((item) => item.name === 'stripchat_com_sessionId');
+    expect(sessionId?.expiresAt).toBe(1_893_456_000 * 1000);
+    expect(sessionId?.httpOnly).toBe(true);
+    const consent = probe.items.find((item) => item.name === 'isVisitorsAgreementAccepted');
+    expect(consent?.expiresAt).toBeNull();
+  });
+
+  it('JavDB 镜像域的名字也照样列出来，且登记值与清单一致', async () => {
+    const stub = makeChromeStub({
+      cookies: [
+        { name: '_jdb_session', value: 'SHOULD-NEVER-LEAK-e', domain: '.javdb568.com', path: '/' },
+        { name: 'cf_clearance', value: 'SHOULD-NEVER-LEAK-f', domain: '.javdb568.com', path: '/' },
+        { name: 'over18', value: '1', domain: '.javdb.com', path: '/' },
+        { name: 'notmine', value: 'SHOULD-NEVER-LEAK-g', domain: '.example.com', path: '/' },
+      ],
+    });
+    const probe = await readSiteSessionCookieNames('javdb');
+    expect(probe.verified).toBe(true);
+    expect(probe.uploadNeeded).toBe(true);
+    expect(probe.registeredNames).toEqual(['_jdb_session', 'over18', 'cf_clearance']);
+    const names = probe.items.map((item) => item.name);
+    // 镜像域与主域都在域族里，这正是 12-02 假阴性的那一面
+    expect(names).toContain('_jdb_session');
+    expect(names).toContain('over18');
+    expect(names).not.toContain('notmine');
+    expect(JSON.stringify(probe)).not.toContain('SHOULD-NEVER-LEAK-e');
+    expect(stub.getSetCalls()).toHaveLength(0);
+  });
+
+  it('没登记的站点：给得出本机有什么，同时说清"要上云、还没登记"', async () => {
+    makeChromeStub({ cookies: [{ name: 'sess', value: 'SHOULD-NEVER-LEAK-h', domain: '.whoops.example', path: '/' }] });
+    const probe = await readSiteSessionCookieNames('whoops');
+    expect(probe.uploadNeeded).toBe(true);
+    expect(probe.verified).toBe(false);
+    expect(probe.registeredNames).toEqual([]);
+    // 域族没登记 → 不猜，一个都不列（宁缺勿编）
+    expect(probe.items).toEqual([]);
+    expect(JSON.stringify(probe)).not.toContain('SHOULD-NEVER-LEAK-h');
   });
 });

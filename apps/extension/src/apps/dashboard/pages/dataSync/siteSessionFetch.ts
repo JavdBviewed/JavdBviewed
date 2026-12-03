@@ -15,6 +15,7 @@ import {
   fetchSiteSessionOnDemand,
   type SiteSessionFetchResult,
 } from '../../../../features/cloudSync/siteSessionVault';
+import { siteSessionUploadNeeded } from '../../../../shared/protocols/siteSessionCookies';
 
 /**
  * 一次获取要发的两种结果事件。
@@ -34,6 +35,8 @@ export interface SiteSessionFetchDeps extends SiteSessionFetchEvents {
   fetchSite?: (siteId: string) => Promise<SiteSessionFetchResult>;
   /** 站点给用户看的名字（JavDB / JavBus / …） */
   displayNameOf: (siteId: string) => string;
+  /** 这一站的登录态要不要传云端（默认查登记表）。缺了这一条会退化成"要上云"的旧口径。 */
+  uploadNeededOf?: (siteId: string) => boolean;
 }
 
 /** 云端没收下的几种情况，各自一句人话（只说用户能动手的部分，不写实现术语）。 */
@@ -52,8 +55,16 @@ function pushIssueText(reason: string): string {
  *
  * 四种状态各一句，绝不合并：把"这一站还没登记要取哪些登录态"说成"没有登录态"，
  * 会让人白跑一趟站点；把"取到了但没传上云"说成"已获取"，会让人以为云端已经有了。
+ *
+ * `uploadNeeded` 决定"没登记"该怎么说：这一站本来就不需要上云凭据时，
+ * 催用户"先补齐登记"是错的（12-03 实测：同一张卡片上胶囊写着"登录态不上传"，
+ * 按钮却催登记，两句互相打脸）。
  */
-export function describeSiteSessionFetch(result: SiteSessionFetchResult, name: string): string {
+export function describeSiteSessionFetch(
+  result: SiteSessionFetchResult,
+  name: string,
+  uploadNeeded: boolean = true,
+): string {
   if (result.outcome === 'fetched') {
     return `${name}：已获取 ${result.cookieCount} 项登录态，并传上云端`;
   }
@@ -61,6 +72,9 @@ export function describeSiteSessionFetch(result: SiteSessionFetchResult, name: s
     return `${name}：这台浏览器里没有该站的登录态，请在该站点登录后再获取`;
   }
   if (result.outcome === 'unlisted') {
+    if (!uploadNeeded) {
+      return `${name}：这一站的登录态不需要传云端，数据在你已打开的页面里读取`;
+    }
     return `${name}：这一站还没登记要取哪些登录态，先补齐登记`;
   }
   return `${name}：本机有该站登录态，但这次没传上云端（${pushIssueText(result.reason)}）`;
@@ -69,7 +83,8 @@ export function describeSiteSessionFetch(result: SiteSessionFetchResult, name: s
 /** 一站：取一次、报一句，并把"当场重看数字"的事件发出去。 */
 export async function fetchOneSiteSession(siteId: string, deps: SiteSessionFetchDeps): Promise<string> {
   const result = await (deps.fetchSite ?? fetchSiteSessionOnDemand)(siteId);
-  const text = describeSiteSessionFetch(result, deps.displayNameOf(siteId));
+  const uploadNeeded = (deps.uploadNeededOf ?? siteSessionUploadNeeded)(siteId);
+  const text = describeSiteSessionFetch(result, deps.displayNameOf(siteId), uploadNeeded);
   if (result.outcome === 'fetched') {
     deps.emitFetched({ siteId, cookieCount: result.cookieCount });
   } else {
@@ -84,6 +99,7 @@ export async function fetchOneSiteSession(siteId: string, deps: SiteSessionFetch
  */
 export async function fetchEverySiteSession(siteIds: readonly string[], deps: SiteSessionFetchDeps): Promise<string> {
   const fetchSite = deps.fetchSite ?? fetchSiteSessionOnDemand;
+  const uploadNeededOf = deps.uploadNeededOf ?? siteSessionUploadNeeded;
   const results: SiteSessionFetchResult[] = [];
   for (const siteId of siteIds) {
     results.push(await fetchSite(siteId));
@@ -92,7 +108,8 @@ export async function fetchEverySiteSession(siteIds: readonly string[], deps: Si
     items.filter(item => item.outcome === outcome);
   const uploaded = picked(results, 'fetched');
   const absent = picked(results, 'absent');
-  const unlisted = picked(results, 'unlisted');
+  const notNeeded = results.filter(item => item.outcome === 'unlisted' && !uploadNeededOf(item.siteId));
+  const unlisted = results.filter(item => item.outcome === 'unlisted' && uploadNeededOf(item.siteId));
   const failed = picked(results, 'failed');
   const items = uploaded.reduce((sum, item) => sum + (item.outcome === 'fetched' ? item.cookieCount : 0), 0);
   if (uploaded.length > 0) {
@@ -104,6 +121,7 @@ export async function fetchEverySiteSession(siteIds: readonly string[], deps: Si
     `${uploaded.length} 站已获取并传上云端（共 ${items} 项）`,
     `${absent.length} 站浏览器里没有该站登录态`,
     `${unlisted.length} 站还没登记要取哪些登录态`,
+    notNeeded.length > 0 ? `${notNeeded.length} 站本来就不需要上传登录态（数据在本机页面里读）` : '',
     failed.length > 0 ? `${failed.length} 站没传上云端` : '',
   ].filter(Boolean).join('；');
 }

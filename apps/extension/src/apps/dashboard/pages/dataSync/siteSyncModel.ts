@@ -19,6 +19,8 @@ export type SiteSyncChannel =
   | 'cloud-session'
   /** 登记了会话清单但标注不上传（或压根没有会话通道）：数据只从本机页面来 */
   | 'no-session-upload'
+  /** 登记了"这一站的登录态要上云"，但要取哪几项还没核实：核实之前一项都不传 */
+  | 'session-unverified'
   /** 站点登记表里没有这一站：只在数据里见过它的名字 */
   | 'unregistered';
 
@@ -45,6 +47,8 @@ export interface SiteSyncCardModel {
   sessionText: string;
   /** 可同步内容的小标签 */
   kindChips: string[];
+  /** 小标签为空时那句说明：分得清"这一站本来就没有影片类内容"与"这一站没登记" */
+  kindChipsNote: string;
   /** 卡片底部那句说明 */
   noteText: string;
   /** 这一站最近一次同步完成的时间文案；没记过就是"从未同步" */
@@ -90,6 +94,8 @@ export interface SiteSyncEntryInput {
   registered: boolean;
   /** 会话同步的站点名单里有这一站，且取用清单可直接用 */
   hasUploadableSession: boolean;
+  /** 这一站的登录态要不要传云端（登记表写死，不由清单状态倒推） */
+  sessionUploadNeeded: boolean;
   /** 演员库里这一站的记录数；查不到传 null */
   actorCount: number | null;
   /** 番号库里这一站的记录数；查不到传 null */
@@ -139,12 +145,37 @@ export function siteDisplayName(
   return candidate.trim() || siteId;
 }
 
-/** 判定这一站的来历：只看登记表给的布尔事实，不比较站点名。 */
+/**
+ * 判定这一站的来历：只看登记表给的布尔事实，不比较站点名。
+ *
+ * 「要不要上云」与「清单核实了没有」是两件事，必须分开判：12-03 实测到只按后者倒推时，
+ * 同一张卡片上胶囊说"登录态不上传"、按钮说"先补齐登记"，两句互相打脸。
+ */
 export function resolveSiteChannel(
-  entry: Pick<SiteSyncEntryInput, 'registered' | 'hasUploadableSession'>,
+  entry: Pick<SiteSyncEntryInput, 'registered' | 'hasUploadableSession'> & { sessionUploadNeeded?: boolean },
 ): SiteSyncChannel {
   if (!entry.registered) return 'unregistered';
-  return entry.hasUploadableSession ? 'cloud-session' : 'no-session-upload';
+  // 没给这一条时按"要上云"处理：宁可多说一句"还没核实"，也不能把待核实糊成"这一站不需要"。
+  if (entry.sessionUploadNeeded === false) return 'no-session-upload';
+  if (!entry.hasUploadableSession) return 'session-unverified';
+  return 'cloud-session';
+}
+
+/**
+ * 小标签空了要说哪一句。
+ *
+ * 空集有两种完全不同的来历，混成一句会让人白跑：
+ * - 站点登记了、但按设计没有影片类内容（StripChat 只有主播账号）→ 说"只同步主播记录"，
+ *   并且本机一条都还没有时直说没有记录；
+ * - 站点压根没登记 → 说"没有登记可同步内容"。
+ */
+export function buildKindChipsNote(
+  entry: Pick<SiteSyncEntryInput, 'registered' | 'dataKinds'>,
+  actorCount: number | null,
+): string {
+  if (!entry.registered) return '没有登记可同步内容';
+  if (entry.dataKinds.length > 0) return '';
+  return typeof actorCount === 'number' && actorCount > 0 ? '只同步主播记录' : '本机还没有这一站的记录';
 }
 
 /** 把毫秒差说成"2 分钟前"这类人话；没有时刻就返回 null。 */
@@ -190,6 +221,7 @@ export function buildSessionStateText(
   const channel = resolveSiteChannel(entry);
   if (channel === 'unregistered') return { text: '站点未登记', tone: 'unknown' };
   if (channel === 'no-session-upload') return { text: '登录态不上传', tone: 'local' };
+  if (channel === 'session-unverified') return { text: '登录态待核实', tone: 'unknown' };
   const presence = entry.sessionPresence;
   if (!presence || !presence.checkable) return { text: '登录态可上云', tone: 'ready' };
   if (!presence.present) return { text: '本地没有该站登录态', tone: 'unknown' };
@@ -216,11 +248,13 @@ export function buildSiteCard(
   const sessionCopy = {
     'cloud-session': '会话来自扩展上传',
     'no-session-upload': '不需要上传登录态',
+    'session-unverified': '登录态要上云，但要取哪几项还没核实',
     unregistered: '只在数据里见过这一站',
   }[channel];
   const noteCopy = {
     'cloud-session': '云端可直接拉取',
     'no-session-upload': '数据在你已打开的页面里读取',
+    'session-unverified': '核实之前一项都不传',
     unregistered: '没有登记的同步通道，只在你本机',
   }[channel];
   const state = buildSessionStateText(entry, options.now);
@@ -234,6 +268,7 @@ export function buildSiteCard(
     stateTone: state.tone,
     sessionText: sessionCopy,
     kindChips: chips,
+    kindChipsNote: buildKindChipsNote(entry, entry.actorCount),
     noteText: noteCopy,
     // 没记过就说"从未同步"，不拿别的数字顶
     lastSyncText: lastSync ? `上次同步 ${lastSync}` : '从未同步',

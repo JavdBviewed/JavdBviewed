@@ -14,6 +14,7 @@ import {
   resolveSiteSessionSpec,
   sessionSyncSiteIds,
 } from '../../../../features/cloudSync/siteSessionVault';
+import { siteSessionUploadNeeded } from '../../../../shared/protocols/siteSessionCookies';
 import { loadCloudAutoSyncSettings } from '../../../../features/cloudSync/autoSyncSettings';
 import { loadCloudAutoSyncFailure } from '../../../../features/cloudSync/autoSyncFailureStore';
 import { readSiteLastSync } from '../../../../platform/storage/siteLastSync';
@@ -94,6 +95,9 @@ export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
       registered: registeredIds.includes(siteId),
       dataKinds: siteDataKinds(siteId),
       hasUploadableSession: uploadable,
+      // 这句话另有出处：这一站要不要把登录态传云端是**登记**决定的，
+      // 不能拿"清单核实了没有"倒推——12-03 就是这么让胶囊和按钮各说一套。
+      sessionUploadNeeded: siteSessionUploadNeeded(siteId),
       actorCount: typeof bySite[siteId] === 'number' ? bySite[siteId] : 0,
       movieCount: typeof movieCountsBySite?.[siteId] === 'number' ? movieCountsBySite[siteId] : null,
       lastSyncAt: lastSyncBySite[siteId] ?? null,

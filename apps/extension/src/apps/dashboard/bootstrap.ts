@@ -42,6 +42,7 @@ import { installDashboardConsoleProxy } from './consoleBootstrap';
 import { installStructureProbeConsoleEntry } from '../../dashboard/structureProbeEntry';
 import { installStripchatFollowConsoleEntry } from '../../dashboard/stripchatFollowsEntry';
 import { installBackupDiagConsoleEntry } from '../../dashboard/backupDiagEntry';
+import { installSiteSessionNamesConsoleEntry } from '../../dashboard/siteSessionNamesEntry';
 import { initializeDashboardPrivacy, registerDashboardPrivacyLockHandler } from './privacyBootstrap';
 import {
     initializeDashboardThemeEarly,
@@ -71,6 +72,8 @@ installStructureProbeConsoleEntry();
 installStripchatFollowConsoleEntry();
 // 资料备份诊断入口：控制台一行，只读列出本机六张表里卡住备份的段位/行/键/规则（不回显任何值）
 installBackupDiagConsoleEntry();
+// 站点 cookie 名实勘入口：控制台一行，只读列出某一站本机存着哪些名字（值一律不出门）
+installSiteSessionNamesConsoleEntry();
 
 // 图片显示开关（设备本地）：先绑 DOM 协调器再异步播种存储；数据渲染远晚于此 promise，
 // init 前默认开启，init 读到关时经订阅即时回写根属性（首屏竞态仅多默认态一瞬，不发多余请求之外的口子由消费点闸住）。

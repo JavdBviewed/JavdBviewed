@@ -33,6 +33,8 @@ function deps(results: Record<string, SiteSessionFetchResult>) {
 const FETCHED: SiteSessionFetchResult = { siteId: 'javdb', outcome: 'fetched', cookieCount: 3, host: 'javdb568.com' };
 const ABSENT: SiteSessionFetchResult = { siteId: 'javbus', outcome: 'absent' };
 const UNLISTED: SiteSessionFetchResult = { siteId: 'stripchat', outcome: 'unlisted', reconQuestions: ['登录态由哪个cookie名维持'] };
+// 要上云但没登记的站点（清单里查不到这一站 → 按"要上云"处理）：这句才该催登记
+const UNLISTED_NEEDED: SiteSessionFetchResult = { siteId: 'unknownsite', outcome: 'unlisted', reconQuestions: [] };
 const FAILED: SiteSessionFetchResult = { siteId: 'missav', outcome: 'failed', reason: 'no-credentials' };
 
 describe('获取登录态 · 点了就走现成通道', () => {
@@ -75,12 +77,22 @@ describe('获取登录态 · 三种结果分开如实说', () => {
   });
 
   it('③ 这一站还没登记要取哪些：说"先补齐登记"，不含"登录后再获取"', () => {
-    expect(describeSiteSessionFetch(UNLISTED, 'StripChat')).toBe('StripChat：这一站还没登记要取哪些登录态，先补齐登记');
+    // 催登记只对"要上云但没登记"的站点成立
+    expect(describeSiteSessionFetch(UNLISTED_NEEDED, '未知站点')).toBe('未知站点：这一站还没登记要取哪些登录态，先补齐登记');
+  });
+
+  it('③b 这一站本来不需要上传登录态：说清不需要，不许催登记', async () => {
+    // 12-03 实测：StripChat 卡片上胶囊写着"登录态不上传"，按钮却回"先补齐登记"，两句互相打脸。
+    // 真实按钮路径会去查登记表（stripchat 登记为不需要上云），所以话要说准。
+    const { value } = deps({ stripchat: UNLISTED });
+    const text = await fetchOneSiteSession('stripchat', value);
+    expect(text).toBe('StripChat：这一站的登录态不需要传云端，数据在你已打开的页面里读取');
+    expect(text).not.toContain('补齐登记');
   });
 
   it('②与③不共用一句话（把"没登记"糊成"没登录"就靠这条钉住）', () => {
     const absent = describeSiteSessionFetch(ABSENT, 'JavDB');
-    const unlisted = describeSiteSessionFetch(UNLISTED, 'JavDB');
+    const unlisted = describeSiteSessionFetch(UNLISTED_NEEDED, 'JavDB');
     expect(absent).not.toBe(unlisted);
     expect(unlisted).not.toContain('登录后再获取');
     expect(absent).not.toContain('还没登记');
@@ -109,14 +121,22 @@ describe('获取登录态 · 三种结果分开如实说', () => {
 
 describe('全部获取 · 逐站跑一遍再报总数', () => {
   it('按传入的站点清单逐站各取一次，不写死站点名', async () => {
-    const { value, fetched } = deps({ javdb: FETCHED, javbus: ABSENT, stripchat: UNLISTED, missav: FAILED });
+    const { value, fetched } = deps({
+      javdb: FETCHED,
+      javbus: ABSENT,
+      stripchat: UNLISTED,
+      unknownsite: UNLISTED_NEEDED,
+      missav: FAILED,
+    });
 
-    const text = await fetchEverySiteSession(['javdb', 'javbus', 'stripchat', 'missav'], value);
+    const text = await fetchEverySiteSession(['javdb', 'javbus', 'stripchat', 'unknownsite', 'missav'], value);
 
-    expect(value.fetchSite).toHaveBeenCalledTimes(4);
+    expect(value.fetchSite).toHaveBeenCalledTimes(5);
     expect(text).toContain('1 站已获取并传上云端（共 3 项）');
     expect(text).toContain('1 站浏览器里没有该站登录态');
+    // 「没登记」与「本来不需要上传」分开计数：混在一起会让人去补一个不该补的登记
     expect(text).toContain('1 站还没登记要取哪些登录态');
+    expect(text).toContain('1 站本来就不需要上传登录态（数据在本机页面里读）');
     expect(text).toContain('1 站没传上云端');
     expect(fetched).toEqual([{ siteIds: ['javdb'], cookieCount: 3 }]);
   });

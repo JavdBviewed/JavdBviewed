@@ -173,9 +173,10 @@ export class SiteSyncView {
   }
 
   private renderCard(card: SiteSyncCardModel): string {
+    // 空标签时那句话由模型给：分得清"这一站本来就没有影片类内容"与"这一站没登记"。
     const chips = card.kindChips.length
       ? card.kindChips.map(chip => `<span class="sync-chip">${escapeHtml(chip)}</span>`).join('')
-      : `<span class="sync-chip sync-chip-muted">没有登记可同步内容</span>`;
+      : `<span class="sync-chip sync-chip-muted">${escapeHtml(card.kindChipsNote)}</span>`;
     const canSync = this.deps.actions.canSyncSite(card.siteId);
     const syncButton = canSync
       ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">立即同步</button>`
