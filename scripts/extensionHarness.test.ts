@@ -15,6 +15,7 @@ import {
   prepareChromeTestProfile,
   readChromeSnapshotMetadata,
   resolveExtensionHarnessOptions,
+  shouldUseCleanBrowserProfile,
   resolveProxyLaunchArgs,
   retryTransientFileSystemOperation,
   shouldKeepChromeExtensionStateDirectory,
@@ -416,4 +417,26 @@ describe('resolveProxyLaunchArgs', () => {
     resolveProxyLaunchArgs('http://127.0.0.1:10810', input);
     expect(input).toEqual(['--no-proxy-server']);
   });
+
+  // —— 在 Linux 上裸跑时不该再拼一台 Windows 机器的浏览器目录
+  //    （12-04 实测：整套冒烟一起卡在「无法解析 Chrome Local State：/home/…/AppData/…」，
+  //     看着像代码坏了，其实是默认路径属于另一台机器）
+  test('posix 原生环境没给路径时用干净 profile，Windows 与 WSL 行为不变', () => {
+    expect(shouldUseCleanBrowserProfile({}, 'linux')).toBe(true);
+    expect(shouldUseCleanBrowserProfile({}, 'darwin')).toBe(true);
+    expect(shouldUseCleanBrowserProfile({}, 'win32')).toBe(false);
+    // WSL 会把 LOCALAPPDATA 带进来，那是明确指向 Windows 浏览器的，照旧
+    expect(shouldUseCleanBrowserProfile({ LOCALAPPDATA: '/mnt/c/Users/T/AppData/Local' }, 'linux')).toBe(false);
+    // 人显式指定了目录就照他用：错了也在拷贝那步报清楚，不悄悄换成别的
+    expect(shouldUseCleanBrowserProfile({ JAVDB_CHROME_USER_DATA: '/pointed/User Data' }, 'linux')).toBe(false);
+  });
+
+  test('解析器在 posix 原生环境下不再造 Windows 路径', () => {
+    if (process.platform === 'win32') return;
+    expect(resolveExtensionHarnessOptions({ XDG_CONFIG_HOME: '/no-such-xdg' }, process.cwd()).chromeDataSnapshot)
+      .toEqual({ enabled: false });
+    expect(resolveExtensionHarnessOptions({ JAVDB_CHROME_USER_DATA: '/pointed/by-human/User Data' }, process.cwd()).chromeDataSnapshot)
+      .toMatchObject({ enabled: true, sourceUserDataDir: path.resolve(process.cwd(), '/pointed/by-human/User Data') });
+  });
+
 });

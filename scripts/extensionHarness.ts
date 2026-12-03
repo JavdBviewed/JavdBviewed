@@ -103,6 +103,28 @@ export function defaultExtensionProfileDir(cwd: string): string {
   return path.resolve(cwd, '.test-profiles', 'extension-chromium');
 }
 
+/**
+ * 这台机器上是否该用「干净 profile」跑，而不是去借真实浏览器数据。
+ *
+ * 为什么要这一层：这套冒烟早先是在 Windows 开发机上跑的，没给路径时默认拼的是
+ * `%LOCALAPPDATA%\Google\Chrome\User Data`。在 Linux 上裸跑时那个目录不存在，
+ * 整套用例会一起卡在同一句「无法解析 Chrome Local State」上——看着像代码坏了，
+ * 其实是拼了个别的机器的路径（12-04 实测踩过，11 项全红）。
+ *
+ * 规则刻意保守，**不去猜**本机浏览器目录（借真实 profile 会带上登录态，必须人明确指定）：
+ * - 给了 `JAVDB_CHROME_USER_DATA` → 照旧用它，目录不对就在拷贝那步报清楚；
+ * - Windows，或 WSL（带 `LOCALAPPDATA`）→ 行为一字不变；
+ * - 其余 posix → 直接用干净 profile 跑。
+ */
+export function shouldUseCleanBrowserProfile(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (env.JAVDB_CHROME_USER_DATA) return false;
+  if (platform === 'win32' || env.LOCALAPPDATA) return false;
+  return true;
+}
+
 export function resolveExtensionHarnessOptions(
   env: Readonly<Record<string, string | undefined>>,
   cwd: string,
@@ -113,13 +135,19 @@ export function resolveExtensionHarnessOptions(
   const useChromeData = !['0', 'false', 'no'].includes(
     (env.JAVDB_EXTENSION_USE_CHROME_DATA ?? '').trim().toLowerCase(),
   );
-  const chromeDataSnapshot: ChromeDataSnapshotConfig = useChromeData
+  // 没给浏览器数据目录时按平台决定：posix 原生环境直接干净 profile 跑，
+  // 不再拼一台 Windows 机器的路径让整套冒烟一起卡死（见 shouldUseCleanBrowserProfile）。
+  const legacyDefault = path.join(
+    env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
+    'Google', 'Chrome', 'User Data',
+  );
+  const skipSnapshot = !useChromeData || shouldUseCleanBrowserProfile(env);
+  const chromeDataSnapshot: ChromeDataSnapshotConfig = !skipSnapshot
     ? {
         enabled: true,
         sourceUserDataDir: resolveConfiguredPath(
           cwd,
-          env.JAVDB_CHROME_USER_DATA
-            ?? path.join(env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'Google', 'Chrome', 'User Data'),
+          env.JAVDB_CHROME_USER_DATA ?? legacyDefault,
         ),
         ...(env.JAVDB_CHROME_PROFILE?.trim()
           ? { sourceProfile: env.JAVDB_CHROME_PROFILE.trim() }
