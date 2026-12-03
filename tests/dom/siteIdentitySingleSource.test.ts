@@ -87,6 +87,23 @@ describe('站点名册 = 已注册适配器集合（抄漏/抄多当场红）', 
     expect([...CONTENT_SITE_IDS].sort()).toEqual([...VIDEO_SITE_IDS].sort());
   });
 
+  /*
+   * 绝对锚点锁（12-04 补）：上面几条都是「派生 ≡ 派生」的相对相等，挡不住根表把某一站悄悄改小
+   * ——比如从 SITE_DATA_KINDS 删掉 javbus 的 video 种类，VIDEO_SITE_IDS / BUILT_IN_ADAPTED_SITE_IDS /
+   * CONTENT_SITE_IDS 会一起缩成两站、彼此仍相等而全绿。这里钉死「已适配 / 内容装配」两把集合的绝对形状：
+   * 就是改前手抄的 ['javdb','javbus','missav']，一少一多当场红，逼着改动解释「为什么名单变了」。
+   */
+  it('已适配 / 内容装配集合 = 改前三站绝对形状（禁止派生悄悄变小）', () => {
+    const EXACT_ADAPTED = ['javbus', 'javdb', 'missav'];
+    expect([...VIDEO_SITE_IDS].sort(), '名册「带影片数据」站点集合变了（SITE_DATA_KINDS 的 video 种类被动过？）').toEqual(EXACT_ADAPTED);
+    expect([...BUILT_IN_ADAPTED_SITE_IDS].sort(), '站点数据同步消费面不是这三站（派生被改小？）').toEqual(EXACT_ADAPTED);
+    expect([...CONTENT_SITE_IDS].sort(), '内容增强装配面不是这三站（派生被改小？）').toEqual(EXACT_ADAPTED);
+    // 三站逐一都必须真的带 video 种类；漏一站即说明根表形状变了，而相对相等会一起缩掉
+    for (const siteId of EXACT_ADAPTED) {
+      expect(siteHasDataKind(siteId, 'video'), `${siteId} 在名册里丢了 video 种类`).toBe(true);
+    }
+  });
+
   // installers/types.ts 的联合类型字面量必须与名册派生的 CONTENT_SITE_IDS 一模一样（两处各自维护即红）
   it('ContentSiteId 联合类型的唯一字面量 == 名册派生集', () => {
     const source = readFileSync(join(SRC, 'apps/content/installers/types.ts'), 'utf8');
