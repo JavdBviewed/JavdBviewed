@@ -8,6 +8,7 @@ export type ToastHandle = {
 type ToastOptions = {
     duration?: number;
     persistent?: boolean;
+    onClose?: () => void;
 };
 
 function normalizeToastType(type: ToastType): Exclude<ToastType, 'warn'> {
@@ -57,6 +58,7 @@ function createToast(message: string, type: ToastType, options: ToastOptions): T
         }
         div.classList.remove('show');
         div.addEventListener('transitionend', () => div.remove(), { once: true });
+        options.onClose?.();
     };
 
     const startTimer = () => {
@@ -85,7 +87,11 @@ function createToast(message: string, type: ToastType, options: ToastOptions): T
             clearTimeout(timeoutId);
             timeoutId = null;
         }
+        // applyToastContent 会整体重设 className，正显示着的框要补回 show，
+        // 否则一改文案框就当场隐身（等待态被更新成结果时尤其明显）
+        const wasShown = div.classList.contains('show');
         applyToastContent(div, icon, nextMessage, nextType);
+        if (wasShown) div.classList.add('show');
         if (duration != null) {
             remainingTime = Math.max(0, Number(duration) || 0);
             isPersistent = false;
@@ -107,12 +113,37 @@ function createToast(message: string, type: ToastType, options: ToastOptions): T
     return { update, close };
 }
 
+// 同一句话在有效期内重复出现（一次失败被多条路径各报一遍），
+// 只留一个框并重新计时；否则界面上会叠出三个一模一样的提示，让人以为发生了三次。
+const liveToasts = new Map<string, { handle: ToastHandle; expiresAt: number }>();
+
 export function showMessage(
     message: string,
     type: ToastType = 'info',
     duration: number = 5000
 ): void {
-    createToast(message, type, { duration });
+    const now = Date.now();
+    for (const [key, entry] of liveToasts) {
+        if (entry.expiresAt <= now) liveToasts.delete(key);
+    }
+
+    const key = `${normalizeToastType(type)}|${message}`;
+    const existing = liveToasts.get(key);
+    if (existing) {
+        existing.handle.update(message, type, duration);
+        existing.expiresAt = now + duration;
+        return;
+    }
+
+    const handle = createToast(message, type, {
+        duration,
+        onClose: () => {
+            const current = liveToasts.get(key);
+            if (current && current.handle === handle) liveToasts.delete(key);
+        },
+    });
+    if (!handle) return;
+    liveToasts.set(key, { handle, expiresAt: now + duration });
 }
 
 /**

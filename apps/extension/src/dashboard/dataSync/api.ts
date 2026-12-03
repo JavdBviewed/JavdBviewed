@@ -10,6 +10,7 @@ import type {
     SyncConfig
 } from './types';
 import { SyncCancelledError } from './types';
+import { syncFailureText } from './failureText';
 import {
     type CollectionListType,
     normalizeCollectionRecord,
@@ -23,6 +24,9 @@ import { extractDetailCategoryTagsFromHTML } from './detailCategoryTags';
 import { saveSyncProgress, getSavedSyncProgress, clearSyncProgress } from './progressManager';
 import type { SavedSyncProgress } from '../config/syncConfig';
 import { getJavDBRoute } from '../../features/routeManagement';
+
+/** 等后台回"账号信息"的上限；超了就直说，不让界面无声空转 */
+const PROFILE_FETCH_TIMEOUT_MS = 15_000;
 
 /**
  * 视频数据接口
@@ -136,9 +140,9 @@ export class ApiClient {
                 throw error;
             }
             
-            const errorMessage = error instanceof Error ? error.message : '未知错误';
-            logAsync('ERROR', `${typeConfig.displayName}同步失败`, { error: errorMessage });
-            throw new Error(`${typeConfig.displayName}同步失败: ${errorMessage}`);
+            const failure = syncFailureText(typeConfig.displayName, error);
+            logAsync('ERROR', `${typeConfig.displayName}同步失败`, { error: failure });
+            throw new Error(failure);
         }
     }
 
@@ -215,18 +219,20 @@ export class ApiClient {
         try {
             // 1. 刷新用户账号信息，获取视频数量
             logAsync('INFO', '正在刷新用户账号信息...');
-            const refreshedProfile = await this.refreshUserProfile();
+            const refreshedProfile = await this.refreshUserProfileWithReason();
 
-            if (!refreshedProfile || !refreshedProfile.serverStats) {
-                throw new Error('无法获取用户账号信息或统计数据');
+            const profile = refreshedProfile.profile;
+            const stats = profile?.serverStats;
+            if (!stats) {
+                throw new Error(`取不到 JavDB 账号信息：${refreshedProfile.reason}`);
             }
 
             // 根据同步类型获取对应的数量
-            const videoCount = refreshedProfile.serverStats[syncConfig.countField] || 0;
+            const videoCount = stats[syncConfig.countField] || 0;
             logAsync('INFO', `用户${syncConfig.displayName}统计`, {
                 [syncConfig.countField]: videoCount,
-                wantCount: refreshedProfile.serverStats.wantCount,
-                watchedCount: refreshedProfile.serverStats.watchedCount
+                wantCount: stats.wantCount,
+                watchedCount: stats.watchedCount
             });
 
             if (videoCount === 0) {
@@ -713,15 +719,31 @@ export class ApiClient {
     // 已移除未使用的网络连通性检查方法（checkNetworkStatus），避免 TS6133 未使用告警
 
     /**
-     * 刷新用户账号信息
+     * 刷新用户账号信息，并把"为什么没拿到"一起带回
+     *
+     * 以前这里只回 null，后台已经说清的缘由（未登录 / 通行验证没过 / 线路不通）
+     * 在界面上退化成了「无法获取用户账号信息或统计数据」，用户看不出下一步该做什么。
      */
-    private async refreshUserProfile(): Promise<UserProfile | null> {
+    private async refreshUserProfileWithReason(): Promise<{ profile: UserProfile | null; reason: string }> {
         try {
             logAsync('INFO', '发送用户信息刷新请求到background script');
 
-            // 发送消息到background script获取用户信息
-            return new Promise((resolve) => {
+            return await new Promise((resolve) => {
+                let settled = false;
+                const finish = (profile: UserProfile | null, reason: string) => {
+                    if (settled) return;
+                    settled = true;
+                    resolve({ profile, reason });
+                };
+
+                // 后台若一直不回话，界面不能一声不响地转圈
+                const timer = setTimeout(() => {
+                    logAsync('ERROR', '用户信息刷新超时', { timeoutMs: PROFILE_FETCH_TIMEOUT_MS });
+                    finish(null, '后台在 15 秒内没回话（可能正忙或已被浏览器回收，重开一次页面再试）');
+                }, PROFILE_FETCH_TIMEOUT_MS);
+
                 chrome.runtime.sendMessage({ type: 'fetch-user-profile' }, (response) => {
+                    clearTimeout(timer);
                     logAsync('INFO', '收到background script响应', {
                         success: response?.success,
                         hasProfile: !!response?.profile,
@@ -735,16 +757,16 @@ export class ApiClient {
                             isLoggedIn: response.profile?.isLoggedIn,
                             hasServerStats: !!response.profile?.serverStats
                         });
-                        resolve(response.profile);
+                        finish(response.profile ?? null, '');
                     } else {
                         logAsync('ERROR', '用户信息刷新失败', { error: response?.error });
-                        resolve(null);
+                        finish(null, response?.error ? String(response.error) : '后台没有说明原因');
                     }
                 });
             });
         } catch (error: any) {
             logAsync('ERROR', '刷新用户账号信息异常', { error: error.message });
-            return null;
+            return { profile: null, reason: error?.message ? String(error.message) : '刷新账号信息的请求没发出去' };
         }
     }
     

@@ -9,6 +9,7 @@ import { getApiClient } from '../api';
 import { getSyncConfig } from '../../config/syncConfig';
 import type { SyncProgress, SyncResult } from '../types';
 import type { SyncMode } from '../../config/syncConfig';
+import { syncFailureText } from '../failureText';
 
 export interface ViewedSyncOptions {
     mode?: SyncMode;
@@ -133,7 +134,7 @@ export class ViewedSyncManager {
             } else {
                 result = {
                     success: false,
-                    message: `已观看同步失败：${errorMessage}`,
+                    message: syncFailureText('已观看', errorMessage),
                     syncedCount: 0,
                     skippedCount: 0,
                     errorCount: 1

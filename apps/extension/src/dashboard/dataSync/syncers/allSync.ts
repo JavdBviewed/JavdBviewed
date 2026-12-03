@@ -9,6 +9,7 @@ import { viewedSyncManager } from './viewedSync';
 import { wantSyncManager } from './wantSync';
 import type { SyncProgress, SyncResult } from '../types';
 import type { SyncMode } from '../../config/syncConfig';
+import { syncFailureText } from '../failureText';
 
 export interface AllSyncOptions {
     mode?: SyncMode;
@@ -108,7 +109,7 @@ export class AllSyncManager {
                 totalErrors += viewedResult.errorCount ?? 0;
                 details.push(`已观看: ${viewedResult.syncedCount}个`);
             } else {
-                throw new Error(`已观看同步失败: ${viewedResult.message}`);
+                throw new Error(syncFailureText('已观看', viewedResult.message));
             }
 
             // 检查是否被取消
@@ -154,7 +155,7 @@ export class AllSyncManager {
                 totalErrors += wantResult.errorCount ?? 0;
                 details.push(`想看: ${wantResult.syncedCount}个`);
             } else {
-                throw new Error(`想看同步失败: ${wantResult.message}`);
+                throw new Error(syncFailureText('想看', wantResult.message));
             }
 
             // 完成
@@ -193,7 +194,7 @@ export class AllSyncManager {
             } else {
                 result = {
                     success: false,
-                    message: `全部同步失败：${errorMessage}`,
+                    message: syncFailureText('全部同步', errorMessage),
                     syncedCount: 0,
                     skippedCount: 0,
                     errorCount: 1
