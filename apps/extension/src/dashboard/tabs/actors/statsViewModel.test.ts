@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildActorStatsHtml, sortActorSiteCounts } from './statsViewModel';
+import { orderActorSiteCounts } from '../../../shared/records/actorSource';
+import { buildActorStatsHtml } from './statsViewModel';
 
 function stats(over: Record<string, unknown> = {}) {
   return {
@@ -46,12 +47,25 @@ describe('actors stats view model', () => {
     expect(html).not.toContain('直播平台主播');
   });
 
+  // 这条原来测的是本文件自己那份排序；排序口径合到 shared 之后，用例改成钉住"卡片按那一份口径摆"
   it('站点顺序：JavDB 恒在第一位，其余按站点名排', () => {
-    expect(sortActorSiteCounts({})).toEqual([{ site: 'javdb', count: 0 }]);
-    expect(sortActorSiteCounts(undefined, 2705)).toEqual([{ site: 'javdb', count: 2705 }]);
-    expect(sortActorSiteCounts({ stripchat: 2, bongacams: 1, javdb: 7 }).map(item => item.site))
+    expect(orderActorSiteCounts({})).toEqual([{ site: 'javdb', count: 0 }]);
+    expect(orderActorSiteCounts(undefined, 2705)).toEqual([{ site: 'javdb', count: 2705 }]);
+    expect(orderActorSiteCounts({ stripchat: 2, bongacams: 1, javdb: 7 }).map(item => item.site))
       .toEqual(['javdb', 'bongacams', 'stripchat']);
     // 库里只有别的站点时也不凭空造一个 JavDB 数
-    expect(sortActorSiteCounts({ chaturbate: 3 }).map(item => item.site)).toEqual(['chaturbate']);
+    expect(orderActorSiteCounts({ chaturbate: 3 }).map(item => item.site)).toEqual(['chaturbate']);
+    // 卡片顺序跟着这一份口径走
+    const html = buildActorStatsHtml(stats({ total: 10, bySite: { stripchat: 2, bongacams: 1, javdb: 7 } }));
+    expect(html.indexOf('data-filter="bongacams"')).toBeLessThan(html.indexOf('data-filter="stripchat"'));
+  });
+
+  // 统计卡的数字来自 countActorsBySourceSite（已经把 local 折进 javdb），这里补一条兜底：
+  // 万一进来带 local 键的计数，也不能多出一张点了没反应的卡
+  it('local 计数并进 JavDB 那张卡，不多出一张点不动的卡', () => {
+    const html = buildActorStatsHtml(stats({ total: 6, bySite: { javdb: 4, local: 2 } }));
+
+    expect(html).not.toContain('data-filter="local"');
+    expect(html).toMatch(/data-filter="javdb"[\s\S]*?<div class="stat-value">6<\/div>/);
   });
 });

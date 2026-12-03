@@ -4,7 +4,7 @@
  * @module dashboard/tabs/actors
  */
 import { actorSourceLabel } from '../../../features/actors';
-import { JAVDB_ACTOR_SOURCE } from '../../../shared/records/actorSource';
+import { orderActorSiteCounts } from '../../../shared/records/actorSource';
 
 export interface ActorStatsSnapshot {
   total: number;
@@ -16,24 +16,9 @@ export interface ActorStatsSnapshot {
   recentlyAdded: number;
 }
 
-/** 站点顺序：JavDB 恒在第一位（默认视图），其余按站点名排。 */
-export function sortActorSiteCounts(
-  bySite: Record<string, number> | undefined,
-  fallbackTotal = 0,
-): Array<{ site: string; count: number }> {
-  const entries = Object.entries(bySite ?? {});
-  // 调用方没给分组数（老口径）时按 JavDB 一个站点显示，数字不能凭空变 0
-  if (entries.length === 0) return [{ site: JAVDB_ACTOR_SOURCE, count: fallbackTotal }];
-  const ordered = Object.keys(bySite ?? {}).sort((a, b) => {
-    if (a === JAVDB_ACTOR_SOURCE) return -1;
-    if (b === JAVDB_ACTOR_SOURCE) return 1;
-    return a.localeCompare(b);
-  });
-  return ordered.map(site => ({ site, count: bySite?.[site] ?? 0 }));
-}
-
 export function buildActorStatsHtml(stats: ActorStatsSnapshot): string {
-  const siteCards = sortActorSiteCounts(stats.bySite, stats.total ?? 0).map(({ site, count }) => `
+  // 站点顺序走 shared 那一份口径；没给分组数（老口径）时按 JavDB 一个站点显示总数
+  const siteCards = orderActorSiteCounts(stats.bySite, stats.total ?? 0).map(({ site, count }) => `
                     <div class="stat-card new-works-stat clickable actor-site-stat-card" data-filter="${site}" title="点击查看 ${actorSourceLabel(site)} 的演员">
                         <div class="stat-value">${count}</div>
                         <div class="stat-label">${actorSourceLabel(site)} 演员</div>
