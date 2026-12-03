@@ -138,6 +138,12 @@ describe('媒体库来源多选控件', () => {
     expect(optionInput('all')?.checked).toBe(true);
     expect(optionInput('115')?.checked).toBe(false);
     expect(headMeta()).toBe('未筛选');
+    // 勾选标记在 input 自己身上，不在行元素上：外部选择器必须写 input[data-media-source-option=…]
+    for (const id of optionIds()) {
+      const input = optionInput(id);
+      expect(input?.getAttribute('data-media-source-option')).toBe(id);
+      expect(input?.parentElement?.getAttribute('data-media-source-option')).toBeNull();
+    }
   });
 
   it('勾两个来源后按钮改成「某某 等 2 个来源」，回传按登记顺序', async () => {

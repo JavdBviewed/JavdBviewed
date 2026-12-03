@@ -686,13 +686,14 @@ test.describe('JavdBviewed extension browser smoke', () => {
         'Jellyfin · 家庭影音',
         '115 片库',
       ]);
-      await sourcePanel.locator('[data-media-source-option^="server:emby"] input').check();
+      // 标记挂在 input 自己身上，选择器要写 input[data-media-source-option=…]
+      await sourcePanel.locator('input[data-media-source-option^="server:emby"]').check();
       await expect(sourceTrigger).toHaveText('Emby · 主服务器');
       await expect(page.locator('.ml-card')).toHaveCount(1);
       await expect(page.locator('.ml-card[data-code="E2E-EMBY-SOURCE"]')).toBeVisible();
 
       // 再勾一个来源：结果取并集，同一部片不会重复出现。
-      await sourcePanel.locator('[data-media-source-option="115"] input').check();
+      await sourcePanel.locator('input[data-media-source-option="115"]').check();
       await expect(sourceTrigger).toHaveText('Emby · 主服务器 等 2 个来源');
       await expect(page.locator('.ml-card')).toHaveCount(2);
       await page.keyboard.press('Escape');
