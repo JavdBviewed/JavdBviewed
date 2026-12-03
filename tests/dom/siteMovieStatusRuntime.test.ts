@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startSiteContent } from '../../apps/extension/src/apps/content/siteContent';
 import { selectContentRuntime } from '../../apps/extension/src/apps/content/contentSiteRouting';
 import { DEFAULT_SETTINGS } from '../../apps/extension/src/utils/config';
+import { statusUpdatedEcho } from '../../apps/extension/src/shared/protocols/siteMovie';
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 const detail = (code = 'ABC-001') => `<div class="container"><h3>${code} Test movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>${code}</span></p></div></div></div>`;
 let dispose: (() => void) | undefined;
@@ -15,6 +16,19 @@ let favorite = false;
 let failSave = false;
 const panel = () => document.querySelector('[data-site-movie-status]')?.shadowRoot;
 const button = (value: string) => panel()?.querySelector<HTMLButtonElement>(`[data-status="${value}"]`);
+const panelReads = () => vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => (m as { type: string }).type === 'SITE_MOVIE:GET').length;
+const notice = () => panel()?.querySelector('[role="status"]')?.textContent ?? '';
+const retryButton = () => [...(panel()?.querySelectorAll('button') ?? [])].find(el => el.textContent === '重新读取');
+/** 生产装配回环替身：写类请求按后台同一入口 statusUpdatedEcho 决定回包形状，不手抄标志。
+ *  media=unavailable 只为让「重新读取」按钮可见可点（渲染条件见面板 render），不参与本用例判据。 */
+function echoAssembly() {
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+    if (message.type === 'SITE_MOVIE:SET_STATUS') status = message.status;
+    else if (message.type === 'SITE_MOVIE:SET_FAVORITE') favorite = message.isFavorite;
+    else if (message.type !== 'SITE_MOVIE:GET') { callback?.({ success: true, heads: [] }); return; }
+    callback?.({ success: true, ...statusUpdatedEcho(message.type), movie: { ref: message.ref, status, isFavorite: favorite, authority: { kind: 'local' }, bindingRevision: 0, updatedAt: 1, media: { state: 'unavailable' } } });
+  });
+}
 async function tick() { await vi.advanceTimersByTimeAsync(0); }
 function start() {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -45,6 +59,22 @@ describe('JavBus local status flow', () => {
     expect(panel()?.textContent).toContain('已保存');
     dispose?.(); document.body.innerHTML = detail(); start(); await tick();
     expect(button('want')?.getAttribute('aria-pressed')).toBe('true');
+  });
+  // 缺失覆盖补写（2026-12-04）：本页写成功会经装配层 onStatusUpdated → refreshStatuses 排上一次自触发重读，
+  // 旧实现在那次重读里无条件清空提示，「已保存」当场被擦掉，详情页看不到保存确认。
+  // 退回该实现本用例必红（回环仍跑但文案被擦）；把清空整段删掉则末条断言必红（旧提示粘住）。
+  it('keeps the save confirmation across the self-triggered refresh wired by the production assembly', async () => {
+    echoAssembly();
+    start(); await tick();
+    const mountedReads = panelReads();
+    button('want')?.click(); await tick(); await tick();
+    expect(panelReads()).toBeGreaterThan(mountedReads); // 回环确实跑到了：写成功后本页又重读了一次
+    expect(button('want')?.getAttribute('aria-pressed')).toBe('true');
+    expect(notice()).toBe('已保存');
+    retryButton()?.click(); await tick(); await tick(); // 手动「重新读取」不在豁免内：旧提示必须清掉
+    expect(notice()).toBe('');
+    button('viewed')?.click(); await tick(); await tick(); // 豁免是每轮写各挂一次，不是一次性烧掉
+    expect(notice()).toBe('已保存');
   });
   it('does not claim success or replace the selected state when storage rejects', async () => {
     status = 'want'; start(); await tick(); failSave = true;

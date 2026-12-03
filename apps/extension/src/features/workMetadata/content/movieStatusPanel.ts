@@ -62,6 +62,9 @@ export function createMovieStatusController(options: MovieStatusControllerOption
     const unlink = document.createElement('button'); unlink.type = 'button'; unlink.textContent = '解除关联'; unlink.hidden = true;
     section.append(feedback, retry, unlink, details); anchor.after(host);
     let current: SiteMovieView | undefined; let busy = false; let reading = false; let readSerial = 0; let refreshPending = false; let autoCaptured = false;
+    // 一次性旗标：只豁免「本轮写操作自己触发的那次重读」，让它保留刚写出的结果文案。
+    // 声明在本面板闭包里，随挂载创建、随卸载丢弃，不跨页、不落存储。
+    let keepFeedbackOnNextLoad = false;
     const valid = () => token === generation && host.isConnected && location.origin + location.pathname === pageUrl;
     function setBusy(value: boolean): void {
       busy = value; listPicker.update(current, value);
@@ -90,7 +93,9 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       const serial = ++readSerial; const blocking = !current;
       // 已显示的操作保留可用；后台仍核验其版本，刷新不能吞掉点击。
       if (blocking) setBusy(true);
-      feedback.textContent = '';
+      // 本轮写成功后自己排上的那次重读要保留刚写出的结果文案（11-19 回环起，写成功即触发的状态刷新会把它擦掉）；
+      // 豁免只此一次，由本函数消费。用户手动「重新读取」、焦点恢复与跨页签失效广播都不在豁免范围内。
+      if (keepFeedbackOnNextLoad) keepFeedbackOnNextLoad = false; else feedback.textContent = '';
       try {
         const response = await requestLocalMovie({ type: 'SITE_MOVIE:GET', ref });
         if (!valid() || serial !== readSerial) return;
@@ -115,7 +120,13 @@ export function createMovieStatusController(options: MovieStatusControllerOption
         if (!valid()) return;
         if (!response.movie) throw new Error('未能确认保存结果，请重新读取');
         render(response.movie); results.replaceChildren(); feedback.textContent = '已保存';
-        if (response.statusUpdated) options.onStatusUpdated?.();
+        if (response.statusUpdated) {
+          // 写成功回包带的本页跟进信号会排上一次自触发重读；给这一次重读挂上"别擦掉刚写出的结果文案"豁免。
+          keepFeedbackOnNextLoad = true;
+          options.onStatusUpdated?.();
+          // 回环没排上重读（装配层没接、或本页已失效）就立刻撤销豁免，免得把旧提示粘到用户下一次手动重读上。
+          if (!refreshPending) keepFeedbackOnNextLoad = false;
+        }
       } catch (error) {
         if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
       } finally { if (valid()) setBusy(false); }
@@ -155,7 +166,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       const title = mounted?.movie.title?.value;
       void change({ type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: current.isFavorite !== true, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision, ...(title && title.length <= 4096 ? { title } : {}), ...detailCategories() });
     });
-    retry.addEventListener('click', () => { void load(); });
+    retry.addEventListener('click', () => { keepFeedbackOnNextLoad = false; void load(); });
     unlink.addEventListener('click', () => { if (current) void change({ type: 'SITE_MOVIE:UNBIND', ref, ...sourceWriteExpectation(current), expectedBindingRevision: current.bindingRevision }); });
     search.addEventListener('submit', event => {
       event.preventDefault(); if (!valid() || busy || !current) return;
