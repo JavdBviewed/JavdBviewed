@@ -22,11 +22,28 @@ async function message(page: Page, body: Record<string, unknown>) {
 function options(profile: string) {
   return resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 }
+/** 关闭「访问录入番号库」：进入作品页即自动录入一次已浏览（`65987d0c7`，2026-11-16）会把从未写过的行翻成 browsed，
+ *  与本 spec 要验的手动标记/关联语义抢时序——新作品页首次进入时的 untracked 断言按写库先后翻牌，解除关联后
+ *  「恢复独立本机状态」的 untracked 期望也变成"自动录入是否已落地"的竞态（该用例写于 11-10，早于这条特性）。
+ *  做法照同族既有裁决：`siteMovieLists.spec.ts:13` 在 setup 预置同一开关（research/2026-11-21-sitemovielists-e2e-triage.md:5，
+ *  修法 `871b7ab30`），断言目标一字不改。getSettings 对 userExperience 做 deep-merge（storage.ts:234-236），其余默认值不受影响。 */
+async function disableVisitRecording(context: BrowserContext) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await worker.evaluate(() => new Promise<void>(resolve => chrome.storage.local.get('settings', stored => {
+    const next = ((stored && stored.settings) || {}) as Record<string, unknown>;
+    next.userExperience = { ...((next.userExperience as Record<string, unknown> | undefined) || {}), enableVisitRecording: false };
+    chrome.storage.local.set({ settings: next }, () => resolve());
+  })));
+}
+/** 统一 setup：注册合成详情页 + 压掉更新公告 + 关闭访问录入（理由见上）。 */
+async function setup(context: BrowserContext) {
+  await suppressReleaseAnnouncementForTest(context); await fixture(context); await disableVisitRecording(context);
+}
 const status = (page: Page, value: string) => page.locator(`[data-site-movie-status] [data-status="${value}"]`);
 test('local status survives navigation, reload and full browser restart in a separate database', async ({}, info) => {
   const config = options(info.outputPath('profile')); let context = await launchExtensionContext(config, { headless: true });
   try {
-    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    await setup(context);
     let page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
     await expect(status(page, 'want')).toBeEnabled(); await status(page, 'want').click();
     await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
@@ -52,7 +69,7 @@ test('local status survives navigation, reload and full browser restart in a sep
 test('explicit association shares the existing record without overwriting notes or reviving deleted records', async ({}, info) => {
   const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
   try {
-    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    await setup(context);
     const id = await readExtensionId(context); const popup = await context.newPage(); await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
     const record = { id: 'fixture-old-id', title: 'Existing ABC-001', videoCode: 'ABC-001', status: 'viewed', notes: 'preserve me', tags: ['synthetic'], createdAt: 1, updatedAt: 2 };
     expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record } })).success).toBe(true);
@@ -82,7 +99,7 @@ test('explicit association shares the existing record without overwriting notes 
 test('a real IndexedDB transaction failure retains the prior state and permits retry', async ({}, info) => {
   const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
   try {
-    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    await setup(context);
     const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
     await expect(status(page, 'want')).toBeEnabled(); await status(page, 'want').click();
     await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
@@ -113,7 +130,8 @@ test('list and favorites cards share detail status across tabs, appended cards a
   const cards = (page: Page) => page.locator('[data-site-movie-card]');
   const action = (page: Page, index: number, value: string) => cards(page).nth(index).locator(`button[data-status="${value}"]`);
   try {
-    await suppressReleaseAnnouncementForTest(context);
+    // 本用例自带列表/收藏页路由替身，不走 setup 的详情页注册，只复用同一份访问录入预置。
+    await suppressReleaseAnnouncementForTest(context); await disableVisitRecording(context);
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await worker.evaluate(async () => {
       const { settings = {} } = await chrome.storage.local.get('settings');
@@ -147,7 +165,7 @@ test('list and favorites cards share detail status across tabs, appended cards a
 test('shared details and media stay tied to an explicit record across changes, errors and unlink', async ({}, info) => {
   const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
   try {
-    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    await setup(context);
     const id = await readExtensionId(context); const popup = await context.newPage(); await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
     const old = { id: 'fixture-old', title: 'Existing ABC-001', videoCode: 'ABC-001', status: 'want', notes: 'Fixture note', userTags: ['Keep tag'], isFavorite: true, createdAt: 1, updatedAt: 2 };
     expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
@@ -192,7 +210,7 @@ test('shared details and media stay tied to an explicit record across changes, e
 test('a background refresh keeps unlink usable and cannot replace the subsequent explicit result', async ({}, info) => {
   const context = await launchExtensionContext(options(info.outputPath('profile')), { headless: true });
   try {
-    await suppressReleaseAnnouncementForTest(context); await fixture(context);
+    await setup(context);
     const id = await readExtensionId(context); const popup = await context.newPage(); await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
     const record = { id: 'refresh-fixture', title: 'Existing ABC-001', videoCode: 'ABC-001', status: 'browsed', createdAt: 1, updatedAt: 2 };
     expect((await message(popup, { type: 'DB:VIEWED_PUT', payload: { record } })).success).toBe(true);
