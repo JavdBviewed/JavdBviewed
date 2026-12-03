@@ -21,6 +21,7 @@ type ProfileFetchResponse = {
   html?: string;
   finalUrl?: string;
   status?: number;
+  error?: string;
 };
 
 export interface FetchUserProfileDependencies {
@@ -63,7 +64,8 @@ export async function fetchUserProfileFromJavDB(deps: FetchUserProfileDependenci
         const html = await res.text();
         return { ok: res.ok, html, finalUrl: (res as any).url, status: res.status };
       } catch {
-        return { ok: false };
+        // 请求没发出去本身就是一条缘由，别让它退化成"未登录"
+        return { ok: false, error: '请求没发出去：线路或网络不通' };
       }
     };
 
@@ -78,7 +80,7 @@ export async function fetchUserProfileFromJavDB(deps: FetchUserProfileDependenci
     const isLoggedIn = isLoggedInProfileResponse(profileRes);
 
     if (!isLoggedIn) {
-      throw new Error('未登录 JavDB');
+      throw new Error(describeProfileFetchFailure(profileRes));
     }
 
     const html = profileRes.html || '';
@@ -148,6 +150,22 @@ async function extractUserInfoDetail(
     // 账号统计已成功获取时，详情字段失败不应让整个刷新失败。
   }
   return null;
+}
+
+/**
+ * 说清账号页到底是怎么没拿到的
+ *
+ * 这几种情况以前都报成「未登录 JavDB」，可线路被拦、通行验证没过、页面改版
+ * 与真的没登录，用户该做的事完全不同。
+ */
+function describeProfileFetchFailure(response: ProfileFetchResponse): string {
+  if (response.error) return response.error;
+  if (!response.ok) {
+    return response.status ? `账号页返回 HTTP ${response.status}` : '账号页没有正常返回';
+  }
+  if (isLoginPageUrl(response.finalUrl)) return '未登录 JavDB（请求被带到登录页）';
+  if (!response.html) return '账号页返回了空内容';
+  return '账号页打开了，但没认出登录状态（页面结构可能变了）';
 }
 
 function isLoggedInProfileResponse(response: ProfileFetchResponse): boolean {

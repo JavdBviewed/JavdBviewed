@@ -108,7 +108,42 @@ describe('background user profile message handler', () => {
       setValue: vi.fn(),
       requestScheduler: requestScheduler as any,
       now: () => 123456,
-    })).rejects.toThrow('未登录 JavDB');
+    })).rejects.toThrow('未登录 JavDB（请求被带到登录页）');
+  });
+
+  it('线路不通、被拦、页面改版各有各的说法，不都算"未登录"', async () => {
+    const notSent = {
+      enqueue: vi.fn(async () => { throw new Error('net down'); }),
+    };
+    await expect(fetchUserProfileFromJavDB({
+      getValue: vi.fn(async () => null),
+      setValue: vi.fn(),
+      requestScheduler: notSent as any,
+      fetchFromJavDBTab: vi.fn(async () => null),
+      now: () => 1,
+    })).rejects.toThrow('请求没发出去：线路或网络不通');
+
+    const blocked = {
+      enqueue: vi.fn(async () => ({ ok: false, status: 403, url: 'https://javdb.com/users/profile', text: async () => '' })),
+    };
+    await expect(fetchUserProfileFromJavDB({
+      getValue: vi.fn(async () => null),
+      setValue: vi.fn(),
+      requestScheduler: blocked as any,
+      fetchFromJavDBTab: vi.fn(async () => null),
+      now: () => 1,
+    })).rejects.toThrow('账号页返回 HTTP 403');
+
+    const blank = {
+      enqueue: vi.fn(async () => ({ ok: true, status: 200, url: 'https://javdb.com/users/profile', text: async () => '' })),
+    };
+    await expect(fetchUserProfileFromJavDB({
+      getValue: vi.fn(async () => null),
+      setValue: vi.fn(),
+      requestScheduler: blank as any,
+      fetchFromJavDBTab: vi.fn(async () => null),
+      now: () => 1,
+    })).rejects.toThrow('账号页返回了空内容');
   });
 
   it('falls back to a JavDB page request when the background request is blocked', async () => {
