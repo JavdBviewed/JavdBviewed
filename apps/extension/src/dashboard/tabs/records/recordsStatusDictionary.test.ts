@@ -98,11 +98,19 @@ describe('records status dictionary', () => {
     expect(resolveMediaStateChip(both)).toMatchObject({ value: 'realWatched', label: '真实已看' });
   });
 
-  it('keeps the derived hint for unpinned hits (regression)', () => {
+  it('keeps the plain-language chip hover for unpinned hits (12-04 说人话)', () => {
+    // 只有入库没看完：牌子上要直接说出「没记成看完」，别让人对着空位猜
     expect(resolveMediaStateChip({ inLibrary: true, realWatched: false })?.hint)
-      .toBe('由资料库同步判定：已入库');
+      .toBe('由资料库同步判定：已入库（这一站在资料库里有，但没记成看完）');
+    // 看完牌要说清它是资料库那台服务器记的看完，和本机自己标的「已观看」不是一回事
     expect(resolveMediaStateChip({ inLibrary: false, realWatched: true })?.hint)
-      .toBe('由资料库同步判定：真实已看');
+      .toBe('由资料库同步判定：真实已看（资料库里那台服务器记的看完，不是你在番号库里标的「已观看」）');
+  });
+
+  it('stays silent when neither dimension is hit (12-04 不瞎猜原因)', () => {
+    expect(resolveMediaStateChip({ inLibrary: false, realWatched: false })).toBeNull();
+    expect(resolveMediaStateChip({ inLibrary: false, realWatched: false, pinned: { inLibrary: false, realWatched: false } }))
+      .toBeNull();
   });
 
   it('10-27 pin: pinned=true dimension swaps hint to the pin wording, label unchanged', () => {
@@ -121,12 +129,15 @@ describe('records status dictionary', () => {
     expect(both?.hint).toBe('人工钉住：真实已看（不随资料库同步变化）');
 
     const onlyInLibraryPinned = resolveMediaStateChip({ inLibrary: true, realWatched: true, pinned: { inLibrary: true } });
-    expect(onlyInLibraryPinned?.hint).toBe('由资料库同步判定：真实已看');
+    expect(onlyInLibraryPinned?.hint)
+      .toBe('由资料库同步判定：真实已看（资料库里那台服务器记的看完，不是你在番号库里标的「已观看」）');
   });
 
   it('10-27 pin: pinned=false never flips the hint (forced-off dimensions do not render as chip)', () => {
     expect(resolveMediaStateChip({ inLibrary: false, realWatched: false, pinned: { inLibrary: false } })).toBeNull();
     const derivedHint = resolveMediaStateChip({ inLibrary: true, realWatched: false, pinned: { inLibrary: false } });
-    expect(derivedHint?.hint).toBe('由资料库同步判定：已入库');
+    // 强制关（钉住=false）回落资料库判定 → 用的是未钉住那套说法（12-04 牌子上补的半句一起跟上）
+    expect(derivedHint?.hint)
+      .toBe('由资料库同步判定：已入库（这一站在资料库里有，但没记成看完）');
   });
 });

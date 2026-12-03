@@ -80,21 +80,36 @@ const PINNED_HINT_IN_LIBRARY = '人工钉住：已入库（不随资料库同步
 const PINNED_HINT_REAL_WATCHED = '人工钉住：真实已看（不随资料库同步变化）';
 
 /**
+ * 牌子上悬停的完整说法（12-04）：字典里的 hint 是「这一态是什么」，
+ * 牌子上要多说的是「为什么只有这一枚、没有另一枚」——用户看不到原因就是查不出来的根。
+ * - 已入库只在「资料库里有、但没记成看完」时出现（两样都有时出的是真实已看），所以这枚直接说明那一站没记看完；
+ * - 真实已看要和本机自己标的「已观看」分清：它是资料库里那台服务器记的看完。
+ * 两样都没有时不出牌子，也不替用户猜原因。
+ */
+const CHIP_HINT_IN_LIBRARY = '由资料库同步判定：已入库（这一站在资料库里有，但没记成看完）';
+const CHIP_HINT_REAL_WATCHED = '由资料库同步判定：真实已看（资料库里那台服务器记的看完，不是你在番号库里标的「已观看」）';
+
+/**
  * 派生 chip 决策（纯函数）：realWatched 命中优先（双命中只出 realWatched 一个）；
  * 未命中/无 hit = null（不渲染）。
  * 10-27 pin：hit.pinned 对应维 = true（人工钉住）时 hint 换钉住文案，label/优先级不变。
+ * 12-04：未钉住时 hint 换成牌子上那套完整说法（label/优先级/badgeClass 都不动）。
  */
 export function resolveMediaStateChip(hit: MediaStateHit | null | undefined): RecordsStatusEntry | null {
   if (!hit || typeof hit !== 'object') return null;
   if (hit.realWatched) {
     const entry = entryByValue.get(MEDIA_STATE_SELECT_VALUES[1]);
     if (!entry) return null;
-    return hit.pinned?.realWatched === true ? { ...entry, hint: PINNED_HINT_REAL_WATCHED } : entry;
+    return hit.pinned?.realWatched === true
+      ? { ...entry, hint: PINNED_HINT_REAL_WATCHED }
+      : { ...entry, hint: CHIP_HINT_REAL_WATCHED };
   }
   if (hit.inLibrary) {
     const entry = entryByValue.get(MEDIA_STATE_SELECT_VALUES[0]);
     if (!entry) return null;
-    return hit.pinned?.inLibrary === true ? { ...entry, hint: PINNED_HINT_IN_LIBRARY } : entry;
+    return hit.pinned?.inLibrary === true
+      ? { ...entry, hint: PINNED_HINT_IN_LIBRARY }
+      : { ...entry, hint: CHIP_HINT_IN_LIBRARY };
   }
   return null;
 }

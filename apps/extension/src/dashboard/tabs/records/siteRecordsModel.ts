@@ -222,6 +222,9 @@ export function toUnifiedSiteRow(record: SiteMovieRecord): UnifiedSiteVideoRow {
     createdAt: time,
     updatedAt: time,
     isFavorite: record.isFavorite === true,
+    // 人工钉住是记在「这一条」身上的（与旧库行同字段同形状）：这里不透传，
+    // 站点行上钉过的「已入库/真实已看」在合并视图里就凭空失效，命中只能回落到资料库判定。
+    ...(record.mediaStateOverrides ? { mediaStateOverrides: record.mediaStateOverrides } : {}),
     unifiedSource: 'site',
     unifiedSiteRecord: record,
   };

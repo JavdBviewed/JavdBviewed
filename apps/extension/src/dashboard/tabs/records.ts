@@ -28,7 +28,7 @@ import { createRecordsSearchResultCountController } from './records/searchResult
 import { createRecordsRenderCoordinator } from './records/renderCoordinator';
 import { createRecordsDataBackfill } from './records/recordsDataBackfill';
 import { createMediaStateFilterRuntime, type MediaStateFilterRuntime } from './records/mediaStateFilterRuntime';
-import { getMediaStateRecordKey } from './records/mediaStateFilterModel';
+import { createMediaStateChipResolver } from './records/mediaStateChipResolver';
 import { bindAdvancedSearchToggleDelegation } from './records/advancedSearchToggleBinding';
 import { collectRecordsPageElements, ensureUntrackedStatusOption } from './records/pageElements';
 import { refreshRecordsSingleRecord } from './records/refreshRecordService';
@@ -247,6 +247,9 @@ export function initRecordsTab(): void {
     // IDB 分页模式
     let serverModeActive = false;
     let serverPageItems: VideoRecord[] = [];
+    // 取数在途标记：这一页正在取时，命中集变了也不插一帧重画（画的是上一页），
+    // 等这一页落地自己带上最新判定——「改完立刻看得见」靠这个避免中间那帧没牌。
+    let serverPageFetching = false;
     let serverTotal = 0;
     let lastQueryDurationMs: number | null = null;
     let hasRenderedRecordsPage = false;
@@ -510,6 +513,32 @@ export function initRecordsTab(): void {
         await statsController.updateStats();
     }
 
+    // 12-04（默认视图出牌）：翻页取数这一页的行也要有「已入库 / 真实已看」牌子。
+    // 资料库索引没读到位就把行画出来，会先出一排没牌的列表、下一帧才补牌——正是用户说的「看不到」。
+    // 这里让「取这一页」和「读索引」并行，两条都齐了才交给渲染：ensureLoaded 是单飞 + 版本键缓存，
+    // 索引早就位时这一步零成本，也不新增请求、定时器或开关。
+    const unifiedServerPageLoader = createUnifiedServerPageProvider({ mergeAllowed: isSiteMergeAllowedByFilters });
+    const loadServerPageWithMediaState = async (
+        input: Parameters<typeof unifiedServerPageLoader>[0],
+    ): Promise<Awaited<ReturnType<typeof unifiedServerPageLoader>>> => {
+        const runtime = mediaStateFilterRuntime;
+        // 已就位就别白等一帧（ensureLoaded 命中缓存也是零成本，但 ready 让意图写在明面上）
+        const indexReady: Promise<void> = runtime && !runtime.ready()
+            ? Promise.resolve(runtime.ensureLoaded()).catch((error: unknown) => {
+                // 索引读不到不拦渲染：这一帧按「没得判」处理，不画牌（也不瞎猜原因）
+                console.warn('[records] 资料库索引未就位，本次列表先不画牌子:', error);
+            })
+            : Promise.resolve();
+        serverPageFetching = true;
+        try {
+            const page = await unifiedServerPageLoader(input);
+            await indexReady;
+            return page;
+        } finally {
+            serverPageFetching = false;
+        }
+    };
+
     queryRuntime = createRecordsQueryRuntime({
         searchInput,
         filterSelect,
@@ -529,7 +558,7 @@ export function initRecordsTab(): void {
         queryRecords: dbViewedQuery,
         pageRecords: dbViewedPage,
         // 站点行只在游标分页这条路上并进列表；搜索/标签/清单/高级/收藏这些只认本机记录的查法原样走本机。
-        loadServerPage: createUnifiedServerPageProvider({ mergeAllowed: isSiteMergeAllowedByFilters }),
+        loadServerPage: loadServerPageWithMediaState,
         setServerModeActive: (active) => {
             serverModeActive = active;
             viewToolbarController.update();
@@ -620,14 +649,26 @@ export function initRecordsTab(): void {
                 stateRefreshController.resetAndRender();
                 return;
             }
+            if (!hasRenderedRecordsPage) return;
             // 10-24 state-dict：列表已渲染且有命中 → 派生 chip 补一次渲染（不重置页码；M1 双渲染口径，STATUS 已报备）
-            if (hasRenderedRecordsPage) {
-                stateRefreshController.refreshAndRender();
+            if (serverModeActive) {
+                // 翻页取数这条路的行已经在手上，变的只是资料库判定 → 只重画这些行，不重新取一页。
+                // 取数在途时不插这一帧（插进去画的是上一页），等这一页落地自己会带上最新判定。
+                if (!serverPageFetching) renderVideoList();
+                return;
             }
+            stateRefreshController.refreshAndRender();
         },
         logWarning: (message, error) => {
             console.warn(message, error ?? '');
         },
+    });
+
+    // 牌子的取数口径（见 mediaStateChipResolver）：整表命中 / 按当前页现算命中，两条路共用同一把记录主键。
+    const mediaStateChipResolver = createMediaStateChipResolver({
+        isServerModeActive: () => serverModeActive,
+        getPageRecords: () => serverPageItems,
+        getSource: () => mediaStateFilterRuntime,
     });
 
     let batchImportCancelRequested = false;
@@ -922,15 +963,11 @@ export function initRecordsTab(): void {
         fallbackIconUrl: chrome.runtime.getURL('assets/alternate-search.png'),
         escapeHtml,
         onToggleRecordSelection: handleRecordSelection,
-        // 10-24 state-dict：per-record 派生命中注入视图层（视图只收参数不读 storage）；
-        // server 模式（IDB/renderServerPage 路径）暂不渲染 chip，与现媒体库筛选现状一致（STATUS 已报备）
-        getMediaStateHit: (record) => {
-            if (serverModeActive) return null;
-            const hits = mediaStateFilterRuntime?.getHits();
-            if (!hits) return null;
-            const key = getMediaStateRecordKey(record);
-            return key ? (hits.get(key) ?? null) : null;
-        },
+        // 10-24 state-dict：per-record 派生命中注入视图层（视图只收参数不读 storage）。
+        // 12-04 修「默认打开番号库一枚牌子都不画」：以前这里对 server 模式直接 return null，
+        // 而默认视图走的就是 server 模式（queryRuntime.shouldUseIDB）→ 牌子永远不出现。
+        // 现在两条取数路径共用同一个判定入口与同一把记录主键（见 mediaStateChipResolver）。
+        getMediaStateHit: mediaStateChipResolver.getMediaStateHit,
         // 行上的来源牌子：数据没到位或这一行没有关联站点记录时是空串（这一行 DOM 一个字都不变）。
         getSiteBadgeHtml: (record) => siteRecordsController ? siteRecordsController.getBadgeHtml(record) : '',
         // 站点行走的是和本机记录同一套行模板：卡片视图、点行选中、批量勾选都自动跟上，不再另长一份精简行。

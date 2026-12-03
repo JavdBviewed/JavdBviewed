@@ -21,6 +21,7 @@ import {
   siteRowActionCapability,
   sortSiteRecordsByUpdatedDesc,
   splitSiteRowIds,
+  toUnifiedSiteRow,
   type LegacyCodeEntry,
 } from './siteRecordsModel';
 
@@ -204,5 +205,19 @@ describe('siteRecordsModel 选中项分流', () => {
     expect(split.siteIds).toEqual(['site:k1', 'site:k2']);
     expect(split.legacyIds).toEqual(['v1', 'v2']);
     expect(splitSiteRowIds([])).toEqual({ siteIds: [], legacyIds: [] });
+  });
+});
+
+describe('siteRecordsModel.toUnifiedSiteRow 人工钉住透传（12-04 牌子）', () => {
+  it('钉住字段原样搬到假行上：不透传的话站点行上钉过的牌在合并视图里会凭空失效', () => {
+    const row = toUnifiedSiteRow(siteRecord('javbus', 'SSNI-123', {
+      mediaStateOverrides: { inLibrary: true, realWatched: true },
+    }));
+    expect(row.mediaStateOverrides).toEqual({ inLibrary: true, realWatched: true });
+  });
+
+  it('没钉住时不给行添键（旧行形状逐字节不变，视图层也没另存一份）', () => {
+    const row = toUnifiedSiteRow(siteRecord('javbus', 'SSNI-124'));
+    expect(Object.prototype.hasOwnProperty.call(row, 'mediaStateOverrides')).toBe(false);
   });
 });
