@@ -1,20 +1,18 @@
 /**
  * @file siteRecordsSection.ts
- * @description W5b-WP1 番号库「站点记录」独立段：挂载于旧库分页之后，展示未被旧库同号记录吸收的
- *              JavBus/MissAV 记录；行内操作只走 SITE_MOVIE:SET_STATUS / SET_FAVORITE / DELETE，不跨域写旧库。
- *              partials 不在允许路径内，本段 DOM 全部由此模块动态创建、样式走行内。
+ * @description 番号库的站点记录读取与写接线。
+ *              站点记录不再单独占一段版面——它和本机记录走同一套行模板，所以这里只留三件事：
+ *              读（load）、给行补来源牌子（getBadgeHtml）、把行内动作接到这一站的写通道（bindMergedRowActions）。
+ *              写只走 SITE_MOVIE:SET_STATUS / SET_FAVORITE / DELETE，不跨域改本机记录。
  * @module dashboard/tabs/records
  */
 import {
-  buildSiteMergeIndex,
   buildLegacyRowSiteBadgeHtml,
+  buildSiteMergeIndex,
   collectStandaloneSiteRecords,
-  escapeSiteHtml,
-  filterSiteRecords,
-  paginateSiteRecords,
-  siteDisplayName,
-  siteRecordRowHtml,
-  sortSiteRecordsByUpdatedDesc,
+  isUnifiedSiteRowId,
+  UNIFIED_SITE_ROW_ID_PREFIX,
+  SITE_ROW_BOUND_DELETE_REASON,
   type LegacyBadgeRecord,
   type SiteMergeIndex,
 } from './siteRecordsModel';
@@ -22,175 +20,49 @@ import { deleteSiteMovieRecord, fetchLegacyCodeEntries, fetchSiteMovieRecords, s
 import { showConfirmationModal } from '../../ui/modal';
 import type { ToastType } from '../../ui/toast';
 import type { SiteMovieRecord } from '../../../shared/protocols/siteMovie';
-
-export interface SiteMergeFilterState {
-  /** tag/series/maker/director/list/advanced/媒体库派生态等旧库专属筛选激活时 false */
-  supported: boolean;
-  /** supported=false 时给用户的降级提示 */
-  reason: string;
-  searchText: string;
-  status: string;
-  favoritesActive: boolean;
-}
+import type { VideoRecord } from '../../../types';
 
 export interface SiteRecordsSectionOptions {
-  /** 段落挂载点（.pagination-controls 的父容器，通常是 records 卡片主体） */
-  mountParent: HTMLElement | null;
-  /** 插入位置参照：优先挂到该元素之后，否则 append 到 mountParent 末尾 */
-  mountAfter: HTMLElement | null;
   showMessage: (message: string, mode?: ToastType, duration?: number) => void;
-  getMergeFilterState: () => SiteMergeFilterState;
-  getRecordsPerPage: () => number;
-  /** 站点数据变化后重渲旧库列表（补/撤旧库行来源徽标） */
+  /** 站点数据到位后重渲列表（补/撤行上的来源牌子）。 */
   refreshLegacy: () => void;
-  /** 统一读视图（逻辑合并第 1 批）：独立站点行已并入主表时置 true，段落仅保留提示不重复渲染行。 */
-  isStandaloneMergedIntoTable?: () => boolean;
-  /** 站点行发生任意写（状态/收藏/删除）后通知宿主：主表合并行需据此失效快照并重渲。 */
+  /** 站点行发生行内写（收藏/删除）后通知宿主：合并行要据此失效快照并重渲。 */
   onSiteMutated?: () => void;
 }
 
 export interface SiteRecordsSectionController {
   load: () => Promise<void>;
-  /** render() 漏斗接线：跟随当前筛选重渲段落（不重新拉数据） */
-  refreshFilterState: () => void;
-  /** 旧库行来源徽标；数据未就绪或无关联时返回空串（旧库 DOM 零变化） */
+  /** 行上的来源牌子；数据没到位或没有关联时返回空串（那一行的 DOM 一个字都不变）。 */
   getBadgeHtml: (record: LegacyBadgeRecord) => string;
-  /** 主表合并行的行内动作接线（统一读视图下删除/收藏/状态入口的唯一可用路径） */
+  /** 主表站点行的行内动作接线：收藏、删除走这一站的写通道。 */
   bindMergedRowActions: (li: HTMLElement, record: SiteMovieRecord) => void;
+  /** 批量改状态：写失败抛出，由批量流程按条计数。不触发单行重渲（整批结束由宿主刷）。 */
+  applyStatusById: (rowId: string, status: VideoRecord['status']) => Promise<void>;
+  /** 批量删除：先验一遍再动手，有一行删不了就整批不删（不删一半留一半）。 */
+  deleteByIds: (rowIds: string[]) => Promise<void>;
   dispose: () => void;
 }
 
 export function createSiteRecordsSectionController(options: SiteRecordsSectionOptions): SiteRecordsSectionController {
-  let root: HTMLElement | null = null;
   let index: SiteMergeIndex | null = null;
   let standalone: SiteMovieRecord[] = [];
-  let pageRows: SiteMovieRecord[] = [];
-  let page = 1;
-  let totalPages = 1;
   let loading = false;
-  let loadError = '';
-  let truncated = false;
-  let lastFilterSignature = '';
 
-  function ensureRoot(): HTMLElement | null {
-    if (root && root.isConnected) return root;
-    const parent = options.mountParent;
-    if (!parent) return null;
-    const el = document.createElement('section');
-    el.className = 'site-records-section';
-    el.setAttribute('data-site-records', 'true');
-    el.style.cssText = 'margin:12px 16px 16px;padding:12px 14px;border:1px solid rgba(128,128,128,.35);border-radius:10px;';
-    if (options.mountAfter && options.mountAfter.parentNode === parent) {
-      parent.insertBefore(el, options.mountAfter.nextSibling);
-    } else {
-      parent.appendChild(el);
+  /** 按行 id 回查站点记录：先看独立行集合，再看合并索引（同号折单被折掉的那一条走索引）。 */
+  function findSiteRecordById(rowId: string): SiteMovieRecord | undefined {
+    if (!isUnifiedSiteRowId(rowId)) return undefined;
+    const key = rowId.slice(UNIFIED_SITE_ROW_ID_PREFIX.length);
+    const fromStandalone = standalone.find((record) => record.key === key);
+    if (fromStandalone) return fromStandalone;
+    if (!index) return undefined;
+    const maps = [index.siteByNormCode, index.siteByLegacyId];
+    for (const map of maps) {
+      for (const list of map.values()) {
+        const hit = list.find((record) => record.key === key);
+        if (hit) return hit;
+      }
     }
-    el.addEventListener('change', onSectionChange);
-    el.addEventListener('click', onSectionClick);
-    root = el;
-    return el;
-  }
-
-  function rowsByKey(): Map<string, SiteMovieRecord> {
-    const map = new Map<string, SiteMovieRecord>();
-    for (const record of pageRows) map.set(record.key, record);
-    return map;
-  }
-
-  function renderRow(record: SiteMovieRecord): string {
-    // 单一模板源在 siteRecordsModel.siteRecordRowHtml；主表合并行不传 withDeleteAction，输出逐字节不变
-    return siteRecordRowHtml(record, { withDeleteAction: true });
-  }
-
-  function buildNote(state: SiteMergeFilterState): string {
-    if (loading) return '<p class="site-records-note" style="margin:6px 0;font-size:13px;opacity:.8;">正在读取站点记录…</p>';
-    if (loadError) return `<p class="site-records-note" style="margin:6px 0;font-size:13px;">站点记录读取失败：${escapeSiteHtml(loadError)} <button type="button" class="site-records-reload">重试</button></p>`;
-    if (!state.supported) return `<p class="site-records-note" style="margin:6px 0;font-size:13px;opacity:.85;">${escapeSiteHtml(state.reason)}</p>`;
-    return '';
-  }
-
-  function refreshFilterState(): void {
-    const el = ensureRoot();
-    if (!el) return;
-    const state = options.getMergeFilterState();
-    const signature = state.supported ? `${state.searchText}|${state.status}|${state.favoritesActive ? 1 : 0}` : '';
-    if (signature !== lastFilterSignature) {
-      lastFilterSignature = signature;
-      page = 1;
-    }
-    const note = buildNote(state);
-    if (note) {
-      el.innerHTML = `<header style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${headerHtml(0)}</header>${note}`;
-      return;
-    }
-    const filtered = sortSiteRecordsByUpdatedDesc(filterSiteRecords(standalone, {
-      searchText: state.searchText,
-      status: state.status,
-      favoritesActive: state.favoritesActive,
-    }));
-    // 逻辑合并第 1 批：独立站点行已并入上方主表时，段落折叠为提示，避免重复展示。
-    if (options.isStandaloneMergedIntoTable?.()) {
-      const mergedNote = `<p class="site-records-note site-records-merged-note" style="margin:6px 0;font-size:13px;opacity:.85;">共 ${filtered.length} 条站点独立记录已并入上方番号库列表（统一读视图，kill-switch 关闭后回到本段展示）。</p>`
-        + (truncated ? '<p class="site-records-note" style="margin:6px 0 0;font-size:12px;opacity:.8;">站点记录超过 20000 条扫描上限，仅并入已读取部分。</p>' : '');
-      el.innerHTML = `<header style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${headerHtml(filtered.length)}</header>${mergedNote}`;
-      pageRows = [];
-      return;
-    }
-    const perPage = Math.max(1, options.getRecordsPerPage());
-    totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-    page = Math.min(Math.max(1, page), totalPages);
-    const paginated = paginateSiteRecords(filtered, page, perPage);
-    pageRows = paginated.rows;
-    const listHtml = pageRows.length
-      ? `<ul class="site-records-list" style="margin:8px 0 0;padding:0;">${pageRows.map(renderRow).join('')}</ul>`
-      : '<p class="site-records-empty" style="margin:8px 0;font-size:13px;opacity:.75;">没有匹配的站点记录。</p>';
-    const pagerHtml = totalPages > 1
-      ? `<footer class="site-records-pagination" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px;">`
-        + `<button type="button" class="site-records-page-prev" ${page <= 1 ? 'disabled' : ''}>上一页</button>`
-        + `<span>${page} / ${totalPages}</span>`
-        + `<button type="button" class="site-records-page-next" ${page >= totalPages ? 'disabled' : ''}>下一页</button></footer>`
-      : '';
-    const truncatedNote = truncated
-      ? '<p class="site-records-note" style="margin:6px 0 0;font-size:12px;opacity:.8;">站点记录超过 20000 条扫描上限，仅显示已读取部分。</p>'
-      : '';
-    el.innerHTML = `<header style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${headerHtml(paginated.total)}</header>${truncatedNote}${listHtml}${pagerHtml}`;
-  }
-
-  function headerHtml(total: number): string {
-    return '<h3 style="margin:0;font-size:15px;flex:1;">站点记录（JavBus / MissAV）</h3>'
-      + `<span class="site-records-total" style="font-size:13px;opacity:.8;">共 ${total} 条</span>`
-      + '<button type="button" class="site-records-reload" title="重新读取站点记录" style="border:1px solid rgba(128,128,128,.4);background:none;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px;">更新</button>';
-  }
-
-  function onSectionClick(event: Event): void {
-    const target = event.target as HTMLElement | null;
-    if (!target || typeof target.closest !== 'function') return;
-    const reload = target.closest('.site-records-reload');
-    if (reload) { void load(); return; }
-    const prev = target.closest('.site-records-page-prev');
-    if (prev) { if (page > 1) { page -= 1; refreshFilterState(); } return; }
-    const next = target.closest('.site-records-page-next');
-    if (next) { if (page < totalPages) { page += 1; refreshFilterState(); } return; }
-    const favorite = target.closest('.site-record-favorite') as HTMLElement | null;
-    if (favorite) {
-      const record = rowsByKey().get(favorite.dataset.siteKey || '');
-      if (record) void applyFavorite(record);
-      return;
-    }
-    const remove = target.closest('.site-record-delete') as HTMLElement | null;
-    if (remove) {
-      const record = rowsByKey().get(remove.dataset.siteKey || '');
-      // 绑定行本就不渲染删除按钮（口径统一在 siteRecordsModel），这里只是兜住手改 DOM 的极端情况。
-      if (record && !record.legacyRecordId) confirmDelete(record);
-    }
-  }
-
-  function onSectionChange(event: Event): void {
-    const target = event.target as HTMLElement | null;
-    if (!target || !target.classList || !target.classList.contains('site-record-status')) return;
-    const record = rowsByKey().get(target.dataset.siteKey || '');
-    const value = (target as HTMLSelectElement).value;
-    if (record) void applyStatus(record, value);
+    return undefined;
   }
 
   function applyRowUpdate(record: SiteMovieRecord, movie: { status?: unknown; bindingRevision?: unknown; isFavorite?: unknown; updatedAt?: unknown } | undefined): void {
@@ -200,74 +72,86 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     if (typeof movie?.updatedAt === 'number') record.updatedAt = movie.updatedAt;
   }
 
-  /** 写后收口：段落自刷 + 通知宿主刷新主表（统一读视图下同一份数据两处渲染）。 */
-  function afterSiteWrite(): void {
-    refreshFilterState();
+  async function writeStatus(record: SiteMovieRecord, status: string): Promise<void> {
+    const movie = await setSiteMovieStatus(record.ref, status, Number(record.bindingRevision ?? 0));
+    applyRowUpdate(record, movie);
+  }
+
+  async function writeFavorite(record: SiteMovieRecord): Promise<void> {
+    const movie = await setSiteMovieFavorite(record.ref, !record.isFavorite, Number(record.bindingRevision ?? 0));
+    applyRowUpdate(record, movie);
+  }
+
+  async function writeDelete(record: SiteMovieRecord): Promise<void> {
+    await deleteSiteMovieRecord(record.ref);
+    standalone = standalone.filter((entry) => entry.key !== record.key);
+  }
+
+  /** 行内写完：通知宿主失效快照并重渲（同一份数据只在一处显示，不各刷各的）。 */
+  function afterInlineWrite(): void {
     options.onSiteMutated?.();
   }
 
-  async function applyStatus(record: SiteMovieRecord, status: string): Promise<void> {
-    try {
-      const movie = await setSiteMovieStatus(record.ref, status, Number(record.bindingRevision ?? 0));
-      applyRowUpdate(record, movie);
-      afterSiteWrite();
-    } catch (error: any) {
-      options.showMessage?.(error?.message || '站点状态写入失败', 'error');
-      afterSiteWrite();
-    }
+  async function applyStatusById(rowId: string, status: VideoRecord['status']): Promise<void> {
+    const record = findSiteRecordById(rowId);
+    if (!record) throw new Error('这一条已经不在这台机器上了');
+    await writeStatus(record, String(status));
   }
 
-  async function applyFavorite(record: SiteMovieRecord): Promise<void> {
-    try {
-      const movie = await setSiteMovieFavorite(record.ref, !record.isFavorite, Number(record.bindingRevision ?? 0));
-      applyRowUpdate(record, movie);
-      afterSiteWrite();
-    } catch (error: any) {
-      options.showMessage?.(error?.message || '站点收藏写入失败', 'error');
-      afterSiteWrite();
+  async function deleteByIds(rowIds: string[]): Promise<void> {
+    const records: SiteMovieRecord[] = [];
+    for (const rowId of rowIds) {
+      const record = findSiteRecordById(rowId);
+      if (!record) throw new Error('这一条已经不在这台机器上了');
+      if (record.legacyRecordId) throw new Error(SITE_ROW_BOUND_DELETE_REASON);
+      records.push(record);
     }
-  }
-
-  // 删除确认走本页旧库删除先例（tabs/records.ts 的 showConfirmationModal），不用原生 confirm。
-  function confirmDelete(record: SiteMovieRecord): void {
-    showConfirmationModal({
-      title: '删除站点记录',
-      message: '删除这条站点记录？本机与其他设备的这条记录都会删除，无法恢复。',
-      onConfirm: () => { void applyDelete(record); },
-    });
+    for (const record of records) await writeDelete(record);
   }
 
   async function applyDelete(record: SiteMovieRecord): Promise<void> {
     try {
-      await deleteSiteMovieRecord(record.ref);
-      standalone = standalone.filter((entry) => entry.key !== record.key);
-      options.showMessage?.('已删除本机这条站点记录，其他设备将在同步后移除', 'success');
-      afterSiteWrite();
+      await writeDelete(record);
+      options.showMessage?.('已删掉这条记录，其他设备同步后会一并没有', 'success');
     } catch (error: any) {
-      options.showMessage?.(error?.message || '站点记录删除失败', 'error');
-      afterSiteWrite();
+      options.showMessage?.(error?.message || '这条记录没删掉', 'error');
     }
+    afterInlineWrite();
+  }
+
+  // 删除确认沿用本页既有先例（tabs/records.ts 用 showConfirmationModal，不用原生 confirm）。
+  function confirmDelete(record: SiteMovieRecord): void {
+    showConfirmationModal({
+      title: '删除这条记录',
+      message: '删掉后这台机器和其他设备上的这条记录都会没有，恢复不了。',
+      onConfirm: () => { void applyDelete(record); },
+    });
+  }
+
+  async function applyFavorite(record: SiteMovieRecord): Promise<void> {
+    try {
+      await writeFavorite(record);
+    } catch (error: any) {
+      options.showMessage?.(error?.message || '这条记录的收藏没改上', 'error');
+    }
+    afterInlineWrite();
   }
 
   async function load(): Promise<void> {
     if (loading) return;
     loading = true;
-    loadError = '';
-    refreshFilterState();
     try {
       const [scan, legacyEntries] = await Promise.all([fetchSiteMovieRecords(), fetchLegacyCodeEntries()]);
-      truncated = scan.truncated;
       index = buildSiteMergeIndex(scan.records, legacyEntries);
       standalone = collectStandaloneSiteRecords(index);
     } catch (error: any) {
+      // 读不到就安静退场：牌子不补、站点行不进列表，界面上一个字都不写；只在控制台留一条给排查用。
+      console.warn('[records] 站点记录没读到，这次列表里就只有本机记录:', error?.message || error);
       index = null;
       standalone = [];
-      pageRows = [];
-      loadError = error?.message || '未知错误';
     } finally {
       loading = false;
     }
-    refreshFilterState();
     options.refreshLegacy();
   }
 
@@ -276,36 +160,27 @@ export function createSiteRecordsSectionController(options: SiteRecordsSectionOp
     return buildLegacyRowSiteBadgeHtml(record, index);
   }
 
-  function dispose(): void {
-    if (root) {
-      root.removeEventListener('change', onSectionChange);
-      root.removeEventListener('click', onSectionClick);
-      root.remove();
-    }
-    root = null;
-    index = null;
-    standalone = [];
-    pageRows = [];
-  }
-
   /**
-   * 统一读视图合并行接线：段落委托只挂在自己的容器（el）上，主表里的合并行不在其子树内，
-   * 导致「收藏/状态/删除」三个控件渲染出来却没有任何处理器。这里按行绑定同一套动作，
-   * 记录对象由调用方（主表渲染器）直接给出，不走段落自己的 rowsByKey 索引。
+   * 主表站点行的行内动作接线。行模板里这两个按钮没绑本机动作（见 actionButtonsController 的
+   * `hostWired`），写在这里接；已跟着本机记录的行没有删除按钮，也就接不到删除。
    */
   function bindMergedRowActions(li: HTMLElement, record: SiteMovieRecord): void {
-    li.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement | null;
-      if (!target || typeof target.closest !== 'function') return;
-      if (target.closest('.site-record-favorite')) { void applyFavorite(record); return; }
-      if (target.closest('.site-record-delete') && !record.legacyRecordId) confirmDelete(record);
+    const favorite = li.querySelector('.action-button.favorite-button') as HTMLButtonElement | null;
+    favorite?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void applyFavorite(record);
     });
-    li.addEventListener('change', (event) => {
-      const target = event.target as HTMLElement | null;
-      if (!target || !target.classList || !target.classList.contains('site-record-status')) return;
-      void applyStatus(record, (target as HTMLSelectElement).value);
+    const remove = li.querySelector('.action-button.delete-button') as HTMLButtonElement | null;
+    remove?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (!record.legacyRecordId) confirmDelete(record);
     });
   }
 
-  return { load, refreshFilterState, getBadgeHtml, bindMergedRowActions, dispose };
+  function dispose(): void {
+    index = null;
+    standalone = [];
+  }
+
+  return { load, getBadgeHtml, bindMergedRowActions, applyStatusById, deleteByIds, dispose };
 }

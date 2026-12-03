@@ -1,13 +1,17 @@
 /**
  * @file siteRecordsModel.ts
- * @description W5b-WP1 番号库多站点合并展示的纯合并层：旧库(DB:VIEWED_*)与站点新域(SITE_MOVIE:* / movieStates)
- *              的同号匹配、来源徽标、独立段筛选排序分页。只读，不触碰任何旧库写路径。
+ * @description 番号库把站点记录（SITE_MOVIE:* / movieStates）与本机记录（DB:VIEWED_*）并到一处的纯合并层：
+ *              同号判定、行上的来源牌子、站点行进主表时的假行与排序窗口、这一行能做哪些动作。
+ *              全部只读纯函数，不写任何一侧的库；取数与开关在 unifiedReadGateway.ts。
  * @module dashboard/tabs/records
  */
 import type { SiteMovieRecord } from '../../../shared/protocols/siteMovie';
 import type { VideoRecord } from '../../../types';
 import { VIDEO_STATUS } from '../../../utils/config';
-import { RECORDS_STATUS_ENTRIES, labelOf } from './recordsStatusDictionary';
+// 站点显示名统一走 shared 出口，番号库不再手抄一份站点名单（抄漏一次，界面就露出原始英文键）。
+import { siteDisplayName } from '../../../shared/records/siteDisplayName';
+import type { RecordsActionButtonCapability, RecordsActionButtonKind } from './actionButtonsController';
+import { labelOf } from './recordsStatusDictionary';
 
 /** DB:VIEWED_CODE_INDEX 投影行 */
 export interface LegacyCodeEntry {
@@ -134,27 +138,20 @@ export function paginateSiteRecords(records: SiteMovieRecord[], page: number, pe
   return { rows: records.slice(start, start + size), total };
 }
 
-const SITE_DISPLAY_NAMES: Record<string, string> = {
-  javdb: 'JavDB',
-  javbus: 'JavBus',
-  missav: 'MissAV',
-};
-
-export function siteDisplayName(siteId: unknown): string {
-  const key = String(siteId || '');
-  return SITE_DISPLAY_NAMES[key] || key || '站点';
-}
-
 const BADGE_STYLE = 'display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:1px 7px;border:1px solid rgba(128,128,128,.45);border-radius:10px;font-size:11px;line-height:16px;vertical-align:middle;white-space:nowrap;';
 
+/**
+ * 来源牌子：一行里只说一次状态，所以牌子上**只有站点名**，这一站记的状态放进悬停。
+ * 与本机记的不一致时，悬停里把两边都说清楚（大白话，不用内部词），免得用户以为看错行了。
+ */
 function buildBadgeChip(record: SiteMovieRecord, legacyStatus?: string): string {
   const site = siteDisplayName(record.ref?.siteId);
   const siteStatus = labelOf(record.status);
   const differs = Boolean(legacyStatus) && record.status !== legacyStatus;
   const title = differs
-    ? `站点(${site})状态: ${siteStatus}；旧库状态: ${labelOf(legacyStatus)}`
-    : `来自 ${site}，状态: ${siteStatus}`;
-  return `<span class="video-status site-source-badge site-source-badge-${escapeSiteHtml(String(record.ref?.siteId || ''))}" style="${BADGE_STYLE}" title="${escapeSiteHtml(title)}">${escapeSiteHtml(site)}·${escapeSiteHtml(siteStatus)}</span>`;
+    ? `这一站（${site}）记的是「${siteStatus}」，本机记的是「${labelOf(legacyStatus)}」`
+    : `来自 ${site}，这一站记的是「${siteStatus}」`;
+  return `<span class="video-status site-source-badge site-source-badge-${escapeSiteHtml(String(record.ref?.siteId || ''))}" style="${BADGE_STYLE}" title="${escapeSiteHtml(title)}">${escapeSiteHtml(site)}</span>`;
 }
 
 /**
@@ -176,18 +173,33 @@ export function buildLegacyRowSiteBadgeHtml(record: LegacyBadgeRecord, index: Si
   return chips.join('');
 }
 
-/** 独立段行徽标（站点名 chip 由段落行模板使用 siteDisplayName 单列呈现）。 */
-export function siteRecordStatusLabel(record: SiteMovieRecord): string {
-  return labelOf(record.status);
-}
-
 // ============================================================================
-// 逻辑合并第 1 批：统一读视图纯模型（首页统计合并 + 主表合并分页 + 站点行模板）。
+// 统一读视图纯模型（首页统计合并 + 主表合并分页 + 站点行动作能力）。
 // 全部纯函数零 IO；取数/缓存/kill-switch 见 unifiedReadGateway.ts。
 // ============================================================================
 
 /** 站点独立行在主表中的假旧库行 id 前缀（渲染/批选防御判定用） */
 export const UNIFIED_SITE_ROW_ID_PREFIX = 'site:';
+
+/** 这一行的 id 是不是站点行（批量动作分流只看这一个前缀，别处不再各自比字符串）。 */
+export function isUnifiedSiteRowId(rowId: unknown): rowId is string {
+  return typeof rowId === 'string' && rowId.startsWith(UNIFIED_SITE_ROW_ID_PREFIX);
+}
+
+/**
+ * 选中项按"站点行 / 本机行"分流：两批各走自己的写通道（SITE_MOVIE:* 与 DB:VIEWED_*），
+ * 混在一起交给任何一边都会出事——交给本机写会凭空多出一条 `site:…` 的记录，
+ * 交给站点写则根本找不到那条本机记录。
+ */
+export function splitSiteRowIds(ids: readonly string[]): { siteIds: string[]; legacyIds: string[] } {
+  const siteIds: string[] = [];
+  const legacyIds: string[] = [];
+  for (const id of ids) {
+    if (isUnifiedSiteRowId(id)) siteIds.push(id);
+    else legacyIds.push(id);
+  }
+  return { siteIds, legacyIds };
+}
 
 export interface UnifiedSiteVideoRow extends VideoRecord {
   unifiedSource: 'site';
@@ -369,40 +381,31 @@ export function sortUnifiedRows(rows: VideoRecord[], field: UnifiedSortField, or
   });
 }
 
-// ----- 站点行 HTML 模板（段落与主表合并行共用单一模板源；自 siteRecordsSection 移入，输出逐字节不变） -----
+// ----- 站点行在统一行模板里的动作能力（按能力给，做不到的照实说明，不摆假按钮） -----
 
-export const SITE_ROW_STORED_STATUS_OPTIONS = RECORDS_STATUS_ENTRIES.filter((entry) => entry.kind === 'stored');
-
-export function formatSiteDate(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+/**
+ * 站点行和本机记录走同一套行模板，但可用的写通道不一样：
+ * 这一行只有「收藏」和「删除」两条能落地，编辑资料/刷新源数据/加清单都落不到它身上。
+ * 落不到的按钮置灰，并在悬停里点名是哪一站、说清为什么——口径与演员卡片那个同步按钮一致（actors/cardViewModel.ts）。
+ */
+function siteRowDisabledActionReasons(site: string): Readonly<Partial<Record<RecordsActionButtonKind, string>>> {
+  return {
+    edit: `这一条是 ${site} 记的，资料要回 ${site} 改，本机这边改不了`,
+    refresh: `刷新是回原站重新取资料，${site} 记的这一条取不了`,
+    addToList: `清单是本机自己的归类，${site} 记的这一条暂时进不了清单`,
+  };
 }
 
-/** 站点独立行 <li> HTML（含 data-site-key、来源徽标、状态 select、收藏按钮；交互走 SITE_MOVIE 写路径）。 */
-export function siteRecordRowHtml(record: SiteMovieRecord, options: { withDeleteAction?: boolean } = {}): string {
-  const site = siteDisplayName(record.ref?.siteId);
-  const externalId = String(record.ref?.externalId || '');
-  const statusOptions = SITE_ROW_STORED_STATUS_OPTIONS.map((entry) =>
-    `<option value="${escapeSiteHtml(entry.value)}"${entry.value === record.status ? ' selected' : ''}>${escapeSiteHtml(entry.label)}</option>`).join('');
-  const currentStatus = SITE_ROW_STORED_STATUS_OPTIONS.some((entry) => entry.value === record.status)
-    ? ''
-    : `<option value="${escapeSiteHtml(record.status)}" selected>${escapeSiteHtml(record.status)}</option>`;
-  const title = record.title || '';
-  const favoriteLabel = record.isFavorite ? '★' : '☆';
-  return `<li class="site-record-row" data-site-key="${escapeSiteHtml(record.key)}" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 2px;border-bottom:1px solid rgba(128,128,128,.18);list-style:none;">`
-    + `<span class="video-status site-source-badge site-source-badge-${escapeSiteHtml(String(record.ref?.siteId || ''))}" style="padding:1px 8px;border:1px solid rgba(128,128,128,.45);border-radius:10px;font-size:12px;" title="来自站点记录（不写入旧库）">${escapeSiteHtml(site)}</span>`
-    + `<strong style="font-size:14px;">${escapeSiteHtml(externalId)}</strong>`
-    + `<span class="site-record-title" style="flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeSiteHtml(title)}">${escapeSiteHtml(title)}</span>`
-    + `<span class="site-record-updated" style="font-size:12px;opacity:.75;">${escapeSiteHtml(formatSiteDate(Number(record.updatedAt)))}</span>`
-    + `<button type="button" class="site-record-favorite" data-site-key="${escapeSiteHtml(record.key)}" title="${record.isFavorite ? '取消收藏' : '收藏'}" style="border:none;background:none;cursor:pointer;font-size:15px;">${favoriteLabel}</button>`
-    + `<select class="site-record-status" data-site-key="${escapeSiteHtml(record.key)}" title="站点状态（走 SITE_MOVIE 写路径）">${currentStatus}${statusOptions}</select>`
-    // 已绑定旧库的行不给删除入口：它是旧库在本域的镜像，删它等于绕过「旧库是唯一权威」，
-    // 这类行要删请走旧库自己的删除（那里已有墓碑与跨端传播）。
-    + (options.withDeleteAction && !record.legacyRecordId
-      ? `<button type="button" class="site-record-delete" data-site-key="${escapeSiteHtml(record.key)}" title="删除这条站点记录（本机与其他设备同步删除，不可恢复）" style="border:1px solid rgba(128,128,128,.4);background:none;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px;">删除</button>`
-      : '')
-    + `</li>`;
+/** 已经跟着本机某条记录的站点行不给单独的删除入口：要删请删本机那一条，不然两处会各说一套。 */
+export const SITE_ROW_BOUND_DELETE_REASON = '这一条跟着本机那条记录走，要删请删本机那一条';
+
+export function siteRowActionCapability(record: SiteMovieRecord): RecordsActionButtonCapability {
+  const disabledReasons: Partial<Record<RecordsActionButtonKind, string>> = { ...siteRowDisabledActionReasons(siteDisplayName(record.ref?.siteId)) };
+  const hostWired: RecordsActionButtonKind[] = ['favorite'];
+  if (record.legacyRecordId) {
+    disabledReasons.delete = SITE_ROW_BOUND_DELETE_REASON;
+  } else {
+    hostWired.push('delete');
+  }
+  return { disabledReasons, hostWired };
 }

@@ -73,6 +73,9 @@ describe('演员来源读取', () => {
     expect(actorSourceLabel('local')).toBe('本地添加');
     expect(actorSourceLabel('stripchat')).toBe('StripChat');
     expect(actorSourceLabel('somefuture')).toBe('somefuture');
+    // 站点名走 shared 那个唯一出口：这里以前只登了两站，MissAV 的演员在界面上露出 'missav'
+    expect(actorSourceLabel('missav')).toBe('MissAV');
+    expect(actorSourceLabel('javbus')).toBe('JavBus');
   });
 });
 

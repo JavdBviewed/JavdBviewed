@@ -1,5 +1,6 @@
 import type { VideoRecord } from '../../../types';
 import type { MediaStateHit } from './mediaStateFilterModel';
+import { isUnifiedSiteRow } from './siteRecordsModel';
 import { labelOf, resolveMediaStateChip } from './recordsStatusDictionary';
 
 export interface RecordsItemTimeDisplay {
@@ -57,7 +58,12 @@ export function buildRecordsItemTimeDisplay(record: VideoRecord): RecordsItemTim
 }
 
 export function buildRecordsItemVideoIdHtml(record: VideoRecord, escapeHtml = defaultEscapeHtml): string {
-  const id = escapeHtml(record.id.startsWith('media:') ? (record.videoCode || '未识别番号') : record.id);
+  // 站点行的 id 是这一行在本页的内部键（`site:…`），给用户看的是这一站记的番号；
+  // 那一站没记番号就留空，不拿内部键顶、也不编一个。
+  const shown = isUnifiedSiteRow(record)
+    ? String(record.videoCode || '')
+    : record.id.startsWith('media:') ? (record.videoCode || '未识别番号') : record.id;
+  const id = escapeHtml(shown);
   const url = String(record.javdbUrl || '').trim();
   if (url && url !== '#') {
     return `<a href="${escapeHtml(url)}" target="_blank" class="video-id-link">${id}</a>`;

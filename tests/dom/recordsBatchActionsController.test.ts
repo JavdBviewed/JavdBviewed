@@ -43,6 +43,47 @@ describe('records batch actions controller', () => {
     expect(deleteRecords).toHaveBeenCalledWith(['AAA-001', 'AAA-002']);
   });
 
+  // 站点记录删掉就是没了（不进回收站）。选中项里混着这种行时，确认框必须先把这半句说出来。
+  it('says so up front when the selection includes rows that cannot be restored', () => {
+    const controller = createRecordsBatchActionsController({
+      getSelectedIds: () => ['AAA-001', 'site:k1'],
+      refreshRecord: vi.fn(),
+      deleteRecords: vi.fn().mockResolvedValue(undefined),
+      updateRecordStatus: vi.fn(),
+      clearSelection: vi.fn(),
+      afterMutation: vi.fn(),
+      showMessage: vi.fn(),
+      getDeleteNotice: () => '其中来自别的网站的几条是直接删掉的，回收站里找不回来。',
+    });
+
+    void controller.handleBatchDelete();
+
+    const modal = document.querySelector('.custom-confirm-modal') as HTMLElement;
+    expect(modal.textContent).toContain('回收站里找不回来');
+    expect(modal.textContent).toContain('删除后可在回收站中恢复（保留30天）');
+    // 关掉自己开的确认框，别把 DOM 留给下一条用例（这些用例共用一个 document.body）
+    (modal.querySelector('.custom-confirm-cancel') as HTMLButtonElement).click();
+  });
+
+  it('keeps the plain confirm when everything selected can be restored', () => {
+    const controller = createRecordsBatchActionsController({
+      getSelectedIds: () => ['AAA-001'],
+      refreshRecord: vi.fn(),
+      deleteRecords: vi.fn().mockResolvedValue(undefined),
+      updateRecordStatus: vi.fn(),
+      clearSelection: vi.fn(),
+      afterMutation: vi.fn(),
+      showMessage: vi.fn(),
+      getDeleteNotice: () => '',
+    });
+
+    void controller.handleBatchDelete();
+
+    const modal = document.querySelector('.custom-confirm-modal') as HTMLElement;
+    expect(modal.textContent).not.toContain('回收站里找不回来');
+    (modal.querySelector('.custom-confirm-cancel') as HTMLButtonElement).click();
+  });
+
   it('shows progress while refreshing selected records', async () => {
     const refreshRecord = vi.fn().mockResolvedValue(undefined);
     const clearSelection = vi.fn();

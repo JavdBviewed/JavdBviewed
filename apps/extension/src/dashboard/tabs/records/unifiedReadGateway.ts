@@ -37,9 +37,15 @@ import {
   type UnifiedSortField,
 } from './siteRecordsModel';
 
-/** 统一读视图总开关（编译期 kill-switch）：false = 首页统计与主表分页完全走旧链。 */
+/**
+ * 统一读视图总开关（编译期）：false = 首页统计与列表分页完全只走本机记录那条路。
+ *
+ * 关掉之后界面上只该有一件事：这一站的记录不进番号库列表。**不许**因此再长出任何一块版面、
+ * 一句说明（原来挂在分页下面那段「站点记录」已撤，撤完也不留空白块，见 siteRecordsSection.ts 顶部注释）。
+ * 这两个取值由 `tests/dom/recordsSiteSection.test.ts` 的「两种取值下的页面结果」钉住。
+ */
 export const UNIFIED_READ_ENABLED = true;
-/** 运行时逃生阀：localStorage 置 '1' 关断统一读视图（免改代码回退，settings 写面零触碰）。 */
+/** 运行时逃生阀：本机隐藏项置 '1' 就能关断这条路（不用改代码回退，设置存储面一个字都不动），口径同上。 */
 export const UNIFIED_READ_DISABLE_STORAGE_KEY = 'jdb.unifiedReadDisabled';
 
 export function isUnifiedReadEnabled(): boolean {
@@ -178,7 +184,7 @@ export async function loadUnifiedStats(deps: UnifiedStatsDeps = {}): Promise<Vie
 export interface CreateUnifiedServerPageProviderOptions {
   /** 旧链 provider（未注入时动态 import loadRecordsServerPage；测试可注入） */
   base?: UnifiedServerPageLoader;
-  /** 额外禁用合并的谓词（如站点段 getMergeFilterState 不支持的场景复用） */
+  /** 额外禁用合并的谓词（番号库传来的是"当前筛选是不是两边都认"，标签/清单/高级这类只认本机记录的筛选下不并） */
   mergeAllowed?: () => boolean;
 }
 

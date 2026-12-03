@@ -71,6 +71,11 @@ export interface CreateRecordsBatchActionsControllerOptions {
   afterMutation: () => void;
   showMessage: (message: string, type: MessageType) => void;
   delayMs?: number;
+  /**
+   * 选中项里有"删了就从回收站也找不回来"的那一类时给的一句说明；没有就返回空串。
+   * 缺省不传 = 确认文案逐字照旧（本机记录确实能进回收站，那句话对它们是真话）。
+   */
+  getDeleteNotice?: () => string;
 }
 
 export interface RecordsBatchActionsController {
@@ -306,9 +311,10 @@ export function createRecordsBatchActionsController(
       const selectedIds = options.getSelectedIds();
       if (selectedIds.length === 0) return;
 
+      const notice = options.getDeleteNotice?.() || '';
       showCustomConfirm(
         '批量删除确认',
-        `确定要删除 ${selectedIds.length} 个视频记录吗？\n\n删除后可在回收站中恢复（保留30天）。`,
+        `确定要删除 ${selectedIds.length} 个视频记录吗？\n\n删除后可在回收站中恢复（保留30天）。${notice ? `\n${notice}` : ''}`,
         () => {
           void performBatchDelete(selectedIds);
         },

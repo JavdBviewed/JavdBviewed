@@ -6,6 +6,7 @@ import { bindRecordsImageTooltip, type BindRecordsImageTooltipOptions } from './
 import { buildRecordsItemBaseHtml } from './recordItemViewModel';
 import type { MediaStateHit } from './mediaStateFilterModel';
 import { labelOf, resolveMediaStateChip } from './recordsStatusDictionary';
+import { isUnifiedSiteRow, siteRowActionCapability } from './siteRecordsModel';
 import { createRecordsSearchIconsContainer } from './searchIconsController';
 
 export interface CreateRecordsItemElementOptions {
@@ -116,11 +117,14 @@ export function createRecordsItemElement(options: CreateRecordsItemElementOption
 
   const iconsContainer = createRecordsSearchIconsContainer({
     engines: options.searchEngines,
-    videoId: record.id,
+    // 站点行的 id 是内部行键（`site:…`），拿去搜等于搜一串代号：这一行用这一站记的番号。
+    videoId: isUnifiedSiteRow(record) ? (String(record.videoCode || '') || record.id) : record.id,
     fallbackIconUrl: options.fallbackIconUrl,
   });
   const actionButtonsContainer = createRecordsActionButtons({
     record,
+    // 站点行只有收藏/删除两条写通道落得到；其余动作按能力置灰并在悬停里说明原因。
+    capability: isUnifiedSiteRow(record) ? siteRowActionCapability(record.unifiedSiteRecord) : undefined,
     ...options.actionCallbacks,
   });
   const controlsContainer = createRecordsItemControls(iconsContainer, actionButtonsContainer);

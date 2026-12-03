@@ -12,22 +12,25 @@ import {
   isJavdbSourcedActor,
   resolveActorSource,
 } from '../../shared/records/actorSource';
+import { siteDisplayName } from '../../shared/records/siteDisplayName';
 
 // 来源站点的读取口径放在 shared（IndexedDB 查询层也要用），这里原样转出去，
 // 让 features/actors 的调用方不必跨层引用。
 export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE, isJavdbSourcedActor, resolveActorSource };
 
-/** 平台来源给用户看的名字；没登记过的站点原样显示站点名，不瞎猜。 */
-const ACTOR_SOURCE_LABELS: Readonly<Record<string, string>> = {
-  javdb: 'JavDB',
+/** 只有演员这条链才有的来源（它不是一个站点，所以不进站点显示名那张出口表）。 */
+const ACTOR_ONLY_SOURCE_LABELS: Readonly<Record<string, string>> = {
   local: '本地添加',
-  stripchat: 'StripChat',
 };
 
-/** 来源的显示名（大白话，供提示语和界面用）。 */
+/**
+ * 来源的显示名（大白话，供提示语和界面用）。
+ * 站点名一律走 shared 那个唯一出口：以前这里另抄了一份，只登了 JavDB 与 StripChat，
+ * 于是 MissAV 的演员在界面上露出原始英文键——两处各抄一份就是这么漏的。
+ */
 export function actorSourceLabel(source: ActorSource | undefined): string {
   const resolved = resolveActorSource({ source });
-  return ACTOR_SOURCE_LABELS[resolved] ?? resolved;
+  return ACTOR_ONLY_SOURCE_LABELS[resolved] ?? siteDisplayName(resolved);
 }
 
 /** 这条记录的来源站点是否携带某类数据（本地创建的按 JavDB 站点算）。 */

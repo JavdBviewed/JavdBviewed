@@ -44,6 +44,8 @@ export interface CreateRecordsBatchOperationsRuntimeOptions {
   deleteRecords: (recordIds: string[]) => Promise<void>;
   clearSelection: () => void;
   afterMutation: () => void;
+  /** 选中项里有"删了就从回收站也找不回来"的那类记录时，确认框要补的那半句（没有就回空串）。 */
+  getDeleteNotice?: () => string;
   toolbarElements: Pick<
     CreateRecordsBatchToolbarControllerOptions,
     | 'selectAllCheckbox'
@@ -120,6 +122,7 @@ export function createRecordsBatchOperationsRuntime(
     clearSelection: options.clearSelection,
     afterMutation: options.afterMutation,
     showMessage: options.showMessage,
+    getDeleteNotice: options.getDeleteNotice,
   });
 
   const batchToolbarController = createBatchToolbarController({

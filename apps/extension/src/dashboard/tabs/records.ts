@@ -15,9 +15,6 @@ import { showMessage } from '../ui/toast';
 import { showConfirmationModal } from '../ui/modal';
 import { dbViewedPage, dbViewedStats, dbViewedDelete, dbViewedBulkDelete, dbViewedQuery, dbViewedPut, dbViewedGet, dbViewedFallbackMigrate, dbViewedCount } from '../dbClient';
 import { dbListsGetAllNormalized, dbViewedPatchList, dbViewedBulkPatchList } from '../dbClient';
-import {
-    parseRecordsSearchTokens,
-} from './records/searchQueryModel';
 import { createRecordsCoverRuntimeController } from './records/coverRuntimeController';
 import { createRecordsAdvancedConditionsController } from './records/advancedConditionsController';
 import { createRecordsViewToolbarController } from './records/viewToolbarController';
@@ -44,16 +41,12 @@ import { createRecordsFilterRuntime, type RecordsFilterRuntime } from './records
 import { createRecordsViewRuntime, type RecordsViewRuntime } from './records/viewRuntime';
 import { createSiteRecordsSectionController, type SiteRecordsSectionController } from './records/siteRecordsSection';
 import { createRecordsItemElement } from './records/itemController';
-import { isUnifiedSiteRow, siteRecordRowHtml } from './records/siteRecordsModel';
+import { isUnifiedSiteRow, isUnifiedSiteRowId, splitSiteRowIds } from './records/siteRecordsModel';
 import {
     createUnifiedServerPageProvider,
     invalidateUnifiedReadCache,
-    wouldMergeSiteRecordsIntoPage,
     loadUnifiedStats,
-    getUnifiedStandaloneRecords,
 } from './records/unifiedReadGateway';
-import { setSiteMovieFavorite, setSiteMovieStatus } from './records/siteRecordsClient';
-import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import { invalidateHomeStatsSnapshot } from '../home/homeStatsSnapshot';
 import { createRecordsLifecycleRuntime } from './records/lifecycleRuntime';
 import { shouldRenderRecordsOnRestore } from './records/restorePolicy';
@@ -233,9 +226,6 @@ export function initRecordsTab(): void {
         try { if (allTagsStale) { collectAllTags(); allTagsStale = false; } } catch {}
     }
 
-    // 解析搜索文本中的标签前缀，如：tag:素人  或  #无码
-    const parseSearchTokens = parseRecordsSearchTokens;
-
     // 立即初始化 Tooltip 容器
     coverRuntimeController.ensureTooltipElement();
 
@@ -377,17 +367,46 @@ export function initRecordsTab(): void {
         selectedRecords,
         getVisibleRecords: () => (serverModeActive ? serverPageItems : filteredRecords),
         loadLists: dbListsGetAllNormalized,
-        patchList: dbViewedPatchList,
-        bulkPatchList: dbViewedBulkPatchList,
+        // 清单只收本机记录（行里那个加清单钮已置灰说明原因）。这里把站点行算成失败而不是"没改动"，
+        // 否则本机那条通路对找不到的 id 回一句没变化，界面就会报"已加入 N 条"这种没发生的话。
+        patchList: (videoId, listId, action) => {
+            if (isUnifiedSiteRowId(videoId)) return Promise.reject(new Error('这一条来自别的网站，进不了本机清单'));
+            return dbViewedPatchList(videoId, listId, action);
+        },
+        bulkPatchList: async (videoIds, listId, action) => {
+            const { legacyIds } = splitSiteRowIds(videoIds);
+            const skipped = videoIds.length - legacyIds.length;
+            if (legacyIds.length === 0) return { successCount: 0, failCount: skipped };
+            const result = await dbViewedBulkPatchList(legacyIds, listId, action);
+            return { successCount: result.successCount, failCount: result.failCount + skipped };
+        },
         showMessage,
         render,
         escapeHtml,
         getSelectedIds: () => Array.from(selectedRecords),
-        refreshRecord: (recordId) => refreshRecordsSingleRecord(recordId, (message, callback) => {
-            chrome.runtime.sendMessage(message, callback);
-        }),
+        // 站点记录是硬删：混着选的时候得先把这半句说出来，别让用户以为都能从回收站捞回来。
+        getDeleteNotice: () => (splitSiteRowIds(Array.from(selectedRecords)).siteIds.length > 0
+            ? '其中来自别的网站的几条是直接删掉的，回收站里找不回来。'
+            : ''),
+        // 站点行没有"回原站重取资料"这条路（行里那个刷新钮已经置灰说明），批量刷新照实报这一条刷不了。
+        refreshRecord: (recordId) => {
+            if (isUnifiedSiteRowId(recordId)) {
+                return Promise.reject(new Error('这一条来自别的网站，本机刷不了它的源资料'));
+            }
+            return refreshRecordsSingleRecord(recordId, (message, callback) => {
+                chrome.runtime.sendMessage(message, callback);
+            });
+        },
         deleteRecords: async (selectedIds) => {
-            await dbViewedBulkDelete(selectedIds);
+            const { siteIds, legacyIds } = splitSiteRowIds(selectedIds);
+            if (siteIds.length > 0 && !siteRecordsController) throw new Error('站点那几条暂时还删不了');
+            // 站点那几条先验后删：有一条删不了就整批停手，不删一半留一半。
+            await siteRecordsController?.deleteByIds(siteIds);
+            if (legacyIds.length > 0) await dbViewedBulkDelete(legacyIds);
+            if (siteIds.length > 0) {
+                invalidateUnifiedReadCache();
+                invalidateHomeStatsSnapshot();
+            }
             const idSet = new Set(selectedIds);
             STATE.records = Array.isArray(STATE.records)
                 ? STATE.records.filter(record => !idSet.has(record.id))
@@ -416,8 +435,21 @@ export function initRecordsTab(): void {
             const { dbViewedGet } = await import('../dbClient');
             return dbViewedGet(id);
         },
-        putRecord: dbViewedPut,
+        // 批量加标签同一条口径：站点行不走本机写入（否则会以 `site:…` 这个行键在本机库里凭空多一条）。
+        putRecord: async (record) => {
+            if (isUnifiedSiteRowId(record.id)) throw new Error('这一条来自别的网站，加不了本机的标签');
+            return dbViewedPut(record);
+        },
         updateRecordStatus: async (recordId, status) => {
+            // 站点行走这一站的写通道；本机行照旧读本机记录改写。
+            if (isUnifiedSiteRowId(recordId)) {
+                // 接线器还没建好就说"改好了"是假话：这一条按失败计，让批量流程报出来。
+                if (!siteRecordsController) throw new Error('这一条暂时还改不了');
+                await siteRecordsController.applyStatusById(recordId, status);
+                invalidateUnifiedReadCache();
+                invalidateHomeStatsSnapshot();
+                return;
+            }
             const record = await dbViewedGet(recordId);
             if (!record) throw new Error(`记录不存在: ${recordId}`);
             record.status = status;
@@ -496,8 +528,8 @@ export function initRecordsTab(): void {
         isFavoritesFilterActive: () => favoritesFilterActive,
         queryRecords: dbViewedQuery,
         pageRecords: dbViewedPage,
-        // 统一读视图：PAGE 游标路径合并站点独立行（搜索/标签/清单/高级/收藏等 QUERY 路径原样走旧链）。
-        loadServerPage: createUnifiedServerPageProvider({ mergeAllowed: () => getSiteMergeFilterState().supported }),
+        // 站点行只在游标分页这条路上并进列表；搜索/标签/清单/高级/收藏这些只认本机记录的查法原样走本机。
+        loadServerPage: createUnifiedServerPageProvider({ mergeAllowed: isSiteMergeAllowedByFilters }),
         setServerModeActive: (active) => {
             serverModeActive = active;
             viewToolbarController.update();
@@ -563,8 +595,6 @@ export function initRecordsTab(): void {
             recordsRenderStale = true;
             return;
         }
-        // W5b-WP1：站点记录段落跟随当前筛选一起刷新
-        siteRecordsController?.refreshFilterState();
         recordsRenderStale = true;
         renderCoordinator.render();
     }
@@ -901,24 +931,17 @@ export function initRecordsTab(): void {
             const key = getMediaStateRecordKey(record);
             return key ? (hits.get(key) ?? null) : null;
         },
-        // W5b-WP1：站点记录来源徽标注入旧库行（数据未就绪/无关联时为空串，旧库 DOM 不变）。
+        // 行上的来源牌子：数据没到位或这一行没有关联站点记录时是空串（这一行 DOM 一个字都不变）。
         getSiteBadgeHtml: (record) => siteRecordsController ? siteRecordsController.getBadgeHtml(record) : '',
-        // 统一读视图：主表合并行渲染——站点假行（unifiedSource='site'）走站点行模板（与独立段同形态），
-        // 旧库行走原 createRecordsItemElement，DOM 逐字节不变。
+        // 站点行走的是和本机记录同一套行模板：卡片视图、点行选中、批量勾选都自动跟上，不再另长一份精简行。
         createItemElement: (itemOptions) => {
+            const row = createRecordsItemElement(itemOptions);
             const record = itemOptions.record;
             if (isUnifiedSiteRow(record)) {
-                const host = document.createElement('ul');
-                host.innerHTML = siteRecordRowHtml(record.unifiedSiteRecord, { withDeleteAction: true });
-                const li = host.firstElementChild as HTMLLIElement | null;
-                if (li) {
-                    li.classList.add('unified-site-row');
-                    // 合并行渲染在 videoList 内，段落容器的委托覆盖不到 ⇒ 逐行接线，否则控件是死的。
-                    siteRecordsController?.bindMergedRowActions(li, record.unifiedSiteRecord);
-                    return li;
-                }
+                // 模板给站点行留的收藏/删除两个按钮没绑本机写口，这里接到这一站的写通道上。
+                siteRecordsController?.bindMergedRowActions(row, record.unifiedSiteRecord);
             }
-            return createRecordsItemElement(itemOptions);
+            return row;
         },
         onFilterChanged: handleFilterSelectionChanged,
         refreshTags: () => tagsFilterController.refresh(),
@@ -953,87 +976,30 @@ export function initRecordsTab(): void {
         },
     });
 
-    // W5b-WP1 番号库多站点合并展示（审计推荐路线乙最小版）：
-    // 读侧合并旧库(viewedRecords)与站点新域(movieStates via SITE_MOVIE:SCAN + DB:VIEWED_CODE_INDEX)，
-    // 写路径维持现状——旧库行仍走 DB:VIEWED_*，站点行仅走 SITE_MOVIE:SET_STATUS/SET_FAVORITE，不跨域伪造。
-    // 注意：「历史」tab 仍只读旧库 logs（DB:LOGS_QUERY），站点记录不在本包范围。
-    function getSiteMergeFilterState() {
+    // 读侧把站点记录与本机记录并到同一张表；写侧各走各的通道：
+    // 本机行照走 DB:VIEWED_*，站点行只走 SITE_MOVIE:*，不跨域伪造一条写入。
+    // 「历史」tab 仍只读本机 logs（DB:LOGS_QUERY），站点记录不在那里。
+    function isSiteMergeAllowedByFilters(): boolean {
         const parsed = parseMediaStateSelectValue(filterSelect?.value);
-        let reason = '';
-        if (parsed.inLibraryFilterActive || parsed.realWatchedFilterActive) reason = '已启用媒体库状态筛选，站点记录暂不合并显示。';
-        else if (advConditions.length > 0) reason = '已启用高级筛选条件，站点记录暂不合并显示。';
-        else if (selectedTags.size > 0 || selectedListIds.size > 0) reason = '已启用标签/清单筛选，站点记录暂不合并显示。';
-        else if (selectedSeriesIds.size > 0 || selectedLabelIds.size > 0 || selectedMakerIds.size > 0 || selectedDirectorIds.size > 0) reason = '已启用剧集/标签/制作商/导演筛选，站点记录暂不合并显示。';
-        return {
-            supported: !reason,
-            reason,
-            searchText: (searchInput?.value || '').trim(),
-            status: parsed.status,
-            favoritesActive: favoritesFilterActive,
-        };
-    }
-
-    // 段落折叠判定：当场按当前筛选算，不再读分页副作用变量（工单 2026-11-25 Q2）。
-    function isSiteRowsMergedIntoMainTable(): boolean {
-        const state = getSiteMergeFilterState();
-        if (!state.supported) return false;
-        const parsedTokens = parseSearchTokens(state.searchText);
-        return wouldMergeSiteRecordsIntoPage({
-            searchTerm: parsedTokens.text,
-            selectedTags,
-            selectedListIds,
-            parsedTokens,
-            advancedConditions: advConditions,
-            sort: queryRuntime.parseSort(),
-            favoritesFilterActive,
-            mergeAllowed: true,
-        });
+        if (parsed.inLibraryFilterActive || parsed.realWatchedFilterActive) return false;
+        if (advConditions.length > 0) return false;
+        if (selectedTags.size > 0 || selectedListIds.size > 0) return false;
+        if (selectedSeriesIds.size > 0 || selectedLabelIds.size > 0 || selectedMakerIds.size > 0 || selectedDirectorIds.size > 0) return false;
+        return true;
     }
 
     siteRecordsController = createSiteRecordsSectionController({
-        mountParent: (videoList.closest('.records-page') as HTMLElement | null) || paginationContainer,
-        mountAfter: paginationContainer.parentElement,
         showMessage,
-        getRecordsPerPage: () => recordsPerPage,
         refreshLegacy: () => { render(); },
-        // 站点行写后：快照失效 + 重渲当前页，主表合并行才不会再显示已删/旧状态。
-        onSiteMutated: () => { invalidateUnifiedReadCache(); render(); },
-        // 独立站点行已并入主表时段落折叠为提示，防重复展示；判定与分页 provider 同源，不依赖分页时序。
-        isStandaloneMergedIntoTable: isSiteRowsMergedIntoMainTable,
-        getMergeFilterState: getSiteMergeFilterState,
+        // 行内写完之后：这份快照作废，重读一次并刷页——刚删掉的那一条不会还挂在列表里。
+        onSiteMutated: () => {
+            invalidateUnifiedReadCache();
+            invalidateHomeStatsSnapshot();
+            void siteRecordsController?.load();
+            if (serverModeActive) void queryRuntime?.renderServerPage();
+        },
     });
     void siteRecordsController.load();
-    // 统一读视图：主表站点合并行的行内操作委托（沿用 siteRecordsClient 既有 SITE_MOVIE 写通道，写实现零改动；
-    // 旧库行 action 走原 itemActionsRuntime，互不影响——站点假行 id 带 site: 前缀且无 .video-item，不会被旧库链路误触）。
-    const runUnifiedSiteWrite = async (write: () => Promise<unknown>): Promise<void> => {
-        try {
-            await write();
-        } catch (error: any) {
-            showMessage?.(error?.message || '站点记录写入失败', 'error');
-        }
-        invalidateUnifiedReadCache();
-        invalidateHomeStatsSnapshot();
-        void siteRecordsController?.load();
-        if (serverModeActive) void queryRuntime?.renderServerPage();
-    };
-    const findUnifiedSiteRecord = (key: string): SiteMovieRecord | undefined =>
-        getUnifiedStandaloneRecords().find((item) => item.key === key);
-    videoList?.addEventListener('click', (event) => {
-        const target = event.target as HTMLElement | null;
-        const btn = target?.closest?.('.site-record-favorite') as HTMLElement | null;
-        if (!btn || !videoList.contains(btn)) return;
-        const record = findUnifiedSiteRecord(btn.dataset.siteKey || '');
-        if (!record) return;
-        void runUnifiedSiteWrite(() => setSiteMovieFavorite(record.ref, !record.isFavorite, Number(record.bindingRevision ?? 0)));
-    });
-    videoList?.addEventListener('change', (event) => {
-        const target = event.target as HTMLElement | null;
-        const select = target?.classList?.contains('site-record-status') ? (target as HTMLSelectElement) : null;
-        if (!select) return;
-        const record = findUnifiedSiteRecord(select.dataset.siteKey || '');
-        if (!record) return;
-        void runUnifiedSiteWrite(() => setSiteMovieStatus(record.ref, select.value, Number(record.bindingRevision ?? 0)));
-    });
     // 已移除：精确查询事件监听器
 
     // Advanced search 切换使用文档级事件委托（见前文注入），此处不再重复绑定

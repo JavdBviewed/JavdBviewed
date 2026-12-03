@@ -1,20 +1,26 @@
 /**
  * @file siteRecordsModel.test.ts
- * @description W5b-WP1 合并层纯函数单测：同号匹配、独立段、徽标、筛选分页（fixture 用审计报告的 BBTU-123 形态）。
+ * @description 合并层纯函数单测：同号匹配、行上的来源牌子、筛选分页、站点行的动作能力。
+ *              fixture 用审计报告的 BBTU-123 形态。
  * @module dashboard/tabs/records
  */
 import { describe, expect, it } from 'vitest';
 import type { SiteMovieRecord } from '../../../shared/protocols/siteMovie';
+import { REGISTERED_SITE_IDS } from '../../../features/siteSupport/domain/dataKinds';
+import { hasSiteDisplayName, siteDisplayName } from '../../../shared/records/siteDisplayName';
 import {
   buildLegacyRowSiteBadgeHtml,
   buildSiteMergeIndex,
   collectStandaloneSiteRecords,
   filterSiteRecords,
   isSiteRowMergedIntoLegacy,
+  isUnifiedSiteRowId,
   normSiteCode,
   paginateSiteRecords,
-  siteDisplayName,
+  SITE_ROW_BOUND_DELETE_REASON,
+  siteRowActionCapability,
   sortSiteRecordsByUpdatedDesc,
+  splitSiteRowIds,
   type LegacyCodeEntry,
 } from './siteRecordsModel';
 
@@ -85,14 +91,21 @@ describe('siteRecordsModel 旧库行徽标', () => {
     expect(buildLegacyRowSiteBadgeHtml({ id: 'v1', videoCode: 'BBTU-123', status: 'viewed' }, index)).toBe('');
   });
 
-  it('同号站点记录 → 徽标含站点名与站点状态', () => {
+  it('同号站点记录 → 牌子上只有站点名，状态说法在悬停里', () => {
     const index = buildSiteMergeIndex([siteRecord('javbus', 'bbtu-123', { status: 'browsed' })], [legacyEntry]);
     const html = buildLegacyRowSiteBadgeHtml({ id: 'v1', videoCode: 'BBTU-123', status: 'viewed' }, index);
     expect(html).toContain('JavBus');
-    expect(html).toContain('已浏览');
     expect(html).toContain('site-source-badge');
-    // 状态不一致：提示差异
-    expect(html).toContain('旧库状态');
+    // 一行只说一次状态：牌子本身不带状态词，两边各记的是什么全在悬停里
+    expect(html.replace(/title="[^"]*"/, '')).not.toContain('已浏览');
+    expect(html).toContain('这一站（JavBus）记的是「已浏览」，本机记的是「已观看」');
+  });
+
+  it('两边记的一样 → 悬停只说这一站记的什么，不摆两句说法', () => {
+    const index = buildSiteMergeIndex([siteRecord('missav', 'BBTU-123', { status: 'viewed' })], [legacyEntry]);
+    const html = buildLegacyRowSiteBadgeHtml({ id: 'v1', videoCode: 'BBTU-123', status: 'viewed' }, index);
+    expect(html).toContain('来自 MissAV，这一站记的是「已观看」');
+    expect(html).not.toContain('本机记的是');
   });
 
   it('多站点同号 → 多个徽标按 key 去重', () => {
@@ -139,5 +152,57 @@ describe('siteRecordsModel 筛选排序分页', () => {
     expect(siteDisplayName('javbus')).toBe('JavBus');
     expect(siteDisplayName('missav')).toBe('MissAV');
     expect(siteDisplayName('unknown_site')).toBe('unknown_site');
+  });
+
+  // 番号库以前自己抄了一份站点名册（只有三站，漏了 stripchat），直播记录进来就露出原始英文键。
+  it('名册里每一站都有显示名，不靠番号库再抄一份', () => {
+    expect(REGISTERED_SITE_IDS.length).toBeGreaterThan(0);
+    for (const siteId of REGISTERED_SITE_IDS) {
+      expect(hasSiteDisplayName(siteId), `${siteId} 没有登记显示名`).toBe(true);
+      expect(siteDisplayName(siteId)).not.toBe(siteId);
+    }
+    // 漏抄过一次的那一站单独钉住
+    expect(siteDisplayName('stripchat')).toBe('StripChat');
+  });
+});
+
+describe('siteRecordsModel 站点行的动作能力', () => {
+  it('收藏/删除按站点写通道接线，编辑·刷新·加清单置灰并给出一句原因', () => {
+    const capability = siteRowActionCapability(siteRecord('javbus', 'BBTU-999'));
+    expect(capability.hostWired).toEqual(['favorite', 'delete']);
+    expect(Object.keys(capability.disabledReasons || {}).sort()).toEqual(['addToList', 'edit', 'refresh']);
+    for (const reason of Object.values(capability.disabledReasons || {})) {
+      expect(reason.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('跟着本机记录的站点行没有删除入口，原因写明白', () => {
+    const capability = siteRowActionCapability(siteRecord('javbus', 'BBTU-999', { legacyRecordId: 'v1' }));
+    expect(capability.hostWired).toEqual(['favorite']);
+    expect(capability.disabledReasons?.delete).toBe(SITE_ROW_BOUND_DELETE_REASON);
+  });
+
+  // 悬停里的原因必须点出是哪一站——只写"站点记录"用户还是看不出这条从哪来。
+  it('置灰说明里带上这一站的名字', () => {
+    const capability = siteRowActionCapability(siteRecord('missav', 'SSIS-900'));
+    expect(capability.disabledReasons?.edit).toContain('MissAV');
+    expect(capability.disabledReasons?.refresh).toContain('MissAV');
+    expect(capability.disabledReasons?.addToList).toContain('MissAV');
+  });
+});
+
+describe('siteRecordsModel 选中项分流', () => {
+  it('带行键前缀的才算站点行：本机行 id 长得再奇怪也不受影响', () => {
+    expect(isUnifiedSiteRowId('site:abc')).toBe(true);
+    expect(isUnifiedSiteRowId('https://www.javdb.com/videos/1/')).toBe(false);
+    expect(isUnifiedSiteRowId('media:ABC-1')).toBe(false);
+    expect(isUnifiedSiteRowId(undefined)).toBe(false);
+  });
+
+  it('混合选中项各归一堆且保持原顺序（批量两侧各写各的，混过去就出事）', () => {
+    const split = splitSiteRowIds(['v1', 'site:k1', 'v2', 'site:k2']);
+    expect(split.siteIds).toEqual(['site:k1', 'site:k2']);
+    expect(split.legacyIds).toEqual(['v1', 'v2']);
+    expect(splitSiteRowIds([])).toEqual({ siteIds: [], legacyIds: [] });
   });
 });
