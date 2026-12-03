@@ -164,16 +164,47 @@ function describeProfileFetchFailure(response: ProfileFetchResponse): string {
     return response.status ? `账号页返回 HTTP ${response.status}` : '账号页没有正常返回';
   }
   if (isLoginPageUrl(response.finalUrl)) return '未登录 JavDB（请求被带到登录页）';
+  if (looksLikeAuthGate(response.html ?? '')) return '未登录 JavDB（账号页要求先登录）';
   if (!response.html) return '账号页返回了空内容';
   return '账号页打开了，但没认出登录状态（页面结构可能变了）';
 }
 
+/**
+ * 账号页要求先登录时的特征
+ *
+ * 12-03 实勘：未带登录态请求 /users/profile，返回的是 HTTP 200 和这 86 个字节——
+ * `window.openAuthModal ? window.openAuthModal('signin') : window.location.href="/login";`
+ * 状态是成功的、地址也没跳走，只看这两样会把它当"读到了账号页"，
+ * 于是账号信息被当成"已登录、想看 0、看过 0"。真正判据只能是页面里有没有账号页的东西。
+ */
+function looksLikeAuthGate(html: string): boolean {
+  if (html.length > 400) return false;
+  return /openAuthModal|location\.href\s*=\s*["']?\/login/.test(html);
+}
+
+/** 账号页该有的正面证据（链接、字段或标签）。 */
+const PROFILE_PAGE_MARKERS = [
+  '/users/want_watch_videos',
+  '/users/watched_videos',
+  '/users/profile',
+  '电邮地址',
+  '電郵地址',
+  '用户类型',
+  '用戶類型',
+  'user[email]',
+  'user[username]',
+];
+
+function looksLikeProfilePage(html: string): boolean {
+  return PROFILE_PAGE_MARKERS.some((marker) => html.includes(marker));
+}
+
 function isLoggedInProfileResponse(response: ProfileFetchResponse): boolean {
-  return !!(
-    response.ok &&
-    response.html &&
-    !isLoginPageUrl(response.finalUrl)
-  );
+  if (!response.ok || !response.html) return false;
+  if (isLoginPageUrl(response.finalUrl)) return false;
+  if (looksLikeAuthGate(response.html)) return false;
+  // 必须有正面证据：宁可说"没认出登录状态"，也不把一页空壳当登录成功
+  return looksLikeProfilePage(response.html);
 }
 
 function isLoginPageUrl(url?: string): boolean {

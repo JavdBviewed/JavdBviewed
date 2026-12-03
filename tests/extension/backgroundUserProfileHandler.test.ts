@@ -111,6 +111,47 @@ describe('background user profile message handler', () => {
     })).rejects.toThrow('未登录 JavDB（请求被带到登录页）');
   });
 
+  // 12-03 实勘原文：未带登录态请求 /users/profile 拿到的就是这个 86 字节
+  const AUTH_GATE_BODY = 'window.openAuthModal ? window.openAuthModal(\'signin\') : window.location.href="/login";';
+
+  it('账号页回的是一句"去登录"的脚本：不算读到账号页，也不许当成 0 想看 0 看过', async () => {
+    const requestScheduler = {
+      enqueue: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        url: 'https://javdb.com/users/profile',
+        text: async () => AUTH_GATE_BODY,
+      })),
+    };
+    await expect(fetchUserProfileFromJavDB({
+      getValue: vi.fn(async () => null),
+      setValue: vi.fn(),
+      requestScheduler: requestScheduler as any,
+      fetchFromJavDBTab: vi.fn(async () => null),
+      getJavDBRoute: vi.fn(async () => 'https://javdb.com'),
+      now: () => 1,
+    })).rejects.toThrow('未登录 JavDB（账号页要求先登录）');
+  });
+
+  it('页面里既没有账号页证据也没有登录提示：说没认出，不装作成功', async () => {
+    const requestScheduler = {
+      enqueue: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        url: 'https://javdb.com/users/profile',
+        text: async () => '<html><body>' + 'x'.repeat(2000) + '</body></html>',
+      })),
+    };
+    await expect(fetchUserProfileFromJavDB({
+      getValue: vi.fn(async () => null),
+      setValue: vi.fn(),
+      requestScheduler: requestScheduler as any,
+      fetchFromJavDBTab: vi.fn(async () => null),
+      getJavDBRoute: vi.fn(async () => 'https://javdb.com'),
+      now: () => 1,
+    })).rejects.toThrow('没认出登录状态');
+  });
+
   it('线路不通、被拦、页面改版各有各的说法，不都算"未登录"', async () => {
     const notSent = {
       enqueue: vi.fn(async () => { throw new Error('net down'); }),
