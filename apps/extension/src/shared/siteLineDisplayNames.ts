@@ -11,24 +11,29 @@
  * @module shared
  */
 import type { SiteLineType } from './siteLines';
+import { siteDisplayName } from './siteIdentity';
+
+/** 线路品牌前缀（站点显示名）统一走站点身份出口，后缀（主站/镜像 N）是线路维度的功能命名 */
+const brandPrefixed = (siteType: SiteLineType, suffix: string): string =>
+  `${siteDisplayName(siteType)} ${suffix}`;
 
 /** 站点类型 → 内置域名 → 中文显示名（未登记的站点类型不做任何改名） */
 export const BUILTIN_HOST_DISPLAY_NAMES: Partial<Record<SiteLineType, Record<string, string>>> = {
   javdb: {
-    'javdb.com': 'JavDB 主站',
-    'www.javdb.com': 'JavDB 主站',
-    'javdb570.com': 'JavDB 镜像 1',
-    'javdb575.com': 'JavDB 镜像 2',
+    'javdb.com': brandPrefixed('javdb', '主站'),
+    'www.javdb.com': brandPrefixed('javdb', '主站'),
+    'javdb570.com': brandPrefixed('javdb', '镜像 1'),
+    'javdb575.com': brandPrefixed('javdb', '镜像 2'),
   },
   missav: {
-    'missav.ws': 'MissAV 主站',
-    'missav.ai': 'MissAV 官方镜像 1',
-    'missav.cm': 'MissAV 官方镜像 2',
-    'missav.cyou': 'MissAV 官方镜像 3',
-    'missav.vip': 'MissAV 官方镜像 4',
-    'missav.run': 'MissAV 官方镜像 5',
-    'missav.chat': 'MissAV 官方镜像 6',
-    'missav.cloud': 'MissAV 官方镜像 7',
+    'missav.ws': brandPrefixed('missav', '主站'),
+    'missav.ai': brandPrefixed('missav', '官方镜像 1'),
+    'missav.cm': brandPrefixed('missav', '官方镜像 2'),
+    'missav.cyou': brandPrefixed('missav', '官方镜像 3'),
+    'missav.vip': brandPrefixed('missav', '官方镜像 4'),
+    'missav.run': brandPrefixed('missav', '官方镜像 5'),
+    'missav.chat': brandPrefixed('missav', '官方镜像 6'),
+    'missav.cloud': brandPrefixed('missav', '官方镜像 7'),
   },
 };
 

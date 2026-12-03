@@ -9,6 +9,7 @@
 import { log } from '../../contentState';
 import { showToast } from '../../../platform/browser/toast';
 import { extractVideoIdFromPage } from '../../../platform/browser';
+import { siteDisplayName } from '../../../shared/siteIdentity';
 import { defaultHttpClient } from '../../../platform/network/httpClient';
 import { handlePushToDrive115 } from '../../drive115/content';
 import { performanceOptimizer } from '../../../platform/tasks';
@@ -457,7 +458,7 @@ export class MagnetSearchManager {
     }
 
     if (this.config.sources.javbus) {
-      searchSources.push({ name: 'JAVBUS', key: 'javbus', fn: () => this.searchJavbus(videoId) });
+      searchSources.push({ name: siteDisplayName('javbus'), key: 'javbus', fn: () => this.searchJavbus(videoId) });
     }
 
     return searchSources;

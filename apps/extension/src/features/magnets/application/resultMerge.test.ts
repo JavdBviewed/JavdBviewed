@@ -28,7 +28,7 @@ describe('resultMerge', () => {
 
   it('canonicalizes and dedupes source labels, splitting on slashes', () => {
     const result = makeResult({ source: 'Sukebei / btdig', sources: ['btdig', 'JAVBUS'] });
-    expect(getResultSources(result)).toEqual(['BTdig', 'JAVBUS', 'Sukebei']);
+    expect(getResultSources(result)).toEqual(['BTdig', 'JavBus', 'Sukebei']);
     expect(getResultSources(makeResult({ source: '' }))).toEqual([]);
   });
 

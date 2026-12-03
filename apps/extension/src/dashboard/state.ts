@@ -4,6 +4,7 @@ import type { ExtensionSettings, VideoRecord, LogEntry } from '../types';
 import { logAsync } from './logger';
 import { showMessage } from './ui/toast';
 import { getDisplayVersionInfo } from '../shared/utils/versionInfo';
+import { siteIcon } from '../shared/siteIdentity';
 // dbClient 改为调用点动态 import（S1-C）：dashboard 入口首屏只需用一次 dbViewedCount 判断走哪条记录路径，
 // 动态加载后 dbClient 子树（~22.6KB 源码）不再进 dashboard 入口闭包。
 
@@ -60,13 +61,15 @@ export async function initializeGlobalState(): Promise<void> {
                 }
 
                 // 2. Correct the icon path for default engines if they are using a remote URL
-                // 只修复使用远程URL的图标，不要覆盖用户的自定义设置
-                if (currentEngine.name === 'JavDB' && currentEngine.icon && currentEngine.icon.startsWith('http')) {
+                // 只修复使用远程URL的图标，不要覆盖用户的自定义设置。
+                // 认「内置引擎」用稳定的 id（不再是显示名比对）：显示名现在由站点身份派生，
+                // 拿名字当钥匙会随文案改动而失配，id 才是「这是不是那台出厂引擎」的真相。
+                if (currentEngine.id === 'javdb' && currentEngine.icon && currentEngine.icon.startsWith('http')) {
                     currentEngine.icon = 'assets/favicons/light/favicon-32x32.png';
                     hasChanged = true;
                 }
-                if (currentEngine.name === 'Javbus' && currentEngine.icon && currentEngine.icon.startsWith('http')) {
-                    currentEngine.icon = 'assets/javbus.ico';
+                if (currentEngine.id === 'javbus' && currentEngine.icon && currentEngine.icon.startsWith('http')) {
+                    currentEngine.icon = siteIcon('javbus');
                     hasChanged = true;
                 }
 

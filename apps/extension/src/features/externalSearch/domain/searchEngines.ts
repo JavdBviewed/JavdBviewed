@@ -3,6 +3,8 @@
  * @description searchEngines
  * @module features/externalSearch
  */
+import { siteIcon } from '../../../shared/siteIdentity';
+
 export interface SearchEngineTemplate {
   id?: string;
   name?: string;
@@ -35,13 +37,14 @@ export interface DedupeSearchEnginesResult {
 const FALLBACK_SEARCH_ENGINE_ICON = 'assets/alternate-search.png';
 
 const DEFAULT_SEARCH_ENGINE_ICONS: Record<string, string> = {
-  javdb: 'assets/javdb.ico',
-  javbus: 'assets/javbus.ico',
+  // 名册站点图标走站点身份唯一出口；其余外部引擎图标是引擎自己的功能命名，保留
+  javdb: siteIcon('javdb'),
+  javbus: siteIcon('javbus'),
   sehuatang: 'assets/sehuatang.ico',
   btsow: 'assets/btsow.png',
   javlib: 'assets/javlibrary.ico',
   jable: 'assets/jable.ico',
-  missav: 'assets/missav.ico',
+  missav: siteIcon('missav'),
   '123av': 'assets/123av.png',
   google: 'assets/google.ico',
   dmm: 'assets/dmm.ico',

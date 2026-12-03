@@ -10,6 +10,7 @@ import {
   normalizeActorDefaultTags,
 } from '../../../../../features/actorEnhancement/defaultTagsSelection';
 import { normalizeMagnetSortMode } from '../../../../../features/magnets/application/resultSort';
+import { siteDisplayName } from '../../../../../shared/siteIdentity';
 import { sanitizeMissavAdDomains } from '../../../../../features/siteAdRemoval';
 
 /**
@@ -225,7 +226,7 @@ export const ENHANCEMENT_SUBTABS: { id: EnhancementSubtab; label: string }[] = [
 
 export const PREVIEW_SOURCE_OPTIONS: { value: PreviewSource; label: string }[] = [
   { value: 'auto', label: '自动（推荐）' },
-  { value: 'javdb', label: 'JavDB' },
+  { value: 'javdb', label: siteDisplayName('javdb') },
   { value: 'javspyl', label: 'JavSpyl' },
   { value: 'avpreview', label: 'AVPreview' },
   { value: 'vbgfl', label: '厂牌规则（VBGFL）' },

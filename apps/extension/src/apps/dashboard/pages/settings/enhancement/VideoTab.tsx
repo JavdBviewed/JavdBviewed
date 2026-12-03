@@ -8,6 +8,7 @@ import { Input } from '../../../../../ui/primitives/Input/Input';
 import { SettingField } from '../../../../../ui/patterns/SettingField/SettingField';
 import { SettingSelect } from '../../../../../ui/patterns/SettingSelect/SettingSelect';
 import { SettingToggleRow } from '../../../../../ui/patterns/SettingToggleRow/SettingToggleRow';
+import { siteDisplayName } from '../../../../../shared/siteIdentity';
 import type { EnhancementSettingsFormState } from './enhancementSettingsModel';
 import { navigateToAISettings } from './enhancementSettingsActions';
 import {
@@ -193,7 +194,7 @@ export function VideoTab({
             <SettingToggleRow
               id="veEnableOnlineAvailability"
               label="在线可用性检测"
-              description="检测 FANZA、Jable、MISSAV、Supjav、JavBus、123AV、NETFLAV 等站点是否有在线资源。"
+              description={`检测 FANZA、Jable、${siteDisplayName('missav')}、Supjav、${siteDisplayName('javbus')}、123AV、NETFLAV 等站点是否有在线资源。`}
               checked={form.veEnableOnlineAvailability}
               onChange={(v) => setToggle('veEnableOnlineAvailability', v)}
             />
@@ -455,7 +456,7 @@ export function VideoTab({
               />
               <SettingToggleRow
                 id="magnetSourceJavbus"
-                label="JAVBUS (JVB)"
+                label={siteDisplayName('javbus')}
                 checked={form.magnetSourceJavbus}
                 onChange={(v) => setToggle('magnetSourceJavbus', v)}
               />

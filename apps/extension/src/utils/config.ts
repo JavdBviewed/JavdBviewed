@@ -15,6 +15,8 @@ import { DEFAULT_SERVER_API_BASE_URL } from '../platform/network/serverEndpointR
 import { createDefaultRouteSettings } from '../features/routeManagement/defaultRoutes';
 // 内容页截图模糊的逐站默认开关表：站点集合按名册生成，这里不再写死是哪几站
 import { createDefaultContentPagesSites } from '../features/privacy/domain/contentPageProfiles';
+// 出厂搜索源里名册站点的显示名/图标/站点主页：一律读站点身份唯一出口，不再第二处抄
+import { siteDisplayName, siteHomeOrigin, siteIcon } from '../shared/siteIdentity';
 
 export const SERVER_API_BASE_URL = DEFAULT_SERVER_API_BASE_URL;
 export const TELEMETRY_REPORT_ENDPOINT = `${SERVER_API_BASE_URL}/v1/telemetry/report`;
@@ -355,17 +357,18 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     },
     searchEngines: [
         {
+            // 名册站点的显示名/图标/站点主页从站点身份唯一出口派生；搜索路径与类别是外部搜索的功能项，保留
             id: 'javdb',
-            icon: 'assets/javdb.ico',
-            name: 'JavDB',
-            urlTemplate: 'https://javdb.com/search?q={{ID}}&f=all',
+            icon: siteIcon('javdb'),
+            name: siteDisplayName('javdb'),
+            urlTemplate: `${siteHomeOrigin('javdb')}/search?q={{ID}}&f=all`,
             category: 'search'
         },
         {
             id: 'javbus',
-            icon: 'assets/javbus.ico',
-            name: 'Javbus',
-            urlTemplate: 'https://www.javbus.com/search/{{ID}}&type=&parent=ce',
+            icon: siteIcon('javbus'),
+            name: siteDisplayName('javbus'),
+            urlTemplate: `${siteHomeOrigin('javbus')}/search/{{ID}}&type=&parent=ce`,
             category: 'search'
         },
         {
@@ -398,10 +401,10 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         },
         {
             id: 'missav',
-            icon: 'assets/missav.ico',
-            name: 'MISSAV',
+            icon: siteIcon('missav'),
+            name: siteDisplayName('missav'),
             // 正站模板固定 .ws（2026-11-20 实勘定罪）；仿冒 farm=com/.asia/.com.tw/missav123.com，三分法全表见 shared/siteLines.ts
-            urlTemplate: 'https://missav.ws/search/{{ID}}',
+            urlTemplate: `${siteHomeOrigin('missav')}/search/{{ID}}`,
             category: 'resource'
         },
         {

@@ -4,19 +4,22 @@
  * @module features/magnets
  */
 import type { MagnetResult } from '../domain/types';
+import { siteDisplayName } from '../../../shared/siteIdentity';
 
 export function extractMagnetHash(magnet: string): string {
   const match = magnet.match(/xt=urn:btih:([a-fA-F0-9]{40})/);
   return match ? match[1].toLowerCase() : magnet;
 }
 
+// 磁力来源的规范显示标签。键是内部数据标签（小写），值走站点身份唯一出口；
+// 只有磁力专属来源（非名册站点）在这里保自己的功能命名。
 const CANONICAL_SOURCE_LABELS: Record<string, string> = {
-  javdb: 'JavDB',
+  javdb: siteDisplayName('javdb'),
   sukebei: 'Sukebei',
   btdig: 'BTdig',
   btsow: 'BTSOW',
   torrentz2: 'Torrentz2',
-  javbus: 'JAVBUS',
+  javbus: siteDisplayName('javbus'),
 };
 
 function getSourceKey(source: string): string {

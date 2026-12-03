@@ -12,6 +12,8 @@ import { fetchEverySiteSession, fetchOneSiteSession } from '../../apps/dashboard
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
+// StripChat 的显示名走站点身份唯一出口，不再在同步记录里第二处写死
+import { siteDisplayName } from '../../shared/siteIdentity';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { recordSyncRun } from '../../platform/storage/syncHistory';
 import type { ActorRecord } from '../../types';
@@ -49,7 +51,7 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
         void recordSyncRun({
             kind: 'site',
             siteId: STRIPCHAT_SITE_ID,
-            label: 'StripChat',
+            label: siteDisplayName(STRIPCHAT_SITE_ID),
             startedAt,
             outcome: 'failed',
             message: result.message || result.reason,
@@ -62,7 +64,7 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     await recordSyncRun({
         kind: 'site',
         siteId: STRIPCHAT_SITE_ID,
-        label: 'StripChat',
+        label: siteDisplayName(STRIPCHAT_SITE_ID),
         startedAt,
         outcome: 'ok',
         message: result.applied ? `关注列表已更新，写入 ${result.written} 条` : '关注列表和本机一致，这次没有要写入的内容',

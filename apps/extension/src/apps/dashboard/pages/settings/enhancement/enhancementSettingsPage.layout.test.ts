@@ -388,7 +388,7 @@ describe('EnhancementSettingsPage layout', () => {
 
   it('keeps legacy usage explanations for external, review, anchor, magnet, and actor features', () => {
     for (const text of [
-      '检测 FANZA、Jable、MISSAV、Supjav、JavBus、123AV、NETFLAV',
+      '检测 FANZA、Jable、${siteDisplayName',
       '评论区突破显示限制',
       '按钮顺序（从上到下）',
       '搜索源说明',

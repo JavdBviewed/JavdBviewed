@@ -5,6 +5,8 @@
  */
 // src/features/networkTest/domain/domainConfig.ts
 // 拓展涉及的所有外部服务域名配置
+// 名册站点的显示名读站点身份唯一出口，不再这里第二处写死拼法
+import { siteDisplayName } from '../../../shared/siteIdentity';
 
 export interface DomainInfo {
   name: string;
@@ -31,14 +33,14 @@ export const EXTENSION_DOMAINS: Record<string, DomainCategory> = {
     icon: '🏠',
     domains: [
       {
-        name: 'JavDB',
+        name: siteDisplayName('javdb'),
         domain: 'javdb.com',
         description: '主站 - 视频数据库',
         priority: 'high',
         enabled: true
       },
       {
-        name: 'Javbus',
+        name: siteDisplayName('javbus'),
         domain: 'www.javbus.com',
         description: '备用搜索引擎',
         priority: 'medium',

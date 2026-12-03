@@ -105,7 +105,7 @@ describe('default search engine templates', () => {
 
     expect(javbusLike).toHaveLength(1);
     expect(javbusLike[0].id).toBe('javbus');
-    expect(javbusLike[0].name).toBe('Javbus');
+    expect(javbusLike[0].name).toBe('JavBus');
   });
 
   it('preserves bundled search engine visibility overrides during default template merge', () => {

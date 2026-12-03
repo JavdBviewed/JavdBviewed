@@ -4,6 +4,7 @@
  * @module features/magnets
  */
 import type { MagnetResult, MagnetSourceKey, MagnetSourceSearchState } from '../domain/types';
+import { siteDisplayName } from '../../../shared/siteIdentity';
 import { extractMagnetHash, getResultSources } from './resultMerge';
 
 export type { MagnetSourceKey, MagnetSourceSearchState };
@@ -19,7 +20,8 @@ const SOURCE_LABELS: Record<string, string> = {
   btdig: 'BTD',
   btsow: 'BTS',
   torrentz2: 'TZ2',
-  javbus: 'JVB',
+  // 名册站点用规范显示名，不再单独发明第四个拼法 'JVB'（磁力非名册来源仍用三位缩写作紧凑徽标）
+  javbus: siteDisplayName('javbus'),
 };
 
 const SOURCE_KEY_BY_RESULT_SOURCE: Record<string, string> = {

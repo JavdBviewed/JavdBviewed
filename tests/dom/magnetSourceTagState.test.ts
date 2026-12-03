@@ -54,7 +54,7 @@ describe('magnet source tag state', () => {
 
   it('shows success count using current unique results', () => {
     expect(buildMagnetSourceTagView('javbus', 'success', 2)).toMatchObject({
-      text: 'JVB✓(2)',
+      text: 'JavBus✓(2)',
       className: 'is-success',
     });
   });

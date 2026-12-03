@@ -4,6 +4,7 @@
  * @module features/onlineAvailability
  */
 import { extractVideoIdFromPage } from '../../platform/browser';
+import { siteDisplayName } from '../../shared/siteIdentity';
 import { defaultHttpClient } from '../../platform/network/httpClient';
 import { getOrFetchSessionResult } from '../../platform/storage/sessionResultCache';
 import { dedupeById, ensureDetailEnhancementPanel, removeAllById } from '../detailEnhancementPanel';
@@ -101,7 +102,8 @@ export const DEFAULT_ONLINE_AVAILABILITY_SITES: OnlineAvailabilitySite[] = [
   },
   {
     key: 'missav',
-    name: 'MISSAV',
+    // 名册站点的显示名读站点身份唯一出口（原来写死 'MISSAV'，与线路表 'MissAV' 拼法不一致）
+    name: siteDisplayName('missav'),
     url: 'https://missav.ws/{{code}}/',
     fetchType: 'get',
     enabled: true,
@@ -179,7 +181,7 @@ export const DEFAULT_ONLINE_AVAILABILITY_SITES: OnlineAvailabilitySite[] = [
   },
   {
     key: 'javbus',
-    name: 'JavBus',
+    name: siteDisplayName('javbus'),
     url: 'https://javbus.com/{{code}}',
     fetchType: 'get',
     enabled: true,

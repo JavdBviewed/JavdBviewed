@@ -103,7 +103,7 @@ describe('detail area visual polish', () => {
     await new Promise(resolve => requestAnimationFrame(resolve));
 
     const filters = Array.from(document.querySelectorAll<HTMLButtonElement>('.jdb-magnet-source-filter'));
-    expect(filters.map(button => button.textContent)).toEqual(expect.arrayContaining(['全部 3', 'JavDB 2', 'Sukebei 1', 'JAVBUS 1']));
+    expect(filters.map(button => button.textContent)).toEqual(expect.arrayContaining(['全部 3', 'JavDB 2', 'Sukebei 1', 'JavBus 1']));
 
     filters.find(button => button.dataset.jdbMagnetSourceFilter === 'javdb')?.click();
     await new Promise(resolve => setTimeout(resolve, 180));
