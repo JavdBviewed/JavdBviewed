@@ -32,6 +32,15 @@ export const SITE_DATA_KINDS: Readonly<Record<SiteId, readonly SiteDataKind[]>> 
  */
 export const REGISTERED_SITE_IDS: readonly SiteId[] = Object.keys(SITE_DATA_KINDS);
 
+/**
+ * 名册里「带影片数据」的站点（从种类表派生，不手抄）：影片类流程——站点内容增强装配、
+ * 站点数据同步消费、来源资料页站点名单——的适用面都读这里。新站点在 `SITE_DATA_KINDS`
+ * 登记了 `video` 就自动进入，不再需要在别处往名单数组里补一遍。
+ */
+export const VIDEO_SITE_IDS: readonly SiteId[] = REGISTERED_SITE_IDS.filter((siteId) =>
+  siteHasDataKind(siteId, 'video'),
+);
+
 /** 取某个站点的数据种类；未登记返回空集。 */
 export function siteDataKinds(siteId: SiteId | undefined): readonly SiteDataKind[] {
   if (!siteId) return NO_DATA_KINDS;

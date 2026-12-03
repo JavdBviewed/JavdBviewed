@@ -38,7 +38,9 @@ import { fetchCollectionDocument, waitForCollectionPage } from '../../../platfor
 import type { ExtensionSettings } from '../../../types';
 import type { SitePage } from '../../../features/siteSupport';
 import type { ContentSiteId, EnhancementHandle, EnhancementInstaller, InstallerContext } from './types';
+import { CONTENT_SITE_IDS } from './types';
 
+export { CONTENT_SITE_IDS } from './types';
 export type { ContentSiteId, EnhancementHandle, EnhancementInstaller, InstallerContext, InstallerFeatureDeclaration } from './types';
 
 export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
@@ -118,7 +120,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     {
         id: 'sourceMovies',
         features: [
-            { feature: '来源资料面板', sites: ['javdb', 'javbus', 'missav'], note: '详情页「来源资料」折叠面板+番号采集；JavDB 经 javdbSourceContent 全量装配（stateControls:false），门控 enableSourceInfoPanel ×「访问录入番号库」主开关 enableVisitRecording' },
+            { feature: '来源资料面板', sites: [...CONTENT_SITE_IDS], note: '详情页「来源资料」折叠面板+番号采集；JavDB 经 javdbSourceContent 全量装配（stateControls:false），门控 enableSourceInfoPanel ×「访问录入番号库」主开关 enableVisitRecording' },
         ],
         gatedByStateControls: false,
         create(ctx, settings) {

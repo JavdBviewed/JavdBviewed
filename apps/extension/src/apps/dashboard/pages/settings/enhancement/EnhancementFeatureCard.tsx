@@ -4,6 +4,7 @@
  * @module apps/dashboard/pages/settings/enhancement
  */
 import { Children, type ReactNode, useEffect, useRef, useState } from 'react';
+import { VIDEO_SITE_IDS } from '../../../../../features/siteSupport/domain/dataKinds';
 import type { CardPriorityInfo } from './listCardPriority';
 
 export type EnhancementFeatureMeta = {
@@ -27,8 +28,14 @@ export type EnhancementFeatureCardProps = {
   children: ReactNode;
 };
 
-/** 已知站点词表（大小写容错）：仅用于拆分胶囊，展示仍按原文逐字保真。 */
-const SITE_VOCAB_TOKEN_RE = /^(?:javdb|javbus|missav)$/i;
+/**
+ * 已知站点词表（大小写容错）：仅用于拆分胶囊，展示仍按原文逐字保真。
+ * 词表从站点名册派生（名册里带影片数据的站点），不再手写一份站点名单。
+ */
+const SITE_VOCAB_TOKEN_RE = new RegExp(`^(?:${VIDEO_SITE_IDS.join('|')})$`, 'i');
+
+// 暴露给防再抄锁用例（`tests/dom/siteIdentitySingleSource.test.ts`）：词表必须命中线路三站、且不含直播站。
+export { SITE_VOCAB_TOKEN_RE };
 
 export type EnhancementSitesParsed = { capsules: string[]; note: string } | null;
 

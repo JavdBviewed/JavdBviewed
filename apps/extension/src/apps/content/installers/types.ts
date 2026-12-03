@@ -6,9 +6,24 @@
  */
 import type { ContentFilterSiteProfile, ExtensionSettings } from '../../../types';
 import type { SitePage } from '../../../features/siteSupport';
+import { VIDEO_SITE_IDS } from '../../../features/siteSupport/domain/dataKinds';
 import type { createContentSiteRegistry } from '../../shared/siteRegistry';
 
-export type ContentSiteId = 'javdb' | 'javbus' | 'missav';
+/**
+ * 增强装配面的站点字面量——全站唯一手写处（TypeScript 的联合类型必须写死，这里就是
+ * 写死的那一处）。它与站点名册的一致性由 `siteIdentitySingleSource.test.ts` 钉住：
+ * 名册（`SITE_DATA_KINDS`）里「带影片数据」的站点集合与这份字面量对不上，当场红。
+ * 新接入一个影片站：在名册登记种类后，把站点加进下面这一行（仅此一处，别处禁止再抄）。
+ */
+const CONTENT_SITE_IDS_LITERAL = ['javdb', 'javbus', 'missav'] as const;
+
+export type ContentSiteId = typeof CONTENT_SITE_IDS_LITERAL[number];
+
+/**
+ * 运行期站点名单：从站点名册派生（有影片数据的站点），类型收口只在这一处断言。
+ * 上面那份字面量与本数组的一致性有用例锁死，两者漂移即红。
+ */
+export const CONTENT_SITE_IDS: readonly ContentSiteId[] = VIDEO_SITE_IDS as readonly ContentSiteId[];
 
 
 /** installer 装配与运行期可访问的站点运行时上下文（引用即最新，跨设置代际有效）。 */

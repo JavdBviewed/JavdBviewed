@@ -7,6 +7,7 @@ import { EmptyState } from '../../../../ui/patterns/EmptyState/EmptyState';
 import { Input } from '../../../../ui/primitives/Input/Input';
 import { PageHeader } from '../../../../ui/patterns/PageHeader/PageHeader';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
+import { VIDEO_SITE_IDS } from '../../../../features/siteSupport/domain/dataKinds';
 import type { SourceMovieCursor, SourceMoviePage, SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
 import { SourceLists } from './SourceLists';
 import { parseSourceListHash } from '../../../../shared/utils/siteListNavigation';
@@ -59,7 +60,7 @@ export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactE
   }
   const items = loaded?.page.items ?? [];
   const nextCursor = loaded?.page.nextCursor;
-  const sites = [...new Set(['javdb', 'javbus', 'missav', ...items.map(item => item.ref.siteId)])];
+  const sites = [...new Set([...VIDEO_SITE_IDS, ...items.map(item => item.ref.siteId)])];
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-5 p-5" data-source-library-page>
       <PageHeader title="来源资料" description="查看浏览时保存的各站影片资料，保留各自的标题、演员和发行信息。" />

@@ -28,6 +28,7 @@ import {
 } from './siteDataOperations';
 import type { SiteDataTransportResponse } from './siteDataMutation';
 import * as db from '../../platform/storage/siteDataDatabase';
+import { VIDEO_SITE_IDS } from '../siteSupport/domain/dataKinds';
 
 // ---------------------------------------------------------------------------
 // 限额与本地默认（4a §1.6 字面：页 ≤100 条/1MiB；changes 页 ≤2MiB；通用回包 2MiB）
@@ -42,10 +43,13 @@ export const SITE_DATA_OPAQUE_DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
  * 本构建已适配站点 siteId 闭集（4a §6.1「注册扩展不是协议破坏」）：
- * 与 features/siteSupport/adapters 内建 adapter 的 siteId 字面一致（W2/W3 闭环三站）；
- * 新增站点适配必须同步加入此集合，否则该站记录全部落 opaque 区（不消费、不渲染）。
+ * 从站点名册派生（`features/siteSupport/domain/dataKinds.ts` 的 `VIDEO_SITE_IDS` = 名册里带
+ * 影片数据的站点），与 features/siteSupport/adapters 内建 adapter 的 siteId 字面一致。
+ * **新增影片站只需在站点名册登记种类**，这里自动跟随，不再需要手动往本集合补一项——
+ * 以前「忘了加→该站记录全落 opaque 区不消费」的坑由 `siteIdentitySingleSource.test.ts` 的
+ * 「名册 = 已适配站点集合」用例当场拦住。
  */
-export const BUILT_IN_ADAPTED_SITE_IDS: readonly string[] = ['javdb', 'javbus', 'missav'];
+export const BUILT_IN_ADAPTED_SITE_IDS: readonly string[] = VIDEO_SITE_IDS;
 
 /** LegacyRef 种子（旧域 video 身份）= 核心域，不是「未适配站点」：按已适配路由处理。 */
 const LEGACY_SITE_ID = 'legacy';

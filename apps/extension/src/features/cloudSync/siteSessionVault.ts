@@ -23,6 +23,7 @@ import {
   siteHostFamilyRules,
   SITE_LINE_TYPE_META,
   type SiteHostFamilyRule,
+  type SiteLineType,
 } from '../../shared/siteLines';
 import { loadCloudSettings } from './cloudSettingsStorage';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
@@ -48,8 +49,13 @@ import {
   readCloudScanConfig,
 } from './javdbSessionVault';
 
-export type SiteSessionType = 'javdb' | 'javbus' | 'missav';
-export type SiteSessionPushType = 'javbus' | 'missav';
+/**
+ * 会话同步站点：即线路表站点（`SITE_LINE_TYPES` 三站），不另抄一份名单。
+ * 线路表加一站时这里是 Record 穷举（`SITE_SESSION_SPECS`），漏登记会话规格当场 type 红。
+ */
+export type SiteSessionType = SiteLineType;
+/** 会话上行的站点：登记的站点都算，只有 JavDB 例外（它由 javdbSessionVault 既有路径负责）。 */
+export type SiteSessionPushType = Exclude<SiteSessionType, 'javdb'>;
 
 /**
  * 参与会话同步的站点名单：既有规格表里的站点，加上 cookie 清单里新登记的站点。

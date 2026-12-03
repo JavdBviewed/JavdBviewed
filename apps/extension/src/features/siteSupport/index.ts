@@ -31,6 +31,7 @@ export {
   NO_DATA_KINDS,
   REGISTERED_SITE_IDS,
   SITE_DATA_KINDS,
+  VIDEO_SITE_IDS,
 } from './domain/dataKinds';
 // 站点名册的主机名归站口径：谁需要「这个域名算哪一站」都走这里，不各自抄域名
 export {
