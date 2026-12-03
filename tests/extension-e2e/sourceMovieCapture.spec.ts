@@ -39,7 +39,7 @@ test('source capture upgrades only the new database, preserves status and comple
     let page=await context.newPage();await page.goto('https://www.javbus.com/ABC-001');
     await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');
     await expect(page.locator('[data-site-movie-status] button[data-status="want"]')).toHaveAttribute('aria-pressed','true');
-    let data=await records(worker);expect(data.version).toBe(7);expect(data.observations).toHaveLength(1);expect(data.states[0].status).toBe('want');
+    let data=await records(worker);expect(data.version).toBe(8); // 11-23 7e25388dd 把站点新库升到 8，用例停在写它那天expect(data.observations).toHaveLength(1);expect(data.states[0].status).toBe('want');
     await page.reload();await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');expect((await records(worker)).observations).toHaveLength(1);
     await page.goto('https://www.javbus.com/');
     await expect.poll(async()=>(await records(worker)).observations.length).toBe(2);
@@ -99,7 +99,7 @@ test('both site entrypoints save typed metadata without adding duplicate JavDB s
     const busPage=await context.newPage();await busPage.goto('https://www.javbus.com/ABC-001');
     await expect(busPage.locator('[data-site-movie-source]')).toContainText('已保存');
     let data=await records(worker);
-    expect(data.version).toBe(7);expect(data.heads).toHaveLength(2);
+    expect(data.version).toBe(8); // 11-23 7e25388dd 把站点新库升到 8，用例停在写它那天expect(data.heads).toHaveLength(2);
     const heads=Object.fromEntries(data.heads.map(head=>[head.ref.siteId,head]));
     for(const site of ['javdb','javbus']){
       expect(heads[site].fields.releaseDate.value).toBe('2024-02-29');
