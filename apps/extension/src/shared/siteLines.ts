@@ -9,12 +9,38 @@ export const SITE_LINE_TYPES = ['javdb', 'javbus', 'missav'] as const;
 
 export type SiteLineType = (typeof SITE_LINE_TYPES)[number];
 
+/**
+ * 出厂默认备用线路的一条（12-04 补的事实位）。
+ * 只登记「URL + 界面说明」两件事：是否启用、什么时候加的是**运行时**字段，由派生处补，
+ * 不进这张表——表里一旦有 `enabled`/`addedAt`，就等于把用户数据的形状写进了事实源。
+ */
+export interface SiteDefaultAlternativeLine {
+  url: string;
+  /** 线路上界面上显示的那句说明（例如「备用线路1」），显示文字也属于出厂事实 */
+  description: string;
+}
+
+/** 站点表的派生读法：一站的出厂默认线路（主线路 + 备用线路），不含运行时字段 */
+export interface SiteDefaultRouteLines {
+  primary: string;
+  alternatives: readonly SiteDefaultAlternativeLine[];
+}
+
 export interface SiteLineTypeMeta {
   id: SiteLineType;
   /** 界面展示名 */
   label: string;
   /** 默认主线路 URL */
   defaultPrimary: string;
+  /**
+   * 这一站的**出厂默认备用线路**（12-04 补齐）：新装机给哪几条备用线路、界面上「恢复默认」
+   * 该恢复成什么，都以这里为准。此前这三站的默认备用线路只写在
+   * `features/routeManagement/defaultRoutes.ts` 与线路管理页里，两处还与出厂默认不一致
+   * （JavBus 三条防屏蔽地址只在其中一份里，JavDB 恢复默认少一条且说明文字不同）。
+   * 它与 `builtinHosts` 是两件事，别混用：`builtinHosts` 参与**站点身份判定**
+   * （`resolveSiteLine` 的内置基线通道），这里只是出厂就带的线路条目，不参与判定。
+   */
+  defaultAlternatives: readonly SiteDefaultAlternativeLine[];
   /** 内置已适配域名（不属于用户线路实体，作为自动判定基线） */
   builtinHosts: readonly string[];
   /**
@@ -61,6 +87,13 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     id: 'javdb',
     label: 'JavDB',
     defaultPrimary: 'https://javdb.com',
+    // 出厂就带的三条备用线路：570/575 是域名表里那两个在用的编号镜像，
+    // javdb36 是历史出厂值（同族编号镜像，靠 hostFamilyRules 认族，不必进 builtinHosts）
+    defaultAlternatives: [
+      { url: 'https://javdb570.com', description: '备用线路1' },
+      { url: 'https://javdb575.com', description: '备用线路2' },
+      { url: 'https://javdb36.com', description: '备用线路3' },
+    ],
     // 下面这几个是**已知示例**，不是判定边界：镜像换号由 hostFamilyRules 覆盖
     builtinHosts: ['javdb.com', 'www.javdb.com', 'javdb570.com', 'javdb575.com'],
     hostFamilyRules: JAVDB_HOST_FAMILY_RULES,
@@ -69,6 +102,13 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     id: 'javbus',
     label: 'JavBus',
     defaultPrimary: 'https://www.javbus.com',
+    // 三条防屏蔽地址是出厂默认，也是 JavBus 站点身份的域名来源之一：
+    // 它们换的是牌子不是号，域族规则覆盖不到（见下面注释），只能逐条登记
+    defaultAlternatives: [
+      { url: 'https://www.seejav.cyou', description: '防屏蔽地址1' },
+      { url: 'https://www.busjav.cyou', description: '防屏蔽地址2' },
+      { url: 'https://www.fanbus.cyou', description: '防屏蔽地址3' },
+    ],
     // 不写域族规则：JavBus 的镜像是换牌子不是换号（seejav.cyou/busjav.cyou/fanbus.cyou），
     // 任何按 `javbus` 品牌写的形状规则都覆盖不到它们，写了只会给出假安全感
     builtinHosts: ['javbus.com', 'www.javbus.com'],
@@ -79,6 +119,9 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     // 正站 missav.ws（Cloudflare 盾，真浏览器+代理可过）；镜像候选=官方族在用域 .ai/.cm/.cyou/.vip/.run/.chat/.cloud
     // （2026-11-20 实勘定罪·按族分型，判定方法学「404=真站未部署，301→乱码=farm」见 .trellis/tasks/11-20-cloud-2-0-plan/research/2026-11-20-domain-fix.md）。
     defaultPrimary: 'https://missav.ws',
+    // 出厂不带备用线路：官方族八域已经在下面 builtinHosts 里作为内置基线自动适配，
+    // 再登记一遍就是把同一批域名抄成第二份（2026-11-20 定案，见 builtinHosts 上方注释）
+    defaultAlternatives: [],
     // ⚠️ 域名三分法（2026-11-20 定案；git 溯源 0e78a66e3 证明当初「候选含 missav.com/.asia」并无定罪依据，本表为首次定罪登记）：
     //   仿冒 farm（301→仿冒首页，禁止登记进任何官方域常量/默认线路/测试夹具）：missav.com、missav.asia、missav.com.tw、missav123.com。
     //   同族掉线（曾经族内、现已掉线；非仿冒，不入候选不登记）：missav.life（404 孤儿）、missav.shop（523 桥接失败）。
@@ -90,6 +133,19 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     // 任何 `missav`+数字 的形状规则都会把已定罪的仿冒域放进来；只认上面这张定罪表
   },
 };
+
+/**
+ * 三站出厂默认线路的唯一派生出口（线路管理页、设置出厂值、会话域家族基线都读这里）。
+ * 返回的是表里的**同一批只读引用**，调用方要改就先克隆——事实源不接受就地修改。
+ */
+export function siteDefaultRouteLines(): Record<SiteLineType, SiteDefaultRouteLines> {
+  const out = {} as Record<SiteLineType, SiteDefaultRouteLines>;
+  for (const siteId of SITE_LINE_TYPES) {
+    const meta = SITE_LINE_TYPE_META[siteId];
+    out[siteId] = { primary: meta.defaultPrimary, alternatives: meta.defaultAlternatives };
+  }
+  return out;
+}
 
 /** 这一站登记的域族形状规则；没登记返回空表（= 只按域名清单判定），调用方不必各自判空 */
 export function siteHostFamilyRules(siteId: unknown): readonly SiteHostFamilyRule[] {

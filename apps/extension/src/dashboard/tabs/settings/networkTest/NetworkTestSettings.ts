@@ -5,6 +5,9 @@
 
 import { getRepoRawUrl } from '../../../../shared/repoIdentity';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../shared/javdbRouteSync';
+import { SITE_LINE_TYPE_META } from '../../../../shared/siteLines';
+// 出厂默认线路的唯一出口（DOM-free 叶子模块）：本页不再自己抄一份默认值
+import { createDefaultRouteSettings } from '../../../../features/routeManagement/defaultRoutes';
 import {
     judgeLineLatency,
   lineLatencyBadgeBackground,
@@ -378,7 +381,8 @@ export class NetworkTestSettings extends BaseSettingsPanel {
             settings.routes.javdb = merged.routes.javdb === previous.routes?.javdb
                 ? previous.routes.javdb
                 : stampJavdbRouteEdit(
-                    previous.routes?.javdb || { primary: 'https://javdb.com', alternatives: [] },
+                    // 存储里没有 JavDB 段时的比较基线：主线路取站点表，备用线路按「还没有」处理
+                    previous.routes?.javdb || { primary: SITE_LINE_TYPE_META.javdb.defaultPrimary, alternatives: [] },
                     settings.routes.javdb,
                 );
         }
@@ -539,8 +543,9 @@ export class NetworkTestSettings extends BaseSettingsPanel {
     private async loadRoutesConfig(): Promise<void> {
         const settings = await this.getStoredSettings();
         const routes = settings.routes || {
+            // 本页只渲染 JavDB 一段：存储里根本没有线路配置时按「主线路取站点表、备用线路为空」兜底
             javdb: {
-                primary: 'https://javdb.com',
+                primary: SITE_LINE_TYPE_META.javdb.defaultPrimary,
                 alternatives: []
             }
         };
@@ -755,7 +760,7 @@ export class NetworkTestSettings extends BaseSettingsPanel {
 
         return {
             javdb: {
-                primary: 'https://javdb.com',
+                primary: SITE_LINE_TYPE_META.javdb.defaultPrimary,
                 alternatives: javdbRoutes
             }
         };
@@ -785,8 +790,9 @@ export class NetworkTestSettings extends BaseSettingsPanel {
         const settings = await this.getStoredSettings();
         if (!settings.routes) {
             settings.routes = {
-                javdb: { primary: 'https://javdb.com', alternatives: [] },
-                javbus: { primary: 'https://www.javbus.com', alternatives: [] }
+                // 主线路取站点表；备用线路按「用户还没配」留空，不往存储里塞出厂条目
+                javdb: { primary: SITE_LINE_TYPE_META.javdb.defaultPrimary, alternatives: [] },
+                javbus: { primary: SITE_LINE_TYPE_META.javbus.defaultPrimary, alternatives: [] }
             };
         }
 
@@ -1054,30 +1060,10 @@ export class NetworkTestSettings extends BaseSettingsPanel {
 
         const settings = await this.getStoredSettings();
 
-        // 恢复默认配置（仅 JavDB）
-        settings.routes = {
-            javdb: {
-                primary: 'https://javdb.com',
-                alternatives: [
-                    {
-                        url: 'https://javdb570.com',
-                        enabled: true,
-                        description: '备用线路',
-                        addedAt: Date.now()
-                    },
-                    {
-                        url: 'https://javdb575.com',
-                        enabled: true,
-                        description: '备用线路2',
-                        addedAt: Date.now()
-                    }
-                ]
-            },
-            javbus: {
-                primary: 'https://www.javbus.com',
-                alternatives: []
-            }
-        };
+        // 恢复默认配置：直接用出厂默认线路的唯一出口（站点表派生），本页不再自带一份抄本。
+        // 原来这里只写 javdb（两条）与 javbus 两段，会把已存的 missav 段整段抹掉；
+        // 派生后三站都在，且 JavDB 恢复出的条数与说明文字与出厂值一致。
+        settings.routes = createDefaultRouteSettings(Date.now());
 
         await this.saveStoredSettings(settings);
         await this.loadRoutesConfig();

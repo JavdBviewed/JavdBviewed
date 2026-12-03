@@ -20,6 +20,7 @@ import { PROTOCOL_VERSION, SyncHttpError, type ApiClient, type AuthenticatedRequ
 import {
   hostMatchesDomainFamily,
   originOf,
+  registrableDomainOf,
   siteHostFamilyRules,
   SITE_LINE_TYPE_META,
   type SiteHostFamilyRule,
@@ -105,7 +106,24 @@ export interface SiteSessionSpec {
   defaultOrigin: string;
 }
 
-const JAVBUS_DEFAULT_MIRRORS = ['seejav.cyou', 'busjav.cyou', 'fanbus.cyou'] as const;
+/** 线路 URL → 主机名（解析不出来给空串）；只在站点表的出厂默认线路上用 */
+function routeUrlHost(url: string): string {
+  const origin = originOf(url);
+  return origin ? origin.replace(/^https?:\/\//, '') : '';
+}
+
+/**
+ * JavBus 的会话注入域：站点表的内置域名 ∪ 出厂默认备用线路的可注册域（裸域 + `www.` 两种写法）。
+ * 域名一个都不在这里抄——三条防屏蔽地址是 `SITE_LINE_TYPE_META.javbus.defaultAlternatives`
+ * 那份出厂事实，换镜像只改站点表一处（12-04 实测：派生结果与原手抄的 8 项逐位一致，注入面不变）。
+ * 只取可注册域而不是线路里写的 `www.xxx`：老用户 cookie 可能落在裸域上，两种写法都要认。
+ */
+const JAVBUS_SESSION_HOSTS: readonly string[] = SITE_LINE_TYPE_META.javbus.builtinHosts.concat(
+  SITE_LINE_TYPE_META.javbus.defaultAlternatives.flatMap((line) => {
+    const registrable = registrableDomainOf(routeUrlHost(line.url));
+    return registrable ? [registrable, `www.${registrable}`] : [];
+  }),
+);
 
 export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
   javdb: {
@@ -121,7 +139,8 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     // 与 JavDB 既有上行路径 javdbSessionVault.JAVDB_MIRROR_HOSTS 同引用（用例钉住）。
     builtinHosts: JAVDB_MIRROR_HOSTS,
     hostFamilyRules: siteHostFamilyRules('javdb'),
-    defaultOrigin: 'https://javdb.com',
+    // 无线路配置时的兜底 origin 也取站点表的出厂默认主线路，不再另写一份
+    defaultOrigin: SITE_LINE_TYPE_META.javdb.defaultPrimary,
   },
   javbus: {
     siteType: 'javbus',
@@ -133,10 +152,9 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     cookiePatterns: [/_(?:sid|auth|saltok)$/],
     coreCookieNames: ['PHPSESSID'],
     neverRestoreNames: ['cf_clearance'],
-    builtinHosts: ['javbus.com', 'www.javbus.com',
-      ...JAVBUS_DEFAULT_MIRRORS.flatMap((d) => [d, `www.${d}`])],
+    builtinHosts: JAVBUS_SESSION_HOSTS,
     hostFamilyRules: siteHostFamilyRules('javbus'),
-    defaultOrigin: 'https://www.javbus.com',
+    defaultOrigin: SITE_LINE_TYPE_META.javbus.defaultPrimary,
   },
   missav: {
     siteType: 'missav',
@@ -152,7 +170,7 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     // 三分法（官方族/仿冒 farm/存疑掉线）判定注释见 shared/siteLines.ts missav 块。
     builtinHosts: SITE_LINE_TYPE_META.missav.builtinHosts,
     hostFamilyRules: siteHostFamilyRules('missav'),
-    defaultOrigin: 'https://missav.ws',
+    defaultOrigin: SITE_LINE_TYPE_META.missav.defaultPrimary,
   },
 };
 

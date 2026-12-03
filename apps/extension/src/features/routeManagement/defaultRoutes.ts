@@ -1,66 +1,46 @@
 /**
  * @file defaultRoutes.ts
- * @description DOM-free default route settings shared by config and background route manager
+ * @description 出厂默认线路：从 shared/siteLines 的站点表派生，DOM-free，供 config 与后台线路管理器共用
  * @module features/routeManagement
  */
 import type { ExtensionSettings } from '../../types';
+import { SITE_LINE_TYPES, siteDefaultRouteLines, type SiteLineType } from '../../shared/siteLines';
 
 export type RouteSettings = NonNullable<ExtensionSettings['routes']>;
 
+/** 单站出厂默认线路段（备用线路补齐运行时字段后的形状，与线路管理页的站点段一致） */
+export interface DefaultRouteAlternativeLine {
+  url: string;
+  enabled: boolean;
+  description: string;
+  addedAt: number;
+}
+
+/** 单站出厂默认线路段：主线路 + 备用线路；preferredUrl/updatedAt 属于用户状态，出厂不给 */
+export interface DefaultRouteBlock {
+  primary: string;
+  alternatives: DefaultRouteAlternativeLine[];
+}
+
+/**
+ * 三站出厂默认线路。域名与说明文字**一个都不在这里写**：全部来自
+ * `shared/siteLines.ts` 的 `SITE_LINE_TYPE_META`（`defaultPrimary` / `defaultAlternatives`）。
+ * 新增一站只需在站点表登记，这里按 `SITE_LINE_TYPES` 自动带上，不用再加字面量。
+ */
 export function createDefaultRouteSettings(now = Date.now()): RouteSettings {
-  return {
-    javdb: {
-      primary: 'https://javdb.com',
-      alternatives: [
-        {
-          url: 'https://javdb570.com',
-          enabled: true,
-          description: '备用线路1',
-          addedAt: now,
-        },
-        {
-          url: 'https://javdb575.com',
-          enabled: true,
-          description: '备用线路2',
-          addedAt: now,
-        },
-        {
-          url: 'https://javdb36.com',
-          enabled: true,
-          description: '备用线路3',
-          addedAt: now,
-        },
-      ],
-    },
-    javbus: {
-      primary: 'https://www.javbus.com',
-      alternatives: [
-        {
-          url: 'https://www.seejav.cyou',
-          enabled: true,
-          description: '防屏蔽地址1',
-          addedAt: now,
-        },
-        {
-          url: 'https://www.busjav.cyou',
-          enabled: true,
-          description: '防屏蔽地址2',
-          addedAt: now,
-        },
-        {
-          url: 'https://www.fanbus.cyou',
-          enabled: true,
-          description: '防屏蔽地址3',
-          addedAt: now,
-        },
-      ],
-    },
-    missav: {
-      // 默认主线路=正站 missav.ws；镜像候选（.ai/.cm/.cyou/.vip/.run/.chat/.cloud）走
-      // SITE_LINE_TYPE_META.missav.builtinHosts 内置基线自动适配，不重复登记为默认备用线路（2026-11-20 实勘定罪）。
-      // 仿冒 farm missav.com/.asia/.com.tw/missav123.com 禁止登记；掉线族 life/shop 与存疑 live 不入候选（三分法见 shared/siteLines.ts）。
-      primary: 'https://missav.ws',
-      alternatives: [],
-    },
-  };
+  const defaults = siteDefaultRouteLines();
+  const out = {} as Record<SiteLineType, DefaultRouteBlock>;
+  for (const siteId of SITE_LINE_TYPES) {
+    out[siteId] = {
+      primary: defaults[siteId].primary,
+      alternatives: defaults[siteId].alternatives.map((line) => ({
+        url: line.url,
+        // 出厂备用线路恒为启用：是否停用属用户状态，事实源里不写
+        enabled: true,
+        description: line.description,
+        addedAt: now,
+      })),
+    };
+  }
+  return out as RouteSettings;
 }

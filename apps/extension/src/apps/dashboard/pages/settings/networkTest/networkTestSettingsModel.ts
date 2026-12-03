@@ -6,6 +6,10 @@
 import type { ExtensionSettings } from '../../../../../types';
 import { mergeJavdbRoutesForPull, stampJavdbRouteEdit } from '../../../../../shared/javdbRouteSync';
 import { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
+// 出厂默认线路的唯一出口是 defaultRoutes（它自己再派生自 shared/siteLines 的站点表）。
+// 这里直引叶子模块而不走 features/routeManagement 桶：桶里带 fetch / chrome 依赖，
+// 本文件要在 node 环境的纯函数用例里跑（同 utils/config.ts、features/siteSupport/domain/siteHosts.ts 的取舍）。
+import { createDefaultRouteSettings } from '../../../../../features/routeManagement/defaultRoutes';
 import { judgeLineLatency, type LineLatencyLevel } from '../../../../../shared/lineLatency';
 
 export { SITE_LINE_TYPES, type SiteLineType } from '../../../../../shared/siteLines';
@@ -76,72 +80,23 @@ export const PROXY_URL_MAP: Record<Exclude<GithubProxyService, 'custom'>, string
   jsdelivr: 'https://cdn.jsdelivr.net/gh/',
 };
 
-export const DEFAULT_JAVDB_PRIMARY = 'https://javdb.com';
-export const DEFAULT_JAVBUS_PRIMARY = 'https://www.javbus.com';
-export const DEFAULT_MISSAV_PRIMARY = 'https://missav.ws';
+/**
+ * 出厂默认线路的唯一出口：主线路与备用线路**一个域名都不在这里写**，
+ * 全部从 `shared/siteLines.ts` 的 `SITE_LINE_TYPE_META` 派生（经 `createDefaultRouteSettings`）。
+ *
+ * 这里原先是两份手抄表：`DEFAULT_ROUTES`（三条 JavDB 备用线路，说明写「备用线路1/2/3」）与
+ * `RESET_DEFAULT_ROUTES`（两份抄本的条数与说明文字都不一样：恢复默认只给两条、首条叫「备用线路」），
+ * 而 JavBus 的三条防屏蔽地址只在出厂默认那份里——于是「恢复默认」会把它们清掉。
+ * 现在两者同源于一张站点表，缺项兜底与恢复默认给出的是同一份出厂值。
+ *
+ * `addedAt` 属于运行时字段而不是出厂事实：读默认值给 0，恢复默认给当前时间。
+ */
+function derivedDefaultRoutes(now: number): RoutesConfig {
+  return createDefaultRouteSettings(now) as RoutesConfig;
+}
 
-export const DEFAULT_ROUTES: RoutesConfig = {
-  javdb: {
-    primary: DEFAULT_JAVDB_PRIMARY,
-    alternatives: [
-      {
-        url: 'https://javdb570.com',
-        enabled: true,
-        description: '备用线路1',
-        addedAt: 0,
-      },
-      {
-        url: 'https://javdb575.com',
-        enabled: true,
-        description: '备用线路2',
-        addedAt: 0,
-      },
-      {
-        url: 'https://javdb36.com',
-        enabled: true,
-        description: '备用线路3',
-        addedAt: 0,
-      },
-    ],
-  },
-  javbus: {
-    primary: DEFAULT_JAVBUS_PRIMARY,
-    alternatives: [],
-  },
-  missav: {
-    primary: DEFAULT_MISSAV_PRIMARY,
-    alternatives: [],
-  },
-};
-
-/** 遗留「恢复默认」线路（与 NetworkTestSettings.handleResetDefaultRoutes 对齐） */
-export const RESET_DEFAULT_ROUTES: RoutesConfig = {
-  javdb: {
-    primary: DEFAULT_JAVDB_PRIMARY,
-    alternatives: [
-      {
-        url: 'https://javdb570.com',
-        enabled: true,
-        description: '备用线路',
-        addedAt: 0,
-      },
-      {
-        url: 'https://javdb575.com',
-        enabled: true,
-        description: '备用线路2',
-        addedAt: 0,
-      },
-    ],
-  },
-  javbus: {
-    primary: DEFAULT_JAVBUS_PRIMARY,
-    alternatives: [],
-  },
-  missav: {
-    primary: DEFAULT_MISSAV_PRIMARY,
-    alternatives: [],
-  },
-};
+/** 出厂默认线路（本页与用例共用的基线；要改默认值请改站点表 `shared/siteLines.ts`） */
+export const DEFAULT_ROUTES: RoutesConfig = derivedDefaultRoutes(0);
 
 export const DEFAULT_NETWORK_TEST_FORM: NetworkTestSettingsFormState = {
   githubEnabled: true,
@@ -391,12 +346,8 @@ export function deleteRoute(routes: RoutesConfig, siteType: SiteLineType, url: s
  * 恢复全部站点类型的默认线路
  */
 export function resetDefaultRoutes(): RoutesConfig {
-  const routes = cloneRoutes(RESET_DEFAULT_ROUTES);
-  routes.javdb.alternatives = routes.javdb.alternatives.map((r) => ({
-    ...r,
-    addedAt: Date.now(),
-  }));
-  return routes;
+  // 与出厂默认同源：恢复出来的就是站点表登记的那几条，addedAt 记为当前时间
+  return cloneRoutes(derivedDefaultRoutes(Date.now()));
 }
 
 /**
@@ -404,11 +355,7 @@ export function resetDefaultRoutes(): RoutesConfig {
  */
 export function resetServiceRoutesToDefault(routes: RoutesConfig, siteType: SiteLineType): RoutesConfig {
   const next = cloneRoutes(routes);
-  const fresh = cloneRoutes(RESET_DEFAULT_ROUTES)[siteType];
-  if (siteType === 'javdb') {
-    fresh.alternatives = fresh.alternatives.map((r) => ({ ...r, addedAt: Date.now() }));
-  }
-  next[siteType] = fresh;
+  next[siteType] = cloneRoutes(derivedDefaultRoutes(Date.now()))[siteType];
   return next;
 }
 

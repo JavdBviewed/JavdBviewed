@@ -4,6 +4,8 @@
  * @module apps/dashboard/pages/settings/networkTest
  */
 import { describe, expect, it } from 'vitest';
+import { SITE_LINE_TYPES, SITE_LINE_TYPE_META } from '../../../../../shared/siteLines';
+import { createDefaultRouteSettings } from '../../../../../features/routeManagement/defaultRoutes';
 import {
   addRoute,
   applyNetworkTestFormToSettings,
@@ -27,8 +29,29 @@ import {
   validateNetworkTestForm,
 } from './networkTestSettingsModel';
 
+/** 按键名排序的序列化：用来做「逐字节不变」的比较，不受对象键顺序影响 */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** 站点表登记的出厂线路（URL + 说明），比较时不看运行时字段 */
+function tableLineShape(siteType: (typeof SITE_LINE_TYPES)[number]): { primary: string; alternatives: string[] } {
+  const meta = SITE_LINE_TYPE_META[siteType];
+  return {
+    primary: meta.defaultPrimary,
+    alternatives: meta.defaultAlternatives.map((line) => `${line.url}|${line.description}`),
+  };
+}
+
 describe('networkTestSettingsModel', () => {
-  it('defaults match legacy NetworkTestSettings and cover all site types', () => {
+  it('defaults are derived from the site table and cover all site types', () => {
     expect(DEFAULT_NETWORK_TEST_FORM.githubEnabled).toBe(true);
     expect(DEFAULT_NETWORK_TEST_FORM.proxyService).toBe('ghproxy');
     expect(DEFAULT_NETWORK_TEST_FORM.routes.javdb.primary).toBe('https://javdb.com');
@@ -37,6 +60,14 @@ describe('networkTestSettingsModel', () => {
     expect(DEFAULT_ROUTES.javbus.primary).toBe('https://www.javbus.com');
     expect(DEFAULT_ROUTES.missav.primary).toBe('https://missav.ws');
     expect(DEFAULT_ROUTES.missav.alternatives).toEqual([]);
+    // 12-04 收口：默认线路不再各处手抄，站点表登记的每一站都派生出来（新增站点自动带上）
+    for (const siteType of SITE_LINE_TYPES) {
+      expect({
+        primary: DEFAULT_ROUTES[siteType].primary,
+        alternatives: DEFAULT_ROUTES[siteType].alternatives.map((r) => `${r.url}|${r.description}`),
+      }).toEqual(tableLineShape(siteType));
+    }
+    expect(Object.keys(DEFAULT_ROUTES).sort()).toEqual([...SITE_LINE_TYPES].sort());
   });
 
   it('maps empty settings to defaults', () => {
@@ -222,13 +253,28 @@ describe('networkTestSettingsModel', () => {
     expect(items2.find((r) => r.isPrimary)?.adapted).toBe(false);
   });
 
-  it('resets default routes', () => {
+  it('resets default routes to the same factory lines as the defaults', () => {
     const reset = resetDefaultRoutes();
     expect(reset.javdb.primary).toBe('https://javdb.com');
-    expect(reset.javdb.alternatives).toHaveLength(2);
-    expect(reset.javdb.alternatives[0].url).toBe('https://javdb570.com');
-    expect(reset.javdb.alternatives[1].url).toBe('https://javdb575.com');
+    // 改前的真相：恢复默认只给两条（首条说明写成「备用线路」），与出厂默认的三条不一致。
+    // 收口后恢复出来的就是站点表登记的那三条，条数与说明文字都跟出厂值一样。
+    expect(reset.javdb.alternatives.map((r) => r.url)).toEqual([
+      'https://javdb570.com',
+      'https://javdb575.com',
+      'https://javdb36.com',
+    ]);
+    expect(reset.javdb.alternatives.map((r) => r.description)).toEqual(['备用线路1', '备用线路2', '备用线路3']);
+    expect(reset.javbus.alternatives.map((r) => r.url)).toEqual([
+      'https://www.seejav.cyou',
+      'https://www.busjav.cyou',
+      'https://www.fanbus.cyou',
+    ]);
     expect(reset.missav.primary).toBe('https://missav.ws');
+    expect(reset.missav.alternatives).toEqual([]);
+    for (const siteType of SITE_LINE_TYPES) {
+      // addedAt 是运行时字段：恢复默认时必须重新计时，不能带出 0
+      expect(reset[siteType].alternatives.every((r) => r.addedAt > 0), siteType).toBe(true);
+    }
   });
 
   it('resetServiceRoutesToDefault only replaces the given site type', () => {
@@ -236,8 +282,78 @@ describe('networkTestSettingsModel', () => {
     if (!customized.ok) return;
     const reset = resetServiceRoutesToDefault(customized.routes, 'javdb');
     expect(reset.missav.alternatives.some((r) => r.url === 'https://missav.ai')).toBe(true);
-    expect(reset.javdb.alternatives).toHaveLength(2);
+    expect(reset.javdb.alternatives).toHaveLength(SITE_LINE_TYPE_META.javdb.defaultAlternatives.length);
     expect(reset.javdb.alternatives[0].addedAt).toBeGreaterThan(0);
+    // 其它站点段一个字都不动：逐站比对该段的规范序列化
+    for (const siteType of SITE_LINE_TYPES) {
+      if (siteType === 'javdb') continue;
+      expect(canonical(reset[siteType]), siteType).toBe(canonical(customized.routes[siteType]));
+    }
+  });
+
+  it('page defaults, factory settings and reset all come from one place', () => {
+    const factory = createDefaultRouteSettings(0);
+    for (const siteType of SITE_LINE_TYPES) {
+      expect(canonical(DEFAULT_ROUTES[siteType]), siteType).toBe(canonical(factory[siteType]));
+      const reset = resetServiceRoutesToDefault(DEFAULT_ROUTES, siteType);
+      expect(
+        reset[siteType].alternatives.map((r) => `${r.url}|${r.description}|${r.enabled}`),
+        siteType,
+      ).toEqual(factory[siteType].alternatives.map((r) => `${r.url}|${r.description}|${r.enabled}`));
+    }
+  });
+
+  it('stored routes are read back unchanged, byte for byte', () => {
+    // 用户已经配好的线路：含用户自加的两条、被停用的、被关掉适配的、以及只有本页认识的额外字段
+    const stored = {
+      javdb: {
+        primary: 'https://mirror-user.example',
+        primaryAdapted: false,
+        preferredUrl: 'https://alt-user.example',
+        updatedAt: 1760000000000,
+        alternatives: [
+          { url: 'https://alt-user.example', enabled: false, adapted: true, description: '我自己的', addedAt: 1750000000001 },
+          { url: 'https://javdb570.com', enabled: true, adapted: false, description: '出厂域但被我关了适配', addedAt: 1750000000002 },
+        ],
+      },
+      javbus: {
+        primary: 'https://bus-user.example',
+        alternatives: [
+          { url: 'https://www.seejav.cyou', enabled: true, description: '保留着的那条', addedAt: 1750000000003 },
+        ],
+      },
+      missav: {
+        primary: 'https://missav.ws',
+        alternatives: [],
+      },
+    };
+    const form = mapSettingsToNetworkTestForm({ routes: stored } as any);
+    // 逐字节不变：三站段的规范序列化与存储里的一模一样，
+    // 出厂默认一条都没混进来（JavDB 只有一条 570 且适配被关，用户自己删掉的那些没被补回来）
+    for (const siteType of SITE_LINE_TYPES) {
+      expect(canonical(form.routes[siteType]), siteType).toBe(canonical(stored[siteType]));
+    }
+    expect(form.routes.javdb.alternatives).toHaveLength(2);
+    expect(form.routes.javdb.alternatives[1].adapted).toBe(false);
+    expect(form.routes.javbus.alternatives).toHaveLength(1);
+    expect(form.routes.missav.alternatives).toEqual([]);
+  });
+
+  it('only missing site segments fall back to the derived defaults', () => {
+    const storedUserJavdb = {
+      primary: 'https://mirror-user.example',
+      alternatives: [{ url: 'https://alt-user.example', enabled: true, description: '用户自加', addedAt: 1750000000009 }],
+    };
+    const form = mapSettingsToNetworkTestForm({ routes: { javdb: storedUserJavdb } } as any);
+    // 已有那一站原样读出
+    expect(canonical(form.routes.javdb)).toBe(canonical(storedUserJavdb));
+    // 缺的两站才用派生默认填
+    for (const siteType of ['javbus', 'missav'] as const) {
+      expect(
+        form.routes[siteType].alternatives.map((r) => `${r.url}|${r.description}`),
+        siteType,
+      ).toEqual(SITE_LINE_TYPE_META[siteType].defaultAlternatives.map((l) => `${l.url}|${l.description}`));
+    }
   });
 
   it('latency helpers', () => {
