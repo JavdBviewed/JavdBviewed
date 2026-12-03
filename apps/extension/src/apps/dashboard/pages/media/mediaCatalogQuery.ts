@@ -1,14 +1,17 @@
 import {
+  buildMediaSourceMatchRules,
   normalizeMediaServerUrl,
   type MediaBrowseItem,
-  type MediaBrowseSource,
   type MediaItemSource,
   type MediaSourceChannel,
+  type MediaSourceMatchRule,
+  type MediaSourceSelection,
   type MediaWatchFilter,
 } from './mediaBrowseModel';
 
 export type MediaCatalogQueryOptions = {
-  filter: MediaBrowseSource;
+  /** 勾选的来源；空列表表示没有做来源筛选，按「全部来源」出结果。 */
+  sources: MediaSourceSelection;
   query: string;
   watchFilter: MediaWatchFilter;
   channels: MediaSourceChannel[];
@@ -64,21 +67,26 @@ export function buildMediaCatalogQueryIndex(catalog: MediaBrowseItem[]): MediaCa
   return catalog.map(buildQueryEntry);
 }
 
+/** 条目是否命中勾选来源：命中任意一项即可（并集），一条影片只判一次。 */
+function entryMatchesSourceRules(
+  entry: MediaCatalogQueryEntry,
+  rules: readonly MediaSourceMatchRule[],
+): boolean {
+  if (rules.length === 0) return true;
+  return rules.some((rule) => (
+    rule.serverUrl
+      ? entry.sourceServerKeys.includes(`${rule.source}\u0000${rule.serverUrl}`)
+      : entry.sources.includes(rule.source)
+  ));
+}
+
 function matchesIndexedEntry(
   entry: MediaCatalogQueryEntry,
-  filter: MediaBrowseSource,
+  rules: readonly MediaSourceMatchRule[],
   query: string,
   watchFilter: MediaWatchFilter,
-  channel: MediaSourceChannel | undefined,
 ): boolean {
-  if (filter !== 'all') {
-    if (channel?.serverUrl) {
-      const key = `${channel.source}\u0000${channel.serverUrl}`;
-      if (!entry.sourceServerKeys.includes(key)) return false;
-    } else if (filter.startsWith('server:') || !entry.sources.includes(filter as MediaItemSource)) {
-      return false;
-    }
-  }
+  if (!entryMatchesSourceRules(entry, rules)) return false;
   if (watchFilter !== 'all') {
     const state = entry.item.watchState || 'none';
     if (watchFilter === 'watched' && state !== 'watched') return false;
@@ -94,13 +102,12 @@ export function queryMediaCatalogIndex(
   options: MediaCatalogQueryOptions,
 ): MediaCatalogQuerySnapshot {
   const query = options.query.trim().toLowerCase();
-  const channel = options.filter !== 'all'
-    ? options.channels.find((candidate) => candidate.id === options.filter)
-    : undefined;
+  // 每轮查询只把勾选集合翻译成一次匹配条件，条目循环里不再查登记表。
+  const rules = buildMediaSourceMatchRules(options.sources, options.channels);
   const items: MediaBrowseItem[] = [];
   const resumeItems: MediaBrowseItem[] = [];
   for (const entry of index) {
-    if (matchesIndexedEntry(entry, options.filter, query, options.watchFilter, channel)) {
+    if (matchesIndexedEntry(entry, rules, query, options.watchFilter)) {
       items.push(entry.item);
     }
     if (isResumeCandidate(entry.item)) resumeItems.push(entry.item);

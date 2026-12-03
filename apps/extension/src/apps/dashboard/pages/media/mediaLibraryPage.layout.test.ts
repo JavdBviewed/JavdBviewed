@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, 'MediaLibraryPage.tsx'), 'utf-8');
 const modelSource = readFileSync(join(here, 'mediaBrowseModel.ts'), 'utf-8');
+const sourceFilterSource = readFileSync(join(here, 'MediaSourceFilter.tsx'), 'utf-8');
 
 describe('MediaLibraryPage 实时刷新', () => {
   it('defers heavy media panels until their overlays are opened', () => {
@@ -320,12 +321,38 @@ describe('MediaLibraryPage 实时刷新', () => {
   });
 
   it('renders source filters from configured media channels instead of fixed source types', () => {
+    // 来源筛选已改成多选控件：页面只把登记表交给控件，控件自己列可勾选项。
     expect(source).toContain('buildMediaSourceChannels');
-    expect(source).toContain('sourceChannels.map');
-    expect(source).toContain('channel.label');
+    expect(source).toContain('channels={sourceChannels}');
+    expect(source).toContain('<MediaSourceFilter');
+    expect(sourceFilterSource).toContain('channels.map((channel) =>');
+    expect(sourceFilterSource).toContain('channel.label');
     expect(source).not.toContain('const FILTERS:');
     expect(source).not.toContain("{ id: 'emby', label: 'Emby' }");
     expect(source).not.toContain("{ id: 'jellyfin', label: 'Jellyfin' }");
+    expect(sourceFilterSource).not.toContain("{ id: 'emby', label: 'Emby' }");
+    expect(sourceFilterSource).not.toContain("{ id: 'jellyfin', label: 'Jellyfin' }");
+  });
+
+  it('keeps the source filter as a checkbox dropdown, not a native multiple select', () => {
+    // 原生 multiple 要靠按住 Ctrl 点选，这里换成「点按钮展开 + 勾选框」并保留全选/清空。
+    expect(source).not.toContain('data-media-filter={filter}');
+    expect(sourceFilterSource).toContain('type="checkbox"');
+    expect(sourceFilterSource).toContain('aria-expanded');
+    expect(sourceFilterSource).toContain('data-media-source-option');
+    expect(sourceFilterSource).toContain('全选');
+    expect(sourceFilterSource).toContain('清空');
+    expect(sourceFilterSource).toContain('MEDIA_SOURCE_ALL_LABEL');
+  });
+
+  it('drives the empty-state copy from the checked sources instead of one hardcoded value', () => {
+    // 多选之后「只勾 115 / 只勾 Emby / 两边都在范围内」说的是三句话，不会再出现半截提示。
+    expect(source).toContain('resolveMediaSourceEmptyHint(sourceSelection, sourceChannels)');
+    expect(source).toContain('sourceEmptyHint.description');
+    expect(source).toContain('sourceEmptyHint.targets.map');
+    expect(source).not.toContain("filter === '115'");
+    expect(modelSource).toContain('export function resolveMediaSourceEmptyHint(');
+    expect(modelSource).toContain('MEDIA_SOURCE_EMPTY_BOTH');
   });
 
 

@@ -675,18 +675,28 @@ test.describe('JavdBviewed extension browser smoke', () => {
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
 
-      const sourceSelect = page.getByRole('combobox', { name: '来源筛选' });
-      await expect(sourceSelect.locator('option')).toHaveText([
+      // 来源已改成「点按钮展开 + 勾选框」的多选控件，不再是原生下拉单选。
+      const sourceTrigger = page.getByRole('button', { name: '来源筛选' });
+      await expect(sourceTrigger).toHaveText('全部来源');
+      await sourceTrigger.click();
+      const sourcePanel = page.locator('.ml-source-panel');
+      await expect(sourcePanel.locator('.ml-source-option')).toHaveText([
         '全部来源',
         'Emby · 主服务器',
         'Jellyfin · 家庭影音',
         '115 片库',
       ]);
-      const embyValue = await sourceSelect.locator('option', { hasText: 'Emby · 主服务器' }).getAttribute('value');
-      expect(embyValue).toBeTruthy();
-      await sourceSelect.selectOption(embyValue || 'all');
+      await sourcePanel.locator('[data-media-source-option^="server:emby"] input').check();
+      await expect(sourceTrigger).toHaveText('Emby · 主服务器');
       await expect(page.locator('.ml-card')).toHaveCount(1);
       await expect(page.locator('.ml-card[data-code="E2E-EMBY-SOURCE"]')).toBeVisible();
+
+      // 再勾一个来源：结果取并集，同一部片不会重复出现。
+      await sourcePanel.locator('[data-media-source-option="115"] input').check();
+      await expect(sourceTrigger).toHaveText('Emby · 主服务器 等 2 个来源');
+      await expect(page.locator('.ml-card')).toHaveCount(2);
+      await page.keyboard.press('Escape');
+      await expect(sourcePanel).toHaveCount(0);
 
       // 2026-10-03 IA 裁决回归锁：旧 hash #tab-settings/emby-settings 必须落「媒体库设置」页并规范 hash
       await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/emby-settings'), {

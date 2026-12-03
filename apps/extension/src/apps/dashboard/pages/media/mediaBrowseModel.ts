@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file mediaBrowseModel.ts
  * @description 媒体库浏览页的目录模型、筛选与轮播位置计算
  * @module apps/dashboard/pages/media
@@ -527,32 +527,177 @@ export function buildMediaSourceChannels(settings: unknown): MediaSourceChannel[
   return channels;
 }
 
+/**
+ * 来源多选筛选的形状：勾选的来源 id 列表，取值来自 buildMediaSourceChannels 的登记表。
+ * 空列表表示「没有做来源筛选」，界面与结果都按「全部来源」处理，不会筛成空列表。
+ */
+export type MediaSourceSelection = readonly string[];
+
+/** 「全部来源」文案：未筛选与勾满所有来源共用同一句，具体状态在面板里区分。 */
+export const MEDIA_SOURCE_ALL_LABEL = '全部来源';
+
+/** 不区分具体服务器的基础来源值（兼容旧地址子路径回填的 emby / jellyfin / 115）。 */
+const BARE_MEDIA_SOURCES: readonly MediaItemSource[] = ['emby', 'jellyfin', '115'];
+
+export function isBareMediaSource(value: string): value is MediaItemSource {
+  return (BARE_MEDIA_SOURCES as readonly string[]).includes(value);
+}
+
+/**
+ * 整理勾选集合：去掉空值与重复，按登记表顺序排列，丢弃已经不存在的答案。
+ * 勾满全部来源时保留逐个勾选的状态，让它和「没有做筛选」在面板上区分得出来。
+ */
+export function normalizeMediaSourceSelection(
+  selection: MediaSourceSelection,
+  channels: MediaSourceChannel[],
+): MediaSourceSelection {
+  const picked = new Set(selection.map((id) => String(id || '').trim()).filter(Boolean));
+  if (picked.size === 0) return [];
+  const known = new Set<string>(channels.map((channel) => channel.id));
+  const ordered: string[] = [];
+  for (const channel of channels) {
+    if (picked.has(channel.id)) ordered.push(channel.id);
+  }
+  for (const id of picked) {
+    if (!known.has(id) && isBareMediaSource(id)) ordered.push(id);
+  }
+  return ordered;
+}
+
+/**
+ * 把旧的单值来源状态升级成多选形状：emby / jellyfin / 115 这类基础值先落到登记表里的具体来源上，
+ * 登记表里查不到时保留基础值；'all' 与已经失效的来源一律丢掉。
+ */
+export function upgradeMediaSourceSelection(
+  values: readonly string[],
+  channels: MediaSourceChannel[],
+): MediaSourceSelection {
+  const expanded: string[] = [];
+  for (const value of values) {
+    if (value === 'all') continue;
+    expanded.push(isBareMediaSource(value) ? subPathToFilter(value, channels) : value);
+  }
+  return normalizeMediaSourceSelection(expanded, channels);
+}
+
+/** 取一个来源 id 的用户可见名称；登记表里查不到时退回基础来源名。 */
+export function resolveMediaSourceLabel(
+  selectionId: string,
+  channels: MediaSourceChannel[],
+): string {
+  const channel = channels.find((candidate) => candidate.id === selectionId);
+  if (channel) return channel.label;
+  return isBareMediaSource(selectionId) ? sourceLabel(selectionId) : selectionId;
+}
+
+/** 勾选集合是否已经覆盖登记表里的每一个来源（结果等同全部来源，但界面上是逐个勾上的）。 */
+export function mediaSourceSelectionCoversAll(
+  selection: MediaSourceSelection,
+  channels: MediaSourceChannel[],
+): boolean {
+  if (channels.length === 0) return false;
+  return channels.every((channel) => selection.includes(channel.id));
+}
+
+/**
+ * 按钮上显示的当前范围：
+ * 未选或勾满 → 「全部来源」；只勾一个 → 那个来源名；勾多个 → 「Emby · Emby-home 等 3 个来源」。
+ */
+export function formatMediaSourceSelectionLabel(
+  selection: MediaSourceSelection,
+  channels: MediaSourceChannel[],
+): string {
+  const ids = normalizeMediaSourceSelection(selection, channels);
+  if (ids.length === 0 || mediaSourceSelectionCoversAll(ids, channels)) return MEDIA_SOURCE_ALL_LABEL;
+  const firstName = resolveMediaSourceLabel(ids[0], channels);
+  if (ids.length === 1) return firstName;
+  return `${firstName} 等 ${ids.length} 个来源`;
+}
+
+/** 一条勾选对应的匹配条件：带地址的服务器按「来源 + 地址」命中，其余只按来源类型命中。 */
+export type MediaSourceMatchRule = {
+  source: MediaItemSource;
+  serverUrl?: string;
+};
+
+/** 把勾选集合翻译成匹配条件；比对服务器地址一律沿用 normalizeMediaServerUrl，不再另造一套字符串规则。 */
+export function buildMediaSourceMatchRules(
+  selection: MediaSourceSelection,
+  channels: MediaSourceChannel[],
+): MediaSourceMatchRule[] {
+  return normalizeMediaSourceSelection(selection, channels).map((id) => {
+    const channel = channels.find((candidate) => candidate.id === id);
+    if (channel) {
+      const serverUrl = normalizeMediaServerUrl(channel.serverUrl);
+      return serverUrl ? { source: channel.source, serverUrl } : { source: channel.source };
+    }
+    return { source: id as MediaItemSource };
+  });
+}
+
+function itemMatchesMediaSourceRule(item: MediaBrowseItem, rule: MediaSourceMatchRule): boolean {
+  return getMediaSourceCopies(item).some((copy) => (
+    copy.source === rule.source
+    && (!rule.serverUrl || normalizeMediaServerUrl(copy.serverUrl) === rule.serverUrl)
+  ));
+}
+
+/** 空态里可以引导用户去哪一侧设置。 */
+export type MediaSourceEmptyTarget = 'media-server' | 'drive115';
+
+export type MediaSourceEmptyHint = {
+  description: string;
+  targets: MediaSourceEmptyTarget[];
+};
+
+/** 空态文案（按勾了哪些来源决定说哪一句，避免出现只提示一侧的半截话）。 */
+export const MEDIA_SOURCE_EMPTY_SERVER = '只选了 Emby / Jellyfin，这里没有条目。请到 Emby / Jellyfin 设置确认服务器已连接并完成同步。';
+export const MEDIA_SOURCE_EMPTY_DRIVE115 = '只选了 115 片库，这里没有条目。请到 115 设置配置片库根目录，再点击「立即索引」。';
+export const MEDIA_SOURCE_EMPTY_BOTH = '115 片库和 Emby / Jellyfin 都没有匹配的条目。可以调整来源或清空搜索，也可以到设置里确认同步与索引。';
+
+/**
+ * 按当前勾选的来源决定空态怎么说：只勾 Emby / Jellyfin、只勾 115，
+ * 还是两边都在范围内（未筛选等同全部来源，也算两边）。
+ */
+export function resolveMediaSourceEmptyHint(
+  selection: MediaSourceSelection,
+  channels: MediaSourceChannel[],
+): MediaSourceEmptyHint {
+  const ids = normalizeMediaSourceSelection(selection, channels);
+  if (ids.length === 0) return { description: MEDIA_SOURCE_EMPTY_BOTH, targets: ['media-server', 'drive115'] };
+  const sources = new Set(ids.map((id) => (
+    channels.find((channel) => channel.id === id)?.source ?? (isBareMediaSource(id) ? id : undefined)
+  )));
+  const hasDrive115 = sources.has('115');
+  const hasMediaServer = sources.has('emby') || sources.has('jellyfin');
+  if (hasDrive115 && !hasMediaServer) return { description: MEDIA_SOURCE_EMPTY_DRIVE115, targets: ['drive115'] };
+  if (hasMediaServer && !hasDrive115) return { description: MEDIA_SOURCE_EMPTY_SERVER, targets: ['media-server'] };
+  return { description: MEDIA_SOURCE_EMPTY_BOTH, targets: ['media-server', 'drive115'] };
+}
+
+/** 从旧地址子路径回填多选形状：没有子路径或指向 'all' 时返回空列表（未筛选）。 */
+export function subPathToSourceSelection(
+  subPath?: string,
+  channels?: MediaSourceChannel[],
+): MediaSourceSelection {
+  const resolved = subPathToFilter(subPath, channels);
+  return resolved === 'all' ? [] : [resolved];
+}
+
 export function createMediaItemMatcher(
-  filter: MediaBrowseSource,
+  selection: MediaSourceSelection,
   query: string,
   watchFilter: MediaWatchFilter = 'all',
   channels: MediaSourceChannel[] = [],
 ): (item: MediaBrowseItem) => boolean {
   const q = query.trim().toLowerCase();
-  const channel = filter !== 'all'
-    ? channels.find((candidate) => candidate.id === filter)
-    : undefined;
+  // 先把勾选集合翻译成一次性的匹配条件，避免每个条目都重新查一遍登记表。
+  const rules = buildMediaSourceMatchRules(selection, channels);
 
   return (item) => {
-    if (filter !== 'all') {
-      if (channel?.serverUrl) {
-        const channelMatches = item.copies?.some((copy) => (
-          copy.source === channel.source
-          && normalizeMediaServerUrl(copy.serverUrl) === channel.serverUrl
-        )) || (
-          item.source === channel.source
-          && normalizeMediaServerUrl(item.serverUrl) === channel.serverUrl
-        );
-        if (!channelMatches) return false;
-      } else {
-        const sourceMatches = item.copies?.some((copy) => copy.source === filter) || item.source === filter;
-        if (filter.startsWith('server:') || !sourceMatches) return false;
-      }
+    // 命中任意一个勾选项即可（并集）；一部片在多个来源都有副本也只算一次命中。
+    if (rules.length > 0 && !rules.some((rule) => itemMatchesMediaSourceRule(item, rule))) {
+      return false;
     }
     if (watchFilter !== 'all') {
       const ws = item.watchState || 'none';
@@ -571,12 +716,12 @@ export function createMediaItemMatcher(
 
 export function filterMediaItems(
   items: MediaBrowseItem[],
-  filter: MediaBrowseSource,
+  selection: MediaSourceSelection,
   query: string,
   watchFilter: MediaWatchFilter = 'all',
   channels: MediaSourceChannel[] = [],
 ): MediaBrowseItem[] {
-  return items.filter(createMediaItemMatcher(filter, query, watchFilter, channels));
+  return items.filter(createMediaItemMatcher(selection, query, watchFilter, channels));
 }
 
 export function resumeMediaItems(items: MediaBrowseItem[], limit = 12): MediaBrowseItem[] {
@@ -778,4 +923,3 @@ function normalizeCardSize(value: unknown): MediaCardSize {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
-

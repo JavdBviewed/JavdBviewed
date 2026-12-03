@@ -13,8 +13,18 @@ import {
   getMediaSourceCopyPlaybackStatus,
   getMediaSourceLabels,
   getPreferredDetailSourceCopy,
+  formatMediaSourceSelectionLabel,
+  MEDIA_SOURCE_ALL_LABEL,
+  MEDIA_SOURCE_EMPTY_BOTH,
+  MEDIA_SOURCE_EMPTY_DRIVE115,
+  MEDIA_SOURCE_EMPTY_SERVER,
+  mediaSourceSelectionCoversAll,
+  normalizeMediaSourceSelection,
+  resolveMediaSourceEmptyHint,
   resolveMediaSyncGate,
   resolvePlaybackChoice,
+  subPathToSourceSelection,
+  upgradeMediaSourceSelection,
   heroItems,
   MEDIA_PREVIEW_ITEMS,
   MEDIA_SYNC_BLOCKED_TOOLTIP,
@@ -129,15 +139,15 @@ describe('mediaBrowseModel', () => {
       { ...MEDIA_PREVIEW_ITEMS[2], serverUrl: 'http://two.local:8096/' },
     ];
 
-    const filtered = filterMediaItems(items, channels[1].id, '', 'all', channels);
+    const filtered = filterMediaItems(items, [channels[1].id], '', 'all', channels);
     expect(filtered).toHaveLength(1);
     expect(filtered[0].serverUrl).toBe('http://two.local:8096/');
   });
 
   it('filters by source and query', () => {
-    const emby = filterMediaItems(MEDIA_PREVIEW_ITEMS, 'emby', '');
+    const emby = filterMediaItems(MEDIA_PREVIEW_ITEMS, ['emby'], '');
     expect(emby.every((i) => i.source === 'emby')).toBe(true);
-    const q = filterMediaItems(MEDIA_PREVIEW_ITEMS, 'all', 'ssis');
+    const q = filterMediaItems(MEDIA_PREVIEW_ITEMS, [], 'ssis');
     expect(q.some((i) => i.code.startsWith('SSIS'))).toBe(true);
   });
 
@@ -151,8 +161,8 @@ describe('mediaBrowseModel', () => {
       ],
     };
 
-    expect(filterMediaItems([item], 'emby', '')).toHaveLength(1);
-    expect(filterMediaItems([item], '115', '')).toHaveLength(1);
+    expect(filterMediaItems([item], ['emby'], '')).toHaveLength(1);
+    expect(filterMediaItems([item], ['115'], '')).toHaveLength(1);
   });
 
   it('plays a single copy directly and requires a choice for multiple copies', () => {
@@ -255,9 +265,9 @@ describe('mediaBrowseModel', () => {
       { ...MEDIA_PREVIEW_ITEMS[1], watchState: 'in_progress' },
       { ...MEDIA_PREVIEW_ITEMS[2], watchState: 'in_library' },
     ];
-    expect(filterMediaItems(items, 'all', '', 'watched')).toHaveLength(1);
-    expect(filterMediaItems(items, 'all', '', 'in_progress')).toHaveLength(1);
-    expect(filterMediaItems(items, 'all', '', 'not_watched')).toHaveLength(1);
+    expect(filterMediaItems(items, [], '', 'watched')).toHaveLength(1);
+    expect(filterMediaItems(items, [], '', 'in_progress')).toHaveLength(1);
+    expect(filterMediaItems(items, [], '', 'not_watched')).toHaveLength(1);
   });
 
   it('orders resume items by lastPlayedAt', () => {
@@ -527,5 +537,143 @@ describe('resolveMediaSyncGate（手动同步按钮总开关门控，BUG-P2-1）
     });
     expect(gate.disabled).toBe(true);
     expect(gate.tooltip).toBe(MEDIA_SYNC_BLOCKED_TOOLTIP);
+  });
+});
+
+/** 来源多选：勾选集合的整理、按钮文案、回填与重置、空态说法，以及并集与去重。 */
+describe('mediaBrowseModel 来源多选', () => {
+  const channels = buildMediaSourceChannels({
+    emby: {
+      enabled: true,
+      libraryEnabled: true,
+      mediaServers: [
+        { type: 'emby', name: 'Emby-home', url: 'http://47.108.74.231:18096', enabled: true },
+        { type: 'emby', name: 'Emby-134', url: 'http://47.108.74.231:38096', enabled: true },
+      ],
+    },
+    drive115: { enabled: true, mediaLibraryRoots: [{ cid: '9', name: '片库', enabled: true }] },
+  });
+  const [home, second, drive115] = channels;
+
+  it('登记表按服务器地址分条，115 片库单独一条', () => {
+    expect(channels.map((channel) => channel.label)).toEqual([
+      'Emby · Emby-home',
+      'Emby · Emby-134',
+      '115 片库',
+    ]);
+  });
+
+  it('一个都没勾 = 未筛选，结果等同全部来源而不是空列表', () => {
+    const catalog = [
+      { ...MEDIA_PREVIEW_ITEMS[0], serverUrl: 'http://47.108.74.231:18096' },
+      { ...MEDIA_PREVIEW_ITEMS[1] },
+      { ...MEDIA_PREVIEW_ITEMS[5], source: '115' as const },
+    ];
+
+    expect(normalizeMediaSourceSelection([], channels)).toEqual([]);
+    expect(filterMediaItems(catalog, [], '', 'all', channels)).toHaveLength(3);
+    expect(formatMediaSourceSelectionLabel([], channels)).toBe(MEDIA_SOURCE_ALL_LABEL);
+  });
+
+  it('勾满全部来源时按钮仍说「全部来源」，但勾选状态保留得出来', () => {
+    const allIds = channels.map((channel) => channel.id);
+
+    expect(formatMediaSourceSelectionLabel(allIds, channels)).toBe(MEDIA_SOURCE_ALL_LABEL);
+    expect(mediaSourceSelectionCoversAll(allIds, channels)).toBe(true);
+    // 与「未筛选」的区别：逐个勾满会留下三条勾选，未筛选一条都不留。
+    expect(normalizeMediaSourceSelection(allIds, channels)).toHaveLength(3);
+    expect(normalizeMediaSourceSelection([], channels)).toHaveLength(0);
+  });
+
+  it('只勾一个显示来源名，勾多个显示「某某 等 N 个来源」', () => {
+    expect(formatMediaSourceSelectionLabel([home.id], channels)).toBe('Emby · Emby-home');
+    expect(formatMediaSourceSelectionLabel([home.id, drive115.id], channels))
+      .toBe('Emby · Emby-home 等 2 个来源');
+    expect(formatMediaSourceSelectionLabel([second.id, drive115.id], channels))
+      .toBe('Emby · Emby-134 等 2 个来源');
+  });
+
+  it('勾选集合按登记表顺序整理，重复与已登记的失效项一并清掉', () => {
+    expect(normalizeMediaSourceSelection([drive115.id, home.id, drive115.id], channels))
+      .toEqual([home.id, drive115.id]);
+    expect(normalizeMediaSourceSelection(['server:emby:http%3A%2F%2Fgone'], channels)).toEqual([]);
+  });
+
+  it('并集：命中任一勾选项即保留，两边都有的片只出现一次', () => {
+    const shared: MediaBrowseItem = {
+      ...MEDIA_PREVIEW_ITEMS[0],
+      source: 'emby',
+      serverUrl: 'http://47.108.74.231:18096',
+      copies: [
+        {
+          copyId: 'emby:home:1',
+          source: 'emby',
+          serverUrl: 'http://47.108.74.231:18096/',
+          itemId: '1',
+        },
+        { copyId: '115:1', source: '115', itemId: 'f1', fileId: 'f1', pickCode: 'p1' },
+      ],
+    };
+    const only115: MediaBrowseItem = {
+      ...MEDIA_PREVIEW_ITEMS[5],
+      source: '115',
+      copies: [{ copyId: '115:2', source: '115', itemId: 'f2', fileId: 'f2', pickCode: 'p2' }],
+    };
+    const onlySecond: MediaBrowseItem = {
+      ...MEDIA_PREVIEW_ITEMS[2],
+      source: 'emby',
+      copies: [
+        {
+          copyId: 'emby:134:3',
+          source: 'emby',
+          serverUrl: 'http://47.108.74.231:38096',
+          itemId: '3',
+        },
+      ],
+    };
+    const catalog = [shared, only115, onlySecond];
+
+    expect(filterMediaItems(catalog, [home.id, drive115.id], '', 'all', channels))
+      .toEqual([shared, only115]);
+    expect(filterMediaItems(catalog, [second.id], '', 'all', channels)).toEqual([onlySecond]);
+    // 同一台服务器地址写法不同也要认得（尾斜杠），比对键沿用 normalizeMediaServerUrl。
+    expect(filterMediaItems(catalog, [home.id], '', 'all', channels)).toEqual([shared]);
+  });
+
+  it('从地址子路径回填：命中登记表落到具体来源，落不到就当没筛选', () => {
+    expect(subPathToSourceSelection('emby', channels)).toEqual([home.id]);
+    expect(subPathToSourceSelection('115', channels)).toEqual([drive115.id]);
+    expect(subPathToSourceSelection(undefined, channels)).toEqual([]);
+    expect(subPathToSourceSelection('jellyfin', channels)).toEqual([]);
+    expect(subPathToSourceSelection('115')).toEqual(['115']);
+  });
+
+  it('重置与旧状态升级：旧单值升到具体来源，服务器删掉后从勾选里消失', () => {
+    expect(upgradeMediaSourceSelection(['all'], channels)).toEqual([]);
+    expect(upgradeMediaSourceSelection(['emby'], channels)).toEqual([home.id]);
+    expect(upgradeMediaSourceSelection(['115'], channels)).toEqual([drive115.id]);
+    expect(upgradeMediaSourceSelection([home.id, drive115.id], channels)).toEqual([home.id, drive115.id]);
+    // 只剩 115 一条登记时，先前勾的 Emby 会被剔掉，不会把片库筛成空。
+    expect(upgradeMediaSourceSelection([home.id, drive115.id], [drive115])).toEqual([drive115.id]);
+  });
+
+  it('空态按勾选了哪些来源说话，不会出现只提示一侧的半截话', () => {
+    expect(resolveMediaSourceEmptyHint([drive115.id], channels)).toEqual({
+      description: MEDIA_SOURCE_EMPTY_DRIVE115,
+      targets: ['drive115'],
+    });
+    expect(resolveMediaSourceEmptyHint([second.id], channels)).toEqual({
+      description: MEDIA_SOURCE_EMPTY_SERVER,
+      targets: ['media-server'],
+    });
+    // 选了 115 + Emby：两边都给入口。
+    expect(resolveMediaSourceEmptyHint([home.id, drive115.id], channels)).toEqual({
+      description: MEDIA_SOURCE_EMPTY_BOTH,
+      targets: ['media-server', 'drive115'],
+    });
+    expect(resolveMediaSourceEmptyHint([], channels)).toEqual({
+      description: MEDIA_SOURCE_EMPTY_BOTH,
+      targets: ['media-server', 'drive115'],
+    });
   });
 });

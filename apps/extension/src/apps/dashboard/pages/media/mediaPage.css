@@ -277,6 +277,131 @@
   box-shadow: var(--ring-focus, 0 0 0 3px rgba(59, 130, 246, 0.18));
 }
 
+/* 来源多选：沿用 .ml-select-wrap / .ml-select 的高度、圆角、字号与配色 token，不另起一套观感 */
+.ml-source-wrap {
+  position: relative;
+}
+
+.ml-source-trigger {
+  width: 134px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-source-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 6px;
+  width: 268px;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-border, var(--border-primary)) 78%, transparent);
+  border-radius: 14px;
+  background: var(--color-surface, var(--surface-primary));
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.1);
+}
+
+.ml-source-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 4px;
+  color: var(--color-fg, var(--text-primary));
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.ml-source-panel-meta {
+  color: var(--color-fg-muted, var(--text-secondary));
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 服务器多时面板内滚动，面板整体不顶开工具条 */
+.ml-source-panel-list {
+  display: grid;
+  gap: 2px;
+  max-height: 236px;
+  overflow-y: auto;
+}
+
+.ml-source-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 10px;
+  color: var(--color-fg, var(--text-primary));
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ml-source-option:hover {
+  background: var(--color-surface-2, var(--surface-secondary));
+}
+
+.ml-source-option input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--color-primary, var(--primary));
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ml-source-option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-source-panel-empty {
+  margin: 0;
+  padding: 6px;
+  color: var(--color-fg-muted, var(--text-secondary));
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ml-source-panel-foot {
+  display: flex;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border, var(--border-primary)) 62%, transparent);
+}
+
+.ml-source-panel-btn {
+  flex: 1 1 auto;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-surface-2, var(--surface-secondary));
+  color: var(--color-fg, var(--text-primary));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ml-source-panel-btn:hover:not(:disabled) {
+  color: var(--color-primary-active, var(--color-primary, var(--primary)));
+}
+
+.ml-source-panel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .ml-view-btn {
   display: inline-flex;
   align-items: center;
@@ -2770,6 +2895,10 @@ button.ml-resume-card {
   }
   .ml-select {
     max-width: 46vw;
+  }
+  /* 窄屏同样固定来源按钮宽度，换个勾选组合不会把工具条挤跳 */
+  .ml-source-trigger {
+    width: 46vw;
   }
   .ml-view-summary {
     width: 100%;

@@ -9,6 +9,8 @@ import { resolve } from 'node:path';
 
 const auditedFiles = [
   'apps/extension/src/apps/dashboard/pages/media/MediaLibraryPage.tsx',
+  'apps/extension/src/apps/dashboard/pages/media/MediaSourceFilter.tsx',
+  'apps/extension/src/apps/dashboard/pages/media/mediaBrowseModel.ts',
   'apps/extension/src/dashboard/tabs/insights/samplePreviewModel.ts',
   'apps/extension/src/dashboard/tabs/insights/reportExportModel.ts',
   'apps/extension/src/dashboard/tabs/insights/reportGenerationModel.ts',

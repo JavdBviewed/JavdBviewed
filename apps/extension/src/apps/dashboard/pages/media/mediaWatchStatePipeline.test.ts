@@ -62,7 +62,7 @@ describe('media watch state pipeline', () => {
       watchState: 'watched',
       userData: { played: true, percent: 100 },
     });
-    expect(filterMediaItems(catalog, 'all', 'MIDA-440', 'watched')).toHaveLength(1);
+    expect(filterMediaItems(catalog, [], 'MIDA-440', 'watched')).toHaveLength(1);
 
     const snapshots = buildEmbyCleanupSnapshots(state, collectEmbyServerKeys(state));
     const imported = importHistoricalWatched(EMPTY_MEDIA_CLEANUP_STATE, snapshots, 1785490001000);
