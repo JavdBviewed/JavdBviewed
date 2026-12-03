@@ -1,5 +1,5 @@
 import type { ActorPagedSearchResult, ActorRecord, ActorSubscription } from '../../../types';
-import { matchesActorSourceSite } from '../../../shared/records/actorSource';
+import { matchesActorSourceFilter } from '../../../shared/records/actorSiteGroup';
 import { actorMatchesQuery } from '../../../shared/records/actorSearch';
 
 export type ActorBlacklistFilter = 'all' | 'exclude' | 'only';
@@ -10,7 +10,7 @@ export type ActorSortOrder = 'asc' | 'desc';
 export interface ActorStatusFilterState {
   subscribedOnly: boolean;
   blacklistFilter: ActorBlacklistFilter;
-  /** 当前来源站点（站点名）；缺省按默认视图处理 */
+  /** 当前类别（jp-av / av-live）；缺省按默认类别处理 */
   siteFilter?: string;
 }
 
@@ -25,7 +25,7 @@ export interface BuildSubscribedActorSearchResultInput {
   genderFilter?: string;
   categoryFilter?: string;
   blacklistFilter: ActorBlacklistFilter;
-  /** 来源站点；缺省不过滤 */
+  /** 演员库的筛选值：类别（jp-av / av-live）或站点名；缺省不过滤 */
   site?: string;
 }
 
@@ -60,7 +60,7 @@ export function buildSubscribedActorSearchResult(input: BuildSubscribedActorSear
   );
 
   let actors = (input.actors || []).filter(actor => subscribedActorIds.has(actor.id));
-  if (input.site) actors = actors.filter(actor => matchesActorSourceSite(actor, input.site));
+  if (input.site) actors = actors.filter(actor => matchesActorSourceFilter(actor, input.site));
   if ((input.query || '').trim()) {
     // 与列表查询、选择器共用同一套匹配口径
     actors = actors.filter(actor => actorMatchesQuery(actor, input.query));

@@ -1,5 +1,7 @@
 import { resolveActorStatsCardFilter, type ActorStatsCardFilterState } from './statsFilterModel';
 import { buildActorStatsHtml, type ActorStatsSnapshot } from './statsViewModel';
+import { normalizeActorSiteFilter } from './actorSiteFilterModel';
+import { syncActorSiteGroupSwitch } from './actorControlsRuntime';
 
 export interface ActorStatsRuntimeHandlers {
   onFilterSelected(filterState: ActorStatsCardFilterState): void;
@@ -36,7 +38,6 @@ function syncActorStatsFilterControls(filterState: ActorStatsCardFilterState, do
   const categoryFilter = doc.getElementById('actorCategoryFilter') as HTMLSelectElement | null;
   const blacklistFilter = doc.getElementById('actorBlacklistFilter') as HTMLSelectElement | null;
   const sortSelect = doc.getElementById('actorSortSelect') as HTMLSelectElement | null;
-  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
 
   if (searchInput) {
     searchInput.value = filterState.query;
@@ -50,10 +51,9 @@ function syncActorStatsFilterControls(filterState: ActorStatsCardFilterState, do
   if (blacklistFilter) {
     blacklistFilter.value = filterState.blacklistFilter;
   }
-  // 点统计卡也要把平台下拉对齐，否则界面显示着一个视图、列表是另一个
-  if (siteFilter) {
-    siteFilter.value = filterState.site;
-  }
+  // 点统计卡也要把类别切换对齐，否则界面显示着一档、列表是另一档。
+  // 统计卡是按站点分的数字，站点折成它所属的类别（JP-AV 的站点点出来还是 JP-AV）
+  syncActorSiteGroupSwitch(normalizeActorSiteFilter(filterState.site), doc);
   if (filterState.sortBy && sortSelect) {
     sortSelect.value = filterState.sortBy;
   }

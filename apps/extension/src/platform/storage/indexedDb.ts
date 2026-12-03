@@ -12,7 +12,7 @@ import { buildNewWorksTrendPointsFromDailyMap, mergeNewWorksDailyStatForTrend } 
 import { getSettings } from '../../utils/storage';
 import { normalizeListRecordForUse } from '../../shared/utils/listRecordHelpers';
 import { cleanVideoRecordInjectedSourceTags } from '../../shared/utils/tagFilter';
-import { matchesActorSourceSite } from '../../shared/records/actorSource';
+import { matchesActorSourceFilter } from '../../shared/records/actorSiteGroup';
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
 import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 // 3a 防复活桥：**必须静态 import**。运行时 `import()` 在 MV3 service worker 里被直接拒绝
@@ -1772,7 +1772,7 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
-  /** 按来源站点筛：值就是站点名（'javdb'、'stripchat'…）；缺省不过滤 */
+  /** 按演员库的筛选值筛：值是类别（'jp-av'、'av-live'），也兼容早先的站点名（'javdb'、'stripchat'…）；缺省不过滤 */
   site?: string;
 }
 
@@ -1929,8 +1929,8 @@ export async function actorsQuery(params: ActorsQueryParams): Promise<{ items: A
   const q = (query || '').trim().toLowerCase();
   let filtered = all.filter((a) => {
     if (a.deletedAt) return false; // 排除已删除记录
-    // 按来源站点筛：默认视图只看 JavDB 演员，别的站点得切过去
-    if (!matchesActorSourceSite(a, site)) return false;
+    // 按演员库的筛选值筛：值是类别（jp-av / av-live），也兼容早先传站点名的调用方
+    if (!matchesActorSourceFilter(a, site)) return false;
     if (q) {
       // 匹配口径与其它入口共用一份实现（含各平台当前用户名与曾用 ID）
       if (!actorMatchesQuery(a, q)) return false;

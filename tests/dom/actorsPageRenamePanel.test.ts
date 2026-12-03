@@ -128,7 +128,7 @@ describe('不许留下空转的按钮和计数', () => {
       'actorGenderFilter',
       'actorCategoryFilter',
       'actorStatusFilter',
-      'actorSiteFilter',
+      'actorSiteGroupSwitch',
       'actorSortSelect',
       'toggleActorViewModeBtn',
       'actorPageSizeSelect',

@@ -12,7 +12,7 @@ function renderControls() {
     <select id="actorGenderFilter"><option value=""></option><option value="female"></option><option value="male"></option></select>
     <select id="actorCategoryFilter"><option value=""></option><option value="censored"></option><option value="uncensored"></option></select>
     <select id="actorBlacklistFilter"><option value="exclude"></option><option value="only"></option></select>
-    <select id="actorSiteFilter"><option value="javdb">JavDB</option><option value="stripchat">StripChat</option></select>
+    <div id="actorSiteGroupSwitch"></div>
     <select id="actorSortSelect"><option value="name"></option><option value="updatedAt"></option></select>
     <div id="actorStatsContainer"></div>
   `;
@@ -102,6 +102,10 @@ describe('actor stats 站点卡', () => {
     container.querySelector<HTMLElement>('[data-filter="stripchat"]')?.click();
 
     expect(onFilterSelected).toHaveBeenCalledWith(expect.objectContaining({ site: 'stripchat' }));
-    expect((document.getElementById('actorSiteFilter') as HTMLSelectElement).value).toBe('stripchat');
+    // 点的是 StripChat 这张站点卡，控件落到它所属的类别 AV-LIVE 上
+    const liveButton = document.querySelector<HTMLButtonElement>('#actorSiteGroupSwitch [data-site-group="av-live"]');
+    expect(liveButton?.classList.contains('actor-site-group-btn-active')).toBe(true);
+    expect(liveButton?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('#actorSiteGroupSwitch [data-site-group="jp-av"]')?.getAttribute('aria-pressed')).toBe('false');
   });
 });

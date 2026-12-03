@@ -22,6 +22,17 @@ export {
 } from './actorIdentity';
 export { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE, matchesActorSourceSite } from '../../shared/records/actorSource';
 export {
+  ACTOR_SITE_GROUPS,
+  ACTOR_SITE_GROUP_REGISTRY,
+  DEFAULT_ACTOR_SITE_GROUP,
+  actorSiteGroupLabel,
+  actorSiteGroupOf,
+  isActorSiteGroupId,
+  matchesActorSiteGroup,
+  matchesActorSourceFilter,
+} from './actorSiteGroup';
+export type { ActorSiteGroup } from './actorSiteGroup';
+export {
   addPendingRenames,
   loadPendingRenames,
   removePendingRenames,

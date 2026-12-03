@@ -1,6 +1,6 @@
 import { SimpleActorAvatar } from '../../../components/SimpleActorAvatar';
 import type { ActorPagedSearchResult, ActorRecord } from '../../../types';
-import { buildActorSiteEmptyHint } from './actorSiteFilterModel';
+import { buildActorSiteEmptyHint, DEFAULT_ACTOR_SITE_FILTER, type ActorSiteFilter } from './actorSiteFilterModel';
 import { buildActorCardHtml } from './cardViewModel';
 
 export interface ActorListRuntimeOptions {
@@ -9,8 +9,8 @@ export interface ActorListRuntimeOptions {
   selectedActorIds: Set<string>;
   subscribedActorIds: Set<string>;
   showBlacklistBadge: boolean;
-  /** 当前来源站点；决定空列表怎么说 */
-  siteFilter?: string;
+  /** 当前类别（jp-av / av-live）；决定空列表怎么说 */
+  siteFilter?: ActorSiteFilter;
   openActorWorks(actorId: string): void;
   selectActor(actorId: string, isSelected: boolean): void;
   setupActorCard(actor: ActorRecord): void;
@@ -26,8 +26,8 @@ export function renderActorListRuntime(
     const hintText = options.siteFilter
       ? buildActorSiteEmptyHint(options.siteFilter, !!options.currentQuery)
       : (options.currentQuery ? '未找到匹配的演员' : '暂无演员数据');
-    // 只有默认视图才提示"点同步按钮"，别的站点没有这条路径
-    const hintTip = options.siteFilter && options.siteFilter !== 'javdb'
+    // 只有默认类别（JP-AV）才提示"点同步按钮"，AV-LIVE 没有这条路径
+    const hintTip = options.siteFilter && options.siteFilter !== DEFAULT_ACTOR_SITE_FILTER
       ? ''
       : (!options.currentQuery ? '<div class="no-actors-hint">点击同步按钮从JavDB同步演员数据</div>' : '');
     container.innerHTML = `

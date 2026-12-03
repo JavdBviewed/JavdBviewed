@@ -41,11 +41,26 @@ export interface ActorMetadataRefreshResult {
   changes: ActorRefreshChanges;
   wikiData?: ActorRefreshWikiData;
   wikiFailures?: ActorWikiFetchFailure[];
+  /** 站点演员的同步：有这一项时提示语只讲站点这一轮，不再提 wiki 与作品 */
+  siteRefresh?: ActorSiteRefreshSummary;
 }
 
 export interface ActorMetadataRefreshToast {
   message: string;
   type: 'success' | 'info' | 'warning';
+}
+
+/**
+ * 站点演员（没有影片的来源，如 StripChat）同步过一轮之后要说的话。
+ * 这类记录没有 wiki、没有作品，提示语只讲这一站这一轮发生了什么。
+ */
+export interface ActorSiteRefreshSummary {
+  /** 站点显示名，例如 StripChat */
+  siteLabel: string;
+  /** 这一站这一轮写进去多少条；null = 没跑成，原因在 message 里 */
+  written: number | null;
+  /** 没跑成的原因（跑成了不带） */
+  message?: string;
 }
 
 export function sanitizeActorProfileHtml(html: string): string {
@@ -121,6 +136,10 @@ export function buildRefreshedActorRecord(
 }
 
 export function buildActorMetadataRefreshToast(result: ActorMetadataRefreshResult): ActorMetadataRefreshToast {
+  if (result.siteRefresh) {
+    return buildActorSiteRefreshToast(result.siteRefresh);
+  }
+
   const changesList: string[] = [];
 
   if (result.changes.nameChanged) {
@@ -187,6 +206,18 @@ export function buildActorMetadataRefreshToast(result: ActorMetadataRefreshResul
     message: '演员元数据已刷新（无变化）',
     type: 'info',
   };
+}
+
+/** 站点演员同步完的提示：说清刷的是哪一站、这一站变了多少条。 */
+function buildActorSiteRefreshToast(summary: ActorSiteRefreshSummary): ActorMetadataRefreshToast {
+  if (summary.written === null) {
+    const reason = summary.message ? `：${summary.message}` : '';
+    return { message: `${summary.siteLabel} 的资料没刷新成${reason}`, type: 'warning' };
+  }
+  if (summary.written > 0) {
+    return { message: `${summary.siteLabel} 的资料已刷新，这一站更新了 ${summary.written} 条记录`, type: 'success' };
+  }
+  return { message: `${summary.siteLabel} 的资料和本机一致，这次没有要改的内容`, type: 'info' };
 }
 
 function formatWikiFailure(failure: ActorWikiFetchFailure): string {

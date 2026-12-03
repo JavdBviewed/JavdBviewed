@@ -1,81 +1,93 @@
 /**
  * @file actorSiteFilterModel.ts
- * @description 演员库按来源站点筛选：选项来自站点登记表，值就是站点名，不引入"平台主播"这种类别
+ * @description 演员库的类别筛选：只有 JP-AV 与 AV-LIVE 两档，站点归哪一档由登记表说了算
  * @module dashboard/tabs/actors
+ *
+ * 用户口径：不用一个个站点去筛，直接分两个类别。站点 → 类别的登记表在
+ * `features/actors/actorSiteGroup.ts`（唯一来源），这里只负责把两档摆成界面控件与判断命中。
  */
 import type { ActorRecord } from '../../../types';
 import { actorSourceLabel } from '../../../features/actors';
-// 站点名单与数据种类是同一张表：这里只要名单，不引适配器
-import { REGISTERED_SITE_IDS } from '../../../features/siteSupport/domain/dataKinds';
-import { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE, matchesActorSourceSite } from '../../../shared/records/actorSource';
+import {
+  ACTOR_SITE_GROUPS,
+  DEFAULT_ACTOR_SITE_GROUP,
+  actorSiteGroupLabel,
+  actorSiteGroupOf,
+  isActorSiteGroupId,
+  matchesActorSourceFilter,
+  type ActorSiteGroup,
+} from '../../../features/actors';
 
-/** 筛选项的值 = 站点名（'javdb'、'stripchat'…）。 */
-export type ActorSiteFilter = string;
+/** 筛选值就是类别：'jp-av' 或 'av-live'。 */
+export type ActorSiteFilter = ActorSiteGroup;
 
-/** 默认视图：JavDB 演员，打开演员库看到的东西与改动前一致。 */
-export const DEFAULT_ACTOR_SITE_FILTER: ActorSiteFilter = JAVDB_ACTOR_SOURCE;
+/** 默认视图：JP-AV，打开演员库看到的东西与改动前一致（以前默认看 JavDB 演员）。 */
+export const DEFAULT_ACTOR_SITE_FILTER: ActorSiteFilter = DEFAULT_ACTOR_SITE_GROUP;
 
-/**
- * 生成筛选项：站点登记表里的站点在前，库里出现过但没登记的来源补在后面。
- * 加一个新站点只要在登记表里写一行，这里不用改。
- */
-export function buildActorSiteFilterOptions(
-  presentSources: Iterable<string> = [],
-): Array<{ value: ActorSiteFilter; label: string }> {
-  const sites: string[] = [];
-  for (const siteId of REGISTERED_SITE_IDS) if (!sites.includes(siteId)) sites.push(siteId);
-  for (const source of presentSources) {
-    const value = typeof source === 'string' ? source.trim() : '';
-    // 本地手动创建不算一个站点，不进筛选项
-    if (!value || value === LOCAL_ACTOR_SOURCE || sites.includes(value)) continue;
-    sites.push(value);
-  }
-  return sites.map(siteId => ({ value: siteId, label: actorSourceLabel(siteId) }));
+export interface ActorSiteFilterOption {
+  value: ActorSiteFilter;
+  /** 按钮上的字：JP-AV / AV-LIVE */
+  label: string;
+  /** 悬停说明，说清这一档看的是什么 */
+  title: string;
 }
 
-/** 把下拉框的原始值收敛成合法筛选项；空值回落默认视图。 */
+/** 筛选项恒为两项，加站点不会多出一项（站点只决定它自己落进哪一档）。 */
+export function buildActorSiteFilterOptions(): ActorSiteFilterOption[] {
+  return ACTOR_SITE_GROUPS.map(group => ({
+    value: group,
+    label: actorSiteGroupLabel(group),
+    title: `只看 ${actorSiteGroupLabel(group)} 的演员`,
+  }));
+}
+
+/**
+ * 两段式切换的按钮组。观感与操作区的按钮一致（同一个 `.batch-btn` 底座），
+ * 选中那一档由 `:class` 与 `aria-pressed` 同时标出来。
+ */
+export function buildActorSiteGroupSwitchHtml(selected: ActorSiteFilter = DEFAULT_ACTOR_SITE_FILTER): string {
+  return buildActorSiteFilterOptions().map(option => {
+    const active = option.value === selected;
+    return `<button type="button" class="batch-btn actor-site-group-btn${active ? ' actor-site-group-btn-active' : ''}" data-site-group="${option.value}" aria-pressed="${active ? 'true' : 'false'}" title="${option.title}">${option.label}</button>`;
+  }).join('');
+}
+
+/**
+ * 把外面传进来的值收敛成合法类别。
+ * 统计概览的卡片是按站点分的数字，点哪张卡传进来的是站点名——那就是"这个人属于哪一档"，
+ * 折成它所属的类别；空值或认不出的值回落到默认类别。
+ */
 export function normalizeActorSiteFilter(value: string | null | undefined): ActorSiteFilter {
-  const siteId = typeof value === 'string' ? value.trim() : '';
-  return siteId || DEFAULT_ACTOR_SITE_FILTER;
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return DEFAULT_ACTOR_SITE_FILTER;
+  if (isActorSiteGroupId(raw)) return raw;
+  return actorSiteGroupOf(raw);
 }
 
-/**
- * 生成下拉里要出现的 option 文本（`<option value="站点名">显示名</option>`）。
- * 单独抽出来是因为控件层要写 DOM，而口径本身必须是纯函数才能被测到。
- */
-export function buildActorSiteFilterOptionHtml(
-  presentSources: Iterable<string> = [],
-  selected: string = DEFAULT_ACTOR_SITE_FILTER,
-): string {
-  return buildActorSiteFilterOptions(presentSources)
-    .map(option => `<option value="${option.value}"${option.value === selected ? ' selected' : ''}>${option.label}</option>`)
-    .join('');
-}
-
-/** 记录是否属于当前筛选项。 */
+/** 这条记录算不算当前类别的记录。 */
 export function matchesActorSiteFilter(
   actor: Pick<ActorRecord, 'source'>,
   filter: ActorSiteFilter,
 ): boolean {
-  return matchesActorSourceSite(actor, filter);
+  return matchesActorSourceFilter(actor, filter);
 }
 
-/** 筛选项的显示名（就是站点名的大白话写法）。 */
+/** 类别的显示名。 */
 export function actorSiteFilterLabel(filter: ActorSiteFilter): string {
-  return actorSourceLabel(filter);
+  return actorSiteGroupLabel(filter);
 }
 
-/** 某条记录的来源站点显示名。 */
+/** 某条记录的来源站点显示名（卡片与提示语用，仍按站点说，不按类别说）。 */
 export function actorSourceLabelOf(actor: Pick<ActorRecord, 'source'>): string {
   return actorSourceLabel(actor.source);
 }
 
 /**
- * 当前视图下列表为空的说明文案。
- * 默认视图沿用原有说法；其它站点说"还没有加过这个站点的记录"，不写成出错。
+ * 当前类别下列表为空的说明文案。
+ * 默认类别（JP-AV）沿用原有说法；AV-LIVE 说"还没有添加 AV-LIVE 的演员"，不写成出错。
  */
 export function buildActorSiteEmptyHint(filter: ActorSiteFilter, hasQuery: boolean): string {
   const isDefault = filter === DEFAULT_ACTOR_SITE_FILTER;
-  if (hasQuery) return isDefault ? '未找到匹配的演员' : `没有匹配${actorSiteFilterLabel(filter)}的演员`;
-  return isDefault ? '暂无演员数据' : `还没有添加${actorSiteFilterLabel(filter)}的演员`;
+  if (hasQuery) return isDefault ? '未找到匹配的演员' : `没有匹配 ${actorSiteFilterLabel(filter)} 的演员`;
+  return isDefault ? '暂无演员数据' : `还没有添加 ${actorSiteFilterLabel(filter)} 的演员`;
 }

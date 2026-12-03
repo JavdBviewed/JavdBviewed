@@ -6,7 +6,11 @@ import {
   type ActorStatusFilterValue,
   type ActorSortOrder,
 } from './queryModel';
-import { buildActorSiteFilterOptionHtml, DEFAULT_ACTOR_SITE_FILTER } from './actorSiteFilterModel';
+import {
+  buildActorSiteGroupSwitchHtml,
+  normalizeActorSiteFilter,
+  type ActorSiteFilter,
+} from './actorSiteFilterModel';
 
 export interface ActorControlsRuntimeHandlers {
   changeQuery(query: string): void;
@@ -28,12 +32,27 @@ export interface ActorControlsRuntimeHandlers {
   clearSelection(): void;
 }
 
-/** 用库里实际出现过的来源刷新站点下拉，保持当前选择。 */
-export function syncActorSiteFilterOptions(presentSources: Iterable<string>, doc: Document = document): void {
-  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
-  if (!siteFilter) return;
-  const selected = siteFilter.value || DEFAULT_ACTOR_SITE_FILTER;
-  siteFilter.innerHTML = buildActorSiteFilterOptionHtml(presentSources, selected);
+/** 画出两段式类别切换（JP-AV / AV-LIVE），默认选中传进来的那一档。 */
+export function renderActorSiteGroupSwitch(selected: ActorSiteFilter, doc: Document = document): void {
+  const host = doc.getElementById('actorSiteGroupSwitch');
+  if (!host) return;
+  host.innerHTML = buildActorSiteGroupSwitchHtml(selected);
+}
+
+/** 让切换控件对齐当前类别；控件还没画出来就顺手画一次。 */
+export function syncActorSiteGroupSwitch(group: ActorSiteFilter, doc: Document = document): void {
+  const host = doc.getElementById('actorSiteGroupSwitch');
+  if (!host) return;
+  const buttons = host.querySelectorAll<HTMLButtonElement>('.actor-site-group-btn');
+  if (buttons.length === 0) {
+    renderActorSiteGroupSwitch(group, doc);
+    return;
+  }
+  buttons.forEach(button => {
+    const active = button.dataset.siteGroup === group;
+    button.classList.toggle('actor-site-group-btn-active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
 }
 
 export function setupActorControlsRuntime(
@@ -42,15 +61,21 @@ export function setupActorControlsRuntime(
   doc: Document = document,
   win: Window = window,
 ): void {
-  const siteFilter = doc.getElementById('actorSiteFilter') as HTMLSelectElement | null;
-  if (siteFilter) {
-    if (!siteFilter.options.length) {
-      siteFilter.innerHTML = buildActorSiteFilterOptionHtml([], state.siteFilter ?? DEFAULT_ACTOR_SITE_FILTER);
+  // 类别切换：两段式按钮，选中态由 syncActorSiteGroupSwitch 统一维护
+  const siteGroupSwitch = doc.getElementById('actorSiteGroupSwitch');
+  if (siteGroupSwitch) {
+    const selected = normalizeActorSiteFilter(state.siteFilter);
+    if (!siteGroupSwitch.querySelector('.actor-site-group-btn')) {
+      renderActorSiteGroupSwitch(selected, doc);
     } else {
-      siteFilter.value = state.siteFilter ?? DEFAULT_ACTOR_SITE_FILTER;
+      syncActorSiteGroupSwitch(selected, doc);
     }
-    siteFilter.addEventListener('change', () => {
-      handlers.changeSiteFilter(siteFilter.value);
+    // 事件挂在容器上：按钮重画后不用重新绑定
+    siteGroupSwitch.addEventListener('click', event => {
+      const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('.actor-site-group-btn');
+      const group = button?.dataset.siteGroup;
+      if (!group) return;
+      handlers.changeSiteFilter(group);
     });
   }
 

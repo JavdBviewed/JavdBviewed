@@ -9,13 +9,19 @@ const getSettings = vi.fn();
 const getSubscriptions = vi.fn();
 const renderActorListRuntime = vi.fn();
 
-vi.mock('../../features/actors', () => ({
-  actorManager: {
-    initialize: actorInitialize,
-    searchActors,
-    getStats,
-  },
-}));
+// 只替换演员管理这一块，其余的（类别登记表、来源名等纯函数）用真实实现：
+// 页面装配依赖它们，整块 mock 会让真实口径失去覆盖
+vi.mock('../../features/actors', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../features/actors')>();
+  return {
+    ...actual,
+    actorManager: {
+      initialize: actorInitialize,
+      searchActors,
+      getStats,
+    },
+  };
+});
 
 vi.mock('../../features/newWorks', () => ({
   newWorksManager: {
@@ -35,6 +41,7 @@ vi.mock('../ui/toast', () => ({
 vi.mock('./actors/actorControlsRuntime', () => ({
   setupActorControlsRuntime: vi.fn(),
   syncActorViewModeButton: vi.fn(),
+  syncActorSiteGroupSwitch: vi.fn(),
 }));
 
 vi.mock('./actors/viewPreferenceModel', () => ({

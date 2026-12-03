@@ -275,6 +275,48 @@
     transform: none;
 }
 
+/* 类别切换（JP-AV / AV-LIVE）：两段式按钮，观感与操作区的按钮同一套（同一个 .batch-btn 底座），
+   选中那一档用实心主色标出来，一眼看得出当前在看哪一类 */
+.actor-site-group-switch {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 46px;
+    min-width: 0;
+    padding: 4px;
+    border: 1px solid var(--actors-border, var(--border-primary));
+    border-radius: 999px;
+    background: var(--input-bg);
+}
+
+.actor-site-group-switch .batch-btn.actor-site-group-btn {
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    padding: 0 14px;
+    justify-content: center;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.actor-site-group-switch .batch-btn.actor-site-group-btn:hover:not(.actor-site-group-btn-active) {
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    color: var(--text-primary);
+    transform: none;
+    box-shadow: none;
+}
+
+.actor-site-group-switch .batch-btn.actor-site-group-btn-active {
+    background: var(--primary);
+    color: #fff;
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
 /* 每页数量选择器容器 */
 .page-size-wrapper {
     display: inline-flex;

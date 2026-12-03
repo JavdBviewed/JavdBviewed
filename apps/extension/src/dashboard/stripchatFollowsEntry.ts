@@ -112,22 +112,30 @@ export async function runStripchatFollowRound(
   return { ok: true, collection: response.collection, plan, applied: false, written: 0, tab: response.tab };
 }
 
+/**
+ * 页面里跑一轮关注的现成入口：自己取本机记录、跑一轮、把变了的写回去。
+ * 演员卡片上的「同步」与控制台入口都走这一条，不各写一份取数逻辑。
+ */
+export async function runStripchatFollowRoundWithDb(
+  options: StripchatFollowRoundRequest = {},
+): Promise<StripchatFollowEntryResponse> {
+  // 页面依赖走动态 import：控制台入口与演员库点击都不该把它拖进首屏
+  const { dbActorsQuery, dbActorsPut } = await import('./dbClient');
+  const loadActors: LoadActors = async () => {
+    const all: ActorRecord[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await dbActorsQuery({ offset, limit: pageSize, site: STRIPCHAT_SITE_ID });
+      all.push(...page.items);
+      if (all.length >= page.total || page.items.length === 0) break;
+    }
+    return all;
+  };
+  return runStripchatFollowRound(options, { loadActors, upsertActor: dbActorsPut });
+}
+
 /** 挂到 window 供控制台调用（同结构探针入口的做法；重复调用不覆盖）。 */
 export function installStripchatFollowConsoleEntry(host: Window = window): void {
   if (host.__JAVDB_STRIPCHAT_FOLLOW__) return;
-  host.__JAVDB_STRIPCHAT_FOLLOW__ = async (options = {}) => {
-    // 页面依赖走动态 import：控制台入口不拖累 dashboard 首屏
-    const { dbActorsQuery, dbActorsPut } = await import('./dbClient');
-    const loadActors: LoadActors = async () => {
-      const all: ActorRecord[] = [];
-      const pageSize = 500;
-      for (let offset = 0; ; offset += pageSize) {
-        const page = await dbActorsQuery({ offset, limit: pageSize, site: STRIPCHAT_SITE_ID });
-        all.push(...page.items);
-        if (all.length >= page.total || page.items.length === 0) break;
-      }
-      return all;
-    };
-    return runStripchatFollowRound(options, { loadActors, upsertActor: dbActorsPut });
-  };
+  host.__JAVDB_STRIPCHAT_FOLLOW__ = async (options = {}) => runStripchatFollowRoundWithDb(options);
 }

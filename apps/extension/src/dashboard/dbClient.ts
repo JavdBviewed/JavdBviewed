@@ -452,7 +452,7 @@ export interface ActorsQueryParams {
   order?: 'asc' | 'desc';
   offset?: number;
   limit?: number;
-  /** 按来源站点筛：值是站点名（'javdb'、'stripchat'…）；缺省不过滤 */
+  /** 按演员库的筛选值筛：值是类别（'jp-av'、'av-live'），也兼容早先的站点名；缺省不过滤 */
   site?: string;
   /** 走 SW 共享 slim 索引快照（仅 id/name/aliases/blacklisted/favorited），内容侧列表用 */
   sharedIndex?: boolean;

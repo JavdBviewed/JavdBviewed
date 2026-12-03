@@ -1,7 +1,8 @@
 import type { ActorRecord } from '../../../types';
 import { actorSiteHasVideos } from '../../../features/actors';
 import { buildActorFormerIdHint, matchActorQuery } from '../../../shared/records/actorSearch';
-import { buildActorSiteIdentity } from './actorSiteIdentityView';
+import { buildActorSiteIdentity, type ActorSiteCardDetail } from './actorSiteIdentityView';
+import { resolveActorSiteRefresh } from './siteActorRefreshWorkflow';
 
 export interface BuildActorCardHtmlOptions {
   viewMode: 'list' | 'card';
@@ -44,36 +45,21 @@ function buildSiteCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOp
                 </div>
                 <div class="actor-card-info">
                     <div class="actor-card-name"
-                         title="点击复制：${escapeName(detail.currentId)}"
+                         title="点击复制：${escapeName(buildSiteCardDisplayName(actor, detail))}"
                          data-actor-id="${actor.id}"
-                         data-actor-name="${escapeForJs(detail.currentId)}">
-                        <span class="actor-name-text">${escapeName(detail.currentId)}</span>
+                         data-actor-name="${escapeForJs(buildSiteCardDisplayName(actor, detail))}">
+                        <span class="actor-name-text">${escapeName(buildSiteCardDisplayName(actor, detail))}</span>
                         <i class="fas fa-copy actor-name-copy-icon"></i>
                     </div>
                     <div class="actor-card-meta">
                         <span class="site-card-site">${escapeName(detail.siteLabel)}</span>
+                        ${buildSitePlatformIdHtml(actor, detail)}
                         ${formerText}
                         <span class="site-card-follow-state">${escapeName(detail.followText)}</span>
                     </div>
                     ${buildFormerHitHtml(actor, options)}
                 </div>
-                <div class="actor-card-actions">
-                    <button class="actor-action-btn actor-edit-btn"
-                            data-actor-id="${actor.id}"
-                            title="看资料">
-                        <i class="fas fa-id-card"></i>
-                    </button>
-                    <button class="actor-action-btn actor-favorite-toggle-btn"
-                            data-actor-id="${actor.id}"
-                            title="${detail.followed ? '取消关注' : '关注'}">
-                        <i class="${detail.followed ? 'fas' : 'far'} fa-star"></i>
-                    </button>
-                    <button class="actor-action-btn actor-delete-btn"
-                            data-actor-id="${actor.id}"
-                            title="删除">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                </div>
+                ${buildSiteCardActionsHtml(actor, detail.followed)}
             </div>
         `;
 }
@@ -88,32 +74,68 @@ function buildSiteListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOp
       <div class="actor-card-avatar" id="actor-avatar-${actor.id}"></div>
       <div class="actor-card-info">
         <div class="actor-card-name"
-             title="点击复制：${escapeName(detail.currentId)}"
+             title="点击复制：${escapeName(buildSiteCardDisplayName(actor, detail))}"
              data-actor-id="${actor.id}"
-             data-actor-name="${escapeForJs(detail.currentId)}">
-          <span class="actor-name-text">${escapeName(detail.currentId)}</span>
+             data-actor-name="${escapeForJs(buildSiteCardDisplayName(actor, detail))}">
+          <span class="actor-name-text">${escapeName(buildSiteCardDisplayName(actor, detail))}</span>
           <i class="fas fa-copy actor-name-copy-icon"></i>
         </div>
         <div class="actor-card-meta">
           <span class="site-card-site">${escapeName(detail.siteLabel)}</span>
+          ${buildSitePlatformIdHtml(actor, detail)}
           ${formerText}
           <span class="site-card-follow-state">${escapeName(detail.followText)}</span>
         </div>
         ${buildFormerHitHtml(actor, options)}
       </div>
+      ${buildSiteCardActionsHtml(actor, detail.followed)}
+    </div>
+  `;
+}
+
+/**
+ * 站点卡片上的名字：库里这条记录的名字（编辑框改的就是它）。
+ * 名字与平台当前 ID 不一样时，卡片 meta 里单独补一行平台 ID，信息不丢。
+ */
+function buildSiteCardDisplayName(actor: ActorRecord, detail: ActorSiteCardDetail): string {
+  const name = typeof actor.name === 'string' ? actor.name.trim() : '';
+  return name || detail.currentId;
+}
+
+/** 改过名字之后，平台上的 ID 还在卡片上说得出。 */
+function buildSitePlatformIdHtml(actor: ActorRecord, detail: ActorSiteCardDetail): string {
+  const displayName = buildSiteCardDisplayName(actor, detail);
+  if (!detail.currentId || detail.currentId === displayName) return '';
+  return `<span class="site-card-platform-id" title="平台上的 ID">平台 ID ${escapeName(detail.currentId)}</span>`;
+}
+
+/**
+ * 站点卡片上的一排动作：编辑、同步、删除对所有站点都一样——图标、文案、顺位与有影片的卡片一致；
+ * 关注是这一站自己的状态，留在最后。
+ */
+function buildSiteCardActionsHtml(actor: ActorRecord, followed: boolean): string {
+  return `
       <div class="actor-card-actions">
-        <button class="actor-action-btn actor-edit-btn" data-actor-id="${actor.id}" title="看资料">
-          <i class="fas fa-id-card"></i>
+        <button class="actor-action-btn actor-edit-btn" data-actor-id="${actor.id}" title="编辑">
+          <i class="fas fa-edit"></i>
         </button>
-        <button class="actor-action-btn actor-favorite-toggle-btn" data-actor-id="${actor.id}" title="${detail.followed ? '取消关注' : '关注'}">
-          <i class="${detail.followed ? 'fas' : 'far'} fa-star"></i>
-        </button>
+        ${buildActorSyncButtonHtml(actor)}
         <button class="actor-action-btn actor-delete-btn" data-actor-id="${actor.id}" title="删除">
           <i class="fas fa-trash"></i>
         </button>
-      </div>
-    </div>
-  `;
+        <button class="actor-action-btn actor-favorite-toggle-btn" data-actor-id="${actor.id}" title="${followed ? '取消关注' : '关注'}">
+          <i class="${followed ? 'fas' : 'far'} fa-star"></i>
+        </button>
+      </div>`;
+}
+
+/** 同步按钮：这一站接上了重读流程就能点；没接上照实置灰，并在 title 里说清为什么。 */
+function buildActorSyncButtonHtml(actor: ActorRecord): string {
+  const plan = resolveActorSiteRefresh(actor);
+  const title = plan ? '同步' : '这一站还没接上单独的同步入口，暂时不能刷新';
+  return `<button class="actor-action-btn actor-refresh-btn" data-actor-id="${actor.id}" title="${title}"${plan ? '' : ' disabled'}>
+          <i class="fas fa-sync-alt"></i>
+        </button>`;
 }
 
 function buildActorCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlOptions): string {
@@ -185,12 +207,12 @@ function buildActorCardViewHtml(actor: ActorRecord, options: BuildActorCardHtmlO
                     </button>
                     <button class="actor-action-btn actor-edit-btn"
                             data-actor-id="${actor.id}"
-                            title="编辑源数据">
+                            title="编辑">
                         <i class="fas fa-edit"></i>
                     </button>
                     <button class="actor-action-btn actor-refresh-btn"
                             data-actor-id="${actor.id}"
-                            title="刷新元数据">
+                            title="同步">
                         <i class="fas fa-sync-alt"></i>
                     </button>
                     <button class="actor-action-btn actor-blacklist-toggle-btn"
@@ -358,12 +380,12 @@ function buildActorListViewHtml(actor: ActorRecord, options: BuildActorCardHtmlO
         </button>
         <button class="actor-action-btn actor-edit-btn"
                 data-actor-id="${actor.id}"
-                title="编辑源数据">
+                title="编辑">
           <i class="fas fa-edit"></i>
         </button>
         <button class="actor-action-btn actor-refresh-btn"
                 data-actor-id="${actor.id}"
-                title="刷新元数据">
+                title="同步">
           <i class="fas fa-sync-alt"></i>
         </button>
         <button class="actor-action-btn actor-delete-btn"

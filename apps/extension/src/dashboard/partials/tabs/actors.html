@@ -50,8 +50,8 @@
                 <option value="sub_only">只看已订阅</option>
                 <option value="sub_exclude">已订阅且排除拉黑</option>
             </select>
-            <!-- 选项由站点登记表在运行时填充，加站点不用改这里 -->
-            <select id="actorSiteFilter" title="按站点筛选"></select>
+            <!-- 只看两类：JP-AV 与 AV-LIVE；两段式按钮由 actorSiteFilterModel 画出，选中态明显 -->
+            <div id="actorSiteGroupSwitch" class="actor-site-group-switch" role="group" aria-label="按类别筛演员"></div>
             <select id="actorSortSelect">
                 <option value="updatedAt_desc">按更新时间排序 (最新)</option>
                 <option value="updatedAt_asc">按更新时间排序 (最旧)</option>

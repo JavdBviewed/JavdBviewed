@@ -1,9 +1,14 @@
 /**
  * @file actorSiteIdentityView.ts
- * @description 站点演员资料：只给头像、当前 ID、历史 ID、站点、主页和关注状态
+ * @description 站点演员卡片上要显示的资料：名字、站点名、平台 ID、历史 ID 与关注状态
  * @module dashboard/tabs/actors
  *
- * 来源站点没有影片、没有导演、没有增强信息，这些一块都不出现在这里；站点名就是它自己的名字，不再归到一个类别里。
+ * 来源站点没有影片、没有导演、没有增强信息，这些一块都不出现在这里；站点名就是它自己的名字，
+ * 不再归到一个类别里。
+ *
+ * 这里只给卡片正文取字段。以前那张"看资料"弹窗已经按用户要求去掉（有了编辑功能就不需要它），
+ * 弹窗专用的整块 HTML 与历史 ID 列表渲染一并删掉；还在用的字段（站点名、关注状态、曾用 ID）
+ * 一个都没少，卡片正文照旧取它们。
  */
 import type { ActorIdentity, ActorRecord } from '../../../types';
 import { actorSourceLabel, findActorIdentity } from '../../../features/actors';
@@ -14,7 +19,8 @@ export interface IdentityFormerName {
   confirmedAt: number;
 }
 
-export interface ActorSiteIdentitySections {
+/** 站点演员卡片正文里的字段（卡片渲染用；不再有独立资料卡）。 */
+export interface ActorSiteCardDetail {
   /** 展示名（当前 ID） */
   displayName: string;
   /** 内部编号：改名换平台都不变，界面说"这是我们库里的编号" */
@@ -39,21 +45,11 @@ export interface ActorSiteIdentitySections {
   lastConfirmedAt: number;
 }
 
-function formatConfirmedDate(confirmedAt: number): string {
-  if (!confirmedAt) return '';
-  return new Date(confirmedAt).toLocaleDateString();
-}
-
-/** 时间戳转成界面能读的日期文本；没有值给"未确认"。 */
-export function formatIdentityConfirmTime(confirmedAt: number): string {
-  return confirmedAt ? formatConfirmedDate(confirmedAt) : '未确认';
-}
-
 /**
  * 从演员记录取出这个人在站点上的资料。没有任何身份信息时按记录本身兜底，
- * 界面仍只显示这些字段——不去凑作品数、也不显示导演。
+ * 卡片仍只显示这些字段——不去凑作品数、也不显示导演。
  */
-export function buildActorSiteIdentity(actor: ActorRecord, siteId?: string): ActorSiteIdentitySections {
+export function buildActorSiteIdentity(actor: ActorRecord, siteId?: string): ActorSiteCardDetail {
   const identity: ActorIdentity | undefined = siteId
     ? findActorIdentity(actor, siteId)
     : (actor.identities ?? [])[0];
@@ -76,91 +72,4 @@ export function buildActorSiteIdentity(actor: ActorRecord, siteId?: string): Act
     followed,
     lastConfirmedAt: identity?.confirmedAt ?? 0,
   };
-}
-
-function escapeHtml(value: string): string {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-/**
- * 资料区里的历史 ID 一行行列出来，每个都带确认时间。
- * 没有历史 ID 时给一句大白话说明，不留空块。
- */
-export function buildActorSiteFormerNamesHtml(detail: ActorSiteIdentitySections): string {
-  if (detail.formerNames.length === 0) {
-    return '<p class="site-former-empty">还没有换过 ID。</p>';
-  }
-  const rows = detail.formerNames.map(former => `
-            <li class="site-former-item">
-                <span class="site-former-name">${escapeHtml(former.name)}</span>
-                <span class="site-former-time">${formatIdentityConfirmTime(former.confirmedAt)} 确认</span>
-            </li>`).join('');
-  return `<ul class="site-former-list">${rows}</ul>`;
-}
-
-/** 站点资料整块内容（供详情面板插入）。 */
-export function buildActorSiteIdentityHtml(actor: ActorRecord, siteId?: string): string {
-  const detail = buildActorSiteIdentity(actor, siteId);
-  const avatarHtml = detail.avatarUrl
-    ? `<img class="site-avatar" src="${escapeHtml(detail.avatarUrl)}" alt="${escapeHtml(detail.displayName)} 的头像">`
-    : '<div class="site-avatar site-avatar-empty">无头像</div>';
-  const homeHtml = detail.homeUrl
-    ? `<a class="site-home-link" href="${escapeHtml(detail.homeUrl)}" target="_blank" rel="noreferrer">打开主页</a>`
-    : '<span class="site-home-missing">还没有主页地址</span>';
-
-  return `
-        <div class="site-identity" data-actor-id="${escapeHtml(detail.internalId)}">
-            ${avatarHtml}
-            <div class="site-identity-main">
-                <div class="site-row"><span class="site-label">当前 ID</span><span class="site-value">${escapeHtml(detail.currentId)}</span></div>
-                <div class="site-row"><span class="site-label">站点</span><span class="site-value">${escapeHtml(detail.siteLabel)}</span></div>
-                <div class="site-row"><span class="site-label">关注状态</span><span class="site-value">${escapeHtml(detail.followText)}</span></div>
-                <div class="site-row"><span class="site-label">主页</span><span class="site-value">${homeHtml}</span></div>
-                <div class="site-former-block">
-                    <span class="site-label">历史 ID</span>
-                    ${buildActorSiteFormerNamesHtml(detail)}
-                </div>
-            </div>
-    </div>
-    `;
-}
-
-/**
- * 资料弹窗外壳：复用演员库里"查看资料"这一条入口，但内容只有上面这些字段。
- * 没有作品区、没有增强信息、没有导演。
- */
-export function buildActorSiteIdentityModalHtml(actor: ActorRecord): string {
-    const detail = buildActorSiteIdentity(actor);
-    return `
-        <div class="site-identity-modal" data-actor-id="${escapeHtml(detail.internalId)}">
-            <div class="site-identity-modal-header">
-                <h3>${escapeHtml(detail.siteLabel)} · ${escapeHtml(detail.displayName)}</h3>
-                <button type="button" class="site-identity-close" title="关闭">×</button>
-            </div>
-            ${buildActorSiteIdentityHtml(actor)}
-        </div>
-    `;
-}
-
-/** 渲染并挂上关闭事件；返回清理函数。 */
-export function showActorSiteIdentityModal(
-    actor: ActorRecord,
-    host: HTMLElement = document.body,
-    doc: Document = document,
-): () => void {
-    const panel = doc.createElement('div');
-    panel.innerHTML = buildActorSiteIdentityModalHtml(actor);
-    const root = panel.firstElementChild as HTMLElement | null;
-    if (!root) return () => {};
-    host.appendChild(root);
-
-    const close = () => {
-        if (root.parentElement) root.parentElement.removeChild(root);
-    };
-    root.querySelector('.site-identity-close')?.addEventListener('click', close);
-    return close;
 }

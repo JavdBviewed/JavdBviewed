@@ -11,7 +11,8 @@ import { STORAGE_KEYS } from '../../utils/config';
 import type { ActorIndexRecord, ActorRecord, ActorPagedSearchResult } from '../../types';
 import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDelete, dbActorsBulkPut, dbActorsBulkPurge, dbActorsStats, type ActorsQueryParams } from '../../dashboard/dbClient';
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
-import { countActorsBySourceSite, matchesActorSourceSite } from '../../shared/records/actorSource';
+import { countActorsBySourceSite } from '../../shared/records/actorSource';
+import { matchesActorSourceFilter } from '../../shared/records/actorSiteGroup';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -105,6 +106,8 @@ export class ActorManager {
 
     /**
      * 分页搜索演员（支持性别和分类筛选）
+     *
+     * `site` 收演员库的筛选值：类别（jp-av / av-live）或站点名，判定只有 shared 一处。
      */
     async searchActors(
         query: string = '',
@@ -146,7 +149,8 @@ export class ActorManager {
             }
             if (genderFilter) actors = actors.filter(actor => actor.gender === genderFilter);
             if (categoryFilter) actors = actors.filter(actor => actor.category === categoryFilter);
-            if (site) actors = actors.filter(actor => matchesActorSourceSite(actor, site));
+            // 值是类别（jp-av / av-live）或站点名，判断只有 shared 一处
+            if (site) actors = actors.filter(actor => matchesActorSourceFilter(actor, site));
             if (blacklistFilter === 'exclude') actors = actors.filter(actor => !actor.blacklisted);
             else if (blacklistFilter === 'only') actors = actors.filter(actor => !!actor.blacklisted);
             actors.sort((a, b) => {

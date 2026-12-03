@@ -9,12 +9,12 @@ import {
   actorSiteFilterLabel,
   actorSourceLabelOf,
   buildActorSiteEmptyHint,
-  buildActorSiteFilterOptionHtml,
   buildActorSiteFilterOptions,
+  buildActorSiteGroupSwitchHtml,
   matchesActorSiteFilter,
   normalizeActorSiteFilter,
 } from './actorSiteFilterModel';
-import { buildActorSiteIdentity, buildActorSiteIdentityHtml, formatIdentityConfirmTime } from './actorSiteIdentityView';
+import { buildActorSiteIdentity } from './actorSiteIdentityView';
 import { buildRenameReviewHtml, buildRenameReviewRows } from './renameReviewView';
 import { buildActorStatsHtml } from './statsViewModel';
 import { resolveActorStatsCardFilter } from './statsFilterModel';
@@ -65,51 +65,55 @@ function siteActor(over: Partial<ActorRecord> = {}): ActorRecord {
   };
 }
 
-describe('演员库按站点筛', () => {
-  it('默认视图是 JavDB，选项与值都用站点名', () => {
-    expect(DEFAULT_ACTOR_SITE_FILTER).toBe('javdb');
-    expect(normalizeActorSiteFilter('')).toBe('javdb');
-    expect(normalizeActorSiteFilter('   ')).toBe('javdb');
-    expect(normalizeActorSiteFilter('stripchat')).toBe('stripchat');
-    expect(actorSiteFilterLabel('javdb')).toBe('JavDB');
+describe('演员库按类别筛', () => {
+  it('默认是 JP-AV；外面传站点名也折成它所属的类别', () => {
+    expect(DEFAULT_ACTOR_SITE_FILTER).toBe('jp-av');
+    expect(normalizeActorSiteFilter('')).toBe('jp-av');
+    expect(normalizeActorSiteFilter('   ')).toBe('jp-av');
+    expect(normalizeActorSiteFilter('av-live')).toBe('av-live');
+    // 统计概览的卡片是按站点分的数字，点哪张卡都要落到它所属的类别
+    expect(normalizeActorSiteFilter('stripchat')).toBe('av-live');
+    expect(normalizeActorSiteFilter('javbus')).toBe('jp-av');
+    expect(actorSiteFilterLabel('av-live')).toBe('AV-LIVE');
+    expect(actorSiteFilterLabel('jp-av')).toBe('JP-AV');
   });
 
-  // 用户要的是"后续添加站点都是以站点名称"：加站点不改界面代码
-  it('筛选项来自站点登记表，库里出现新站点就自动多一项', () => {
-    const before = buildActorSiteFilterOptions([]).map(option => option.value);
-    expect(before).toContain('javdb');
-    expect(before).toContain('javbus');
-    expect(before).toContain('missav');
-    expect(before).not.toContain('streamer');
-    // StripChat 已登记进站点表（12-01 关注页接入）：登记本身就让选项出现，不依赖库里有记录
-    expect(before).toContain('stripchat');
-
-    // "库里冒出来没登记的站点"用 chaturbate 演示：登记表里没有，出现记录才补一项
-    const after = buildActorSiteFilterOptions(['chaturbate']).map(option => option.value);
-    expect(after).toEqual([...before, 'chaturbate']);
+  // 用户口径：不用按站点筛，直接两个类别就够了——加站点也不会多出一项
+  it('筛选项恒为两个类别，加站点不会多出一项', () => {
+    const options = buildActorSiteFilterOptions();
+    expect(options.map(option => option.value)).toEqual(['jp-av', 'av-live']);
+    expect(options.map(option => option.label)).toEqual(['JP-AV', 'AV-LIVE']);
+    expect(options).toHaveLength(2);
   });
 
-  it('选项的显示名是站点名，库里出现未登记的站点也能显示', () => {
-    const options = buildActorSiteFilterOptions(['chaturbate']);
-    expect(options.find(option => option.value === 'chaturbate')?.label).toBe('chaturbate');
-    const html = buildActorSiteFilterOptionHtml([SITE], SITE);
-    expect(html).toContain('<option value="stripchat" selected>StripChat</option>');
-    expect(html).toContain('<option value="javdb">JavDB</option>');
-    expect(html).not.toContain('streamer');
+  it('两个类别的显示名固定是 JP-AV / AV-LIVE，控件里不出现站点名', () => {
+    const html = buildActorSiteGroupSwitchHtml('av-live');
+    expect(html).toContain('data-site-group="av-live"');
+    expect(html).toMatch(/data-site-group="av-live"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-site-group="jp-av"[^>]*aria-pressed="false"/);
+    expect(html).toContain('>JP-AV<');
+    expect(html).toContain('>AV-LIVE<');
+    // 不再按站点筛，所以控件里不该出现站点名
+    expect(html).not.toContain('StripChat');
+    expect(html).not.toContain('JavDB');
   });
 
-  it('一条记录只属于它自己那个站点的视图', () => {
-    expect(matchesActorSiteFilter(siteActor(), 'javdb')).toBe(false);
-    expect(matchesActorSiteFilter(siteActor(), SITE)).toBe(true);
-    expect(matchesActorSiteFilter(javdbActor(), 'javdb')).toBe(true);
-    expect(matchesActorSiteFilter(javdbActor({ source: 'local' }), 'javdb')).toBe(true);
-    // 类别名当站点用查不到任何东西（不再是合法筛选项）
-    expect(matchesActorSiteFilter(siteActor(), 'streamer')).toBe(false);
+  it('一条记录只属于它自己那个类别', () => {
+    expect(matchesActorSiteFilter(siteActor(), 'jp-av')).toBe(false);
+    expect(matchesActorSiteFilter(siteActor(), 'av-live')).toBe(true);
+    expect(matchesActorSiteFilter(javdbActor(), 'jp-av')).toBe(true);
+    expect(matchesActorSiteFilter(javdbActor({ source: 'local' }), 'jp-av')).toBe(true);
+    // 没登记过的站点按"没有影片类数据"归 AV-LIVE，不默认塞进 JP-AV
+    expect(matchesActorSiteFilter({ source: 'chaturbate' }, 'av-live')).toBe(true);
+    expect(matchesActorSiteFilter({ source: 'chaturbate' }, 'jp-av')).toBe(false);
+    // JavBus / MissAV 有影片，归 JP-AV
+    expect(matchesActorSiteFilter({ source: 'javbus' }, 'jp-av')).toBe(true);
+    expect(matchesActorSiteFilter({ source: 'missav' }, 'jp-av')).toBe(true);
   });
 
-  it('「只看已订阅」这条路径也按站点筛', () => {
+  it('「只看已订阅」这条路径也按类别筛', () => {
     const subscriptions = [{ actorId: 'live-1', enabled: true }, { actorId: 'javdb-1', enabled: true }] as never;
-    const result = buildSubscribedActorSearchResult({
+    const javdbOnly = buildSubscribedActorSearchResult({
       actors: [javdbActor(), siteActor()],
       subscriptions,
       query: '',
@@ -118,21 +122,36 @@ describe('演员库按站点筛', () => {
       sortBy: 'name',
       order: 'asc',
       blacklistFilter: 'all',
-      site: 'javdb',
+      site: 'jp-av',
     });
-    expect(result.actors.map(actor => actor.id)).toEqual(['javdb-1']);
-    expect(result.total).toBe(1);
+    expect(javdbOnly.actors.map(actor => actor.id)).toEqual(['javdb-1']);
+    expect(javdbOnly.total).toBe(1);
+
+    const liveOnly = buildSubscribedActorSearchResult({
+      actors: [javdbActor(), siteActor()],
+      subscriptions,
+      query: '',
+      page: 1,
+      pageSize: 20,
+      sortBy: 'name',
+      order: 'asc',
+      blacklistFilter: 'all',
+      site: 'av-live',
+    });
+    expect(liveOnly.actors.map(actor => actor.id)).toEqual(['live-1']);
+    expect(liveOnly.total).toBe(1);
   });
 
-  it('空列表说法按站点说，不写类别', () => {
+  it('空列表说法按类别说，不写站点名', () => {
     expect(actorSourceLabelOf(siteActor())).toBe('StripChat');
-    expect(buildActorSiteEmptyHint(SITE, false)).toBe('还没有添加StripChat的演员');
-    expect(buildActorSiteEmptyHint(SITE, true)).toBe('没有匹配StripChat的演员');
-    expect(buildActorSiteEmptyHint('javdb', true)).toBe('未找到匹配的演员');
-    expect(buildActorSiteEmptyHint('javdb', false)).toBe('暂无演员数据');
+    expect(buildActorSiteEmptyHint('av-live', false)).toBe('还没有添加 AV-LIVE 的演员');
+    expect(buildActorSiteEmptyHint('av-live', true)).toBe('没有匹配 AV-LIVE 的演员');
+    expect(buildActorSiteEmptyHint('jp-av', true)).toBe('未找到匹配的演员');
+    expect(buildActorSiteEmptyHint('jp-av', false)).toBe('暂无演员数据');
+    expect(buildActorSiteEmptyHint('av-live', false)).not.toContain('StripChat');
   });
 
-  it('概览按站点各一个数，没有混在一起的总数', () => {
+  it('概览仍按站点各一个数，没有混在一起的总数', () => {
     const html = buildActorStatsHtml({
       total: 2705,
       bySite: { javdb: 2700, stripchat: 5 },
@@ -151,7 +170,7 @@ describe('演员库按站点筛', () => {
   });
 });
 
-describe('站点演员资料视图', () => {
+describe('站点演员卡片上的资料字段', () => {
   it('只给头像、当前 ID、历史 ID、站点、主页、关注状态', () => {
     const detail = buildActorSiteIdentity(siteActor());
     expect(detail.currentId).toBe('newbie');
@@ -162,21 +181,22 @@ describe('站点演员资料视图', () => {
     expect(detail.lastConfirmedAt).toBe(CONFIRMED);
   });
 
-  it('资料块里不出现作品、增强信息、导演，也不出现类别名', () => {
-    const html = buildActorSiteIdentityHtml(siteActor({ details: { worksCount: 999 }, worksUrl: 'https://javdb.com/actors/live-1' }));
+  it('卡片上不出现作品、增强信息、导演，也不出现类别名', () => {
+    const html = buildActorCardHtml(siteActor({ details: { worksCount: 999 }, worksUrl: 'https://javdb.com/actors/live-1' }), { viewMode: 'card' });
     expect(html).not.toMatch(/作品/);
     expect(html).not.toMatch(/增强/);
     expect(html).not.toMatch(/导演/);
     expect(html).not.toContain('直播平台主播');
-    expect(html).toContain('历史 ID');
-    expect(html).toContain('oldbie');
+    // 站点名与"换过几个 ID"这两条信息留在卡片正文里，不因为去掉资料卡而消失
+    expect(html).toContain('StripChat');
+    expect(html).toContain('换过 2 个 ID');
   });
 
-  it('历史 ID 带确认时间；没换过 ID 时给一句人话', () => {
-    expect(formatIdentityConfirmTime(CONFIRMED)).toBe(new Date(CONFIRMED).toLocaleDateString());
-    expect(formatIdentityConfirmTime(0)).toBe('未确认');
-    const noHistory = buildActorSiteIdentityHtml(siteActor({ identities: [] }));
-    expect(noHistory).toContain('还没有换过 ID');
+  it('历史 ID 的确认时间还在资料里；没换过 ID 时卡片不多这一行', () => {
+    const detail = buildActorSiteIdentity(siteActor());
+    expect(detail.formerNames.map(item => item.confirmedAt)).toEqual([CONFIRMED, CONFIRMED]);
+    expect(buildActorCardHtml(siteActor(), { viewMode: 'list' })).toContain('换过 2 个 ID');
+    expect(buildActorCardHtml(siteActor({ identities: [] }), { viewMode: 'list' })).not.toContain('换过');
   });
 
   it('关注状态：显式取消关注才说未关注', () => {
@@ -186,14 +206,19 @@ describe('站点演员资料视图', () => {
 });
 
 describe('站点演员卡片', () => {
-  it('站点记录的卡片没有作品数、订阅和刷新入口', () => {
+  it('站点记录的卡片没有作品数与订阅入口，但编辑/同步/删除都在', () => {
     const html = buildActorCardHtml(siteActor({ details: { worksCount: 500 } }), { viewMode: 'list' });
     expect(html).not.toMatch(/actor-works-btn/);
     expect(html).not.toMatch(/actor-subscribe-toggle-btn/);
-    expect(html).not.toMatch(/actor-refresh-btn/);
+    expect(html).toMatch(/actor-edit-btn/);
+    expect(html).toMatch(/actor-refresh-btn/);
+    expect(html).toMatch(/actor-delete-btn/);
     expect(html).not.toMatch(/作品数|500 作品/);
     expect(html).toContain('StripChat');
     expect(html).toContain('换过 2 个 ID');
+    // "看资料"那张卡按用户要求去掉了，入口按钮一并不留
+    expect(html).not.toContain('fa-id-card');
+    expect(html).not.toContain('看资料');
   });
 
   it('卡片上的站点名用站点本身，不写类别', () => {

@@ -16,8 +16,14 @@ import {
     DEFAULT_ACTOR_SITE_FILTER,
     normalizeActorSiteFilter,
 } from './actors/actorSiteFilterModel';
-import { showActorSiteIdentityModal } from './actors/actorSiteIdentityView';
-import { actorSiteHasVideos } from '../../features/actors';
+import {
+    claimSiteRound,
+    refreshSiteActorWorkflow,
+    resolveActorSiteRefresh,
+    resolveActorSiteRefreshSource,
+    type ActorSiteRefreshPlan,
+    type ActorSiteRoundOutcome,
+} from './actors/siteActorRefreshWorkflow';
 import { buildActorPaginationHtml } from './actors/paginationModel';
 import {
     applyActorPageSelection,
@@ -42,7 +48,7 @@ import { runActorBatchWorkflow } from './actors/batchActionWorkflow';
 import { copyActorNameRuntime } from './actors/actorClipboardRuntime';
 import { renderActorStats } from './actors/statsRuntime';
 import { renderActorListRuntime } from './actors/actorListRuntime';
-import { setupActorControlsRuntime, syncActorSiteFilterOptions, syncActorViewModeButton } from './actors/actorControlsRuntime';
+import { setupActorControlsRuntime, syncActorSiteGroupSwitch, syncActorViewModeButton } from './actors/actorControlsRuntime';
 import { readActorViewMode, writeActorViewMode, type ActorViewMode } from './actors/viewPreferenceModel';
 import { scheduleActorAliasesOverflowCheck, toggleActorAliasesExpansion } from './actors/actorAliasRuntime';
 import {
@@ -74,8 +80,6 @@ export class ActorsTab {
     private actorsDataUpdatedHandler: (() => void) | null = null;
     private restoreRefreshTimer: number | null = null;
     private initialStatsCancel: (() => void) | null = null;
-    /** 站点资料面板的关闭钩子（切站点/离开页面时释放） */
-    private siteIdentityPanelCleanup: (() => void) | null = null;
     /** 隐藏期间数据有变更：恢复时基于该标志决定是否刷新（避免同数据双渲染，S1 §9.2） */
     private dataChangedWhileHidden = false;
     private renderedActorSnapshot: {
@@ -329,12 +333,6 @@ export class ActorsTab {
         stats?.replaceChildren();
         this.renderedActorSnapshot = null;
         this.showLoading(false);
-        this.closeSiteIdentityPanel();
-    }
-
-    private closeSiteIdentityPanel(): void {
-        this.siteIdentityPanelCleanup?.();
-        this.siteIdentityPanelCleanup = null;
     }
 
     private cancelInitialStatsRefresh(): void {
@@ -510,7 +508,7 @@ export class ActorsTab {
         try {
             const stats = await actorManager.getStats();
             if (!this.active) return;
-            syncActorSiteFilterOptions(Object.keys(stats.bySite ?? {}));
+            syncActorSiteGroupSwitch(this.currentSiteFilter);
             const statsEl = document.getElementById('actorStatsContainer');
 
             if (statsEl) {
@@ -520,8 +518,8 @@ export class ActorsTab {
                         this.currentGenderFilter = nextFilterState.genderFilter;
                         this.currentCategoryFilter = nextFilterState.categoryFilter;
                         this.currentBlacklistFilter = nextFilterState.blacklistFilter;
-                        // 点哪个站点的卡就看哪个站点的数，各算各的
-                        this.currentSiteFilter = nextFilterState.site;
+                        // 统计卡是按站点分的数字，点哪张卡就落到它所属的类别（JP-AV / AV-LIVE）
+                        this.currentSiteFilter = normalizeActorSiteFilter(nextFilterState.site);
 
                         if (nextFilterState.sortBy) {
                             this.currentSort = 'updatedAt';
@@ -581,16 +579,9 @@ export class ActorsTab {
     }
 
     /**
-     * 显示演员编辑模态框
+     * 显示演员编辑模态框（所有站点共用一套：站点记录也在这里改名字、别名、头像）
      */
     private showActorEditModal(actor: ActorRecord): void {
-        // 站点资料只有头像、当前 ID、历史 ID、站点、主页和关注状态，不给它 JavDB 那套编辑表单
-        if (!actorSiteHasVideos(actor)) {
-            this.disposeActorPanels();
-            this.siteIdentityPanelCleanup = showActorSiteIdentityModal(actor);
-            return;
-        }
-
         showActorEditModalRuntime(actor, {
             saveActor: async (updatedActor, context) => {
                 const originalId = context.originalActor.id;
@@ -632,10 +623,28 @@ export class ActorsTab {
 
 
     /**
-     * 刷新演员元数据
+     * 刷新演员资料（卡片上的「同步」）
+     *
+     * 有影片的站点抓 JavDB 演员页；没有影片的来源（例如 StripChat）没有那一页，
+     * 走这一站现成的读取流程重读一遍，这条记录的资料跟着刷新。
      */
     async refreshActorMetadata(actorId: string): Promise<ActorMetadataRefreshResult> {
         try {
+            const actor = await actorManager.getActorById(actorId);
+            if (!actor) {
+                throw new Error('演员不存在');
+            }
+
+            if (resolveActorSiteRefresh(actor)) {
+                return await refreshSiteActorWorkflow(actor, {
+                    runRound: plan => this.runSiteActorRound(plan),
+                    reloadActors: () => this.loadActors(),
+                    refreshStats: () => this.updateStats(),
+                    dispatchDataUpdated: () => document.dispatchEvent(new Event('actors-data-updated')),
+                    log: (level, message, data) => logAsync(level, message, data),
+                });
+            }
+
             return await refreshActorMetadataWorkflow(actorId, {
                 getActorById: id => actorManager.getActorById(id),
                 buildActorUrl: path => buildJavDBUrl(path),
@@ -654,6 +663,18 @@ export class ActorsTab {
             console.error('[Actor] Failed to refresh actor metadata:', error);
             throw error;
         }
+    }
+
+    /**
+     * 跑一轮这一站现成的读取流程。现在登记的是 StripChat 的关注页采集；
+     * 加站点时只在 `SITE_ACTOR_REFRESH_SOURCES` 里加一行，这里不用改。
+     */
+    private async runSiteActorRound(plan: ActorSiteRefreshPlan): Promise<ActorSiteRoundOutcome> {
+        const source = resolveActorSiteRefreshSource(plan);
+        if (!source) {
+            return { ok: false, message: '这一站还没有可以重读的入口' };
+        }
+        return source.runRound();
     }
 
     /**
@@ -725,7 +746,10 @@ export class ActorsTab {
     }
 
     /**
-     * 批量刷新元数据
+     * 批量刷新资料
+     *
+     * 有影片的演员逐个从 JavDB 重取资料；只有账号的来源重读的是整站，
+     * 所以同一站这一批只重读一次，不给同一站开一串重复的读取。
      */
     private async handleBatchRefresh(): Promise<void> {
         if (this.selectedActors.size === 0) return;
@@ -734,7 +758,7 @@ export class ActorsTab {
         
         const confirmed = await showConfirm({
             title: '批量刷新确认',
-            message: `确定要刷新选中的 ${selectedIds.length} 个演员的元数据吗？\n\n此操作将从JavDB重新获取演员信息，可能需要较长时间。`,
+            message: `确定要刷新选中的 ${selectedIds.length} 个演员吗？\n\n有影片的演员会从JavDB重新取一遍资料；只有账号的来源会重读这一站，同一站这一批只重读一次。`,
             confirmText: '确认刷新',
             cancelText: '取消',
             type: 'warning'
@@ -742,12 +766,18 @@ export class ActorsTab {
 
         if (!confirmed) return;
 
+        // 这一批里已经重读过的站点：同一站不重复跑
+        const refreshedSites = new Set<string>();
+
         try {
-            showMessage('开始批量刷新演员元数据...', 'info');
+            showMessage('开始批量刷新演员资料...', 'info');
             await runActorBatchWorkflow({
                 actionName: '批量刷新',
                 items: selectedIds,
                 runItem: async actorId => {
+                    const actor = await actorManager.getActorById(actorId);
+                    const sitePlan = actor ? resolveActorSiteRefresh(actor) : null;
+                    if (sitePlan && !claimSiteRound(refreshedSites, sitePlan.siteId)) return;
                     await this.refreshActorMetadata(actorId);
                 },
                 afterComplete: () => this.finalizeBatchOperation(),
