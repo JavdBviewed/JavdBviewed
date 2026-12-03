@@ -6,6 +6,9 @@
 import { getSettings } from '../../utils/storage';
 import { isEmbyRecognitionEnabled } from '../../utils/config';
 import { registerEmbyDynamicScripts } from './embyDynamicContentScripts';
+// 站点线路类型与「配置线路」取数口径都取自 shared/siteLines：注入面跟着站点表走，
+// 新站点登记进表就自动覆盖，不需要再往这里加一段 if。
+import { SITE_LINE_TYPES, adaptedConfiguredOrigins, type SiteRouteBlock } from '../../shared/siteLines';
 
 let routesTabListener: ((tabId: number, changeInfo: any, tab: chrome.tabs.Tab) => void) | null = null;
 
@@ -16,23 +19,15 @@ export async function registerDynamicContentScripts(showNotification: boolean = 
     const urlPrefixes: string[] = [];
     const prefixSet = new Set<string>();
 
-    if (routes?.javdb) {
-      [routes.javdb.primary, ...(routes.javdb.alternatives?.filter((a: any) => a.enabled && a.url).map((a: any) => a.url) || [])]
-        .forEach((u: string) => {
-          try {
-            const { origin } = new URL(u);
-            prefixSet.add(origin + '/');
-          } catch {}
-        });
-    }
-    if (routes?.javbus) {
-      [routes.javbus.primary, ...(routes.javbus.alternatives?.filter((a: any) => a.enabled && a.url).map((a: any) => a.url) || [])]
-        .forEach((u: string) => {
-          try {
-            const { origin } = new URL(u);
-            prefixSet.add(origin + '/');
-          } catch {}
-        });
+    // 这里此前是两段一模一样的 if（只认 javdb / javbus），
+    // 用户自己配置的 MissAV 线路完全注入不到，页面功能在新域名上一个都不出现。
+    // 改为遍历站点线路表：取「启用且已适配」的配置线路 origin，
+    // 与 apps/shared/siteRegistry 的站点注册口径一致（标了未适配的线路本来就不启用扩展功能）。
+    const routeBlocks = routes as Record<string, SiteRouteBlock | undefined> | undefined;
+    for (const siteType of SITE_LINE_TYPES) {
+      for (const origin of adaptedConfiguredOrigins(routeBlocks?.[siteType])) {
+        prefixSet.add(`${origin}/`);
+      }
     }
 
     urlPrefixes.push(...Array.from(prefixSet));

@@ -13,6 +13,8 @@ import { normalizeDrive115Settings } from '../features/drive115/app/runtime';
 import { DEFAULT_AI_SETTINGS } from '../types/ai';
 import { DEFAULT_SERVER_API_BASE_URL } from '../platform/network/serverEndpointResolver';
 import { createDefaultRouteSettings } from '../features/routeManagement/defaultRoutes';
+// 内容页截图模糊的逐站默认开关表：站点集合按名册生成，这里不再写死是哪几站
+import { createDefaultContentPagesSites } from '../features/privacy/domain/contentPageProfiles';
 
 export const SERVER_API_BASE_URL = DEFAULT_SERVER_API_BASE_URL;
 export const TELEMETRY_REPORT_ENDPOINT = `${SERVER_API_BASE_URL}/v1/telemetry/report`;
@@ -190,7 +192,8 @@ export const DEFAULT_PRIVACY_CONFIG: PrivacyConfig = {
             // 10-06-site-privacy-blur：子开关默认双开（与 sites 默认开同语义，仅主闸默认关）
             blurTitles: true,
             blurImages: true,
-            sites: { javdb: true, javbus: true },
+            // 逐站默认开，站点集合按名册生成：新站点登记后这里自动多一格，不留在配置外被静默跳过
+            sites: createDefaultContentPagesSites(),
         },
         autoBlurTrigger: 'manual',
         blurIntensity: 5,

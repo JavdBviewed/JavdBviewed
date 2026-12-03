@@ -5,6 +5,9 @@
  */
 import type { ExtensionSettings } from '../../../../../types';
 import type { BlurArea, BlurTrigger } from '../../../../../types/privacy';
+// 内容页截图模糊覆盖哪些站点：读站点名册派生的那份表，界面不写死站点名
+import { contentScreenshotSiteIds, createDefaultContentPagesSites } from '../../../../../features/privacy/domain/contentPageProfiles';
+import { SITE_LINE_TYPE_META } from '../../../../../shared/siteLines';
 
 export type PrivacyBlurAreaOption = {
   id: string;
@@ -12,9 +15,38 @@ export type PrivacyBlurAreaOption = {
   label: string;
 };
 
+/** 内容页截图模糊里的一站：给用户看的名字 + 这一站当前保不保护。 */
+export type PrivacyContentPageSite = {
+  siteId: string;
+  label: string;
+  enabled: boolean;
+};
+
+/** 站点给用户看的名字：有线路登记就用登记名，否则原样显示站点标识。 */
+function siteDisplayLabel(siteId: string): string {
+  const label = (SITE_LINE_TYPE_META as Record<string, { label?: string } | undefined>)[siteId]?.label;
+  return label && label.trim() ? label : siteId;
+}
+
+/**
+ * 这一功能管哪几站：按站点名册生成，界面因此与运行时永远一致
+ * （不会出现「界面上两格、实际四个站」）。老配置只有两格时，其余站点按「开」显示。
+ */
+export function listContentPageSites(
+  sites: Partial<Record<string, boolean>> | undefined,
+): PrivacyContentPageSite[] {
+  return contentScreenshotSiteIds().map((siteId) => ({
+    siteId,
+    label: siteDisplayLabel(String(siteId)),
+    enabled: sites?.[siteId] !== false,
+  }));
+}
+
 export type PrivacySettingsFormState = {
   screenshotEnabled: boolean;
   contentPagesScreenshotEnabled: boolean;
+  /** 逐站开关原值：界面按站点名册展开显示，缺格按「开」处理 */
+  contentPagesSites: Partial<Record<string, boolean>>;
   // 10-06-site-privacy-blur：内容页标题/图片子开关
   contentPagesBlurTitles: boolean;
   contentPagesBlurImages: boolean;
@@ -32,6 +64,7 @@ export type PrivacySettingsFormState = {
 export const DEFAULT_PRIVACY_SETTINGS_FORM: PrivacySettingsFormState = {
   screenshotEnabled: false,
   contentPagesScreenshotEnabled: false,
+  contentPagesSites: createDefaultContentPagesSites(),
   contentPagesBlurTitles: true,
   contentPagesBlurImages: true,
   blurIntensity: 5,
@@ -98,6 +131,8 @@ export function mapSettingsToPrivacyForm(
   return {
     screenshotEnabled: !!screenshot.enabled,
     contentPagesScreenshotEnabled: screenshot.contentPages?.enabled === true,
+    // 逐站开关原样带上（缺失的格子由显示层按「开」补齐），不改写存储
+    contentPagesSites: { ...(screenshot.contentPages?.sites || {}) },
     contentPagesBlurTitles: screenshot.contentPages?.blurTitles !== false,
     contentPagesBlurImages: screenshot.contentPages?.blurImages !== false,
     blurIntensity: parseIntSafe(screenshot.blurIntensity, DEFAULT_PRIVACY_SETTINGS_FORM.blurIntensity),

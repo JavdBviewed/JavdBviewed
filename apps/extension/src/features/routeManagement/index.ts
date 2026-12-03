@@ -9,7 +9,7 @@ import type { ExtensionSettings } from '../../types';
 import { buildServerApiUrl, verifyJsonChecksum } from '../../platform/network/serverEndpointResolver';
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { reconcileBackgroundJavdbRoute } from '../../shared/javdbRouteSync';
-import type { SiteLineType } from '../../shared/siteLines';
+import { SITE_LINE_TYPES, SITE_LINE_TYPE_META, type SiteLineType, type SiteRouteBlock } from '../../shared/siteLines';
 import type { RouteSettings } from './defaultRoutes';
 
 /** 线路服务类型 = 站点类型（shared/siteLines 单一事实源，可扩展） */
@@ -25,30 +25,40 @@ interface RemoteRoutesConfig {
     lastUpdated: string;
     updateInterval: number;
     remoteUrl: string;
-    services: {
-        javdb: {
-            name: string;
-            primary: string;
-            alternatives: Array<{
-                url: string;
-                region: string;
-                status: string;
-                addedAt: string;
-                description: string;
-            }>;
-        };
-        javbus: {
-            name: string;
-            primary: string;
-            alternatives: Array<{
-                url: string;
-                region: string;
-                status: string;
-                addedAt: string;
-                description: string;
-            }>;
-        };
-    };
+    /**
+     * 按站点线路表组织的远程线路：有哪几站就收哪几站的条目，不再只写两站。
+     * 用 Partial 形状是因为老的服务端配置与仓库里的 routes.json 里没有 missav 这一格——
+     * 缺格表示「这一站远程没给」，合并时原样保留用户配置，不能当空表覆盖上去。
+     */
+    services: Partial<Record<ServiceType, RemoteRouteService>>;
+}
+
+/** 单站远程线路条目。 */
+export interface RemoteRouteService {
+    name: string;
+    primary: string;
+    alternatives: Array<{
+        url: string;
+        region: string;
+        status: string;
+        addedAt: string;
+        description: string;
+    }>;
+}
+
+/**
+ * 单站差异钩子：站点线路表按通用规则处理，个别站要不一样的做法就在这里挂一个函数。
+ * 目前没有任何一站需要挂钩子（javdb 的并发写保护在 mutateRoutes 里，属于落盘环节的差异）。
+ */
+const REMOTE_ROUTE_HOOKS: Partial<Record<ServiceType, (service: RemoteRouteService) => RemoteRouteService>> = {};
+
+/**
+ * 这一站的兜底主线路：默认线路表里有这一站就用它的 primary，
+ * 没有就退回站点线路表登记的默认主线路（新增站点只在 siteLines 登记一次也能拿到值）。
+ */
+function routeFallbackPrimary(siteType: SiteLineType): string {
+    const fallback = (DEFAULT_ROUTES as Record<string, SiteRouteBlock | undefined>)[siteType]?.primary;
+    return typeof fallback === 'string' && fallback ? fallback : SITE_LINE_TYPE_META[siteType].defaultPrimary;
 }
 
 interface ServerRemoteConfig {
@@ -103,6 +113,75 @@ interface RouteAlternative {
     addedAt?: number;
 }
 
+/** 存过的备用线路可能带用户手写的适配旗标。 */
+interface StoredRouteAlternative extends RouteAlternative {
+    adapted?: boolean;
+}
+
+/**
+ * 单个站点线路段：存储里的数据不可信，读出来先归一成这个形状。
+ * `primary` 一定是字符串（缺格或脏值回落到默认线路），`alternatives` 一定是数组。
+ */
+interface RouteBlock {
+    primary: string;
+    preferredUrl?: string;
+    primaryAdapted?: unknown;
+    updatedAt?: number;
+    alternatives: StoredRouteAlternative[];
+    [key: string]: unknown;
+}
+
+/**
+ * 读某一站当前配置线路：存储数据不可信，缺段（老配置里没有 missav 这一格）
+ * 或 alternatives 不是数组都按空表兜住，不让合并流程抛异常。
+ * 缺段回落到默认线路表，与读路径（getCurrentRoute / getAllEnabledRoutes）同一口径。
+ */
+function currentRouteBlock(routes: unknown, siteType: SiteLineType): RouteBlock {
+    const stored = (routes as Record<string, unknown> | undefined)?.[siteType];
+    const source = (stored && typeof stored === 'object'
+        ? stored
+        : (DEFAULT_ROUTES as Record<string, unknown> | undefined)?.[siteType]) as Record<string, unknown> | undefined;
+    const primary = typeof source?.primary === 'string' && source.primary ? source.primary : routeFallbackPrimary(siteType);
+    const block = {
+        ...(source ?? {}),
+        primary,
+        alternatives: Array.isArray(source?.alternatives) ? source.alternatives as StoredRouteAlternative[] : [],
+    } as RouteBlock;
+    // 适配旗标只认布尔值：脏值当「未显式设置」丢掉，与站点注册侧（siteLines）的读法一致
+    if ('primaryAdapted' in block && typeof block.primaryAdapted !== 'boolean') delete block.primaryAdapted;
+    return block;
+}
+
+/**
+ * 单站线路合并：远程线路 + 用户自定义线路。
+ * 同 URL 的条目保留用户对适配的覆盖与 addedAt；远程没列的条目原样留下；
+ * 站点段上其它字段（preferredUrl / updatedAt 等）随展开保留，不被合并流程改写。
+ */
+function mergeSiteRoute(current: RouteBlock, remote: RemoteRouteService): RouteBlock {
+    const currentAlternatives = current.alternatives as StoredRouteAlternative[];
+    const customRoutes = currentAlternatives.filter((alt) =>
+        !remote.alternatives.some((entry) => entry.url === alt.url)
+    );
+
+    return {
+        ...current,
+        primary: remote.primary,
+        alternatives: [
+            ...remote.alternatives.map((entry) => {
+                const existing = currentAlternatives.find((alt) => alt.url === entry.url);
+                return {
+                    url: entry.url,
+                    enabled: true,
+                    ...(typeof existing?.adapted === 'boolean' ? { adapted: existing.adapted } : {}),
+                    description: entry.description,
+                    addedAt: existing?.addedAt ?? (Date.parse(entry.addedAt) || Date.now()),
+                };
+            }),
+            ...customRoutes,
+        ],
+    };
+}
+
 /**
  * 线路管理器类
  */
@@ -143,7 +222,8 @@ export class RouteManager {
         // 从存储获取配置
         const settings = await this.getSettings();
         const routes = settings.routes || DEFAULT_ROUTES;
-        const serviceRoutes = routes[service];
+        // 站点段可能整段缺失（老配置里没有 missav 这一格）：按默认线路表归一，不炸读路径
+        const serviceRoutes = currentRouteBlock(routes, service);
 
         // 优先使用用户设置的首选线路
         let currentRoute = serviceRoutes.preferredUrl || serviceRoutes.primary;
@@ -151,7 +231,7 @@ export class RouteManager {
         // 验证首选线路是否有效（是否在主线路或备用线路中）
         const allRoutes = [
             serviceRoutes.primary,
-            ...serviceRoutes.alternatives.filter((alt: RouteAlternative) => alt.enabled).map((alt: RouteAlternative) => alt.url)
+            ...serviceRoutes.alternatives.filter((alt) => alt.enabled && typeof alt.url === 'string').map((alt) => alt.url)
         ];
 
         if (!allRoutes.includes(currentRoute)) {
@@ -174,14 +254,13 @@ export class RouteManager {
     async getAllEnabledRoutes(service: ServiceType): Promise<string[]> {
         const settings = await this.getSettings();
         const routes = settings.routes || DEFAULT_ROUTES;
-        const serviceRoutes = routes[service];
-
+        const serviceRoutes = currentRouteBlock(routes, service);
         const enabledRoutes = [serviceRoutes.primary];
 
         // 添加所有启用的备用线路
         serviceRoutes.alternatives
-            .filter((alt: RouteAlternative) => alt.enabled)
-            .forEach((alt: RouteAlternative) => enabledRoutes.push(alt.url));
+            .filter((alt) => alt.enabled && typeof alt.url === 'string')
+            .forEach((alt) => enabledRoutes.push(alt.url));
 
         return enabledRoutes;
     }
@@ -436,17 +515,22 @@ export class RouteManager {
     }
 
     private convertServerConfigToRoutesConfig(config: ServerRemoteConfig): RemoteRoutesConfig {
-        const javdbRoutes = config.routes.javdb || {};
-        const javbusRoutes = config.routes.javbus || {};
         return {
             version: config.updatedAt || String(config.updatePolicy?.latestVersion || Date.now()),
             lastUpdated: config.updatedAt || new Date().toISOString(),
             updateInterval: 24 * 60 * 60 * 1000,
             remoteUrl: '/v1/config',
-            services: {
-                javdb: this.convertServerRouteGroup('JavDB', javdbRoutes, DEFAULT_ROUTES.javdb.primary),
-                javbus: this.convertServerRouteGroup('JavBus', javbusRoutes, DEFAULT_ROUTES.javbus.primary),
-            },
+            // 按站点线路表逐站转换：服务端给了哪几站就收哪几站，没给的站点不入表
+            // （缺格 ≠ 空表：缺格在合并时保持用户现状，不能被默认主线路覆盖掉）。
+            services: SITE_LINE_TYPES.reduce<Partial<Record<ServiceType, RemoteRouteService>>>((acc, siteType) => {
+                const group = config.routes?.[siteType];
+                if (!group) return acc;
+                const meta = SITE_LINE_TYPE_META[siteType];
+                const service = this.convertServerRouteGroup(meta.label, group, routeFallbackPrimary(siteType));
+                const hook = REMOTE_ROUTE_HOOKS[siteType];
+                acc[siteType] = hook ? hook(service) : service;
+                return acc;
+            }, {}),
         };
     }
 
@@ -454,7 +538,7 @@ export class RouteManager {
         name: string,
         routeGroup: ServerRemoteConfig['routes'][string],
         fallbackPrimary: string,
-    ): RemoteRoutesConfig['services']['javdb'] {
+    ): RemoteRouteService {
         return {
             name,
             primary: typeof routeGroup.primary === 'string' && routeGroup.primary ? routeGroup.primary : fallbackPrimary,
@@ -478,70 +562,17 @@ export class RouteManager {
      */
     private async mergeRemoteRoutes(remoteConfig: RemoteRoutesConfig): Promise<void> {
         await this.mutateRoutes((currentRoutes) => {
-            // 处理 JavDB 线路
-            const javdbRemote = remoteConfig.services.javdb;
-            const javdbCurrent = currentRoutes.javdb;
-
-            // 获取用户自定义的线路（不在远程配置中的）
-            const javdbCustomRoutes = javdbCurrent.alternatives.filter((alt: RouteAlternative) =>
-                !javdbRemote.alternatives.some(remote => remote.url === alt.url)
-            );
-
-            // 合并线路：远程线路 + 用户自定义线路（保留用户对同 URL 的适配覆盖与 addedAt）
-            const javdbMergedAlternatives = [
-                ...javdbRemote.alternatives.map(remote => {
-                    const existing = javdbCurrent.alternatives.find((route: RouteAlternative) => route.url === remote.url);
-                    return {
-                        url: remote.url,
-                        enabled: true,
-                        ...(typeof existing?.adapted === 'boolean' ? { adapted: existing.adapted } : {}),
-                        description: remote.description,
-                        addedAt: existing?.addedAt
-                            ?? (Date.parse(remote.addedAt) || Date.now())
-                    };
-                }),
-                ...javdbCustomRoutes
-            ];
-
-            // 处理 JavBus 线路
-            const javbusRemote = remoteConfig.services.javbus;
-            const javbusCurrent = currentRoutes.javbus;
-
-            const javbusCustomRoutes = javbusCurrent.alternatives.filter((alt: RouteAlternative) =>
-                !javbusRemote.alternatives.some(remote => remote.url === alt.url)
-            );
-
-            const javbusMergedAlternatives = [
-                ...javbusRemote.alternatives.map(remote => {
-                    const existing = javbusCurrent.alternatives.find((route: RouteAlternative) => route.url === remote.url);
-                    return {
-                        url: remote.url,
-                        enabled: true,
-                        ...(typeof existing?.adapted === 'boolean' ? { adapted: existing.adapted } : {}),
-                        description: remote.description,
-                        addedAt: existing?.addedAt ?? (Date.parse(remote.addedAt) || Date.now())
-                    };
-                }),
-                ...javbusCustomRoutes
-            ];
-
+            // 按站点线路表逐站合并：远程给了哪一站就合并哪一站，没给的站点原样保留。
+            // 此前这里只写了 javdb / javbus 两站，missav 的远程线路因此永远落不到设置里。
+            const merged: Record<string, unknown> = { ...currentRoutes };
+            for (const siteType of SITE_LINE_TYPES) {
+                const remoteService = remoteConfig.services[siteType];
+                // 远程没给这一站：保持现状。缺格按空表覆盖会把用户自配的线路与主线路抹掉。
+                if (!remoteService) continue;
+                merged[siteType] = mergeSiteRoute(currentRouteBlock(currentRoutes, siteType), remoteService);
+            }
             // 返回合并后的 routes（保留用户的 preferredUrl 与其它站点段，如 missav）
-            return {
-                ...currentRoutes,
-                javdb: {
-                    primary: javdbRemote.primary,
-                    ...(typeof javdbCurrent.primaryAdapted === 'boolean' ? { primaryAdapted: javdbCurrent.primaryAdapted } : {}),
-                    preferredUrl: javdbCurrent.preferredUrl,
-                    alternatives: javdbMergedAlternatives,
-                    updatedAt: javdbCurrent.updatedAt
-                },
-                javbus: {
-                    primary: javbusRemote.primary,
-                    ...(typeof javbusCurrent.primaryAdapted === 'boolean' ? { primaryAdapted: javbusCurrent.primaryAdapted } : {}),
-                    preferredUrl: javbusCurrent.preferredUrl,
-                    alternatives: javbusMergedAlternatives
-                }
-            };
+            return merged as RouteSettings;
         });
         console.info('[RouteManager] 线路配置已合并，保留了用户自定义线路');
     }
@@ -565,7 +596,13 @@ export class RouteManager {
             const fresh = await this.getSettings();
             fresh.routes = {
                 ...nextRoutes,
-                javdb: reconcileBackgroundJavdbRoute(initialRoutes.javdb, fresh.routes?.javdb || DEFAULT_ROUTES.javdb, nextRoutes.javdb),
+                // javdb 一段要按编辑时间做并发保护（这一站的线路编辑时间戳是同步用的），
+                // 其它站点保持本次合并结果：站点段缺格时回落到默认线路表，不炸落盘流程。
+                javdb: reconcileBackgroundJavdbRoute<RouteBlock>(
+                    currentRouteBlock(initialRoutes, 'javdb'),
+                    currentRouteBlock(fresh.routes, 'javdb'),
+                    currentRouteBlock(nextRoutes, 'javdb'),
+                ),
             };
             await this.saveSettings(fresh);
         });

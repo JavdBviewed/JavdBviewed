@@ -7,6 +7,8 @@ import { BaseSettingsPanel } from '../base/BaseSettingsPanel';
 import { showMessage } from '../../../ui/toast';
 import { getSettings, saveSettings } from '../../../../utils/storage';
 import { getPrivacyManager, getPasswordService, getRecoveryService } from '../../../../features/privacy';
+// 逐站开关的站点集合按名册生成，这一处不再写死 javdb / javbus
+import { normalizeContentPagesSites } from '../../../../features/privacy/domain/contentPageProfiles';
 import type { ExtensionSettings } from '../../../../types';
 import type { SettingsValidationResult, SettingsSaveResult } from '../types';
 
@@ -307,10 +309,8 @@ export class PrivacySettings extends BaseSettingsPanel {
             settings.privacy.screenshotMode.contentPages = {
                 ...settings.privacy.screenshotMode.contentPages,
                 enabled: checkbox.checked,
-                sites: {
-                    javdb: settings.privacy.screenshotMode.contentPages?.sites?.javdb !== false,
-                    javbus: settings.privacy.screenshotMode.contentPages?.sites?.javbus !== false,
-                },
+                // 逐站开关按站点名册整表归一：只写两格会把其它已登记站点的保护状态压掉
+                sites: normalizeContentPagesSites(settings.privacy.screenshotMode.contentPages?.sites),
             };
             await saveSettings(settings);
             showMessage(checkbox.checked ? '普通内容页截图模糊已启用' : '普通内容页截图模糊已禁用', 'success');

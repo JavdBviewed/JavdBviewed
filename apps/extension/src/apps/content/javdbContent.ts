@@ -72,23 +72,12 @@ import { classifyJavdbRoute } from '../../features/siteSupport';
 import { siteAppearanceManager, syncSiteAppearance } from '../../features/siteAppearance';
 import { applySiteAdRemoval } from '../../features/siteAdRemoval';
 import {
-    ContentScreenshotBlurController,
-    getContentPageKind,
-    resolveContentScreenshotSettings,
-} from '../../features/privacy/content/contentScreenshotBlur';
+    disposeContentScreenshotBlur,
+    installContentScreenshotBlur,
+    isContentScreenshotPage,
+} from './contentScreenshotBlurRuntime';
 
 const disposeContentConsoleSettingsBridge = installContentConsoleSettingsBridge();
-const contentScreenshotBlurController = new ContentScreenshotBlurController();
-const disposeContentScreenshotStorageListener = (() => {
-    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return () => {};
-    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
-        if (area !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
-        const nextSettings = changes[STORAGE_KEYS.SETTINGS].newValue as any;
-        contentScreenshotBlurController.update(resolveContentScreenshotSettings(nextSettings));
-    };
-    chrome.storage.onChanged.addListener(onStorageChanged);
-    return () => chrome.storage.onChanged.removeListener(onStorageChanged);
-})();
 installContentPerformanceDiagnostics();
 installContentTelemetryErrorReporter();
 installOrchestratorStateBridge();
@@ -99,8 +88,7 @@ exposeContentDebugManagers();
 installContentLifecycleHandlers([
     installSiteFavoritesSync(),
     disposeContentConsoleSettingsBridge,
-    disposeContentScreenshotStorageListener,
-    () => contentScreenshotBlurController.destroy(),
+    disposeContentScreenshotBlur,
     () => siteAppearanceManager?.destroy(),
 ]);
 
@@ -198,9 +186,9 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
     // 恢复只需把 features/siteAppearance/index.ts 里的该常量改回 true，本行不用动。
     syncSiteAppearance(siteAppearanceManager, window.location.hostname, settings.siteAppearance);
 
-    if (getContentPageKind(window.location)) {
+    if (isContentScreenshotPage(settings)) {
         initOrchestrator.add('critical', () => {
-            contentScreenshotBlurController.initialize(resolveContentScreenshotSettings(settings));
+            installContentScreenshotBlur(settings);
         }, {
             label: 'privacy:content-screenshot',
             priority: 6,

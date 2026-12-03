@@ -6,6 +6,8 @@
 import type { BlurArea } from '../../../../../types/privacy';
 import { showConfirm } from '../../../../../dashboard/components/confirmModal';
 import { getSettings, saveSettings } from '../shared/settingsPersist';
+// 逐站开关按名册整表归一，界面与存储都不再写死是哪几站
+import { normalizeContentPagesSites } from '../../../../../features/privacy/domain/contentPageProfiles';
 
 async function toast(
   message: string,
@@ -73,10 +75,7 @@ export async function setContentPagesScreenshotEnabled(enabled: boolean): Promis
     settings.privacy.screenshotMode.contentPages = {
       ...current,
       enabled,
-      sites: {
-        javdb: current?.sites?.javdb !== false,
-        javbus: current?.sites?.javbus !== false,
-      },
+      sites: normalizeContentPagesSites(current?.sites),
     };
     await saveSettings(settings);
     await toast(enabled ? '普通内容页截图模糊已启用' : '普通内容页截图模糊已禁用', 'success');
@@ -99,10 +98,7 @@ export async function setContentPagesBlurTitles(enabled: boolean): Promise<boole
     settings.privacy.screenshotMode.contentPages = {
       ...current,
       blurTitles: enabled,
-      sites: {
-        javdb: current?.sites?.javdb !== false,
-        javbus: current?.sites?.javbus !== false,
-      },
+      sites: normalizeContentPagesSites(current?.sites),
     };
     await saveSettings(settings);
     await toast(enabled ? '标题模糊已启用' : '标题模糊已禁用', 'success');
@@ -124,10 +120,7 @@ export async function setContentPagesBlurImages(enabled: boolean): Promise<boole
     settings.privacy.screenshotMode.contentPages = {
       ...current,
       blurImages: enabled,
-      sites: {
-        javdb: current?.sites?.javdb !== false,
-        javbus: current?.sites?.javbus !== false,
-      },
+      sites: normalizeContentPagesSites(current?.sites),
     };
     await saveSettings(settings);
     await toast(enabled ? '图片模糊已启用' : '图片模糊已禁用', 'success');

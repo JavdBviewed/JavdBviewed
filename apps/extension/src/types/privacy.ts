@@ -15,7 +15,7 @@ export interface PrivacyConfig {
 // 截图模式配置
 export interface ScreenshotModeConfig {
   enabled: boolean;                    // 是否启用截图模式
-  contentPages: ContentPagesScreenshotConfig; // 普通 JavDB 内容页范围（runtime 保留 javbus 选择器代码，属未生效遗留，待后续线）
+  contentPages: ContentPagesScreenshotConfig; // 站点内容页范围（管哪几站、模糊标题还是图片）
   autoBlurTrigger: BlurTrigger;       // 自动模糊触发条件
   blurIntensity: number;              // 模糊强度 (1-10)
   protectedElements: string[];        // 需要保护的元素选择器
@@ -27,10 +27,17 @@ export interface ScreenshotModeConfig {
 
 export interface ContentPagesScreenshotConfig {
   enabled: boolean;
-  sites: {
-    javdb: boolean;
-    javbus: boolean;
-  };
+  /**
+   * 逐站开关。键取站点名册（`features/siteSupport/domain/dataKinds.ts` 的 `REGISTERED_SITE_IDS`），
+   * 不再在这里写死是哪几站。
+   *
+   * 存量口径：老配置只有 `javdb` / `javbus` 两格。名册里其它已登记站点在这一格缺失时
+   * **跟随上面的 `enabled`**（功能开了就保护），不因为配置里没这一格就静默不保护。
+   * 读取端一律用 `sites[siteId] !== false`，写入端按名册补齐整表；
+   * 存储键不变（还在 `settings.privacy.screenshotMode.contentPages.sites` 这一格内扩字段），
+   * 老数据不需要迁移脚本，新站点第一次读就是开。
+   */
+  sites: Partial<Record<string, boolean>>;
   // 10-06-site-privacy-blur：标题/图片子开关（可选，缺省即双开）
   blurTitles?: boolean;
   blurImages?: boolean;

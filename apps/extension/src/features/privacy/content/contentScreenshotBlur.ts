@@ -1,23 +1,37 @@
 /**
- * JavDB/JavBus 普通内容页的截图模糊保护。
+ * JavDB / JavBus / MissAV 等已登记站点内容页的截图模糊保护。
  *
  * 该模块只负责页面内容的截图模糊，不初始化私密模式、密码或锁屏。
+ *
+ * 「管哪几站、这一站哪个页面算内容页、要糊哪些元素」都不在这里写死：
+ * 站点集合来自站点名册（档案表在 `../domain/contentPageProfiles.ts`），
+ * 域名判定来自线路表（`../domain/contentScreenshotScope.ts` → `features/siteSupport/domain/siteHosts.ts`），
+ * 页面形态来自各站自己的路由分类。新站点登记进名册并补一份形态档案，
+ * 这里就自动跟着多一格，不需要再改本文件的站点名或域名。
  */
+import type { SiteHostRoutes } from '../../siteSupport';
+import {
+  contentPageKindOf,
+  contentPageProfile,
+  contentScreenshotSiteIds,
+  parseContentPageKind,
+  resolveContentPageShape,
+  resolveContentScreenshotSiteId,
+  type ContentPageKind,
+  type ContentPageShape,
+} from '../domain/contentScreenshotScope';
 
-export type ContentPageKind =
-    | 'javdb-list'
-    | 'javdb-detail'
-    | 'javdb-actor'
-    | 'javbus-list'
-    | 'javbus-detail'
-    | 'javbus-actor';
+export type { ContentPageKind };
 
 export interface ContentScreenshotSettings {
     enabled?: boolean;
-    sites?: {
-        javdb?: boolean;
-        javbus?: boolean;
-    };
+    /**
+     * 逐站开关。老配置只有 javdb / javbus 两格：名册里其它站点在这一格缺失时
+     * 按「跟随功能开关」处理（也就是开着就保护），不因为缺这一格就静默不保护。
+     */
+    sites?: Partial<Record<string, boolean>>;
+    /** 用户配置的线路：认站点时一并参考，镜像域名归到对应站点，与站点注册表同一口径 */
+    routes?: SiteHostRoutes;
     blurIntensity?: number;
     // 10-06-site-privacy-blur：标题/图片子开关（缺省即双开）
     blurTitles?: boolean;
@@ -32,18 +46,22 @@ export function resolveContentScreenshotSettings(settings: {
             contentPages?: ContentScreenshotSettings;
         };
     };
+    routes?: SiteHostRoutes;
 } | undefined): ContentScreenshotSettings {
     const screenshotMode = settings?.privacy?.screenshotMode;
     const contentPages = screenshotMode?.contentPages;
+    // 逐站取值按站点名册补齐整表：配置里没这一格就是「没关」，跟随功能开关
+    const sites: Partial<Record<string, boolean>> = {};
+    for (const siteId of contentScreenshotSiteIds()) {
+        sites[siteId] = contentPages?.sites?.[siteId] !== false;
+    }
     return {
         // 10-06-site-privacy-blur 语义翻转：内容页模糊仅由 contentPages 子范围决定
         // （不再 AND 截图模式总闸）；dashboard 侧 blurAreas/protectedElements/
         // autoBlurTrigger 仍随总闸（另链，零改动）。
         enabled: contentPages?.enabled === true,
-        sites: {
-            javdb: contentPages?.sites?.javdb !== false,
-            javbus: contentPages?.sites?.javbus !== false,
-        },
+        sites,
+        routes: settings?.routes,
         blurIntensity: screenshotMode?.blurIntensity,
         blurTitles: contentPages?.blurTitles !== false,
         blurImages: contentPages?.blurImages !== false,
@@ -56,76 +74,54 @@ const BLUR_CLASS = 'jdb-content-privacy-blur';
 const BLUR_ATTRIBUTE = 'data-jdb-content-privacy-blur';
 const STYLE_ID = 'jdb-content-privacy-blur-style';
 
-const SELECTORS: Record<ContentPageKind, readonly string[]> = {
-    'javdb-list': ['.movie-list .item', '.grid-item', '.search-result'],
-    'javdb-detail': ['.video-detail', '.movie-panel-info', '.preview-images', '.sample-waterfall'],
-    'javdb-actor': ['.movie-list .item', 'h2.title.is-4'], // 10-06：三死选择器（前置核实证 no-op）替换为实活选择器
-    'javbus-list': ['.movie-box', '.item', '.search-result'],
-    'javbus-detail': ['.movie', '.movie-box', '.sample-box'],
-    'javbus-actor': ['.star-box', '.star-photo', '.star-info'],
-};
-
-// 10-06-site-privacy-blur：单开模式的标题/图片选择器组（双开仍走 legacy 全集，零变化）。
-// javbus 三型保守不拆：两组=全集（单开=全集，报备延续）。
-const SELECTOR_GROUPS: Record<ContentPageKind, { titles: readonly string[]; images: readonly string[] }> = {
-    'javdb-list': {
-        titles: ['.movie-list .item .video-title'],
-        images: ['.movie-list .item .cover'],
-    },
-    'javdb-detail': {
-        titles: ['.movie-panel-info', 'h2.title.is-4'],
-        images: ['.preview-images', '.sample-waterfall', '.video-cover'],
-    },
-    'javdb-actor': {
-        titles: ['h2.title.is-4', '.movie-list .item .video-title'],
-        images: ['.movie-list .item .cover'],
-    },
-    'javbus-list': { titles: SELECTORS['javbus-list'], images: SELECTORS['javbus-list'] },
-    'javbus-detail': { titles: SELECTORS['javbus-detail'], images: SELECTORS['javbus-detail'] },
-    'javbus-actor': { titles: SELECTORS['javbus-actor'], images: SELECTORS['javbus-actor'] },
-};
-
-const JAVDB_HOSTS = new Set(['javdb.com', 'javdb570.com', 'javdb575.com', 'javdb36.com']);
-const JAVBUS_HOSTS = new Set(['javbus.com', 'seejav.cyou', 'busjav.cyou', 'fanbus.cyou']);
-
-function getSite(hostname: string): 'javdb' | 'javbus' | null {
-    const normalized = hostname.toLowerCase().replace(/^www\./, '');
-    if (JAVDB_HOSTS.has(normalized) || normalized.endsWith('.javdb.com')) return 'javdb';
-    if (JAVBUS_HOSTS.has(normalized) || normalized.endsWith('.javbus.com')) return 'javbus';
-    return null;
+/** 当前页面落在哪一站的哪一种形态；认不出站点或这一站没有形态档案就给 null。 */
+function resolveContentPage(location: ContentLocation, routes?: SiteHostRoutes): {
+    siteId: string;
+    shape: ContentPageShape;
+    kind: ContentPageKind;
+} | null {
+    const siteId = resolveContentScreenshotSiteId(location, routes);
+    if (!siteId) return null;
+    const shape = resolveContentPageShape(siteId, location);
+    if (!shape) return null;
+    if (!contentPageProfile(siteId, shape)) return null;
+    return { siteId, shape, kind: contentPageKindOf(siteId, shape) };
 }
 
-function getPageKind(site: 'javdb' | 'javbus', pathname: string): ContentPageKind {
-    const path = pathname.toLowerCase();
-    const isActor = site === 'javdb' ? path.startsWith('/actors/') : path.startsWith('/star/');
-    if (isActor) return `${site}-actor`;
-
-    const isDetail = site === 'javdb'
-        ? path.startsWith('/v/')
-        : path.startsWith('/movie/') || (/^\/[a-z0-9]+-[a-z0-9]+(?:[/?]|$)/i.test(path) && !path.startsWith('/search'));
-    return isDetail ? `${site}-detail` : `${site}-list`;
+export function getContentPageKind(location: ContentLocation, routes?: SiteHostRoutes): ContentPageKind | null {
+    return resolveContentPage(location, routes)?.kind ?? null;
 }
 
-export function getContentPageKind(location: ContentLocation): ContentPageKind | null {
-    const site = getSite(location.hostname);
-    return site ? getPageKind(site, location.pathname) : null;
+export function getContentPageBlurSelectors(location: ContentLocation, routes?: SiteHostRoutes): readonly string[] {
+    const profile = profileOfContentPage(location, routes);
+    return profile?.full ?? [];
 }
 
-export function getContentPageBlurSelectors(location: ContentLocation): readonly string[] {
-    const pageKind = getContentPageKind(location);
-    return pageKind ? SELECTORS[pageKind] : [];
-}
-
-export function getContentPageBlurSelectorGroups(location: ContentLocation): {
+export function getContentPageBlurSelectorGroups(location: ContentLocation, routes?: SiteHostRoutes): {
     titles: readonly string[];
     images: readonly string[];
 } | null {
-    const pageKind = getContentPageKind(location);
-    return pageKind ? SELECTOR_GROUPS[pageKind] : null;
+    const profile = profileOfContentPage(location, routes);
+    return profile ? { titles: profile.titles, images: profile.images } : null;
+}
+
+/** 按页面地址取出这一页的模糊目标档案；先解成内容页类型再回查，两个入口共用一条判定。 */
+function profileOfContentPage(location: ContentLocation, routes?: SiteHostRoutes) {
+    const parsed = parseContentPageKind(getContentPageKind(location, routes));
+    return parsed ? contentPageProfile(parsed.siteId, parsed.shape) : null;
 }
 
 export function isContentScreenshotEnabled(settings: ContentScreenshotSettings | undefined): boolean {
     return settings?.enabled === true;
+}
+
+/** 这一站的内容页保护开没开：配置里没这一格按「开」处理，只有显式 false 才算关。 */
+export function isContentScreenshotSiteEnabled(
+    settings: ContentScreenshotSettings | undefined,
+    siteId: string | null | undefined,
+): boolean {
+    if (!siteId) return false;
+    return settings?.sites?.[siteId] !== false;
 }
 
 export class ContentScreenshotBlurController {
@@ -143,24 +139,25 @@ export class ContentScreenshotBlurController {
 
     initialize(settings: ContentScreenshotSettings | undefined): boolean {
         this.destroy();
-        const pageKind = getContentPageKind(this.location);
-        const site = pageKind?.startsWith('javdb') ? 'javdb' : pageKind?.startsWith('javbus') ? 'javbus' : null;
-        const siteEnabled = site ? settings?.sites?.[site] !== false : false;
-        if (!pageKind || !isContentScreenshotEnabled(settings) || !siteEnabled) return false;
+        // 站点身份、页面形态、逐站开关三件事分开判：任何一处认不出来就是「这一页不归本功能管」，
+        // 不再出现「判不出站点就顺手当作没开」那种把功能静默吃掉写法。
+        const page = resolveContentPage(this.location, settings?.routes);
+        if (!page || !isContentScreenshotEnabled(settings)) return false;
+        if (!isContentScreenshotSiteEnabled(settings, page.siteId)) return false;
+        const profile = contentPageProfile(page.siteId, page.shape);
+        if (!profile) return false;
 
-        // 10-06-site-privacy-blur L3 模式选择：双开=legacy 全集（与现网逐位一致，存量零变化）；
+        // 10-06-site-privacy-blur L3 模式选择：双开=全集（与现网逐位一致，存量零变化）；
         // 仅标题=titles 组；仅图片=images 组；双关=空集（子范围 enabled 但无保护目标）。
         const titlesOn = settings?.blurTitles !== false;
         const imagesOn = settings?.blurImages !== false;
-        const groups = getContentPageBlurSelectorGroups(this.location);
-        this.selectors =
-            titlesOn && imagesOn
-                ? getContentPageBlurSelectors(this.location)
-                : titlesOn
-                    ? (groups?.titles ?? [])
-                    : imagesOn
-                        ? (groups?.images ?? [])
-                        : [];
+        this.selectors = titlesOn && imagesOn
+            ? profile.full
+            : titlesOn
+                ? profile.titles
+                : imagesOn
+                    ? profile.images
+                    : [];
         this.blurRadius = this.getBlurRadius(settings?.blurIntensity);
         this.injectStyles();
         this.protectMatchingElements(this.document);

@@ -32,4 +32,12 @@ export {
   REGISTERED_SITE_IDS,
   SITE_DATA_KINDS,
 } from './domain/dataKinds';
+// 站点名册的主机名归站口径：谁需要「这个域名算哪一站」都走这里，不各自抄域名
+export {
+  listRosterSiteIds,
+  hostMatchesSite,
+  resolveSiteIdByHost,
+  resolveSiteIdByUrl,
+} from './domain/siteHosts';
+export type { SiteHostRoutes } from './domain/siteHosts';
 export type { SiteAdapter, SiteContext, SiteDataKind, SiteEntityRef, SiteId, SitePage, SiteRegistration, SiteRoute, PageSnapshot, PageBindings, PageField, MovieSnapshot, MovieBinding } from './domain/types';

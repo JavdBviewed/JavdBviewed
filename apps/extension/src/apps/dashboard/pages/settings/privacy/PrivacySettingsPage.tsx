@@ -36,6 +36,7 @@ import {
   AUTO_BLUR_TRIGGER_OPTIONS,
   BLUR_AREA_OPTIONS,
   DEFAULT_PRIVACY_SETTINGS_FORM,
+  listContentPageSites,
   mapSettingsToPrivacyForm,
   toggleBlurArea,
   type PrivacySettingsFormState,
@@ -95,6 +96,13 @@ export function PrivacySettingsPage() {
     const ok = await setContentPagesScreenshotEnabled(checked);
     if (!ok) setForm((current) => ({ ...current, contentPagesScreenshotEnabled: previous }));
   };
+
+  // 这一档管哪几站：按站点名册现算，界面上的站点清单与运行时保护范围不会各说各话
+  const contentPagesSitesDescription = `仅模糊影片、搜索和演员内容，不启用锁屏或密码保护。已覆盖：${listContentPageSites(
+    form.contentPagesSites,
+  )
+    .map((site) => site.label)
+    .join('、')}。`;
 
   const onContentPagesBlurTitlesToggle = async (checked: boolean) => {
     const previous = form.contentPagesBlurTitles;
@@ -210,8 +218,8 @@ export function PrivacySettingsPage() {
 
             <SettingToggleRow
               id="contentPagesScreenshotEnabled"
-              label="普通内容页截图模糊（JavDB）"
-              description="仅模糊影片、搜索和演员内容，不启用锁屏或密码保护。"
+              label="普通内容页截图模糊"
+              description={contentPagesSitesDescription}
               checked={form.contentPagesScreenshotEnabled}
               onChange={(v) => void onContentPagesScreenshotToggle(v)}
             />

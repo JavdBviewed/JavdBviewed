@@ -2,15 +2,16 @@
  * @file manifest.domains.test.ts
  * @description 2026-11-20 实勘定罪：manifest 权限/注入两表与 missav 官方域族（八域）一致性锁。
  *
- * 背景：动态注入（dynamicContentScripts）只覆盖 javdb/javbus 配置线路，missav 镜像依赖 manifest
- * 静态 matches；故扩族必须两表同步，且仿冒 farm（missav.com/.asia/.com.tw/missav123.com）与
+ * 背景：missav 官方镜像依赖 manifest 静态 matches，动态注入（dynamicContentScripts）补的是
+ * 用户自配线路那一段——现在它按站点线路表遍历，missav 的配置线路同样在注入面内；
+ * 故扩族必须两表同步，且仿冒 farm（missav.com/.asia/.com.tw/missav123.com）与
  * 掉线/存疑域（life/shop/live）禁止取得权限或内容注入。判定见
  * .trellis/tasks/11-20-cloud-2-0-plan/research/2026-11-20-domain-fix.md。
  */
 import { describe, expect, it } from 'vitest';
 
 import manifest from './manifest.json';
-import { SITE_LINE_TYPE_META } from './shared/siteLines';
+import { SITE_LINE_TYPES, SITE_LINE_TYPE_META } from './shared/siteLines';
 
 const hostPermissions = manifest.host_permissions as string[];
 const contentMatches = (manifest.content_scripts as Array<{ matches: string[] }>)[0].matches;
@@ -61,3 +62,39 @@ describe('manifest stripchat 主机权限形态（12-01 关注页采集接入）
     expect(otherTables.filter((p) => p.includes('doppiocdn'))).toEqual([]);
   });
 });
+
+/**
+ * javdb / javbus 的两表对齐锁（missav 由上面那组按域族逐条钉住，这里补齐另两站）：
+ * 站点线路表里登记的内置基线域，必须在 host_permissions 与 content_scripts 两表都能覆盖到。
+ * 通了通配写法（`*://*.javdb.com/*` 覆盖 javdb.com 与其任意级子域）就算覆盖，不要求逐域列全。
+ */
+describe('manifest javdb / javbus 两表与站点线路表对齐', () => {
+  for (const siteType of SITE_LINE_TYPES) {
+    if (siteType === 'missav') continue; // missav 已有逐域全等锁
+    for (const host of SITE_LINE_TYPE_META[siteType].builtinHosts) {
+      it(`${siteType} 基线域 ${host} 同时被 host_permissions 与 content_scripts 覆盖`, () => {
+        expect(
+          hostPermissions.some((pattern) => patternCoversHost(pattern, host)),
+          `host_permissions 里没有能覆盖 ${host} 的写法`,
+        ).toBe(true);
+        expect(
+          contentMatches.some((pattern) => patternCoversHost(pattern, host)),
+          `content_scripts 里没有能覆盖 ${host} 的写法`,
+        ).toBe(true);
+      });
+    }
+  }
+});
+
+/**
+ * manifest 通配写法是否覆盖某个主机名：只认本仓用到的两种形态
+ * `scheme://domain/*`（精确主机）与 `scheme://*.domain/*`（该域及其任意级子域），
+ * 与 Chrome match pattern 语义一致，不做子串包含。
+ */
+function patternCoversHost(pattern: string, host: string): boolean {
+  const match = /^(?:https?|\*):\/\/(\*\.)?([^/]+)\/\*$/.exec(pattern);
+  if (!match) return false;
+  const domain = match[2];
+  if (!domain) return false;
+  return match[1] === '*.' ? host === domain || host.endsWith(`.${domain}`) : host === domain;
+}

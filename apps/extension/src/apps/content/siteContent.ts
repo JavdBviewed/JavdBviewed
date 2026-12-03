@@ -12,6 +12,7 @@ import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
 import { installContentConsoleSettingsBridge } from './consoleSettingsBridge';
 import { createEnhancementRuntime } from './installers';
+import { installContentScreenshotBlur, updateContentScreenshotBlur } from './contentScreenshotBlurRuntime';
 
 export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget, options: { stateControls?: boolean } = {}): () => void {
     if (target.page.snapshot.kind === 'unsupported') throw new Error('A content page is required to start the site runtime');
@@ -33,6 +34,11 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         contentFilterProfile: target.page.snapshot.context.contentFilterProfile,
     }, settings);
     let session = createSession(settings);
+    // 设置消息带来的新值要跟着换：入口参数 `settings` 只是启动时的快照。
+    let currentSettings: ExtensionSettings = settings;
+    // 内容页截图模糊：这条入口此前没装过，所以 JavBus / MissAV 上配置开着也不糊（隐私功能静默不生效）。
+    // 管哪几站由站点名册决定，这里不写站点名；站内换路由时（列表↔作品页）随 readCurrentPage 重算。
+    installContentScreenshotBlur(currentSettings);
     // 已识别内容页切路由时，DOM可能晚于URL到达；只在缺内容期间观察后续渲染。
     const navigationObserver = new MutationObserver(() => { if (!disposed) readCurrentPage(); });
     const timer = window.setInterval(refresh, 500);
@@ -72,6 +78,9 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         target.page = session.update({ url, document, pageInstanceId });
         enhancements.update(target.page);
         navigationObserver.disconnect();
+        // 站内换路由（例如从列表进作品页）要重算模糊范围：形态不同，要糊的元素不同。
+        // 放在 disconnect 之后，避免自己写的类名反过来把页面观察器再点一次。
+        installContentScreenshotBlur(currentSettings);
         if (target.page.snapshot.kind === 'unsupported' && target.page.snapshot.reason === 'missing-content') {
             navigationObserver.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'src', 'class', 'id'] });
         }
@@ -111,6 +120,8 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             session.dispose();
             enhancements.reconfigure(next);
             session = createSession(next);
+            currentSettings = next;
+            updateContentScreenshotBlur(currentSettings);
             lastUrl = '';
             refresh();
         }).catch(() => console.error('[JavDB Ext] Site page settings refresh failed.'));

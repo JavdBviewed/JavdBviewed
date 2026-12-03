@@ -74,13 +74,14 @@ describe('privacy page content-page blur sub-toggles (10-06-site-privacy-blur)',
     const titlesBody = actionsSrc.slice(titlesIdx, imagesIdx);
     expect(titlesBody, 'Titles 函数体').toContain('...current,');
     expect(titlesBody, 'Titles 函数体').toContain('blurTitles: enabled,');
-    expect(titlesBody, 'Titles 函数体').toContain('current?.sites?.javdb !== false');
+    // 逐站开关按站点名册整表归一（原先在此写死 javdb / javbus 两格，会把其它站点的保护状态压掉）
+    expect(titlesBody, 'Titles 函数体').toContain('sites: normalizeContentPagesSites(current?.sites)');
 
     const nextExportIdx = actionsSrc.indexOf('export ', imagesIdx + 1);
     const imagesBody = actionsSrc.slice(imagesIdx, nextExportIdx > -1 ? nextExportIdx : actionsSrc.length);
     expect(imagesBody, 'Images 函数体').toContain('...current,');
     expect(imagesBody, 'Images 函数体').toContain('blurImages: enabled,');
-    expect(imagesBody, 'Images 函数体').toContain('current?.sites?.javbus !== false');
+    expect(imagesBody, 'Images 函数体').toContain('sites: normalizeContentPagesSites(current?.sites)');
   });
 });
 
@@ -113,10 +114,13 @@ describe('privacy page screenshot-mode hierarchy rework (10-23-privacy-popup-tog
     return src.slice(wrapperStart, wrapperEnd + 6);
   }
 
-  it('labels the content-page row JavDB-only and leaves no legacy JavDB / JavBus string', () => {
-    expect(pageSrc).toContain('label="普通内容页截图模糊（JavDB）"');
+  // 12-03 站点补齐：功能行不再把站点名写死在标题里（原先标着只有 JavDB，实际保护范围跟着站点名册走），
+  // 站点清单改由名册现算并写在说明里；这里继续锁「不留任何写死站点清单的旧写法」。
+  it('keeps the content-page row site-agnostic and leaves no hard-coded site list', () => {
+    expect(pageSrc).toContain('label="普通内容页截图模糊"');
     expect(pageSrc, '旧串「JavDB / JavBus」零残留').not.toContain('JavDB / JavBus');
-    expect(pageSrc, '功能行 description 零改动').toContain('仅模糊影片、搜索和演员内容，不启用锁屏或密码保护。');
+    expect(pageSrc, '旧串「（JavDB）」单站写法零残留').not.toContain('普通内容页截图模糊（JavDB）');
+    expect(pageSrc, '功能行 description 仍说清糊哪些内容').toContain('仅模糊影片、搜索和演员内容，不启用锁屏或密码保护。');
   });
 
   it('wraps the five sub-items in one nested visual block after the content-page feature row', () => {
