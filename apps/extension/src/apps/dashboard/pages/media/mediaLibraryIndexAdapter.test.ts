@@ -624,3 +624,90 @@ describe('mediaLibraryIndexAdapter', () => {
   });
 });
 
+
+describe('「看完」判定不再另写一份阈值', () => {
+  it('证据进度 100.5 仍算看完，与 computeWatchState 同判', () => {
+    const items = mapLibraryStateToBrowseItems({
+      updatedAt: 1,
+      entries: {
+        'ABC-555': [{
+          serverType: 'emby',
+          serverName: 'Home',
+          serverUrl: 'http://emby.local',
+          itemId: 'emby-5',
+          itemName: 'ABC-555',
+          updatedAt: 1,
+        }],
+      },
+    });
+
+    const [overHundred] = mergeLocalWatchEvidence(items, {
+      'ABC-555::emby:http://emby.local:emby-5': {
+        source: 'emby',
+        sourceItemId: 'emby-5',
+        copyId: 'emby:http://emby.local:emby-5',
+        percent: 100.5,
+        watched: false,
+        lastPlayedAt: 10,
+      },
+    });
+    expect(overHundred.userData?.played).toBe(true);
+    expect(overHundred.watchState).toBe('watched');
+
+    const [justUnder] = mergeLocalWatchEvidence(items, {
+      'ABC-555::emby:http://emby.local:emby-5': {
+        source: 'emby',
+        sourceItemId: 'emby-5',
+        copyId: 'emby:http://emby.local:emby-5',
+        percent: 89.99,
+        watched: false,
+        lastPlayedAt: 10,
+      },
+    });
+    expect(justUnder.userData?.played).toBe(false);
+    expect(justUnder.watchState).toBe('in_progress');
+  });
+
+  it('多副本聚合按同一阈值判定，有一副本达到阈值即算看完', () => {
+    const titles = mergeBrowseCatalogs(
+      mapLibraryStateToBrowseItems({
+        updatedAt: 1,
+        entries: {
+          'ABC-666': [{
+            serverType: 'emby',
+            serverName: 'Home',
+            serverUrl: 'http://emby.local',
+            itemId: 'emby-6',
+            itemName: 'ABC-666',
+            updatedAt: 1,
+          }],
+        },
+      }),
+      mapDrive115LibraryStateToBrowseItems({
+        entries: [{ code: 'ABC-666', videoFileId: 'file-6', pickCode: 'pick-6', fileName: 'ABC-666.mp4' }],
+      }),
+    );
+
+    const [title] = mergeLocalWatchEvidence(titles, {
+      'ABC-666::115:file-6': {
+        source: 'drive115',
+        sourceItemId: 'pick-6',
+        copyId: '115:file-6',
+        percent: 100.5,
+        watched: false,
+        lastPlayedAt: 20,
+      },
+      'ABC-666::emby:http://emby.local:emby-6': {
+        source: 'emby',
+        sourceItemId: 'emby-6',
+        copyId: 'emby:http://emby.local:emby-6',
+        percent: 30,
+        watched: false,
+        lastPlayedAt: 10,
+      },
+    });
+
+    expect(title.watchState).toBe('watched');
+    expect(title.userData?.played).toBe(true);
+  });
+});

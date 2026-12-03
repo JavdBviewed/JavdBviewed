@@ -12,11 +12,13 @@ import { STORAGE_KEYS } from '../../../utils/config';
 import { getSettings, getValue, saveSettings, setValue } from '../../../utils/storage';
 import { authenticateEmbyUser, buildEmbyAuthHeaders, hasEmbyUserSession } from '../domain/embyUserAuth';
 import {
+  buildEntryCopyId,
   buildLibraryIndex,
   buildLibraryIndexWithDiagnostics,
   extractCodeFromMediaItem,
   generateVideoCodeSearchTerms,
   mergeLibraryIndexes,
+  normalizeServerKey,
   normalizeServerUrl,
   normalizeVideoCode,
 } from '../domain/libraryIndex';
@@ -199,7 +201,9 @@ async function saveExternalWatchEvidenceForEntry(input: {
       code: input.code,
       source: input.entry.serverType,
       sourceItemId: input.entry.itemId,
-      copyId: `${input.entry.serverType}:${normalizeServerUrl(input.entry.serverUrl)}:${input.entry.itemId}`,
+      // 副本身份键走 domain 的统一构造器（与 watchHistory / mediaCleanupSync 同一个键），
+      // 地址带大写时不再把同一副本拆成两个桶。
+      copyId: buildEntryCopyId(input.entry),
       positionSec: input.positionSec,
       durationSec: input.durationSec,
       percent: input.percent,
@@ -1023,12 +1027,14 @@ export async function handleEmbyLibrarySetPlayed(
     }> = [];
     const revocations: Promise<void>[] = [];
     const updateEntry = (code: string, entry: EmbyLibraryIndexEntry): EmbyLibraryIndexEntry => {
+        // 地址比较用大小写不敏感的键：用户在设置里改过大小写后，这次写回仍要能认出自己那条条目，
+        // 否则 updated 一直为 false，索引摘要与撤销都不会更新。
         const sameItem = entry.itemId === itemId
           && entry.serverType === server.type
-          && normalizeServerUrl(entry.serverUrl) === serverUrl;
+          && normalizeServerKey(entry.serverUrl) === normalizeServerKey(serverUrl);
         if (!sameItem) return entry;
         updated = true;
-        if (!played) revocations.push(revokeWatchEvidence(code, `${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}:${entry.itemId}`, entry.serverType, entry.itemId, now));
+        if (!played) revocations.push(revokeWatchEvidence(code, buildEntryCopyId(entry), entry.serverType, entry.itemId, now));
         if (played) {
           const durationSec = ticksToSeconds(entry.userData?.runtimeTicks);
           evidenceWrites.push({
@@ -1084,7 +1090,9 @@ export async function handleEmbyLibrarySetPlayed(
             code,
             title: entry.itemName || code,
             source: entry.serverType,
-            copyId: `${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}:${entry.itemId}`,
+            // 键用归一后的副本身份；下面那行 serverUrl 仍存原始大小写——它是清理面板展示与
+            // 回连服务器用的地址，不该被改写。
+            copyId: buildEntryCopyId(entry),
             serverName: entry.serverName,
             serverUrl: normalizeServerUrl(entry.serverUrl),
             serverId: server.id,

@@ -1540,6 +1540,39 @@ describe('emby library background handlers', () => {
       expect('cleanupAdded' in resp).toBe(false);
     });
 
+    it('索引条目地址带大写、消息里是小写：这次写回仍认得自己那条，撤销用归一后的副本键', async () => {
+      // 旧行为：sameItem 按大小写敏感比地址 → 认不出条目，updated 一直 false，
+      // 既不更新索引摘要也不落撤销；且撤销写下的 copyId 与证据桶不同形，取消已看静默失效。
+      const upperCaseState: EmbyLibraryState = {
+        entries: {
+          'ABC-301': [{ ...ac4State.entries['ABC-301'][0], serverUrl: 'http://MEDIA.local:8096' }],
+        },
+        updatedAt: 500,
+      };
+      const sendResponse = vi.fn();
+      const fetchImpl = createFetchMock(async () => new Response('{}', { status: 200 }));
+      const deps = makeAc4Deps(fetchImpl, upperCaseState);
+
+      await handleEmbyLibrarySetPlayed(
+        { itemId: 'item-301', serverUrl: 'http://media.local:8096/', played: false },
+        sendResponse,
+        deps,
+      );
+
+      expect(revokeWatchEvidence).toHaveBeenCalledWith(
+        'ABC-301',
+        'emby:http://media.local:8096:item-301',
+        'emby',
+        'item-301',
+        expect.any(Number),
+      );
+      const resp = sendResponse.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(resp.localIndexUpdated).toBe(true);
+      // 展示用地址仍存条目里的原始大小写，只有身份键被归一
+      const saved = vi.mocked(deps.saveState).mock.calls[0]?.[0] as EmbyLibraryState;
+      expect(saved.entries['ABC-301'][0].serverUrl).toBe('http://MEDIA.local:8096');
+    });
+
     it('标记已看：入队失败吞错，响应 cleanupAdded=false（不反向伪装写回失败）', async () => {
       vi.mocked(reportWatchProgress).mockResolvedValueOnce({
         source: 'emby',

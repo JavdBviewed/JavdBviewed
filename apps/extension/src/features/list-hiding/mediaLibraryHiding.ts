@@ -1,4 +1,4 @@
-import { projectWatchedKeys } from '../media/watchProjection';
+import { matchesWatchedCode, projectWatchedKeys } from '../media/watchProjection';
 import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../media/watchHistory';
 /**
  * @file mediaLibraryHiding.ts
@@ -178,7 +178,9 @@ export function refreshRegisteredMediaLibraryHiding(): Promise<void> {
         );
         const pinned = getContentRecord(videoId)?.mediaStateOverrides;
         setHidingSource(item, 'mediaLibrary', pinned?.inLibrary ?? (hasDrive115Hit(state, videoId) || embyHit.inLibrary));
-        setHidingSource(item, 'realWatched', pinned?.realWatched ?? watched.has(videoId.toUpperCase()));
+        // 与番号库牌子同一个 join 口径（matchesWatchedCode）：此前这里只按原样大写去比，
+        // 同一份数据在站点列表与番号库能得出两种「真实已看」。
+        setHidingSource(item, 'realWatched', pinned?.realWatched ?? matchesWatchedCode(watched, videoId));
         recomputeListHiding(item, readListHidingEnablement(STATE.settings));
       }
     } catch (error) {

@@ -363,3 +363,67 @@ describe('refreshRegisteredMediaLibraryHiding（索引变化重算）', () => {
     expect(itemEmby.hasAttribute('data-hide-src-mediaLibrary')).toBe(true);
   });
 });
+
+describe('站点侧与番号库牌子同一份数据（同一把钥匙）', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * 历史上这两处不是一个口径：站点侧只把证据键按原样大写比、牌子侧另走归一键，
+   * 同一条记录能在站点列表算「已看完」、在番号库只出「已入库」（两页面互相打脸）。
+   * 索引一律由真 buildLibraryIndex 产出（写侧地址带大写），同一份数据喂两侧，断言结论相同。
+   */
+  it('番号四种写法：站点 realWatched 标记与牌子 realWatched 同判', async () => {
+    const { markMediaLibraryHiding, refreshRegisteredMediaLibraryHiding, STATE } = await loadFreshModules();
+    const { buildMediaStateHitMap } = await import('../media/mediaStateModel');
+    const { buildLibraryIndex } = await import('../embyLibrary/domain/libraryIndex');
+
+    const index = buildLibraryIndex(
+      { id: 's1', type: 'emby', name: 'Home', url: 'http://Emby.Home:8096/', apiKey: 'k', enabled: true },
+      [{
+        Id: 'item-1',
+        Name: 'ABC-123',
+        Path: '/movies/ABC-123.mkv',
+        RunTimeTicks: 1000,
+        UserData: { Played: true, PlayedPercentage: 100, PlaybackPositionTicks: 1000, LastPlayedDate: '2026-12-01T00:00:00.000Z' },
+      } as any],
+      1764720000000,
+    );
+    // 设置里地址写成小写：旧读侧大小写敏感时两侧一起不出牌
+    const servers = [{ id: 's1', type: 'emby', name: 'Home', url: 'http://emby.home:8096', enabled: true, apiKey: 'k' }];
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: { get: async () => ({}) },
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+    loadDrive115LibraryStateMock.mockReset();
+    loadDrive115LibraryStateMock.mockResolvedValue(null);
+    STATE.isSearchPage = false;
+    STATE.settings = baseSettings({ hideInMediaLibrary: true, hideRealWatched: true });
+    (STATE.settings as any).emby.mediaServers = servers;
+    STATE.embyLibraryState = index as any;
+
+    for (const code of ['ABC123', 'abc-123', 'ABC_123', 'ABC-123']) {
+      const item = mkItem();
+      markMediaLibraryHiding(item, code, STATE.settings);
+      await refreshRegisteredMediaLibraryHiding();
+      await flush();
+      const site = {
+        inLibrary: item.getAttribute('data-hide-src-mediaLibrary') === 'true',
+        realWatched: item.getAttribute('data-hide-src-realWatched') === 'true',
+      };
+      const chip = buildMediaStateHitMap({
+        records: [{ id: code, videoCode: code, title: 't', status: 'viewed', createdAt: 1, updatedAt: 1 } as any],
+        embyIndex: index as any,
+        drive115State: null,
+        servers,
+      }).get(code);
+
+      expect(site, `站点侧 ${code}`).toEqual({ inLibrary: true, realWatched: true });
+      expect(chip, `牌子侧 ${code}`).toEqual(site);
+    }
+  });
+});

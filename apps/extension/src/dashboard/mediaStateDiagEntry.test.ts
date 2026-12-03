@@ -177,17 +177,20 @@ describe('资料库状态取证入口：设置与服务器那一段', () => {
     expectNoSecrets(result);
   });
 
-  it('地址只差大小写：小写归一那套还认得，判定链那套不认——这是两种归一口径分叉出来的洞', () => {
+  it('地址只差大小写：两套归一已合成一套，条目照样算数（旧版这里是判定链不认的洞）', () => {
     const result = buildMediaStateDiag(undefined, makeSnapshot({
       servers: [makeServer({ url: FAKE_URL_OTHER_CASE })],
     }));
     const server = result.settings.servers[0];
+    // 事实照旧报出来：配置里的写法与归一后的不同
     expect(server.urlCaseDiffers).toBe(true);
+    // 但判定链与对账用的是同一个键，条目不再因此作废
     expect(server.entriesInIndex).toBe(1);
-    expect(server.entriesMatched).toBe(0);
-    expect(server.caseOnlyMismatch).toBe(true);
+    expect(server.entriesMatched).toBe(1);
+    expect(server.recognizedByMatcher).toBe(true);
+    expect(server.caseOnlyMismatch).toBe(false);
     expect(server.pathMismatch).toBe(false);
-    expect(result.verdict.reading).toContain('大小写不一样');
+    expect(result.verdict.reading).not.toContain('大小写不一样');
     expectNoSecrets(result);
   });
 
@@ -450,9 +453,10 @@ describe('资料库状态取证入口：逐环结论', () => {
     expectNoSecrets(byId);
   });
 
-  it('钉住没关、站点侧却判到已看：把"同一条件下两条路径口径不同"这件事量出来', () => {
-    // 记录里番号带下划线、名单里存的是横线：站点那条路径（computeEmbyHidingHit）先归一再比，
-    // 番号库那条路径（buildMediaStateHitMap 的已看比对）只做大写、不归一 → 入库有、已看丢
+  it('钉住没关、番号带下划线：两条路径同判已看（旧的双口径差值已被同一把钥匙消掉）', () => {
+    // 旧行为：站点那条路径（computeEmbyHidingHit）先归一再比，番号库牌子那条只把候选原样大写
+    // 去比已看清单 → 「已入库」有、「真实已看」丢，两个页面互相打脸。
+    // 现在两维共用 videoCodeLookupKeys，同一条记录必须两维同时出牌、两条路径同一个结论。
     const snapshot = makeSnapshot({
       embyIndex: makeIndex({
         'START-637': [makeEntry({ userData: { played: true, percent: 100, positionTicks: 0, runtimeTicks: 0, lastPlayedAt: 1_700_000_000_000 } })],
@@ -463,21 +467,22 @@ describe('资料库状态取证入口：逐环结论', () => {
     const join = result.join;
     expect(join?.candidates[0].normalized).toBe('START-637');
     expect(join?.candidates[0].hit.inLibrary).toBe(true);
-    expect(join?.candidates[0].hit.realWatched).toBe(false);
+    expect(join?.candidates[0].hit.realWatched).toBe(true);
     expect(join?.final.inLibrary).toBe(true);
-    expect(join?.final.realWatched).toBe(false);
-    expect(join?.display.chip).toBe('已入库');
+    expect(join?.final.realWatched).toBe(true);
+    expect(join?.display.chip).toBe('真实已看');
     expect(join?.rings[4].passed).toBe(true);
-    expect(join?.rings[6].passed).toBe(false);
-    expect(join?.evidence.watchedKeysHit).toEqual([]);
-    // 第 7 环要说破这层差值：查条目先归一、查已看只大写，两边对不到一处
-    expect(join?.rings[6].finding).toContain('两边对不到一处');
-    // 站点侧那条路径却判到了已看——这个差值就是入口要暴露的东西
+    expect(join?.rings[6].passed).toBe(true);
+    expect(join?.stoppedAtRing).toBeNull();
+    expect(join?.evidence.watchedKeysHit).toEqual(['START-637']);
+    // 站点那条路径与牌子必须同判：这里不再允许出现"一条判到、一条判不到"的差值
     expect(computeEmbyHidingHit(snapshot.embyIndex, 'START_637', snapshot.servers)).toEqual({ inLibrary: true, realWatched: true });
+    expect(join?.final.realWatched).toBe(true);
     expectNoSecrets(result);
   });
 
-  it('地址只改大小写：条目被对账留着，判定链却一条都不认，界面全空', () => {
+  it('地址只改大小写：条目既被对账留着、判定链也认，两维同时出牌', () => {
+    // 旧行为：读侧按大小写敏感比地址 → 对账白名单保住了条目，判定链却一条都不认，界面全空。
     const snapshot = makeSnapshot({
       servers: [makeServer({ url: FAKE_URL_OTHER_CASE })],
       embyIndex: makeIndex({
@@ -486,10 +491,12 @@ describe('资料库状态取证入口：逐环结论', () => {
     });
     const result = buildMediaStateDiag('START-637', snapshot);
     const join = result.join;
-    expect(join?.final).toEqual({ inLibrary: false, realWatched: false, pinned: null });
-    expect(join?.stoppedAtRing).toBe(5);
-    expect(join?.display.chip).toBe('');
-    expect(join?.rings[4].finding).toContain('名单里其实有 1 条');
+    expect(join?.final).toEqual({ inLibrary: true, realWatched: true, pinned: null });
+    expect(join?.stoppedAtRing).toBeNull();
+    expect(join?.display.chip).toBe('真实已看');
+    expect(join?.rings[4].passed).toBe(true);
+    expect(join?.rings[4].finding).toContain('对上了 1 条');
+    expect(join?.rings[6].passed).toBe(true);
     expectNoSecrets(result);
   });
 

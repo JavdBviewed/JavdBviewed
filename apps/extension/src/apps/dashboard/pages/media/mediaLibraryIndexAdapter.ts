@@ -3,10 +3,11 @@
  * @description 将 Emby/Jellyfin 本地索引状态适配为媒体库浏览条目
  * @module apps/dashboard/pages/media
  */
-import { buildMediaItemUrl, normalizeServerUrl } from '../../../../features/embyLibrary/domain/libraryIndex';
+import { buildEntryCopyId, buildMediaItemUrl } from '../../../../features/embyLibrary/domain/libraryIndex';
 import {
   computeWatchState,
   formatWatchPercent,
+  isWatchedProgress,
   resolveWatchProgressPercent,
   watchStateLabel,
   type MediaWatchState,
@@ -116,9 +117,11 @@ export function makeMediaCopyId(input: Pick<MediaSourceCopy, 'source' | 'serverU
     const resourceId = String(input.fileId || input.itemId || input.pickCode || '').trim();
     return resourceId ? `115:${resourceId}` : '';
   }
-  const serverUrl = normalizeServerUrl(String(input.serverUrl || ''));
   const itemId = String(input.itemId || '').trim();
-  return serverUrl && itemId ? `${input.source}:${serverUrl}:${itemId}` : '';
+  // 副本身份键统一走 domain 的构造器（大小写不敏感）：这里此前自己拼了一份
+  // 保留地址原始大小写的形态，与 watchHistory / handlers / mediaCleanupSync 都对不上。
+  if (!input.serverUrl || !itemId) return '';
+  return buildEntryCopyId({ serverType: input.source, serverUrl: String(input.serverUrl), itemId });
 }
 
 function normalizeEvidenceAlias(value: unknown): string {
@@ -250,7 +253,8 @@ function mergeEvidenceIntoUserData(
   const useLocalTicks = localPercent >= remotePercent;
   const percent = Math.max(remotePercent, localPercent);
   return {
-    played: Boolean(remote?.played || local.played || percent >= 90),
+    // 「看完」判定与阈值一律取 domain/watchState，不再在这里另写一份 90。
+    played: isWatchedProgress(Boolean(remote?.played || local.played), percent),
     positionTicks: useLocalTicks
       ? (local.positionTicks || remote?.positionTicks || 0)
       : (remote?.positionTicks || local.positionTicks || 0),
@@ -283,7 +287,7 @@ function aggregateCopyUserData(values: Array<EmbyWatchUserData | undefined>): Em
   })[0];
   return {
     ...representative,
-    played: available.some((value) => value.played || value.percent >= 90),
+    played: available.some((value) => isWatchedProgress(value.played, value.percent)),
     runtimeTicks: Math.max(...available.map((value) => value.runtimeTicks || 0)),
     lastPlayedAt: Math.max(...available.map((value) => value.lastPlayedAt || 0)),
   };

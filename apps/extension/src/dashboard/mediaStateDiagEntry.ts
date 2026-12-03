@@ -26,7 +26,7 @@
  * 挂载本身也由 dashboard 入口动态装载后调用（这内核要复用整条判定链，静态引会把那棵子树拉进入口闭包），
  * 所以页面加载后晚几个微任务才出现，控制台里用到时一定已经在。
  */
-import { getConfiguredServerKeys } from '../features/embyLibrary/domain/configuredMatches';
+import { getConfiguredServerKeys, isEntryOnConfiguredServer } from '../features/embyLibrary/domain/configuredMatches';
 import {
   getEntryServerIndexKey,
   isLibraryFeatureEnabled,
@@ -36,6 +36,7 @@ import {
   normalizeServerKey,
   normalizeServerUrl,
   normalizeVideoCode,
+  videoCodeLookupKeys,
 } from '../features/embyLibrary/domain/libraryIndex';
 import { isSyncEligibleServer } from '../features/embyLibrary/domain/serverEligibility';
 import { computeWatchState, DEFAULT_WATCHED_PERCENT_THRESHOLD } from '../features/embyLibrary/domain/watchState';
@@ -50,7 +51,7 @@ import {
   normalizeMediaStateOverrides,
   type MediaStateHit,
 } from '../features/media/mediaStateModel';
-import { hasCatalogPresence, projectWatchedKeys } from '../features/media/watchProjection';
+import { hasCatalogPresence, matchesWatchedCode, projectWatchedKeys } from '../features/media/watchProjection';
 import {
   evidenceFromDeletionHistory,
   hasWatchedEvidence,
@@ -490,18 +491,16 @@ export function buildServers(
   const configuredKeys = getConfiguredServerKeys(servers);
   const list = Array.isArray(servers) ? (servers as Array<Record<string, unknown> | null>) : [];
 
-  // 名单里的条目按两种键各数一遍：小写归一键（对账那套用的）与判定链实际用的键。
-  // 两者数量不一致 = 条目还活着、却因大小写/路径写法对不上而全部失效。
+  // 名单里的条目按两种键各数一遍：判定链实际用的归一（小写）键，与只看主机端口的键。
+  // 两者数量不一致 = 条目还活着、却因路径前缀或端口写法对不上而全部失效
+  // （地址大小写这一档自 12-04 起两侧同键，不再是分叉来源）。
   const byLowerKey = new Map<string, number>();
-  const byRawKey = new Map<string, number>();
   const byHostKey = new Map<string, number>();
   for (const entries of Object.values(embyIndex?.entries || {})) {
     for (const entry of entries || []) {
       const lower = getEntryServerIndexKey(entry);
-      const raw = `${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}`;
       const host = `${entry.serverType}:${urlAuthority(entry.serverUrl).hostPort}`;
       byLowerKey.set(lower, (byLowerKey.get(lower) || 0) + 1);
-      byRawKey.set(raw, (byRawKey.get(raw) || 0) + 1);
       byHostKey.set(host, (byHostKey.get(host) || 0) + 1);
     }
   }
@@ -512,15 +511,14 @@ export function buildServers(
     const type = String(server.type || 'emby');
     const normalizedUrl = normalizeServerUrl(url);
     const trimmedType = type === 'jellyfin' ? 'jellyfin' : 'emby';
-    const hitKeyRaw = `${trimmedType}:${normalizedUrl}`;
     const lowerKey = `${trimmedType}:${normalizeServerKey(url)}`;
     const enabled = server.enabled !== false;
     const hasCredential = isSyncEligibleServer(server);
     const authority = urlAuthority(url);
     const entriesInIndex = byLowerKey.get(lowerKey) || 0;
-    const entriesMatched = byRawKey.get(hitKeyRaw) || 0;
+    const entriesMatched = entriesInIndex;
     const entriesOnSameHost = byHostKey.get(`${trimmedType}:${authority.hostPort}`) || 0;
-    const recognizedByMatcher = configuredKeys.has(hitKeyRaw);
+    const recognizedByMatcher = configuredKeys.has(lowerKey);
 
     let excludedBecause = '';
     if (!url.trim()) excludedBecause = '地址是空的，这一台直接不参与匹配';
@@ -539,7 +537,7 @@ export function buildServers(
       urlCaseDiffers: normalizedUrl !== normalizeServerKey(url),
       enabled,
       hasCredential,
-      hitKey: safeServerKey(trimmedType, normalizedUrl),
+      hitKey: safeServerKey(trimmedType, url),
       recognizedByMatcher,
       contributesMatches: entriesMatched > 0,
       entriesInIndex,
@@ -735,7 +733,9 @@ function buildRecordCodeIndex(records: VideoRecord[]): Map<string, VideoRecord[]
 
 /** 名单条目里属于「判定链认得的服务器」的那些。 */
 function findConfiguredEntries(entries: EmbyLibraryIndexEntry[], configuredKeys: Set<string>): EmbyLibraryIndexEntry[] {
-  return entries.filter((entry) => configuredKeys.has(`${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}`));
+  // 与判定链同一个谓词（地址大小写不敏感）：这里自己再拼一份保留大小写的键，
+  // 就会报出一个判定链其实已经不存在的分叉。
+  return entries.filter((entry) => isEntryOnConfiguredServer(entry, configuredKeys));
 }
 
 /** 名单里存的番号 → 对应记录（按大写与归一键两路回收）。 */
@@ -981,9 +981,9 @@ export function buildJoin(trimmed: string, context: MediaStateDiagContext): Medi
       || hasLocalMediaHit(localCodes, candidate.raw);
     candidate.indexEntries = entries.length;
     candidate.configuredEntries = matched.length;
-    // 逐候选的已看照判定链那条写：mediaStateModel.ts:110 只把候选原样大写去比已看清单，
-    // 不做番号归一（入库那条 :107 是先归一再比）。差值本身就是这个入口要暴露的东西。
-    candidate.hit = { inLibrary, realWatched: watchedKeys.has(candidate.raw.toUpperCase()) };
+    // 与判定链同一个口径（mediaStateModel 现在两维共用 videoCodeLookupKeys），
+    // 否则这个入口会报出一个已经不存在的双口径，把排查带去错方向。
+    candidate.hit = { inLibrary, realWatched: matchesWatchedCode(watchedKeys, candidate.raw) };
   }
   const usedCandidate = candidates.find((candidate) => candidate.hit.inLibrary || candidate.hit.realWatched) || null;
   for (const candidate of candidates) candidate.used = candidate === usedCandidate;
@@ -1057,10 +1057,18 @@ export function buildJoin(trimmed: string, context: MediaStateDiagContext): Medi
       ? '至少一条到「已看」'
       : entryReadings.map((row) => row.because).slice(0, 2).join('；'));
 
-  // 判定链就是拿候选原样大写去查已看清单的（mediaStateModel.ts:110），这里保持同口径；
-  // 归一后的值单独在 candidates[].normalized 里给，两边不一致本身就是要暴露的问题
-  const keysChecked = candidates.map((candidate) => candidate.raw.toUpperCase()).filter((key) => key !== '');
-  const watchedKeysHit = keysChecked.filter((key) => watchedKeys.has(key));
+  // 候选的几种键形态都列出来给证据环用（与判定链同一套 videoCodeLookupKeys）：
+  // 名单里的键历史上可能没归一，只按原样大写比会漏，诊断就会指错方向
+  // 名单里的键历史上可能没归一（同一番号存成 ABC123 与 ABC-123 两种），
+  // 这里跟着判定链一起把候选键形态都查一遍，报出来的才是判定真正用上的那一条。
+  const keysChecked = [...new Set(candidates
+    .flatMap((candidate) => videoCodeLookupKeys(candidate.raw))
+    .filter((key) => key !== ''))];
+  // 命中列表按归一键去重：投影集合里同一番号同时存了原样大写与归一形态，
+  // 全列出来会让诊断看起来像命中了两条。
+  const watchedKeysHit = [...new Set(
+    keysChecked.filter((key) => watchedKeys.has(key)).map((key) => normalizeVideoCode(key) ?? key),
+  )];
   const evidenceState = normalizeWatchEvidence(snapshot.watchEvidence);
   const facts = keysChecked.flatMap((key) => {
     const bucket = evidenceState.titles[key];
@@ -1078,7 +1086,7 @@ export function buildJoin(trimmed: string, context: MediaStateDiagContext): Medi
     : watchedKeysHit.length
       ? '合并后的已看清单里有这条（持久播放证据或资料库条目给的）'
       : anyWatchedEntry && separatorGap
-        ? '条目本身到了已看，已看清单里却没有这条：记录里的番号写法跟名单里存的键不一样——查条目时先归一再比，查已看时只把原样大写去比，两边对不到一处'
+        ? '条目本身到了已看，已看清单里却没有这条：名单里存的键写法与这条番号归一后不同形，判定链已把候选的几种写法都比过仍没命中——多半是这次扫描没记上它的播放时刻'
         : anyWatchedEntry
           ? '条目本身到了已看，合并后的已看清单里却没有它：这条的播放时刻没被记上，或它落在不算数的服务器上'
           : '合并后的已看清单里没有这条：本机没存过它的播放证据';
