@@ -62,6 +62,15 @@ describe('actors stats view model', () => {
 
   // 统计卡的数字来自 countActorsBySourceSite（已经把 local 折进 javdb），这里补一条兜底：
   // 万一进来带 local 键的计数，也不能多出一张点了没反应的卡
+  it('卡片说明写清点下去看的是哪一档（数字是本站的，筛的是整档）', () => {
+    const html = buildActorStatsHtml(stats({ total: 8, bySite: { javdb: 6, stripchat: 2 } }));
+    const stripchatCard = html.match(/<div class="stat-card[^"]*actor-site-stat-card"[^>]*data-filter="stripchat"[^>]*>/);
+    expect(stripchatCard, 'StripChat 那张卡').toBeTruthy();
+    expect(stripchatCard?.[0]).toContain('StripChat 有 2 位');
+    expect(stripchatCard?.[0]).toContain('点下去看的是AV-LIVE这一档的全部演员');
+    expect(stripchatCard?.[0]).not.toContain('点击查看 StripChat 的演员');
+  });
+
   it('local 计数并进 JavDB 那张卡，不多出一张点不动的卡', () => {
     const html = buildActorStatsHtml(stats({ total: 6, bySite: { javdb: 4, local: 2 } }));
 

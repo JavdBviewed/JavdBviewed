@@ -3,7 +3,7 @@
  * @description 演员库概览统计卡：按来源站点各一个数，属性数保持原样
  * @module dashboard/tabs/actors
  */
-import { actorSourceLabel } from '../../../features/actors';
+import { actorSiteGroupLabel, actorSiteGroupOf, actorSourceLabel } from '../../../features/actors';
 import { orderActorSiteCounts } from '../../../shared/records/actorSource';
 
 export interface ActorStatsSnapshot {
@@ -19,7 +19,7 @@ export interface ActorStatsSnapshot {
 export function buildActorStatsHtml(stats: ActorStatsSnapshot): string {
   // 站点顺序走 shared 那一份口径；没给分组数（老口径）时按 JavDB 一个站点显示总数
   const siteCards = orderActorSiteCounts(stats.bySite, stats.total ?? 0).map(({ site, count }) => `
-                    <div class="stat-card new-works-stat clickable actor-site-stat-card" data-filter="${site}" title="点击查看 ${actorSourceLabel(site)} 的演员">
+                    <div class="stat-card new-works-stat clickable actor-site-stat-card" data-filter="${site}" title="${actorSourceLabel(site)} 有 ${count} 位；点下去看的是${actorSiteGroupLabel(actorSiteGroupOf(site))}这一档的全部演员">
                         <div class="stat-value">${count}</div>
                         <div class="stat-label">${actorSourceLabel(site)} 演员</div>
                     </div>`).join('');
