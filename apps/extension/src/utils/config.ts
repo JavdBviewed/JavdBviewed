@@ -82,6 +82,8 @@ export const STORAGE_KEYS = {
     CLOUD_LOCAL_MEDIA_INDEX_REPLAY_ARMED: 'cloud_local_media_index_replay_armed_v1',
     // 数据同步页：各站点最近一次同步完成的时刻（站点名 → Unix 毫秒）。只给本机界面看，不备份不上云
     SITE_LAST_SYNC: 'site_last_sync_v1',
+    // 数据同步历史：一次同步一条（本机运行态，不进云端不进备份）
+    SYNC_HISTORY: 'sync_history_v1',
     // 115 片库索引进行中进度快照（dashboard 实时展示）
     DRIVE115_LIBRARY_INDEX_PROGRESS: 'drive115_library_index_progress',
     // 115 片库扫描恢复点（不含授权信息）

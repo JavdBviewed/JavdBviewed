@@ -477,6 +477,14 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     '各站点最近一次同步完成的时刻只回答"这一台机器替这一站跑完过一次没有"：换设备或恢复备份后这台机器并没有跑过，把它搬过去就是给没做过的事记时间。界面按缺席显示"从未同步"，所以不备份、不进云端、恢复时跳过。',
   ),
   chromeStorage(
+    'storage.syncHistory',
+    STORAGE_KEYS.SYNC_HISTORY,
+    'runtime',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '数据同步历史只回答"这一台机器什么时候同步过、结果如何、断在哪里"：换设备或恢复备份后这台机器并没有同步过这些站点，搬过去就是把没发生的事写进历史，所以不备份、不进云端、恢复时跳过。',
+  ),
+  chromeStorage(
     'storage.sourceSubscriptionScheduling',
     'source_subscription_scheduling_v1',
     'runtime',

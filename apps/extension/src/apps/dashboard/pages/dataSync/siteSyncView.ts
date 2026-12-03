@@ -6,6 +6,8 @@
  * 渲染本身不做任何"自动"的事：不排定时器、不开页即同步。所有动作都要用户点一下才发生。
  */
 import type { SiteSyncCardModel, SiteSyncModelInput, TodayMetricModel } from './siteSyncModel';
+import type { SyncRunRecord } from '../../../../platform/storage/syncHistory';
+import { buildSyncHistoryRows } from './syncHistoryModel';
 import {
   buildLastSyncSummary,
   buildSiteCards,
@@ -53,6 +55,7 @@ function escapeHtml(value: unknown): string {
 /** 站点总览与单站视图的控制器：只管渲染与点击转接，不持有数据。 */
 export class SiteSyncView {
   private model: SiteSyncModelInput | null = null;
+  private history: readonly SyncRunRecord[] = [];
   private cards: SiteSyncCardModel[] = [];
   private activeSiteId: string | null = null;
   private bound = false;
@@ -60,8 +63,9 @@ export class SiteSyncView {
   constructor(private readonly deps: SiteSyncViewDeps) {}
 
   /** 换一份数据重画；保持当前停留的画面。 */
-  render(model: SiteSyncModelInput): void {
+  render(model: SiteSyncModelInput, history: readonly SyncRunRecord[] = []): void {
     this.model = model;
+    this.history = history;
     this.cards = buildSiteCards(model);
     if (this.activeSiteId && !this.cards.some(card => card.siteId === this.activeSiteId)) {
       this.activeSiteId = null;
@@ -168,8 +172,32 @@ export class SiteSyncView {
       `<div class="sync-site-grid">${cards}</div>`,
       `<div class="sync-section-label sync-today-label">今天</div>`,
       `<div class="sync-today-grid">${metrics}</div>`,
+      `<div class="sync-section-label sync-history-heading">同步记录</div>`,
+      this.renderHistory(),
       this.renderExplainCard(),
     ].join('');
+  }
+
+  /**
+   * 同步记录：一条一行，新的在上。
+   *
+   * 这一块只回答"什么时候同步过、什么状态、进度到哪"——不加筛选、不分页、不做开关。
+   */
+  private renderHistory(): string {
+    const rows = buildSyncHistoryRows(this.history, this.model?.now ?? Date.now());
+    if (rows.length === 0) {
+      return `<div class="sync-history" id="sync-history"><div class="sync-history-empty">还没有同步记录：跑过一次同步之后，这里会一条一条记下来</div></div>`;
+    }
+    const items = rows.map(row => [
+      `<div class="sync-history-row" data-sync-history="${escapeHtml(row.id)}">`,
+      `<span class="sync-history-time">${escapeHtml(row.timeText)}</span>`,
+      `<span class="sync-history-label">${escapeHtml(row.label)}</span>`,
+      `<span class="sync-history-outcome sync-history-outcome-${row.tone}">${escapeHtml(row.outcomeText)}</span>`,
+      `<span class="sync-history-detail">${escapeHtml(row.detailText)}</span>`,
+      `<span class="sync-history-duration">${escapeHtml(row.durationText)}</span>`,
+      `</div>`,
+    ].join('')).join('');
+    return `<div class="sync-history" id="sync-history">${items}</div>`;
   }
 
   private renderCard(card: SiteSyncCardModel): string {

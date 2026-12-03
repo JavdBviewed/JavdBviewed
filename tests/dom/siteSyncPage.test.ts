@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView';
 import { describeSiteSessionFetch } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch';
 import type { SiteSyncEntryInput, SiteSyncModelInput } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel';
+import type { SyncRunRecord } from '../../apps/extension/src/platform/storage/syncHistory';
 
 const NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
 
@@ -57,7 +58,11 @@ const THREE_SITES = [
   }),
 ];
 
-function makeView(sites: readonly SiteSyncEntryInput[], extra: Partial<SiteSyncModelInput> = {}) {
+function makeView(
+  sites: readonly SiteSyncEntryInput[],
+  extra: Partial<SiteSyncModelInput> = {},
+  history: readonly SyncRunRecord[] = [],
+) {
   const calls = {
     syncAll: 0,
     syncSite: [] as string[],
@@ -76,7 +81,7 @@ function makeView(sites: readonly SiteSyncEntryInput[], extra: Partial<SiteSyncM
   };
   const notes: string[] = [];
   const view = new SiteSyncView({ actions, notify: text => notes.push(text) });
-  view.render(model(sites, extra));
+  view.render(model(sites, extra), history);
   return { view, calls, notes };
 }
 
@@ -373,5 +378,66 @@ describe('数据同步页 · 获取登录态的三处入口', () => {
       }
       expect(text).not.toMatch(/[A-Za-z][A-Za-z0-9_]*=[A-Za-z0-9_-]+/);
     }
+  });
+});
+
+function run(overrides: Partial<SyncRunRecord>): SyncRunRecord {
+  return {
+    id: 'r1',
+    kind: 'records',
+    siteId: 'javdb',
+    label: '已观看',
+    startedAt: NOW - 10 * 60 * 1000,
+    finishedAt: NOW - 9 * 60 * 1000,
+    outcome: 'ok',
+    message: '已观看同步完成',
+    syncedCount: 0,
+    skippedCount: 0,
+    errorCount: 0,
+    progressPercent: 100,
+    lastPage: null,
+    ...overrides,
+  };
+}
+
+describe('数据同步页 · 同步记录', () => {
+  it('没有记录时只说一句，不摆一张空表', () => {
+    makeView(THREE_SITES);
+    const block = document.getElementById('sync-history');
+    expect(block).toBeTruthy();
+    expect(block?.textContent).toContain('还没有同步记录');
+    expect(document.querySelectorAll('[data-sync-history]')).toHaveLength(0);
+  });
+
+  it('一条记录一行：时刻、来源、状态、条数、耗时都在', () => {
+    makeView(THREE_SITES, {}, [
+      run({ id: 'a', label: '已观看', startedAt: NOW - 20 * 60 * 1000, finishedAt: NOW - 18 * 60 * 1000, syncedCount: 12, skippedCount: 3 }),
+      run({ id: 'b', kind: 'site', siteId: 'stripchat', label: 'StripChat', outcome: 'failed', startedAt: NOW - 5 * 60 * 1000, finishedAt: NOW - 5 * 60 * 1000 + 18_000, message: '采集没成' }),
+    ]);
+    const rows = Array.from(document.querySelectorAll('[data-sync-history]'));
+    expect(rows).toHaveLength(2);
+    // 新的在上
+    expect(rows[0].getAttribute('data-sync-history')).toBe('b');
+    expect(rows[0].textContent).toContain('StripChat');
+    expect(rows[0].textContent).toContain('没跑成');
+    expect(rows[1].textContent).toContain('跑完了');
+    expect(rows[1].textContent).toContain('同步 12 条');
+    expect(rows[1].textContent).toContain('跳过 3 条');
+    expect(rows[1].textContent).toContain('2 分');
+  });
+
+  it('中断的记录说得出停在哪一页', () => {
+    makeView(THREE_SITES, {}, [
+      run({ id: 'c', outcome: 'cancelled', lastPage: 7, syncedCount: 240 }),
+    ]);
+    const row = document.querySelector('[data-sync-history="c"]');
+    expect(row?.textContent).toContain('中途取消');
+    expect(row?.textContent).toContain('停在第 7 页');
+  });
+
+  it('记录块不给筛选、不给分页：这一页只回答什么时候、什么状态、进度到哪', () => {
+    makeView(THREE_SITES, {}, [run({ id: 'd' })]);
+    const block = document.getElementById('sync-history');
+    expect(block?.querySelectorAll('select, input, button')).toHaveLength(0);
   });
 });

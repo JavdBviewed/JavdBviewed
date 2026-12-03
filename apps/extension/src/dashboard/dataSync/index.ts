@@ -4,6 +4,7 @@
 
 import { mountMediaMetadataBatches, unmountMediaMetadataBatches } from '../../apps/dashboard/components/mountMediaMetadataBatches';
 import { logAsync } from '../logger';
+import { recordSyncRun, type SyncRunOutcome } from '../../platform/storage/syncHistory';
 import { log } from '../../utils/logController';
 import { showMessage } from '../ui/toast';
 import { SyncUI } from './ui';
@@ -114,6 +115,50 @@ function bindEventBusListeners(): void {
 // handleActorGenderSyncRequest 函数已移除，性别信息现在直接从分类页面获取
 
 /**
+ * 一次同步跑完就落一条记录，且只落一条。
+ *
+ * 三个结束点（完成回调、错误回调、外层 catch）都可能调到同一个函数，
+ * 用这里的 written 标志保证一次运行只记一条，不叠账。
+ */
+function makeRunRecorder(input: {
+    type: SyncType;
+    label: string;
+    siteId?: string | null;
+    startedAt: number;
+}) {
+    let written = false;
+    let latestPercent: number | null = null;
+    let latestPage: number | null = null;
+    return {
+        progress: (value: { percentage?: number; current?: number; stage?: string }) => {
+            if (typeof value?.percentage === 'number' && Number.isFinite(value.percentage)) {
+                latestPercent = value.percentage;
+            }
+            if (value?.stage === 'pages' && typeof value?.current === 'number' && value.current > 0) {
+                latestPage = value.current;
+            }
+        },
+        finish: (outcome: SyncRunOutcome, message: string, counts: { syncedCount?: number; skippedCount?: number; errorCount?: number } = {}) => {
+            if (written) return;
+            written = true;
+            void recordSyncRun({
+                kind: 'records',
+                siteId: input.siteId ?? null,
+                label: input.label,
+                startedAt: input.startedAt,
+                outcome,
+                message,
+                syncedCount: counts.syncedCount ?? 0,
+                skippedCount: counts.skippedCount ?? 0,
+                errorCount: counts.errorCount ?? 0,
+                progressPercent: outcome === 'ok' ? 100 : latestPercent,
+                lastPage: latestPage,
+            });
+        },
+    };
+}
+
+/**
  * 处理同步请求
  */
 async function handleSyncRequest(event: Event): Promise<void> {
@@ -129,6 +174,8 @@ async function handleSyncRequest(event: Event): Promise<void> {
     // 受限拦截：actors → 'actor-sync'；其他 → 'data-sync'
     const feature: any = (type === 'actors') ? 'actor-sync' : 'data-sync';
     await requireAuthIfRestricted(feature, async () => {
+        // 上层 catch 也要能落账（抛出来的取消/失败），所以记录器在 try 之外声明
+        let activeRun: ReturnType<typeof makeRunRecorder> | null = null;
         try {
             // 检查是否已在同步中
             if (SyncManagerFactory.isSyncing(type)) {
@@ -191,14 +238,22 @@ async function handleSyncRequest(event: Event): Promise<void> {
             if (type === 'actors' && modeStr === 'force') {
                 // 演员强制更新，使用专门的强制更新方法
                 const actorManager = SyncManagerFactory.getSyncManager('actors') as any;
+                const forceRun = makeRunRecorder({
+                    type,
+                    label: SyncManagerFactory.getSyncTypeDisplayName(type),
+                    startedAt: Date.now(),
+                });
+                activeRun = forceRun;
                 await actorManager.forceUpdate({
                     // 进度回调
                     onProgress: (progress: any) => {
                         ui.updateProgress(progress);
+                        forceRun.progress(progress || {});
                     },
                     // 完成回调
                     onComplete: (result: any) => {
                         ui.showSyncProgress(false);
+                        forceRun.finish(result.success ? 'ok' : 'failed', result.message, result);
                         if (result.success) {
                             ui.showSuccess(result.message, result.details, result);
                             showMessage(result.message, 'success');
@@ -210,6 +265,7 @@ async function handleSyncRequest(event: Event): Promise<void> {
                     // 错误回调
                     onError: (error: Error) => {
                         ui.showSyncProgress(false);
+                        forceRun.finish('failed', error.message);
                         ui.showError(error.message);
                         showMessage(error.message, 'error');
                     }
@@ -218,15 +274,24 @@ async function handleSyncRequest(event: Event): Promise<void> {
             }
 
             // 执行标准同步
+            const run = makeRunRecorder({
+                type,
+                label: SyncManagerFactory.getSyncTypeDisplayName(type),
+                siteId: type === 'viewed' || type === 'want' || type === 'all' ? 'javdb' : null,
+                startedAt: Date.now(),
+            });
+            activeRun = run;
             await SyncManagerFactory.executeSync(type, {
                 mode,
                 // 进度回调
                 onProgress: (progress) => {
                     ui.updateProgress(progress);
+                    run.progress(progress || {});
                 },
                 // 完成回调
                 onComplete: (result) => {
                     ui.showSyncProgress(false);
+                    run.finish(result.success ? 'ok' : 'failed', result.message, result);
                     if (result.success) {
                         ui.showSuccess(result.message, result.details, result);
                         showMessage(result.message, 'success');
@@ -238,6 +303,7 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 // 错误回调
                 onError: (error) => {
                     ui.showSyncProgress(false);
+                    run.finish('failed', error.message);
                     ui.showError(error.message);
                     showMessage(error.message, 'error');
                 }
@@ -247,11 +313,13 @@ async function handleSyncRequest(event: Event): Promise<void> {
             if (error instanceof SyncCancelledError) {
                 // 用户取消同步，显示信息而不是错误
                 logAsync('INFO', '同步被用户取消', { type, reason: error.message });
+                activeRun?.finish('cancelled', '同步已取消');
                 ui.showSyncProgress(false);
                 showMessage('同步已取消', 'info');
             } else {
                 // 真正的错误
                 logAsync('ERROR', '同步请求处理失败', { type, error: error.message });
+                activeRun?.finish('failed', error.message);
                 ui.showSyncProgress(false);
                 ui.showError(error.message);
                 showMessage(error.message, 'error');
@@ -526,29 +594,43 @@ async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined,
     ui.showSyncProgress(true);
 
     // 执行同步，传入 resumeFromProgress 标志
-    await SyncManagerFactory.executeSync(type, {
-        mode,
-        resumeFromProgress: true, // 标记为恢复模式
-        // 进度回调
-        onProgress: (progress) => {
-            ui.updateProgress(progress);
-        },
-        // 完成回调
-        onComplete: (result) => {
-            ui.showSyncProgress(false);
-            if (result.success) {
-                ui.showSuccess(result.message, result.details, result);
-                showMessage(result.message, 'success');
-            } else {
-                ui.showError(result.message);
-                showMessage(result.message, 'error');
-            }
-        },
-        // 错误回调
-        onError: (error) => {
-            ui.showSyncProgress(false);
-            ui.showError(error.message);
-            showMessage(error.message, 'error');
-        }
+    const run = makeRunRecorder({
+        type,
+        label: `${SyncManagerFactory.getSyncTypeDisplayName(type)}（接着上次）`,
+        siteId: type === 'viewed' || type === 'want' || type === 'lists' ? 'javdb' : null,
+        startedAt: Date.now(),
     });
+    try {
+        await SyncManagerFactory.executeSync(type, {
+            mode,
+            resumeFromProgress: true, // 标记为恢复模式
+            // 进度回调
+            onProgress: (progress) => {
+                ui.updateProgress(progress);
+                run.progress(progress || {});
+            },
+            // 完成回调
+            onComplete: (result) => {
+                ui.showSyncProgress(false);
+                run.finish(result.success ? 'ok' : 'failed', result.message, result);
+                if (result.success) {
+                    ui.showSuccess(result.message, result.details, result);
+                    showMessage(result.message, 'success');
+                } else {
+                    ui.showError(result.message);
+                    showMessage(result.message, 'error');
+                }
+            },
+            // 错误回调
+            onError: (error) => {
+                ui.showSyncProgress(false);
+                run.finish('failed', error.message);
+                ui.showError(error.message);
+                showMessage(error.message, 'error');
+            }
+        });
+    } catch (error: any) {
+        run.finish(error instanceof SyncCancelledError ? 'cancelled' : 'failed', error?.message || '同步中断');
+        throw error;
+    }
 }

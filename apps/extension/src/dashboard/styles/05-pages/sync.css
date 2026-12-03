@@ -2565,3 +2565,87 @@
     line-height: 1.6;
     color: var(--text-secondary);
 }
+
+/* 同步记录：一条一行，新的在上。只回答"什么时候、什么状态、进度到哪" */
+.sync-history-heading {
+    margin-top: 20px;
+}
+
+.sync-history {
+    border: 1px solid var(--border-primary);
+    border-radius: 12px;
+    background: var(--surface-secondary, rgba(128, 128, 128, 0.06));
+    overflow: hidden;
+}
+
+.sync-history-empty {
+    padding: 14px 16px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.sync-history-row {
+    display: grid;
+    grid-template-columns: 116px minmax(120px, 1fr) 72px minmax(140px, 1.4fr) 90px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 16px;
+    font-size: 13px;
+    border-top: 1px solid var(--border-primary);
+}
+
+.sync-history-row:first-child {
+    border-top: none;
+}
+
+.sync-history-time {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.sync-history-label {
+    color: var(--text-primary);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sync-history-outcome {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.sync-history-outcome-ok {
+    color: var(--text-primary);
+}
+
+.sync-history-outcome-failed {
+    color: var(--danger, #e5484d);
+}
+
+.sync-history-outcome-cancelled {
+    color: var(--text-secondary);
+}
+
+.sync-history-detail {
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sync-history-duration {
+    color: var(--text-secondary);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+    .sync-history-row {
+        grid-template-columns: 1fr 1fr;
+        row-gap: 4px;
+    }
+}

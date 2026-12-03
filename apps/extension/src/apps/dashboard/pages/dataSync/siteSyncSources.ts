@@ -17,6 +17,7 @@ import {
 import { loadCloudAutoSyncSettings } from '../../../../features/cloudSync/autoSyncSettings';
 import { loadCloudAutoSyncFailure } from '../../../../features/cloudSync/autoSyncFailureStore';
 import { readSiteLastSync } from '../../../../platform/storage/siteLastSync';
+import { readSyncHistory, type SyncRunRecord } from '../../../../platform/storage/syncHistory';
 import { dbActorsStats } from '../../../../dashboard/dbClient';
 import { fetchSiteMovieCountsBySite } from '../../../../dashboard/tabs/records/siteRecordsClient';
 import type { LocalSessionPresence, SiteSyncEntryInput, SiteSyncModelInput } from './siteSyncModel';
@@ -26,6 +27,8 @@ export interface SiteSyncSources {
   model: SiteSyncModelInput;
   /** 站点标识 → 给用户看的名字 */
   displayNameOf: (siteId: string) => string;
+  /** 同步记录（新的在前）；读不到就是空数组，界面说"还没有同步记录" */
+  history: SyncRunRecord[];
 }
 
 /** 线路表里的展示名（JavDB / JavBus / MissAV）；这一站没登记线路就返回空串。 */
@@ -63,12 +66,13 @@ async function probeSession(siteId: string): Promise<LocalSessionPresence | null
 export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
   const now = Date.now();
 
-  const [autoSync, lastFailure, lastSyncBySite, actors, movieCountsBySite] = await Promise.all([
+  const [autoSync, lastFailure, lastSyncBySite, actors, movieCountsBySite, history] = await Promise.all([
     loadCloudAutoSyncSettings().catch(() => ({ enabled: false, intervalMinutes: 0 })),
     loadCloudAutoSyncFailure().catch(() => null),
     readSiteLastSync().catch((): Record<string, number> => ({})),
     dbActorsStats().catch(() => null),
     fetchSiteMovieCountsBySite().catch(() => null),
+    readSyncHistory().catch((): SyncRunRecord[] => []),
   ]);
 
   const bySite = actors ? actors.bySite : {};
@@ -114,5 +118,6 @@ export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
       now,
     },
     displayNameOf,
+    history,
   };
 }

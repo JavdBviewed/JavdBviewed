@@ -13,6 +13,7 @@ import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
+import { recordSyncRun } from '../../platform/storage/syncHistory';
 import type { ActorRecord } from '../../types';
 
 /** 站点标识 → 现有可按这一站单独触发的动作。 */
@@ -31,6 +32,7 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
   },
   // StripChat 的主播关注：后台自己找关注页标签，没有就开一个用完关掉，不上传登录态
   [STRIPCHAT_SITE_ID]: async () => {
+    const startedAt = Date.now();
     const loadActors = async (): Promise<ActorRecord[]> => {
       const all: ActorRecord[] = [];
       const pageSize = 500;
@@ -44,11 +46,29 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     const result = await runStripchatFollowRound({ apply: true }, { loadActors, upsertActor: dbActorsPut });
     if (!result.ok) {
         // 这一轮没跑成也发一条：界面可能已经写进一部分结果，这一页要当场重看
+        void recordSyncRun({
+            kind: 'site',
+            siteId: STRIPCHAT_SITE_ID,
+            label: 'StripChat',
+            startedAt,
+            outcome: 'failed',
+            message: result.message || result.reason,
+        });
         emit('data-sync-error', { error: result.reason });
         return result.message ? `关注页采集没有完成：${result.message}` : `关注页采集没有完成：${result.reason}`;
     }
     // 采集跑完一轮就是这一站同步过一次：时刻记在这里，不记在界面渲染时
     await recordSiteSyncCompleted(STRIPCHAT_SITE_ID);
+    await recordSyncRun({
+        kind: 'site',
+        siteId: STRIPCHAT_SITE_ID,
+        label: 'StripChat',
+        startedAt,
+        outcome: 'ok',
+        message: result.applied ? `关注列表已更新，写入 ${result.written} 条` : '关注列表和本机一致，这次没有要写入的内容',
+        syncedCount: result.applied ? result.written : 0,
+        progressPercent: 100,
+    });
     // 时刻记完发一条，让这一页当场把"上次同步"和计数重看一遍
     emit('data-sync-completed', { result: { siteId: STRIPCHAT_SITE_ID } });
     if (!result.applied) {
@@ -110,10 +130,34 @@ export class SyncTab {
         const actions: SiteSyncActions = {
             syncAll: async () => {
                 const { runCloudSyncExclusive } = await import('../../features/cloudSync');
-                const result = await runCloudSyncExclusive();
-                // 云端同步跑完会重画一次，让「最近一次同步结果」与时刻当场更新
-                await this.refreshView();
-                return `云端同步完成：上行 ${result.pushed} 条，下行 ${result.pulled} 条`;
+                const startedAt = Date.now();
+                try {
+                    const result = await runCloudSyncExclusive();
+                    await recordSyncRun({
+                        kind: 'cloud',
+                        siteId: null,
+                        label: '云端同步',
+                        startedAt,
+                        outcome: 'ok',
+                        message: `上行 ${result.pushed} 条，下行 ${result.pulled} 条`,
+                        syncedCount: (result.pushed || 0) + (result.pulled || 0),
+                        progressPercent: 100,
+                    });
+                    // 云端同步跑完会重画一次，让「最近一次同步结果」与时刻当场更新
+                    await this.refreshView();
+                    return `云端同步完成：上行 ${result.pushed} 条，下行 ${result.pulled} 条`;
+                } catch (error: any) {
+                    await recordSyncRun({
+                        kind: 'cloud',
+                        siteId: null,
+                        label: '云端同步',
+                        startedAt,
+                        outcome: 'failed',
+                        message: error?.message || '和云端的连接没成功',
+                    });
+                    await this.refreshView();
+                    throw error;
+                }
             },
             syncSite,
             syncContent: async (siteId, rowName) => `${rowName}：${await syncSite(siteId)}`,
@@ -149,7 +193,7 @@ export class SyncTab {
             const sources = await collectSiteSyncSources();
             this.lastSources = sources;
             if (!this.view) this.view = this.buildView();
-            this.view.render(sources.model);
+            this.view.render(sources.model, sources.history);
         } catch (error: any) {
             logAsync('ERROR', '读取站点同步信息失败', { error: error.message });
             showMessage('读取站点同步信息失败', 'error');
