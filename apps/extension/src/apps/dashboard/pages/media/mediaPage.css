@@ -140,6 +140,10 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
+  /* 来源勾选面板要盖在列表上：列表区 .ml-catalog 自带 z-index:1 + isolation:isolate
+     会另起一层，工具条不抬起来时面板会被列表压住，勾选框点不到（真浏览器实测）。 */
+  position: relative;
+  z-index: 40;
 }
 
 .ml-view-bar {
