@@ -9,6 +9,7 @@ const store: Record<string, unknown> = {};
 
 import {
   getWatchEvidence,
+  LOCAL_WATCHED_PERCENT_THRESHOLD,
   mergePersistedWatchEvidence,
   revokeWatchEvidence,
   loadWatchEvidenceState,
@@ -166,4 +167,12 @@ describe('mediaWatchEvidence', () => {
     expect(JSON.stringify(store)).toBe(before);
   });
 
+});
+
+describe('「看完」阈值只有一个来源（附带项）', () => {
+  it('本地阈值就是 embyLibrary/domain/watchState 的默认阈值，且仍是实现选择', async () => {
+    const { DEFAULT_WATCHED_PERCENT_THRESHOLD } = await import('../embyLibrary/domain/watchState');
+    expect(LOCAL_WATCHED_PERCENT_THRESHOLD).toBe(DEFAULT_WATCHED_PERCENT_THRESHOLD);
+    expect(LOCAL_WATCHED_PERCENT_THRESHOLD).toBe(90);
+  });
 });

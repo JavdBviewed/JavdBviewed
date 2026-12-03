@@ -6,24 +6,41 @@
  * 2026-09-30（09-30-media-library-hide-filter）：原 embyLibrary/content/statusBadges.ts
  * 私有 getConfiguredServerKeys/getConfiguredMatches 抽成共享纯函数导出——
  * 「隐藏媒体库已入库影片」开关与徽章判定共用同一口径（条目必须属于已配置且启用的服务器）。
+ *
+ * 2026-12-04（缺陷②）：服务器比较统一走 `serverKeyOf`（协议 + host 大小写不敏感、
+ * 忽略尾斜杠）。此前配置写 `https://Media.Example` 而索引条目存另一种大小写时，
+ * 这里过滤成空集合，「已入库」「真实已看」两个维度整条不出牌，界面无任何提示。
  */
-import { findLibraryMatches, normalizeServerUrl } from './libraryIndex';
+import { findLibraryMatches, serverKeyOf } from './libraryIndex';
 import type { EmbyLibraryIndex, EmbyLibraryIndexEntry } from '../types';
 
 /**
- * 已配置且启用的服务器键集合：`{emby|jellyfin}:{归一化 URL}`。
+ * 已配置且启用的服务器键集合：`{emby|jellyfin}:{归一化 URL}`（与条目侧同一函数）。
  * 与徽章口径一致：enabled!==false 且有 url 才参与匹配。
  */
 export function getConfiguredServerKeys(servers: unknown): Set<string> {
   if (!Array.isArray(servers)) return new Set();
 
-  return new Set(
-    (servers as Array<Record<string, unknown> | null | undefined>)
-      .filter((server) => server && server.enabled !== false && server.url)
-      .map((server) =>
-        `${server!.type === 'jellyfin' ? 'jellyfin' : 'emby'}:${normalizeServerUrl(String(server!.url || ''))}`,
-      ),
-  );
+  const keys = new Set<string>();
+  for (const server of servers as Array<Record<string, unknown> | null | undefined>) {
+    if (!server || server.enabled === false || !server.url) continue;
+    const type = server.type === 'jellyfin' ? 'jellyfin' : 'emby';
+    keys.add(serverKeyOf(type, String(server.url)));
+  }
+  return keys;
+}
+
+/** 索引条目属于哪台服务器（与配置集合同一键形态，供投影/历史复用，避免再各写一份）。 */
+export function getConfiguredEntryKey(entry: Pick<EmbyLibraryIndexEntry, 'serverType' | 'serverUrl'>): string {
+  return serverKeyOf(entry.serverType, entry.serverUrl);
+}
+
+/** 条目是否落在「已配置且启用」的服务器集合里。 */
+export function isEntryOnConfiguredServer(
+  entry: Pick<EmbyLibraryIndexEntry, 'serverType' | 'serverUrl'>,
+  configuredServerKeys: ReadonlySet<string>,
+): boolean {
+  return configuredServerKeys.has(getConfiguredEntryKey(entry));
 }
 
 /**
@@ -38,8 +55,5 @@ export function findConfiguredLibraryMatches(
   const configuredServerKeys = getConfiguredServerKeys(servers);
   if (configuredServerKeys.size === 0) return [];
 
-  return findLibraryMatches(index, videoCode).filter((entry) => {
-    const entryKey = `${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}`;
-    return configuredServerKeys.has(entryKey);
-  });
+  return findLibraryMatches(index, videoCode).filter((entry) => isEntryOnConfiguredServer(entry, configuredServerKeys));
 }

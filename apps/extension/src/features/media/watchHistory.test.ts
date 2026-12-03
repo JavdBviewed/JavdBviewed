@@ -51,3 +51,57 @@ describe('durable media watch history', () => {
   });
 
 });
+
+describe('证据键形状：不再写入非番号键（缺陷④）+ 副本键收口（追加 B）', () => {
+  const catalogId = `media:${'c'.repeat(64)}`;
+  const playedEntry = {
+    serverType: 'emby',
+    serverName: 'Test',
+    serverUrl: 'http://Emby.Home:8096/',
+    itemId: 'item-1',
+    itemName: 'ABC-123',
+    updatedAt: 600,
+    userData: { played: true, percent: 100, positionTicks: 100, runtimeTicks: 100, lastPlayedAt: 500 },
+  };
+
+  it('catalog 条目按后补番号记账，不再产生 media:<hash> 这类与番号永不相交的键', () => {
+    const state = evidenceFromLibrary({ entries: {}, catalog: { [catalogId]: { ...playedEntry, code: 'ABC-123' } }, updatedAt: 600 } as any);
+    expect(Object.keys(state.titles)).toEqual(['ABC-123']);
+    expect(Object.keys(state.titles).some((key) => key.startsWith('MEDIA:'))).toBe(false);
+  });
+
+  it('认不出番号的 catalog 条目整条跳过（只堵新入，历史脏数据不在这次删除）', () => {
+    const state = evidenceFromLibrary({ entries: {}, catalog: { [catalogId]: playedEntry }, updatedAt: 600 } as any);
+    expect(Object.keys(state.titles)).toEqual([]);
+  });
+
+  it('投影模式（useCatalogIdentityKeys）仍按精确来源身份记账，供未识别番号出牌', () => {
+    const state = evidenceFromLibrary(
+      { entries: {}, catalog: { [catalogId]: { ...playedEntry, code: 'ABC-123' } }, updatedAt: 600 } as any,
+      { useCatalogIdentityKeys: true },
+    );
+    expect(Object.keys(state.titles)).toEqual([catalogId.toUpperCase()]);
+  });
+
+  it('entries 分支的历史未归一键原样保留（不改写既有键形态）', () => {
+    const state = evidenceFromLibrary({ entries: { ABC123: [playedEntry] }, updatedAt: 600 } as any);
+    expect(Object.keys(state.titles)).toEqual(['ABC123']);
+    expect(collectWatchedKeys(state).has('ABC123')).toBe(true);
+  });
+
+  it('同一副本不论地址写法只落一个 copyId（撤销围栏不再被拆成两个桶）', () => {
+    const shapes = ['http://Emby.Home:8096/', 'HTTP://EMBY.HOME:8096', 'http://emby.home:8096'];
+    const copyIds = shapes.map((serverUrl) => Object.keys(evidenceFromLibrary({ entries: { 'ABC-123': [{ ...playedEntry, serverUrl }] }, updatedAt: 600 } as any).titles['ABC-123'].copies));
+    expect(new Set(copyIds.flat()).size).toBe(1);
+    expect(copyIds[0]).toEqual(['emby:http://emby.home:8096:item-1']);
+  });
+
+  it('进度超过 100 的条目仍算看完，入库百分比被夹到 100（与 computeWatchState 同判）', () => {
+    const state = evidenceFromLibrary({
+      entries: { 'ABC-123': [{ ...playedEntry, userData: { ...playedEntry.userData, played: false, percent: 100.5 } }] },
+      updatedAt: 600,
+    } as any);
+    expect(collectWatchedKeys(state).has('ABC-123')).toBe(true);
+    expect(Object.values(state.titles['ABC-123'].copies)[0].percent).toBe(100);
+  });
+});

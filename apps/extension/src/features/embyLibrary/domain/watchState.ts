@@ -8,7 +8,12 @@ import type { EmbyUserDataPayload, EmbyWatchUserData } from '../types';
 /** 媒体库/番号侧展示用观看态（与原站「已看」语义分离） */
 export type MediaWatchState = 'none' | 'in_library' | 'in_progress' | 'watched';
 
-/** 默认：进度 ≥ 此阈值且非明确未看完时，视为真实已看 */
+/**
+ * 「看完」进度阈值的**唯一来源**（默认：进度 ≥ 此阈值且非明确未看完时视为真实已看）。
+ * 消费方：本模块 `computeWatchState`、`media/watchHistory` 的证据合并、
+ * `media/mediaWatchEvidence` 的 `LOCAL_WATCHED_PERCENT_THRESHOLD`，一律引用这里，不再各写一份 90。
+ * 注意这是**实现选择，不是用户设定**——设置页没有该入口。
+ */
 export const DEFAULT_WATCHED_PERCENT_THRESHOLD = 90;
 
 /** 有进度但未达真实已看的最低百分比（避免 0% 噪声） */
@@ -68,11 +73,28 @@ export function parseEmbyUserData(
 }
 
 /**
+ * 「看完」的唯一判定口径：明确播完，或进度达到阈值。
+ *
+ * 索引摘要侧（下面的 `computeWatchState`）与持久证据侧
+ * （`media/watchHistory.hasWatchedEvidence`）必须共用它，否则同一份进度会被判成两种结论
+ * （实测 `percent = 100.5` 一边算看完、一边算没看完，牌子就只剩「已入库」）。
+ * 超 100 的脏进度按「达到阈值」处理，不当损坏丢弃；NaN / Infinity 不算看完。
+ */
+export function isWatchedProgress(
+  played: boolean,
+  percent: number,
+  threshold: number = DEFAULT_WATCHED_PERCENT_THRESHOLD,
+): boolean {
+  if (played) return true;
+  return Number.isFinite(percent) && percent >= threshold;
+}
+
+/**
  * 由索引条目是否存在 + UserData 推导展示态
  * - none：未入库（调用方无 entry 时使用）
  * - in_library：已入库、无有效进度
  * - in_progress：有进度未达真实已看
- * - watched：Played 或进度 ≥ 阈值
+ * - watched：Played 或进度 ≥ 阈值（走 `isWatchedProgress`）
  */
 export function computeWatchState(
   userData: EmbyWatchUserData | null | undefined,
@@ -83,7 +105,7 @@ export function computeWatchState(
 
   if (!userData) return 'in_library';
 
-  if (userData.played === true || userData.percent >= watchedThreshold) {
+  if (isWatchedProgress(userData.played === true, Number(userData.percent), watchedThreshold)) {
     return 'watched';
   }
 

@@ -27,6 +27,21 @@ export function normalizeServerKey(value: string): string {
   return normalizeServerUrl(value).toLowerCase();
 }
 
+/**
+ * 服务器索引键的唯一读侧口径：`{emby|jellyfin}:{归一化且小写的 URL}`。
+ *
+ * 读侧（徽章过滤 / 观看投影 / 来源对账 / 清理面板）一律走这里，不再各自
+ * `normalizeServerUrl`——历史实现有三套规范化，配置里 host 大小写与索引条目
+ * 不一致时整条判定为空，界面连「已入库」都不出。写侧（条目落库）仍保留
+ * 用户配置的原始大小写，只在比较时归一。
+ */
+export function serverKeyOf(
+  serverType: string,
+  serverUrl: string,
+): string {
+  return `${serverType}:${normalizeServerKey(serverUrl)}`;
+}
+
 export function normalizeVideoCode(value: string): string | null {
   const text = String(value || '').trim();
   if (!text) return null;
@@ -44,6 +59,59 @@ export function normalizeVideoCode(value: string): string | null {
   }
 
   return null;
+}
+
+/**
+ * 番号在各张表里的候选键（「已入库」与「真实已看」共用的 join 键，缺陷①的修复入口）。
+ *
+ * 顺序即优先级：
+ * 1. `normalizeVideoCode` 的归一键——写侧 `buildLibraryIndex` / `catalogFromLibrary` 的键就是它；
+ * 2. 原样大写、原样值——兼容历史上未经归一就落盘的索引键与证据键；
+ * 3. 去连字符/下划线的紧凑形态——兜住历史键里 `ABC123` 这种写法（有回环校验，见下）。
+ *
+ * 读侧故意做「双向兼容」而不是只赌归一键：老库里可能存着 `ABC123` 这种未归一键，
+ * 只按归一键查会让**过去能命中**的记录改成不命中。候选键都试一遍，命中集合只增不减；
+ * 紧凑形态只在 `normalizeVideoCode(紧凑形态) === 本番号归一键` 时才加入，
+ * 因此扩出来的等价类与写侧归一化同源——`AB-C123` 拿不到 `ABC123` 这个键，
+ * 不同番号不会被并成一条。
+ */
+export function videoCodeLookupKeys(value: string): string[] {
+  const raw = String(value || '').trim();
+  if (!raw) return [];
+
+  const keys: string[] = [];
+  const canonical = normalizeVideoCode(raw);
+  if (canonical) keys.push(canonical);
+  const upper = raw.toUpperCase();
+  if (!keys.includes(upper)) keys.push(upper);
+  if (!keys.includes(raw)) keys.push(raw);
+  // 紧凑形态有回环校验：只有 normalizeVideoCode(紧凑形态) 仍等于本番号归一键时才补进来。
+  // 于是 `ABC-123` 能查到历史键 `ABC123`，而 `AB-C123` 查不到 `ABC123`——不同番号不会被并成一条。
+  if (canonical) {
+    const compact = canonical.replace(/[-_]/g, '');
+    if (compact !== canonical && normalizeVideoCode(compact) === canonical && !keys.includes(compact)) keys.push(compact);
+  }
+  return keys;
+}
+
+/** 该值归一后是否仍像一个番号（catalog 键 `media:<hash>` 返回 false，用于挡住垃圾键入库）。 */
+export function looksLikeVideoCode(value: string): boolean {
+  return normalizeVideoCode(value) !== null;
+}
+
+/**
+ * 同一份物理副本的身份键：`{emby|jellyfin}:{归一化且小写的 URL}:{itemId}`。
+ *
+ * 收口原因（追加 B）：写侧此前有两套——`media/watchHistory` 与
+ * `embyLibrary/background/handlers` 用 `normalizeServerUrl`（保留大小写），
+ * `mediaCleanup/mediaCleanupSync` 用 `normalizeServerKey`（小写）。地址带大写时同一副本
+ * 在持久证据里落成两个 copyId 桶，「来源撤销」的 revokedAt 只压得住其中一个 → 取消已看静默失效。
+ * 新代码一律走这里；地址本来就是小写时键形态不变，历史键由读侧合并兼容（不重写存量）。
+ */
+export function buildEntryCopyId(
+  entry: Pick<EmbyLibraryIndexEntry, 'serverType' | 'serverUrl' | 'itemId'>,
+): string {
+  return `${serverKeyOf(entry.serverType, entry.serverUrl)}:${String(entry.itemId || '').trim()}`;
 }
 
 export function extractCodeFromMediaItem(item: EmbyMediaItem): string | null {
@@ -272,10 +340,25 @@ export function mergeLibraryIndexes(indexes: EmbyLibraryIndex[], now = Date.now(
   return { entries, updatedAt: now };
 }
 
+/**
+ * 按番号取索引条目：用 `videoCodeLookupKeys` 的三种候选键查同一张表并去重合并。
+ *
+ * 归一键仍然排在最前，所以既有「同一番号 Emby/Jellyfin 分列」的口径不变；
+ * 多出来的两种原样键只用于兜住历史上未归一的索引键（缺陷①的双向兼容）。
+ */
 export function findLibraryMatches(index: EmbyLibraryIndex | null | undefined, videoCode: string): EmbyLibraryIndexEntry[] {
-  const code = normalizeVideoCode(videoCode);
-  if (!code || !index?.entries) return [];
-  return [...(index.entries[code] || [])];
+  if (!index?.entries) return [];
+
+  const matched: EmbyLibraryIndexEntry[] = [];
+  const seen = new Set<EmbyLibraryIndexEntry>();
+  for (const key of videoCodeLookupKeys(videoCode)) {
+    for (const entry of index.entries[key] || []) {
+      if (seen.has(entry)) continue;
+      seen.add(entry);
+      matched.push(entry);
+    }
+  }
+  return matched;
 }
 
 /**

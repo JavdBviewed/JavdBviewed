@@ -1,4 +1,4 @@
-import { hasCatalogPresence, projectWatchedKeys } from './watchProjection';
+import { buildCatalogPresenceKeys, matchesCatalogPresence, matchesWatchedCode, projectWatchedKeys } from './watchProjection';
 /**
  * @file mediaStateModel.ts
  * @description 共享媒体库状态判定（10-24-records-filter-media-states）：
@@ -7,6 +7,8 @@ import { hasCatalogPresence, projectWatchedKeys } from './watchProjection';
  * 口径与站点列表 hideInMediaLibrary / hideRealWatched 同源（只消费不改）：
  * - inLibrary   = Emby/JF 同步索引命中（∩ 已配置启用服务器）∨ 115 网盘索引命中 ∨ Cloud 本地文件索引命中；
  * - realWatched = 持久播放证据与当前摘要的合并，保留来源撤销围栏。
+ * 两个维度共用同一套番号候选键（`embyLibrary/domain/libraryIndex.videoCodeLookupKeys`）：
+ * 归一键在前、原样大写与原样值兜底，历史未归一键也仍能命中；服务器地址比较大小写不敏感。
  * 候选顺序为 videoCode 优先、id 兜底；截断/无效 videoCode 不遮蔽完整 id。
  * 每条记录采用首个命中候选，避免把不同候选的状态合并。两者均无法归一为番号时不命中。
  *
@@ -24,7 +26,12 @@ import { lookupByCode } from '../drive115/mediaLibrary';
 import type { EmbyLibraryIndex } from '../embyLibrary/types';
 import type { Drive115LibraryIndexState } from '../drive115/mediaLibrary';
 
-/** Emby/JF 同步命中判定（纯函数）：索引条目 ∩ 已配置启用服务器（口径与徽章共用）。 */
+/**
+ * Emby/JF 同步命中判定（纯函数）：索引条目 ∩ 已配置启用服务器（口径与徽章共用）。
+ *
+ * 两个维度都走 `findLibraryMatches` 的归一化候选键（`ABC123` / `abc-123` / `ABC_123`
+ * 归一到同一键），所以这里给出的结论与下方 records 牌子同源，不再一个归一一个大写。
+ */
 export function computeEmbyHidingHit(
   index: EmbyLibraryIndex | null | undefined,
   videoCode: string,
@@ -96,6 +103,8 @@ export function buildMediaStateHitMap(input: BuildMediaStateHitMapInput): Map<st
 
   const watched = projectWatchedKeys(input.embyIndex, input.servers, input.watchEvidence);
   const localCodes = buildLocalMediaCodeSet(input.localState);
+  // catalog（本机扫描资料）的已入库键集合：番号维 + 精确来源身份维，整份索引只建一次。
+  const catalogPresence = buildCatalogPresenceKeys(input.embyIndex, input.servers);
   for (const record of records) {
     if (!record || typeof record !== 'object') continue;
     const candidates = [...new Set([record.videoCode, record.id]
@@ -106,8 +115,10 @@ export function buildMediaStateHitMap(input: BuildMediaStateHitMapInput): Map<st
     for (const code of candidates) {
       const embyHit = computeEmbyHidingHit(input.embyIndex, code, input.servers);
       const candidateHit: MediaStateHit = {
-        inLibrary: hasCatalogPresence(input.embyIndex, code, input.servers) || embyHit.inLibrary || hasDrive115Hit(input.drive115State, code) || hasLocalMediaHit(localCodes, code),
-        realWatched: watched.has(code.toUpperCase()),
+        inLibrary: matchesCatalogPresence(catalogPresence, code) || embyHit.inLibrary || hasDrive115Hit(input.drive115State, code) || hasLocalMediaHit(localCodes, code),
+        // 与 inLibrary 用同一套归一候选键（缺陷①）：此前只按 `code.toUpperCase()` 查，
+        // 记录写 `ABC123` 而证据键是 `ABC-123` 时，牌子就只剩「已入库」，正是用户报的形状。
+        realWatched: matchesWatchedCode(watched, code),
       };
       if (!candidateHit.inLibrary && !candidateHit.realWatched) continue;
       hit = candidateHit;

@@ -1,13 +1,20 @@
 /** @file watchHistory.ts @description 与物理文件存在性分离的观看事实、来源撤销和旧历史归一 @module features/media */
 import type { MediaWatchEvidence, MediaWatchEvidenceStateV2 } from './mediaWatchEvidence';
-import type { EmbyLibraryIndex } from '../embyLibrary/types';
-import { normalizeServerUrl } from '../embyLibrary/domain/libraryIndex';
+import type { EmbyLibraryIndex, EmbyLibraryIndexEntry } from '../embyLibrary/types';
+import { buildEntryCopyId, looksLikeVideoCode } from '../embyLibrary/domain/libraryIndex';
+import { DEFAULT_WATCHED_PERCENT_THRESHOLD, isWatchedProgress } from '../embyLibrary/domain/watchState';
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const time = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+/**
+ * 「看完」进度阈值。唯一来源是 `watchState.DEFAULT_WATCHED_PERCENT_THRESHOLD`——
+ * **这是实现选择，不是用户设定**（设置页没有这个入口，用户改不了）。
+ */
+const WATCHED_PERCENT_THRESHOLD = DEFAULT_WATCHED_PERCENT_THRESHOLD;
 export function hasWatchedEvidence(v: unknown): v is MediaWatchEvidence {
   if (!object(v)) return false;
   if (time(v.revokedAt) && time(v.lastPlayedAt) <= time(v.revokedAt)) return false;
-  return v.watched === true || (typeof v.percent === 'number' && Number.isFinite(v.percent) && v.percent >= 90 && v.percent <= 100);
+  // 与索引摘要侧 computeWatchState 同一判定（追加 A④）：不再在这里另写一遍 >=90 && <=100。
+  return isWatchedProgress(v.watched === true, typeof v.percent === 'number' ? v.percent : Number.NaN, WATCHED_PERCENT_THRESHOLD);
 }
 function valid(v: unknown): v is MediaWatchEvidence {
   return object(v) && ['emby', 'jellyfin', 'drive115', 'manual'].includes(v.source)
@@ -61,14 +68,51 @@ export function mergeWatchEvidenceStates(local: unknown, incoming: unknown): Med
 export function collectWatchedKeys(raw: unknown): Set<string> {
   return new Set(Object.entries(normalizeWatchEvidence(raw).titles).filter(([, b]) => [b.legacy, ...Object.values(b.copies)].some(hasWatchedEvidence)).map(([key]) => key));
 }
-export function evidenceFromLibrary(index: EmbyLibraryIndex | null | undefined): MediaWatchEvidenceStateV2 {
+export type LibraryEvidenceOptions = {
+  /**
+   * 扫描目录（catalog）分支的证据键取法：
+   * - 缺省 false：只写「归一后仍像番号」的键——优先条目后补的 `code`，其次目录键本身。
+   *   catalog 键形如 `media:<sha256>`，与番号永不相交，过去被当成番号写进持久证据就是长期垃圾（缺陷④）。
+   * - true：按 `media:<hash>` 原键记账，仅供本次投影做「身份 → 番号」桥接与来源撤销围栏，不落库。
+   * 已存在的历史脏数据不在这次改动里删除或改写（属破坏性动作，需单独决策）。
+   */
+  useCatalogIdentityKeys?: boolean;
+};
+
+/** 持久证据可接受的番号键：原样大写（不改写既有键形态，保证历史桶继续对得上）；不像番号 → 空串。 */
+function durableCodeKey(raw: string): string {
+  const text = String(raw || '').trim();
+  if (!text || !looksLikeVideoCode(text)) return '';
+  return text.toUpperCase();
+}
+
+export function evidenceFromLibrary(
+  index: EmbyLibraryIndex | null | undefined,
+  options: LibraryEvidenceOptions = {},
+): MediaWatchEvidenceStateV2 {
   const state: MediaWatchEvidenceStateV2 = { version: 2, titles: {} };
-  for (const [key, entries] of [...Object.entries(index?.entries || {}), ...Object.entries(index?.catalog || {}).map(([id, entry]) => [id, [entry]] as const)]) for (const entry of entries) {
+  const addFact = (bucketKey: string, entry: EmbyLibraryIndexEntry & { code?: string }): void => {
     const ud = entry.userData;
-    if (!ud || !hasWatchedEvidence({ watched: ud.played, percent: ud.percent })) continue;
-    const copyId = `${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}:${entry.itemId}`;
-    const bucket = state.titles[key.toUpperCase()] ??= { copies: {} };
-    bucket.copies[copyId] = { source: entry.serverType, sourceItemId: entry.itemId, copyId, fileName: entry.itemName, watched: true, percent: Math.min(100, Math.max(90, Number(ud.percent) || 100)), lastPlayedAt: time(ud.lastPlayedAt), observedAt: time(entry.updatedAt) };
+    if (!ud || !hasWatchedEvidence({ watched: ud.played, percent: ud.percent })) return;
+    // 副本身份键收口（追加 B）：与 mediaCleanup/mediaCleanupSync 的撤销侧同一个函数，
+    // 地址大小写不同也不再把同一副本拆成两个桶。
+    const copyId = buildEntryCopyId(entry);
+    const bucket = state.titles[bucketKey] ??= { copies: {} };
+    bucket.copies[copyId] = { source: entry.serverType, sourceItemId: entry.itemId, copyId, fileName: entry.itemName, watched: true, percent: Math.min(100, Math.max(WATCHED_PERCENT_THRESHOLD, Number(ud.percent) || 100)), lastPlayedAt: time(ud.lastPlayedAt), observedAt: time(entry.updatedAt) };
+  };
+
+  for (const [key, entries] of Object.entries(index?.entries || {})) {
+    const bucketKey = durableCodeKey(key);
+    if (!bucketKey) continue;
+    for (const entry of entries) addFact(bucketKey, entry);
+  }
+  for (const [id, entry] of Object.entries(index?.catalog || {})) {
+    const code = typeof entry.code === 'string' ? entry.code.trim() : '';
+    const bucketKey = options.useCatalogIdentityKeys === true
+      ? String(id || '').trim().toUpperCase()
+      : durableCodeKey(code || id);
+    if (!bucketKey) continue;
+    addFact(bucketKey, entry);
   }
   return state;
 }

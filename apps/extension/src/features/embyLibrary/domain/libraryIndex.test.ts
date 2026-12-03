@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildLibraryIndex,
   buildLibraryIndexWithDiagnostics,
+  buildEntryCopyId,
   buildMediaItemCoverImageUrl,
   buildMediaItemImageUrl,
   buildMediaItemImageUrlMap,
@@ -9,11 +10,28 @@ import {
   buildMediaPlaybackUrl,
   findLibraryMatches,
   generateVideoCodeSearchTerms,
+  looksLikeVideoCode,
   normalizeServerKey,
   normalizeServerUrl,
   normalizeVideoCode,
+  serverKeyOf,
+  videoCodeLookupKeys,
 } from './libraryIndex';
-import type { EmbyMediaServer } from '../types';
+import type { EmbyLibraryIndex, EmbyLibraryIndexEntry, EmbyMediaServer } from '../types';
+
+const SETTINGS_URL = 'http://emby.home:8096';
+
+function mkEntry(overrides: Partial<EmbyLibraryIndexEntry> = {}): EmbyLibraryIndexEntry {
+  return {
+    serverType: 'emby',
+    serverName: 'Home',
+    serverUrl: SETTINGS_URL,
+    itemId: 'item-1',
+    itemName: 'ABC-123',
+    updatedAt: 1,
+    ...overrides,
+  };
+}
 
 const embyServer: EmbyMediaServer = {
   id: 'emby-main',
@@ -370,5 +388,59 @@ describe('emby library index', () => {
       'RKPRIME.26.10.01',
       'rkprime.26.10.01',
     ]);
+  });
+});
+
+describe('番号候选键与副本身份键（10-24 牌子键分叉修复）', () => {
+  it('videoCodeLookupKeys：归一键在前，紧凑形态带回环校验', () => {
+    expect(videoCodeLookupKeys('ABC-123')).toEqual(['ABC-123', 'ABC123']);
+    expect(videoCodeLookupKeys('ABC123')).toEqual(['ABC-123', 'ABC123']);
+    expect(videoCodeLookupKeys('abc123')).toEqual(['ABC-123', 'ABC123', 'abc123']);
+    expect(videoCodeLookupKeys('ABC_123')).toEqual(['ABC-123', 'ABC_123', 'ABC123']);
+    expect(videoCodeLookupKeys('FC2-PPV-1234567')).toEqual(['FC2-PPV-1234567', 'FC2PPV1234567']);
+    // 回环校验挡住跨番号并键：AB-C123 拿不到 ABC123
+    expect(videoCodeLookupKeys('AB-C123')).toEqual(['AB-C123']);
+    // 点分号没有连字符可去，只保留归一键与原样键
+    expect(videoCodeLookupKeys('RKPrime.26.10.01')).toEqual(['RKPRIME.26.10.01', 'RKPrime.26.10.01']);
+    expect(videoCodeLookupKeys('')).toEqual([]);
+    expect(videoCodeLookupKeys('  ')).toEqual([]);
+    expect(videoCodeLookupKeys('no code at all')).toEqual(['NO CODE AT ALL', 'no code at all']);
+  });
+
+  it('looksLikeVideoCode：catalog 键 media:<hash> 判为不像番号', () => {
+    expect(looksLikeVideoCode('ABC-123')).toBe(true);
+    expect(looksLikeVideoCode('abc123')).toBe(true);
+    expect(looksLikeVideoCode(`media:${'a'.repeat(64)}`)).toBe(false);
+    expect(looksLikeVideoCode('no code at all')).toBe(false);
+    expect(looksLikeVideoCode('')).toBe(false);
+  });
+
+  it('findLibraryMatches：历史未归一的索引键（紧凑形态）仍然命中，命中集合只增不减', () => {
+    const legacyEntry = mkEntry({ itemId: 'legacy-compact' });
+    const legacy: EmbyLibraryIndex = { entries: { ABC123: [legacyEntry] }, updatedAt: 1 };
+    expect(findLibraryMatches(legacy, 'ABC-123').map((m) => m.itemId)).toEqual(['legacy-compact']);
+    expect(findLibraryMatches(legacy, 'abc-123').map((m) => m.itemId)).toEqual(['legacy-compact']);
+
+    // 同一条目同时挂在归一键与原样键下时不重复计条目
+    const both: EmbyLibraryIndex = { entries: { 'ABC-123': [legacyEntry], ABC123: [legacyEntry] }, updatedAt: 1 };
+    expect(findLibraryMatches(both, 'ABC-123').map((m) => m.itemId)).toEqual(['legacy-compact']);
+  });
+
+  it('findLibraryMatches：不同番号仍互不串台', () => {
+    const index: EmbyLibraryIndex = {
+      entries: { 'ABC-123': [mkEntry({ itemId: 'a' })], 'AB-C123': [mkEntry({ itemId: 'b' })] },
+      updatedAt: 1,
+    };
+    expect(findLibraryMatches(index, 'AB-C123').map((m) => m.itemId)).toEqual(['b']);
+    expect(findLibraryMatches(index, 'ABC-123').map((m) => m.itemId)).toEqual(['a']);
+  });
+
+  it('serverKeyOf / buildEntryCopyId：大小写与尾斜杠不改变服务器键与副本键', () => {
+    expect(serverKeyOf('emby', 'HTTP://EMBY.HOME:8096')).toBe(`emby:${SETTINGS_URL}`);
+    expect(serverKeyOf('emby', 'http://Emby.Home:8096/')).toBe(serverKeyOf('emby', SETTINGS_URL));
+    expect(buildEntryCopyId(mkEntry({ serverUrl: 'http://Emby.Home:8096/' }))).toBe(buildEntryCopyId(mkEntry({ serverUrl: SETTINGS_URL })));
+    expect(buildEntryCopyId(mkEntry({ serverUrl: SETTINGS_URL }))).toBe(`emby:${SETTINGS_URL}:item-1`);
+    // itemId 原样保留，不同副本不会被并成一个键
+    expect(buildEntryCopyId(mkEntry({ itemId: 'item-2' }))).toBe(`emby:${SETTINGS_URL}:item-2`);
   });
 });

@@ -4,6 +4,7 @@
  * @module features/media
  */
 
+import { DEFAULT_WATCHED_PERCENT_THRESHOLD } from '../embyLibrary/domain/watchState';
 import { hasWatchedEvidence, mergeWatchEvidenceStates, normalizeWatchEvidence } from './watchHistory';
 
 export type MediaWatchEvidenceSource = 'drive115' | 'emby' | 'jellyfin' | 'manual';
@@ -56,8 +57,12 @@ const EMPTY_STATE: MediaWatchEvidenceStateV2 = { version: 2, titles: {} };
 /** 后台也会动态 import 本模块，禁止从 utils/config 或 storage 封装引入，避免把 DOM 依赖带进 MV3 service worker。 */
 const MEDIA_WATCH_EVIDENCE_STORAGE_KEY = 'media_watch_evidence';
 
-/** 真实已看阈值（与 Emby watchState 默认一致） */
-export const LOCAL_WATCHED_PERCENT_THRESHOLD = 90;
+/**
+ * 真实已看阈值。唯一来源是 `embyLibrary/domain/watchState` 的
+ * `DEFAULT_WATCHED_PERCENT_THRESHOLD`，这里只是保留旧导出名。
+ * **这是实现选择，不是用户设定**：设置页没有这个入口，改阈值要改这一处代码。
+ */
+export const LOCAL_WATCHED_PERCENT_THRESHOLD = DEFAULT_WATCHED_PERCENT_THRESHOLD;
 
 /**
  * 读取全部本地观看证据
