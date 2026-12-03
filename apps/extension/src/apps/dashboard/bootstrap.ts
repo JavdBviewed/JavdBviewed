@@ -77,6 +77,12 @@ installBackupDiagConsoleEntry();
 installSiteSessionNamesConsoleEntry();
 // 账号信息实勘入口：同步报取不到账号信息时，一行问清断在哪一环
 installProfileDiagConsoleEntry();
+// 资料库状态回写取证入口：真实已看没写回番号库时，一行问清断在九环里的第几环（只读，不回显凭据）。
+// 动态装载：这个入口要复用整条判定链（媒体状态模型 + 115 索引子树），静态引会把那棵子树拉进入口闭包，
+// 与 S1-C 的入口拆分方向反着走；控制台调用发生在页面加载之后，晚几个微任务挂载不影响使用。
+void import('../../dashboard/mediaStateDiagEntry')
+    .then((module) => module.installMediaStateDiagConsoleEntry())
+    .catch(() => {});
 
 // 图片显示开关（设备本地）：先绑 DOM 协调器再异步播种存储；数据渲染远晚于此 promise，
 // init 前默认开启，init 读到关时经订阅即时回写根属性（首屏竞态仅多默认态一瞬，不发多余请求之外的口子由消费点闸住）。
