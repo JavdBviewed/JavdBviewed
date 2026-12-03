@@ -17,10 +17,8 @@
 export type SiteSyncChannel =
   /** 有可上传的站点会话：云端拿这份登录态可以直接拉数据 */
   | 'cloud-session'
-  /** 登记了会话清单但标注不上传（或压根没有会话通道）：数据只从本机页面来 */
+  /** 会话通道用不上（清单还没填）：数据只从本机页面来，登录态一项都不传 */
   | 'no-session-upload'
-  /** 登记了"这一站的登录态要上云"，但要取哪几项还没核实：核实之前一项都不传 */
-  | 'session-unverified'
   /** 站点登记表里没有这一站：只在数据里见过它的名字 */
   | 'unregistered';
 
@@ -94,8 +92,6 @@ export interface SiteSyncEntryInput {
   registered: boolean;
   /** 会话同步的站点名单里有这一站，且取用清单可直接用 */
   hasUploadableSession: boolean;
-  /** 这一站的登录态要不要传云端（登记表写死，不由清单状态倒推） */
-  sessionUploadNeeded: boolean;
   /** 演员库里这一站的记录数；查不到传 null */
   actorCount: number | null;
   /** 番号库里这一站的记录数；查不到传 null */
@@ -148,16 +144,14 @@ export function siteDisplayName(
 /**
  * 判定这一站的来历：只看登记表给的布尔事实，不比较站点名。
  *
- * 「要不要上云」与「清单核实了没有」是两件事，必须分开判：12-03 实测到只按后者倒推时，
- * 同一张卡片上胶囊说"登录态不上传"、按钮说"先补齐登记"，两句互相打脸。
+ * 只有一件事在做取舍——清单里有没有可用的会话项。登记了名字就照名单取，云端是枢纽，
+ * 多传一项少传一项都不改变它；不给某一站单开"要不要上传"的开关。
  */
 export function resolveSiteChannel(
-  entry: Pick<SiteSyncEntryInput, 'registered' | 'hasUploadableSession'> & { sessionUploadNeeded?: boolean },
+  entry: Pick<SiteSyncEntryInput, 'registered' | 'hasUploadableSession'>,
 ): SiteSyncChannel {
   if (!entry.registered) return 'unregistered';
-  // 没给这一条时按"要上云"处理：宁可多说一句"还没核实"，也不能把待核实糊成"这一站不需要"。
-  if (entry.sessionUploadNeeded === false) return 'no-session-upload';
-  if (!entry.hasUploadableSession) return 'session-unverified';
+  if (!entry.hasUploadableSession) return 'no-session-upload';
   return 'cloud-session';
 }
 
@@ -221,7 +215,6 @@ export function buildSessionStateText(
   const channel = resolveSiteChannel(entry);
   if (channel === 'unregistered') return { text: '站点未登记', tone: 'unknown' };
   if (channel === 'no-session-upload') return { text: '登录态不上传', tone: 'local' };
-  if (channel === 'session-unverified') return { text: '登录态待核实', tone: 'unknown' };
   const presence = entry.sessionPresence;
   if (!presence || !presence.checkable) return { text: '登录态可上云', tone: 'ready' };
   if (!presence.present) return { text: '本地没有该站登录态', tone: 'unknown' };
@@ -248,13 +241,11 @@ export function buildSiteCard(
   const sessionCopy = {
     'cloud-session': '会话来自扩展上传',
     'no-session-upload': '不需要上传登录态',
-    'session-unverified': '登录态要上云，但要取哪几项还没核实',
     unregistered: '只在数据里见过这一站',
   }[channel];
   const noteCopy = {
     'cloud-session': '云端可直接拉取',
     'no-session-upload': '数据在你已打开的页面里读取',
-    'session-unverified': '核实之前一项都不传',
     unregistered: '没有登记的同步通道，只在你本机',
   }[channel];
   const state = buildSessionStateText(entry, options.now);

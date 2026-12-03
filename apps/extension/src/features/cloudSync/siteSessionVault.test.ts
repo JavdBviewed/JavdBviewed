@@ -440,18 +440,17 @@ describe('readSiteSessionCookieNames（只读实勘：只给名字，不给值�
     { name: 'localeDomain', value: 'zh', domain: '.zh.stripchat.com', path: '/' },
   ];
 
-  it('清单待核实的站点也照样给出名字：这个入口存在的全部理由', async () => {
+  it('名字查得到与能不能采是两件事：这一站还没登记，名字照样列出来', async () => {
     const stub = makeChromeStub({ cookies: STRIPCHAT_COOKIES });
     const fetchSpy = vi.fn(async () => { throw new Error('实勘不该发请求'); });
     vi.stubGlobal('fetch', fetchSpy);
 
     const probe = await readSiteSessionCookieNames('stripchat');
 
-    // 待核实：verified=false、已登记名字为空——但本机存着什么名字照样查得到
-    expect(probe.verified).toBe(false);
-    expect(probe.registeredNames).toEqual([]);
-    // 要不要上云是另一条登记，不由上面那两个状态倒推
-    expect(probe.uploadNeeded).toBe(false);
+    // StripChat 已按实勘登记（12-01 的真实登录会话），所以这里查到的是"已核实"
+    expect(probe.verified).toBe(true);
+    expect(probe.registeredNames).toContain('stripchat_com_sessionId');
+    expect(probe.registeredNames).not.toContain('localeDomain');
     const names = probe.items.map((item) => item.name);
     expect(names).toContain('stripchat_com_sessionId');
     expect(names).toContain('stripchat_com_sessionRemember');
@@ -490,7 +489,6 @@ describe('readSiteSessionCookieNames（只读实勘：只给名字，不给值�
     });
     const probe = await readSiteSessionCookieNames('javdb');
     expect(probe.verified).toBe(true);
-    expect(probe.uploadNeeded).toBe(true);
     expect(probe.registeredNames).toEqual(['_jdb_session', 'over18', 'cf_clearance']);
     const names = probe.items.map((item) => item.name);
     // 镜像域与主域都在域族里，这正是 12-02 假阴性的那一面
@@ -501,10 +499,9 @@ describe('readSiteSessionCookieNames（只读实勘：只给名字，不给值�
     expect(stub.getSetCalls()).toHaveLength(0);
   });
 
-  it('没登记的站点：给得出本机有什么，同时说清"要上云、还没登记"', async () => {
+  it('没登记的站点：给得出本机有什么，同时说清"还没登记"', async () => {
     makeChromeStub({ cookies: [{ name: 'sess', value: 'SHOULD-NEVER-LEAK-h', domain: '.whoops.example', path: '/' }] });
     const probe = await readSiteSessionCookieNames('whoops');
-    expect(probe.uploadNeeded).toBe(true);
     expect(probe.verified).toBe(false);
     expect(probe.registeredNames).toEqual([]);
     // 域族没登记 → 不猜，一个都不列（宁缺勿编）

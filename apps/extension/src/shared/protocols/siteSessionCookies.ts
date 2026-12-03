@@ -78,17 +78,6 @@ export interface SiteSessionCookiePolicy {
   pendingRecon: boolean;
   /** 待核实要确认哪几件事（只写问题，不写值） */
   reconQuestions: readonly string[];
-  /**
-   * 这一站的登录态**要不要**传云端：这一条由登记写死，不从"清单核实了没有"倒推。
-   *
-   * 为什么要单独立一条：12-03 实测到界面把两件事说成一件——StripChat 的清单是待核实空集，
-   * `resolveSiteSessionSpec` 因此返回 undefined，卡片上的胶囊就跟着说"登录态不上传"，
-   * 而同一张卡上的按钮却说"先补齐登记"。两句互相打脸，且都没说准：
-   * 这一站本来就不需要上云凭据（关注列表从已打开页面读，见
-   * `.trellis/tasks/12-01-live-site-streamer-follow/research/2026-12-01-stripchat-page-structure-probe.md:30`），
-   * 而不是"想传但没核实"。
-   */
-  uploadNeeded: boolean;
 }
 
 /**
@@ -97,9 +86,8 @@ export interface SiteSessionCookiePolicy {
  * JavDB 三项是仓里既有实现的现值，逐字不动：
  * - `_jdb_session` 会话令牌本体、`over18` 年龄门、`cf_clearance` Cloudflare 通行令牌（只存不注入）
  *
- * StripChat 先登记成"待核实"：仓库里没有任何该站点的真实登录态证据（全仓检索 stripchat
- * 只命中本任务线的计划文档），所以不猜cookie名。核实要回答的问题列在 reconQuestions 里。
- * 核实之前 `collect` 返回空集，也就是这个站点不会有任何东西上传。
+ * StripChat 的名字来自 12-01 的真实登录会话实勘（12 项里取会话相关的 4 项），不猜；
+ * 上传与不传不是这里有开关的设计取舍——登记了名字就照名单取，云端是枢纽，多一项少一项都不影响它。
  */
 export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCookiePolicy>> = {
   javdb: {
@@ -114,27 +102,24 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
     hostFamilyRules: SITE_LINE_TYPE_META.javdb.hostFamilyRules,
     pendingRecon: false,
     reconQuestions: [],
-    uploadNeeded: true,
   },
   stripchat: {
     siteId: 'stripchat',
-    sessionCookieNames: [],
+    // 12-01 从真实登录会话里取到的名字（12 项里的会话相关项；访客态、界面偏好与 _vid_t 那类不计）。
+    // 名字来自实勘而不是推测；哪几项才真正承重，交给云端拿去试，不在本机做取舍。
+    sessionCookieNames: [
+      'stripchat_com_sessionId',
+      'stripchat_com_sessionRemember',
+      '__Secure-csrf_token',
+      'isVisitorsAgreementAccepted',
+    ],
     sessionCookieSuffixes: [],
     storeOnlyNames: [],
     // 域名家族按站点主域后缀匹配（zh./de. 等语言子域自然覆盖）
     builtinHosts: ['stripchat.com'],
-    // 不写域族形状规则：这一族只定过 stripchat.com 一个可注册域，语言子域靠后缀匹配就够；
-    // 是否还有别的官方域列在 reconQuestions 里等实勘，不先编形状。
-    pendingRecon: true,
-    reconQuestions: [
-      '登录态由哪个cookie名维持（会话令牌名，以及是否有 CSRF 双提项）',
-      '是否在 Cloudflare 后面、是否需要 cf_clearance 这类绑定浏览器的通行令牌',
-      '是否有年龄门/同意态之类会挡住会话的前置项',
-      '域名家族除主域与语言子域外，是否还有其它官方域',
-    ],
-    // 这一站的关注列表由扩展在已登录页面本地采集，云端不扫它，所以登录态不需要上云。
-    // 清单仍留待核实：将来若要做云端扫描，先按实勘把名字补进 sessionCookieNames 再改这一条。
-    uploadNeeded: false,
+    // 不写域族形状规则：这一族只定过 stripchat.com 一个可注册域，语言子域靠后缀匹配就够。
+    pendingRecon: false,
+    reconQuestions: [],
   },
 };
 
@@ -147,15 +132,6 @@ export function siteSessionCookiePolicy(siteId: unknown): SiteSessionCookiePolic
 /** 已登记的站点名（供上层按站点遍历，不写死站点列表）。 */
 export function listedSessionCookieSites(): string[] {
   return Object.keys(SITE_SESSION_COOKIE_POLICIES);
-}
-
-/**
- * 这一站的登录态要不要传云端。
- * 清单里没登记的站点按"要"处理——那种情况确实缺的是登记，不是设计取舍。
- */
-export function siteSessionUploadNeeded(siteId: unknown): boolean {
-  const policy = siteSessionCookiePolicy(siteId);
-  return policy ? policy.uploadNeeded : true;
 }
 
 /**

@@ -93,8 +93,13 @@ describe('站点会话规格由站点名派生', () => {
   it('只在cookie清单里登记的站点也能解析出规格，不必改规格表', () => {
     const spec = resolveSiteSessionSpec('javdb');
     expect(spec?.kind).toBe('javdb-session');
-    // 清单标着待核实的站点解析不出可用规格（不猜名字）
-    expect(resolveSiteSessionSpec('stripchat')).toBeUndefined();
+    // StripChat 已按实勘名字登记，与别的站一样能解析出可用规格
+    expect(resolveSiteSessionSpec('stripchat')?.cookieNames).toEqual([
+      'stripchat_com_sessionId',
+      'stripchat_com_sessionRemember',
+      '__Secure-csrf_token',
+      'isVisitorsAgreementAccepted',
+    ]);
     expect(resolveSiteSessionSpec('never-registered')).toBeUndefined();
   });
 

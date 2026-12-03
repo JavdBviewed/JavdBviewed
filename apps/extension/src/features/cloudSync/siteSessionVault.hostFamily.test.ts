@@ -226,17 +226,32 @@ describe('fetchSiteSessionOnDemand（点一次取一次）', () => {
     expect(putVault).not.toHaveBeenCalled();
   });
 
-  it('这一站还没登记要取哪些名字：报 unlisted，不去猜、也不上传', async () => {
-    makeChromeStub([{ name: 'sess', value: SENTINEL, domain: 'stripchat.com' }]);
+  it('没登记名字的站点：报 unlisted，不去猜、也不上传', async () => {
+    makeChromeStub([{ name: 'sess', value: SENTINEL, domain: 'newsite.example' }]);
+    const { api, putVault } = makeVaultApi();
+
+    const result = await fetchSiteSessionOnDemand('newsite', { vaultApi: api });
+
+    expect(result.outcome).toBe('unlisted');
+    if (result.outcome !== 'unlisted') throw new Error('unreachable');
+    expect(putVault).not.toHaveBeenCalled();
+  });
+
+  it('StripChat 登记了名字就照名单上传，与别的站走同一条路', async () => {
+    makeChromeStub([
+      { name: 'stripchat_com_sessionId', value: SENTINEL, domain: '.stripchat.com' },
+      { name: '__Secure-csrf_token', value: SENTINEL, domain: '.stripchat.com' },
+      { name: 'guestFavoriteIds', value: SENTINEL, domain: '.stripchat.com' },
+    ]);
     const { api, putVault } = makeVaultApi();
 
     const result = await fetchSiteSessionOnDemand('stripchat', { vaultApi: api });
 
-    expect(result.outcome).toBe('unlisted');
-    if (result.outcome !== 'unlisted') throw new Error('unreachable');
-    // 待核实要问什么列在登记表里，界面与报告都指得回这一处
-    expect(result.reconQuestions.length).toBeGreaterThan(0);
-    expect(putVault).not.toHaveBeenCalled();
+    expect(result.outcome).toBe('fetched');
+    if (result.outcome !== 'fetched') throw new Error('unreachable');
+    // 名单里的两项上传，名单外的访客态不上传
+    expect(result.cookieCount).toBe(2);
+    expect(putVault).toHaveBeenCalledTimes(1);
   });
 
   it('压根没登记的站点同样走 unlisted（不当成"浏览器里没有"）', async () => {

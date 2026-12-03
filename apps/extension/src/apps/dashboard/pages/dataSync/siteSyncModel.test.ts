@@ -29,9 +29,6 @@ function entry(overrides: Partial<SiteSyncEntryInput> & { siteId: string }): Sit
     registered: true,
     dataKinds: [],
     hasUploadableSession: false,
-    // 用例默认按"这一站的登录态要上云"给，不上传的那一类必须自己写明——
-    // 这正是界面该说的两件事，不能靠 hasUploadableSession 一个布尔倒推。
-    sessionUploadNeeded: true,
     actorCount: 0,
     movieCount: null,
     ...overrides,
@@ -69,29 +66,21 @@ describe('数据同步页 · 站点卡片来自登记表', () => {
     expect(three).toHaveLength(3);
   });
 
-  it('四类站点来历分开：可上云、不上传登录态、要上云但没核实、未登记', () => {
-    expect(resolveSiteChannel({ registered: true, hasUploadableSession: true, sessionUploadNeeded: true })).toBe('cloud-session');
-    // "不上传"只在登记这么写时才成立
-    expect(resolveSiteChannel({ registered: true, hasUploadableSession: false, sessionUploadNeeded: false })).toBe('no-session-upload');
-    // 登记要上云、但取用清单还不可用 → 说"待核实"，不能糊成"这一站不需要"
-    expect(resolveSiteChannel({ registered: true, hasUploadableSession: false, sessionUploadNeeded: true })).toBe('session-unverified');
-    // 没给这一条时按"要上云"处理（宁可多问一句登记）
-    expect(resolveSiteChannel({ registered: true, hasUploadableSession: false })).toBe('session-unverified');
-    expect(resolveSiteChannel({ registered: false, hasUploadableSession: false, sessionUploadNeeded: true })).toBe('unregistered');
+  it('三类站点来历分开：可上云、会话通道用不上、未登记', () => {
+    expect(resolveSiteChannel({ registered: true, hasUploadableSession: true })).toBe('cloud-session');
+    expect(resolveSiteChannel({ registered: true, hasUploadableSession: false })).toBe('no-session-upload');
+    expect(resolveSiteChannel({ registered: false, hasUploadableSession: false })).toBe('unregistered');
   });
 
-  it('StripChat 那一句不来自清单状态：登记不上传 + 清单待核实，仍是"不上传"', () => {
+  it('StripChat 与别的站同一条规则：登记了名字就按名单取，不再单开"不上传"', () => {
     const card = buildSiteCards(model([
-      entry({ siteId: 'stripchat', hasUploadableSession: false, sessionUploadNeeded: false }),
+      entry({ siteId: 'stripchat', hasUploadableSession: true }),
     ])).at(0);
-    expect(card?.channel).toBe('no-session-upload');
-    expect(card?.sessionText).toBe('不需要上传登录态');
-    expect(card?.noteText).toBe('数据在你已打开的页面里读取');
-    // 同一张卡不许再说"先补齐登记"：那句话只属于要上云的站点
-    expect(describeSiteSessionFetch({ siteId: 'stripchat', outcome: 'unlisted', reconQuestions: [] }, 'StripChat', false))
-      .toBe('StripChat：这一站的登录态不需要传云端，数据在你已打开的页面里读取');
-    expect(describeSiteSessionFetch({ siteId: 'stripchat', outcome: 'unlisted', reconQuestions: [] }, 'StripChat'))
-      .toContain('还没登记要取哪些登录态');
+    expect(card?.channel).toBe('cloud-session');
+    expect(card?.sessionText).toBe('会话来自扩展上传');
+    // 没登记名字的站点才说"还没登记"，且这句话要能照着做
+    expect(describeSiteSessionFetch({ siteId: 'newsite', outcome: 'unlisted', reconQuestions: [] }, 'NewSite'))
+      .toBe('NewSite：这一站还没登记要取哪些登录态，先补齐登记');
   });
 
   it('可同步内容按这一站登记的数据种类出标签', () => {
@@ -111,7 +100,7 @@ describe('数据同步页 · 站点卡片来自登记表', () => {
     // 压根没登记的站点才是"没有登记可同步内容"
     expect(buildKindChipsNote({ registered: false, dataKinds: [] }, 0)).toBe('没有登记可同步内容');
     const card = buildSiteCards(model([
-      entry({ siteId: 'stripchat', sessionUploadNeeded: false, actorCount: 0 }),
+      entry({ siteId: 'stripchat', actorCount: 0 }),
     ])).at(0);
     expect(card?.kindChips).toEqual([]);
     expect(card?.kindChipsNote).toBe('本机还没有这一站的记录');
@@ -158,9 +147,7 @@ describe('数据同步页 · 登录态只说本机查得到的事实', () => {
   });
 
   it('没有可检查的会话规格时不断言有没有登录态，只说通道', () => {
-    expect(buildSessionStateText(entry({ siteId: 'stripchat', sessionUploadNeeded: false }), NOW).text).toBe('登录态不上传');
-    // 要上云但没核实：说"待核实"，不说"不上传"，也不断言本机有没有
-    expect(buildSessionStateText(entry({ siteId: 'javbus', sessionUploadNeeded: true }), NOW).text).toBe('登录态待核实');
+    expect(buildSessionStateText(entry({ siteId: 'javbus' }), NOW).text).toBe('登录态不上传');
     expect(buildSessionStateText(
       entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: null }),
       NOW,

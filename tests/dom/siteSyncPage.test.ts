@@ -15,8 +15,6 @@ function entry(overrides: Partial<SiteSyncEntryInput> & { siteId: string }): Sit
     registered: true,
     dataKinds: [],
     hasUploadableSession: true,
-    // 默认按"这一站的登录态要上云"给；不需要上云的那一站自己写明（真实取数层就是这么给的）
-    sessionUploadNeeded: true,
     actorCount: 0,
     movieCount: null,
     ...overrides,
@@ -53,8 +51,6 @@ const THREE_SITES = [
   entry({
     siteId: 'stripchat',
     hasUploadableSession: false,
-    // 登记写明：这一站的登录态不需要传云端（不是"想传但没核实"）
-    sessionUploadNeeded: false,
     dataKinds: [],
     actorCount: 8,
     actorSourceLabel: 'StripChat',
@@ -127,19 +123,17 @@ describe('数据同步页 · 站点总览', () => {
     expect(stripchat).toBe('登录态不上传');
   });
 
-  it('要上云但没核实的站点说"待核实"，不上传的那一站说"不上传"：两句不许互换', () => {
-    makeView([
-      entry({ siteId: 'newlive', hasUploadableSession: false, sessionUploadNeeded: true, sessionPresence: null }),
-      entry({ siteId: 'stripchat', hasUploadableSession: false, sessionUploadNeeded: false, sessionPresence: null }),
-    ]);
-    expect(document.querySelector('[data-site-state="newlive"]')?.textContent).toBe('登录态待核实');
-    expect(document.querySelector('[data-site-state="stripchat"]')?.textContent).toBe('登录态不上传');
-    expect(document.querySelector('[data-site-card="newlive"] .sync-site-session')?.textContent)
-      .toBe('登录态要上云，但要取哪几项还没核实');
+  it('登记了名字的站点一律按"会话来自扩展上传"，不给任何站单开"不上传"', () => {
+    makeView([entry({ siteId: 'stripchat', hasUploadableSession: true, sessionPresence: null })]);
+    expect(document.querySelector('[data-site-state="stripchat"]')?.textContent).toBe('登录态可上云');
+    expect(document.querySelector('[data-site-card="stripchat"] .sync-site-session')?.textContent)
+      .toBe('会话来自扩展上传');
+    // 页面里不该再出现"不需要上传"这类按站分流的说法
+    expect(document.body.textContent).not.toContain('不需要上传登录态');
   });
 
   it('小标签为空时那句说明分得清：这一站没记录 ≠ 这一站没登记', () => {
-    makeView([entry({ siteId: 'stripchat', sessionUploadNeeded: false, dataKinds: [], actorCount: 0 })]);
+    makeView([entry({ siteId: 'stripchat', dataKinds: [], actorCount: 0 })]);
     const chip = document.querySelector('[data-site-card="stripchat"] .sync-chip-muted')?.textContent;
     expect(chip).toBe('本机还没有这一站的记录');
     expect(chip).not.toBe('没有登记可同步内容');

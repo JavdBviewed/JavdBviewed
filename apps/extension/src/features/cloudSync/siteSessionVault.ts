@@ -37,7 +37,6 @@ import {
   isSiteSessionPolicyUsable,
   listedSessionCookieSites,
   siteSessionCookiePolicy,
-  siteSessionUploadNeeded,
   type SiteSessionCookiePolicy,
 } from '../../shared/protocols/siteSessionCookies';
 import {
@@ -707,8 +706,6 @@ export interface SiteSessionCookieNameEntry {
 /** 一站的 cookie 名实勘结果（全部是本机查得到的事实，不上传任何东西）。 */
 export interface SiteSessionCookieNamesProbe {
   siteId: string;
-  /** 这一站的登录态要不要传云端（登记写死，不从清单状态倒推） */
-  uploadNeeded: boolean;
   /** 取用清单是否已核实、可直接用 */
   verified: boolean;
   /** 已登记要取的名字；待核实的站点这里是空集 */
@@ -722,11 +719,10 @@ export interface SiteSessionCookieNamesProbe {
 /**
  * 只读实勘：这一站的域族下，本机浏览器到底存着哪些 cookie 名。
  *
- * 为什么要它：清单里写"待核实"的站点，采集会返回空集，于是「获取登录态」只能回一句
- * "先补齐登记"，而核实要的证据恰恰就是这些名字——形成死循环。这个函数把"看有哪些名字"
- * 与"取哪些名字上传"分开：它**不受清单是否核实影响**，但**只返回名字与属性**，
- * 不读值、不写库、不发请求。有了名字才谈得上登记，登记错了也不会把无关项传上去
- * （上传路径仍按 `sessionCookieNames` 白名单裁剪，一个字没改）。
+ * 为什么要它：登记要的是名字，凭猜写名单才是不该做的事。这个函数把"看本机有哪些名字"
+ * 与"取哪些名字上传"分开：**不受清单是否可用影响**，**只返回名字与属性**——
+ * 不读值、不写库、不发请求。名字核清了，名单照实填即可；填错也不会把无关项传上去
+ * （上传路径仍按 `sessionCookieNames` 白名单裁剪）。
  */
 export async function readSiteSessionCookieNames(siteId: string): Promise<SiteSessionCookieNamesProbe> {
   const policy = siteSessionCookiePolicy(siteId);
@@ -757,7 +753,6 @@ export async function readSiteSessionCookieNames(siteId: string): Promise<SiteSe
   items.sort((a, b) => (a.name.localeCompare(b.name) || a.domain.localeCompare(b.domain)));
   return {
     siteId,
-    uploadNeeded: siteSessionUploadNeeded(siteId),
     verified: isSiteSessionPolicyUsable(policy),
     registeredNames: policy ? [...policy.sessionCookieNames] : [],
     items,

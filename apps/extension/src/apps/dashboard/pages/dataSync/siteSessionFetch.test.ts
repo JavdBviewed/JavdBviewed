@@ -81,13 +81,12 @@ describe('获取登录态 · 三种结果分开如实说', () => {
     expect(describeSiteSessionFetch(UNLISTED_NEEDED, '未知站点')).toBe('未知站点：这一站还没登记要取哪些登录态，先补齐登记');
   });
 
-  it('③b 这一站本来不需要上传登录态：说清不需要，不许催登记', async () => {
-    // 12-03 实测：StripChat 卡片上胶囊写着"登录态不上传"，按钮却回"先补齐登记"，两句互相打脸。
-    // 真实按钮路径会去查登记表（stripchat 登记为不需要上云），所以话要说准。
-    const { value } = deps({ stripchat: UNLISTED });
-    const text = await fetchOneSiteSession('stripchat', value);
-    expect(text).toBe('StripChat：这一站的登录态不需要传云端，数据在你已打开的页面里读取');
-    expect(text).not.toContain('补齐登记');
+  it('③b 催登记这句话必须能照着做：名字查得到，登记才补得上', async () => {
+    // 12-03 用户定口径：不给单站开"要不要上传"的开关。没登记的站点只有一句话——
+    // 还没登记要取哪些，配合控制台的只读实勘（__JAVDB_SITE_COOKIE_NAMES__）就能补。
+    const { value } = deps({ newsite: UNLISTED });
+    const text = await fetchOneSiteSession('newsite', value);
+    expect(text).toBe('newsite：这一站还没登记要取哪些登录态，先补齐登记');
   });
 
   it('②与③不共用一句话（把"没登记"糊成"没登录"就靠这条钉住）', () => {
@@ -134,9 +133,9 @@ describe('全部获取 · 逐站跑一遍再报总数', () => {
     expect(value.fetchSite).toHaveBeenCalledTimes(5);
     expect(text).toContain('1 站已获取并传上云端（共 3 项）');
     expect(text).toContain('1 站浏览器里没有该站登录态');
-    // 「没登记」与「本来不需要上传」分开计数：混在一起会让人去补一个不该补的登记
-    expect(text).toContain('1 站还没登记要取哪些登录态');
-    expect(text).toContain('1 站本来就不需要上传登录态（数据在本机页面里读）');
+    // 没登记的站点一并计数；不再有"本来就不需要上传"这种分类
+    expect(text).toContain('2 站还没登记要取哪些登录态');
+    expect(text).not.toContain('本来就不需要上传');
     expect(text).toContain('1 站没传上云端');
     expect(fetched).toEqual([{ siteIds: ['javdb'], cookieCount: 3 }]);
   });
