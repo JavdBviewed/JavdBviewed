@@ -17,18 +17,19 @@ import type {
   EmbyMediaServer,
 } from '../types';
 import { isSyncEligibleServer } from './serverEligibility';
-import { normalizeServerKey, normalizeServerUrl } from './libraryIndex';
+import { displayServerUrl, serverKeyOf, serverUrlKey } from './serverIdentity';
 
 /**
  * 服务器索引键：`{emby|jellyfin}:{归一化 URL}`（归一化=去尾斜杠+小写，
  * 使「改地址大小写/尾斜杠」后的同一服务器仍匹配到旧 entry）。
+ * 口径本体在 `serverIdentity.serverKeyOf`，这里只是按配置对象取字段。
  */
 export function getServerIndexKey(server: Pick<EmbyMediaServer, 'type' | 'url'>): string {
-  return `${server.type}:${normalizeServerKey(server.url)}`;
+  return serverKeyOf(server.type, server.url);
 }
 
 export function getEntryServerIndexKey(entry: Pick<EmbyLibraryIndexEntry, 'serverType' | 'serverUrl'>): string {
-  return `${entry.serverType}:${normalizeServerKey(entry.serverUrl)}`;
+  return serverKeyOf(entry.serverType, entry.serverUrl);
 }
 
 /**
@@ -59,10 +60,12 @@ export function resolveEnabledMediaServers(settings: any): EmbyMediaServer[] {
             .filter((opt: EmbyLibraryFolderOption) => opt.id)
         : undefined;
       return {
-        id: String(server.id || `${type}:${normalizeServerUrl(String(server.url || ''))}`),
+        // 无 id 的历史配置才走这里：兜底 id 参与「这台对应哪条设置」，与真实网络动作绑定，
+        // 本轮保持原大小写敏感语义（同一把尺子的展示侧），只把字符串处理并进入口函数。
+        id: String(server.id || `${type}:${displayServerUrl(server.url)}`),
         type,
         name: String(server.name || (type === 'jellyfin' ? 'Jellyfin' : 'Emby')),
-        url: normalizeServerUrl(String(server.url || '')),
+        url: displayServerUrl(server.url),
         apiKey: String(server.apiKey || ''),
         enabled: true,
         libraryIds,
@@ -129,7 +132,7 @@ function serverFingerprint(server: Record<string, unknown>): string {
   return JSON.stringify({
     id: String(server.id || '').trim(),
     type: server.type === 'jellyfin' ? 'jellyfin' : 'emby',
-    url: normalizeServerKey(String(server.url || '')),
+    url: serverUrlKey(server.url),
     enabled: server.enabled !== false,
     apiKey: String(server.apiKey || '').trim(),
     accessToken: String(server.accessToken || '').trim(),

@@ -1,4 +1,4 @@
-import { normalizeServerUrl } from './libraryIndex';
+import { displayServerUrl } from './serverIdentity';
 
 /**
  * 媒体服务器「是否可参与资料库同步」的凭据判定——单一事实源。
@@ -22,7 +22,7 @@ export function isSyncEligibleServer(server: unknown): boolean {
   if (!server || typeof server !== 'object') return false;
   const value = server as Record<string, unknown>;
   if (value.enabled === false) return false;
-  if (!normalizeServerUrl(String(value.url || ''))) return false;
+  if (!displayServerUrl(String(value.url || ''))) return false;
   const apiKey = String(value.apiKey || '').trim();
   const accessToken = String(value.accessToken || '').trim();
   const username = String(value.username || '').trim();

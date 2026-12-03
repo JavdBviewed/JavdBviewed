@@ -7,6 +7,11 @@ import type { EmbyWatchUserData } from '../../../../features/embyLibrary/types';
 import type { MediaWatchState } from '../../../../features/embyLibrary/domain/watchState';
 import type { ParsedNfoSummary as Drive115ParsedNfoSummary } from '../../../../features/drive115/mediaLibrary/parseEntryMeta';
 import { isEmbyLibraryEnabled } from '../../../../utils/config';
+import {
+  displayServerUrl,
+  entryCopyId,
+  serverUrlKey,
+} from '../../../../features/embyLibrary/domain/serverIdentity';
 
 export type MediaItemSource = 'emby' | 'jellyfin' | '115';
 export type MediaBrowseSource = 'all' | MediaItemSource | `server:${string}`;
@@ -195,11 +200,16 @@ export function mediaCopyToBrowseItem(title: MediaBrowseItem, copy: MediaSourceC
 }
 
 function fallbackMediaSourceCopy(item: MediaBrowseItem): MediaSourceCopy {
-  const serverUrl = normalizeMediaServerUrl(item.serverUrl);
   return {
+    // 副本身份只有一个构造点（§3.1 第 3 条）：这里此前自己拼了一份，
+    // 地址 path 段含大写时与索引侧的 copyId 对不上，撤销围栏压不住同一个桶。
     copyId: item.source === '115'
       ? `115:${item.itemId || item.pickCode || item.code}`
-      : `${item.source}:${serverUrl}:${item.itemId || item.code}`,
+      : entryCopyId({
+        serverType: item.source,
+        serverUrl: String(item.serverUrl || ''),
+        itemId: String(item.itemId || item.code || ''),
+      }),
     source: item.source,
     serverName: item.serverName,
     serverUrl: item.serverUrl,
@@ -402,18 +412,6 @@ export function sourceLabel(source: MediaBrowseItem['source']): string {
   return '115';
 }
 
-export function normalizeMediaServerUrl(value: unknown): string {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  try {
-    const parsed = new URL(raw);
-    const pathname = parsed.pathname.replace(/\/+$/, '');
-    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}`;
-  } catch {
-    return raw.replace(/\/+$/, '').toLowerCase();
-  }
-}
-
 export function buildMediaSyncTargets(settings: unknown): MediaSyncTarget[] {
   const input = isRecord(settings) ? settings as MediaSourceSettings : {};
   const targets: MediaSyncTarget[] = [];
@@ -424,10 +422,12 @@ export function buildMediaSyncTargets(settings: unknown): MediaSyncTarget[] {
     if (!isRecord(value) || value.enabled === false) continue;
     const source: Extract<MediaItemSource, 'emby' | 'jellyfin'> =
       value.type === 'jellyfin' ? 'jellyfin' : 'emby';
-    const url = normalizeMediaServerUrl(value.url);
+    // detail 是给用户看/回连用的地址，保留用户写法；id 参与键拼接，走判定键。
+    const url = displayServerUrl(value.url);
+    const key = serverUrlKey(value.url);
     const token = String(value.apiKey || value.accessToken || '').trim();
-    if (!url || !token) continue;
-    const id = String(value.id || `${source}:${url || value.name || index}`).trim();
+    if (!key || !token) continue;
+    const id = String(value.id || `${source}:${key || value.name || index}`).trim();
     if (!id || targets.some((target) => target.key === `server:${id}`)) continue;
     const name = String(value.name || '').trim() || (source === 'jellyfin' ? 'Jellyfin' : 'Emby');
     targets.push({
@@ -501,12 +501,14 @@ export function buildMediaSourceChannels(settings: unknown): MediaSourceChannel[
   if (emby && isEmbyLibraryEnabled(emby) && Array.isArray(emby.mediaServers)) {
     for (const value of emby.mediaServers) {
       if (!isRecord(value) || value.enabled === false) continue;
-      const serverUrl = normalizeMediaServerUrl(value.url);
-      if (!serverUrl) continue;
+      const serverUrl = displayServerUrl(value.url);
+      const serverKey = serverUrlKey(value.url);
+      if (!serverKey) continue;
       const source: Extract<MediaItemSource, 'emby' | 'jellyfin'> =
         value.type === 'jellyfin' ? 'jellyfin' : 'emby';
       const name = String(value.name || '').trim() || (source === 'jellyfin' ? 'Jellyfin' : 'Emby');
-      const id = `server:${source}:${encodeURIComponent(serverUrl)}` as const;
+      // 登记表 id 用判定键：地址大小写/尾斜杠换个写法不再多出一条来源。
+      const id = `server:${source}:${encodeURIComponent(serverKey)}` as const;
       if (channels.some((channel) => channel.id === id)) continue;
       channels.push({
         id,
@@ -620,7 +622,7 @@ export type MediaSourceMatchRule = {
   serverUrl?: string;
 };
 
-/** 把勾选集合翻译成匹配条件；比对服务器地址一律沿用 normalizeMediaServerUrl，不再另造一套字符串规则。 */
+/** 把勾选集合翻译成匹配条件；比对服务器地址一律用 `serverIdentity.serverUrlKey`，不再另造一套字符串规则。 */
 export function buildMediaSourceMatchRules(
   selection: MediaSourceSelection,
   channels: MediaSourceChannel[],
@@ -628,7 +630,7 @@ export function buildMediaSourceMatchRules(
   return normalizeMediaSourceSelection(selection, channels).map((id) => {
     const channel = channels.find((candidate) => candidate.id === id);
     if (channel) {
-      const serverUrl = normalizeMediaServerUrl(channel.serverUrl);
+      const serverUrl = serverUrlKey(channel.serverUrl);
       return serverUrl ? { source: channel.source, serverUrl } : { source: channel.source };
     }
     return { source: id as MediaItemSource };
@@ -638,7 +640,7 @@ export function buildMediaSourceMatchRules(
 function itemMatchesMediaSourceRule(item: MediaBrowseItem, rule: MediaSourceMatchRule): boolean {
   return getMediaSourceCopies(item).some((copy) => (
     copy.source === rule.source
-    && (!rule.serverUrl || normalizeMediaServerUrl(copy.serverUrl) === rule.serverUrl)
+    && (!rule.serverUrl || serverUrlKey(copy.serverUrl) === rule.serverUrl)
   ));
 }
 

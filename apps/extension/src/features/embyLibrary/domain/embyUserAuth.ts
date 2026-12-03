@@ -4,7 +4,7 @@
  * @module features/embyLibrary
  */
 import type { EmbyMediaServer } from '../types';
-import { normalizeServerUrl } from '../domain/libraryIndex';
+import { displayServerUrl } from '../domain/serverIdentity';
 
 export type EmbyAuthResult = {
   success: boolean;
@@ -28,7 +28,7 @@ export async function authenticateEmbyUser(params: {
   deviceName?: string;
   fetchImpl?: typeof fetch;
 }): Promise<EmbyAuthResult> {
-  const base = normalizeServerUrl(params.url);
+  const base = displayServerUrl(params.url);
   const username = String(params.username || '').trim();
   const password = String(params.password || '');
   const fetchImpl = params.fetchImpl || fetch;

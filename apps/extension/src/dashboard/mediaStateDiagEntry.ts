@@ -33,11 +33,14 @@ import {
 } from '../features/embyLibrary/domain/indexReconcile';
 import {
   findLibraryMatches,
-  normalizeServerKey,
-  normalizeServerUrl,
   normalizeVideoCode,
   videoCodeLookupKeys,
 } from '../features/embyLibrary/domain/libraryIndex';
+import {
+  displayServerUrl,
+  serverKeyOf,
+  serverUrlKey,
+} from '../features/embyLibrary/domain/serverIdentity';
 import { isSyncEligibleServer } from '../features/embyLibrary/domain/serverEligibility';
 import { computeWatchState, DEFAULT_WATCHED_PERCENT_THRESHOLD } from '../features/embyLibrary/domain/watchState';
 import type { EmbyLibraryIndex, EmbyLibraryIndexEntry, EmbyWatchUserData } from '../features/embyLibrary/types';
@@ -509,9 +512,9 @@ export function buildServers(
     const server = (rawServer || {}) as Record<string, unknown>;
     const url = String(server.url || '');
     const type = String(server.type || 'emby');
-    const normalizedUrl = normalizeServerUrl(url);
+    const normalizedUrl = displayServerUrl(url);
     const trimmedType = type === 'jellyfin' ? 'jellyfin' : 'emby';
-    const lowerKey = `${trimmedType}:${normalizeServerKey(url)}`;
+    const lowerKey = serverKeyOf(trimmedType, url);
     const enabled = server.enabled !== false;
     const hasCredential = isSyncEligibleServer(server);
     const authority = urlAuthority(url);
@@ -534,7 +537,7 @@ export function buildServers(
       hostPort: authority.hostPort,
       urlUnreadable: authority.unreadable,
       hasPath: authority.hasPath,
-      urlCaseDiffers: normalizedUrl !== normalizeServerKey(url),
+      urlCaseDiffers: normalizedUrl !== serverUrlKey(url),
       enabled,
       hasCredential,
       hitKey: safeServerKey(trimmedType, url),
@@ -614,7 +617,9 @@ export function buildIndexSources(
       entryCount += 1;
       if (entry.userData) withPlayback += 1;
       if (computeWatchState(entry.userData) === 'watched') watched += 1;
-      if (configuredKeys.has(`${entry.serverType}:${normalizeServerUrl(entry.serverUrl)}`)) recognized += 1;
+      // 取证计数必须跟判定链同键（configuredKeys 是 serverKeyOf 形态）：
+      // 之前这里拿大小写敏感那把比，条目明明命中却报「没认出」，把人往错方向带。
+      if (configuredKeys.has(serverKeyOf(entry.serverType, entry.serverUrl))) recognized += 1;
     }
   }
   const embyAudit = auditCodes(embyKeys);

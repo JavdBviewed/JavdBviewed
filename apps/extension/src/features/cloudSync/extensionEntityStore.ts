@@ -58,6 +58,7 @@ import {
 import { mergeDrive115SessionForPull } from '../../shared/drive115SessionSync';
 import { mergeJavdbRoutesForPull } from '../../shared/javdbRouteSync';
 import { hydrateLocalIndexImages } from '../embyLibrary/domain/localIndexImages';
+import { entryCopyId } from '../embyLibrary/domain/serverIdentity';
 /* 3b site_movie 实体通道：新域行读写 + 墓碑计数（日志中心既有姿势）+ canonical key 编解码 */
 import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
 /* 3b 计数上限纪律同源常量（徽标合并/SCAN 同量级 20000，单一事实源） */
@@ -783,8 +784,11 @@ async function applyOne(entity: SyncEntity): Promise<void> {
         if (next?.entries && typeof next.entries === 'object') {
           // Keep exact unidentified local items; recognized items follow the current aggregate.
           if (previous.catalog) {
-            const live = new Set(Object.values(next.entries).flat().map(e => `${e.serverType}:${e.serverUrl}:${e.itemId}`));
-            next.catalog = Object.fromEntries(Object.entries(previous.catalog).filter(([, e]) => !e.code || live.has(`${e.serverType}:${e.serverUrl}:${e.itemId}`)));
+            // 副本身份走唯一构造点（§3.1 第 3 条）：此前这里裸拼原始地址，
+            // 另一台设备用不同大小写存过同一副本时这里判「不在线」，把已被新索引
+            // 覆盖的 catalog 条目留在本机变成永久垃圾。地址小写时结果逐字节不变。
+            const live = new Set(Object.values(next.entries).flat().map(e => entryCopyId(e)));
+            next.catalog = Object.fromEntries(Object.entries(previous.catalog).filter(([, e]) => !e.code || live.has(entryCopyId(e))));
           }
           await mergePersistedWatchEvidence(mergeWatchEvidenceStates(evidenceFromLibrary(previous), evidenceFromLibrary(next)), merged => markCloudStorageWrite(STORAGE_KEYS.MEDIA_WATCH_EVIDENCE, merged));
         }

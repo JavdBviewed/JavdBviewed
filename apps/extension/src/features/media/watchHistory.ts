@@ -1,7 +1,8 @@
 /** @file watchHistory.ts @description 与物理文件存在性分离的观看事实、来源撤销和旧历史归一 @module features/media */
 import type { MediaWatchEvidence, MediaWatchEvidenceStateV2 } from './mediaWatchEvidence';
 import type { EmbyLibraryIndex, EmbyLibraryIndexEntry } from '../embyLibrary/types';
-import { buildEntryCopyId, looksLikeVideoCode } from '../embyLibrary/domain/libraryIndex';
+import { looksLikeVideoCode } from '../embyLibrary/domain/libraryIndex';
+import { entryCopyId } from '../embyLibrary/domain/serverIdentity';
 import { DEFAULT_WATCHED_PERCENT_THRESHOLD, isWatchedProgress } from '../embyLibrary/domain/watchState';
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const time = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
@@ -96,7 +97,7 @@ export function evidenceFromLibrary(
     if (!ud || !hasWatchedEvidence({ watched: ud.played, percent: ud.percent })) return;
     // 副本身份键收口（追加 B）：与 mediaCleanup/mediaCleanupSync 的撤销侧同一个函数，
     // 地址大小写不同也不再把同一副本拆成两个桶。
-    const copyId = buildEntryCopyId(entry);
+    const copyId = entryCopyId(entry);
     const bucket = state.titles[bucketKey] ??= { copies: {} };
     bucket.copies[copyId] = { source: entry.serverType, sourceItemId: entry.itemId, copyId, fileName: entry.itemName, watched: true, percent: Math.min(100, Math.max(WATCHED_PERCENT_THRESHOLD, Number(ud.percent) || 100)), lastPlayedAt: time(ud.lastPlayedAt), observedAt: time(entry.updatedAt) };
   };

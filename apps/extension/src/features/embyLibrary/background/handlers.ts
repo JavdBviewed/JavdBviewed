@@ -12,16 +12,18 @@ import { STORAGE_KEYS } from '../../../utils/config';
 import { getSettings, getValue, saveSettings, setValue } from '../../../utils/storage';
 import { authenticateEmbyUser, buildEmbyAuthHeaders, hasEmbyUserSession } from '../domain/embyUserAuth';
 import {
-  buildEntryCopyId,
   buildLibraryIndex,
   buildLibraryIndexWithDiagnostics,
   extractCodeFromMediaItem,
   generateVideoCodeSearchTerms,
   mergeLibraryIndexes,
-  normalizeServerKey,
-  normalizeServerUrl,
   normalizeVideoCode,
 } from '../domain/libraryIndex';
+import {
+  displayServerUrl,
+  entryCopyId,
+  serverUrlKey,
+} from '../domain/serverIdentity';
 import {
   getEntryServerIndexKey,
   getServerIndexKey,
@@ -203,7 +205,7 @@ async function saveExternalWatchEvidenceForEntry(input: {
       sourceItemId: input.entry.itemId,
       // 副本身份键走 domain 的统一构造器（与 watchHistory / mediaCleanupSync 同一个键），
       // 地址带大写时不再把同一副本拆成两个桶。
-      copyId: buildEntryCopyId(input.entry),
+      copyId: entryCopyId(input.entry),
       positionSec: input.positionSec,
       durationSec: input.durationSec,
       percent: input.percent,
@@ -307,7 +309,7 @@ async function fetchMediaItemsPage(
   const itemPath = server.userId && server.type !== 'jellyfin'
     ? `/Users/${encodeURIComponent(server.userId)}/Items`
     : '/Items';
-  const url = `${normalizeServerUrl(server.url)}${itemPath}?${params.toString()}`;
+  const url = `${displayServerUrl(server.url)}${itemPath}?${params.toString()}`;
   const headers = buildEmbyAuthHeaders(server);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
@@ -375,7 +377,7 @@ async function resolveConfiguredWatchUserId(
   const apiKey = String(server.apiKey || '').trim();
   if (!username || !apiKey) return undefined;
 
-  const url = `${normalizeServerUrl(server.url)}/Users?api_key=${encodeURIComponent(apiKey)}`;
+  const url = `${displayServerUrl(server.url)}/Users?api_key=${encodeURIComponent(apiKey)}`;
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
     ? setTimeout(() => controller.abort(), DEFAULT_LIBRARY_REQUEST_TIMEOUT_MS)
@@ -428,7 +430,7 @@ async function persistResolvedWatchUserId(
   let changed = false;
   const nextServers = mediaServers.map((candidate: any) => {
     const sameId = String(candidate?.id || '') === server.id;
-    const sameUrl = normalizeServerUrl(String(candidate?.url || '')) === normalizeServerUrl(server.url);
+    const sameUrl = displayServerUrl(String(candidate?.url || '')) === displayServerUrl(server.url);
     const matchesLegacySource = !candidate?.id && sameUrl;
     if (!sameId && !matchesLegacySource) return candidate;
     if (String(candidate?.userId || '').trim() === resolvedUserId) return candidate;
@@ -465,7 +467,7 @@ export async function fetchServerLibraryFolders(
   server: Pick<EmbyMediaServer, 'url' | 'apiKey' | 'accessToken' | 'type' | 'userId'>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<EmbyLibraryFolderOption[]> {
-  const base = normalizeServerUrl(server.url);
+  const base = displayServerUrl(server.url);
   const apiKey = String(server.apiKey || '').trim();
   const useToken = Boolean(server.accessToken);
   if (!/^https?:\/\//i.test(base) || (!apiKey && !useToken)) {
@@ -589,7 +591,7 @@ export async function handleEmbyLibrarySync(
     try {
       if (Array.isArray(settings?.emby?.mediaServers)) {
         const configured = settings.emby.mediaServers as Array<{ enabled?: boolean; url?: string }>;
-        await deps.reconcileIndexSources?.('emby', configured.filter((server) => server && server.enabled !== false && server.url).map((server) => normalizeServerUrl(String(server.url))));
+        await deps.reconcileIndexSources?.('emby', configured.filter((server) => server && server.enabled !== false && server.url).map((server) => displayServerUrl(String(server.url))));
       }
     } catch {
       mediaLog.warn('媒体索引来源变更尚未保存，将在下次同步重试');
@@ -645,7 +647,7 @@ export async function handleEmbyLibrarySync(
         const { index, diagnostics } = buildLibraryIndexWithDiagnostics(server, items, now);
         Object.assign(scannedCatalog, await buildMediaCatalog(server, items, now));
         indexes.push(index);
-        localReports.push({ kind: 'emby', sourceId: normalizeServerUrl(server.url), entries: localEmbyReportEntries(index), complete });
+        localReports.push({ kind: 'emby', sourceId: displayServerUrl(server.url), entries: localEmbyReportEntries(index), complete });
         successfulServerIds.add(server.id);
         if (complete) completeServerIds.add(server.id);
         const indexedCount = diagnostics.indexedItemCount;
@@ -948,8 +950,12 @@ export async function handleEmbyLibrarySetPlayed(
 
     const settings = await deps.getSettings();
     const servers = getEnabledServers(settings);
-    const serverUrl = normalizeServerUrl(serverUrlRaw);
-    const server = servers.find((s) => normalizeServerUrl(s.url) === serverUrl)
+    const serverUrl = displayServerUrl(serverUrlRaw);
+    // 按地址找服务器配置：故意仍用大小写敏感那把（`displayServerUrl`）。
+    // 改成判定键会让「只在大小写/尾斜杠上不同」的地址重新认到那台服务器，
+    // 等价于凭空多出一次真实网络动作（标记已看 / 取播放地址 / 删文件），
+    // 已登记为待用户拍板项，见 serverIdentity.ts 头注与本文件同类点。
+    const server = servers.find((s) => displayServerUrl(s.url) === serverUrl)
       || servers.find((s) => s.id === String(message?.serverId || ''));
 
     if (!server) {
@@ -958,7 +964,7 @@ export async function handleEmbyLibrarySetPlayed(
     }
 
     const scopedServer = await resolveServerUserScope(server, deps);
-    const base = normalizeServerUrl(scopedServer.url);
+    const base = displayServerUrl(scopedServer.url);
     let response: Response;
 
     if (hasEmbyUserSession(scopedServer) && scopedServer.userId && scopedServer.accessToken) {
@@ -1031,10 +1037,10 @@ export async function handleEmbyLibrarySetPlayed(
         // 否则 updated 一直为 false，索引摘要与撤销都不会更新。
         const sameItem = entry.itemId === itemId
           && entry.serverType === server.type
-          && normalizeServerKey(entry.serverUrl) === normalizeServerKey(serverUrl);
+          && serverUrlKey(entry.serverUrl) === serverUrlKey(serverUrl);
         if (!sameItem) return entry;
         updated = true;
-        if (!played) revocations.push(revokeWatchEvidence(code, buildEntryCopyId(entry), entry.serverType, entry.itemId, now));
+        if (!played) revocations.push(revokeWatchEvidence(code, entryCopyId(entry), entry.serverType, entry.itemId, now));
         if (played) {
           const durationSec = ticksToSeconds(entry.userData?.runtimeTicks);
           evidenceWrites.push({
@@ -1092,9 +1098,9 @@ export async function handleEmbyLibrarySetPlayed(
             source: entry.serverType,
             // 键用归一后的副本身份；下面那行 serverUrl 仍存原始大小写——它是清理面板展示与
             // 回连服务器用的地址，不该被改写。
-            copyId: buildEntryCopyId(entry),
+            copyId: entryCopyId(entry),
             serverName: entry.serverName,
-            serverUrl: normalizeServerUrl(entry.serverUrl),
+            serverUrl: displayServerUrl(entry.serverUrl),
             serverId: server.id,
             itemId: entry.itemId,
             fileName: entry.itemName,
@@ -1149,9 +1155,10 @@ export async function handleEmbyLibraryListFolders(
     } else {
       const settings = await deps.getSettings();
       const servers = getEnabledServers(settings);
-      const serverUrl = normalizeServerUrl(String(message?.serverUrl || ''));
+      const serverUrl = displayServerUrl(String(message?.serverUrl || ''));
       const apiKeyOverride = String(message?.apiKey || '').trim();
-      const server = servers.find(s => normalizeServerUrl(s.url) === serverUrl)
+    // 同上：按地址找服务器，大小写敏感那把，待拍板（见 handleEmbyLibrarySetPlayed）。
+      const server = servers.find(s => displayServerUrl(s.url) === serverUrl)
         || servers.find(s => s.id === String(message?.serverId || ''));
       target = {
         url: server?.url || serverUrl,
@@ -1187,8 +1194,9 @@ export async function handleEmbyLibraryGetItemDetail(
     }
     const settings = await deps.getSettings();
     const servers = getEnabledServers(settings);
-    const serverUrl = normalizeServerUrl(serverUrlRaw);
-    const server = servers.find((s) => normalizeServerUrl(s.url) === serverUrl)
+    const serverUrl = displayServerUrl(serverUrlRaw);
+    // 同上：按地址找服务器，大小写敏感那把，待拍板（见 handleEmbyLibrarySetPlayed）。
+    const server = servers.find((s) => displayServerUrl(s.url) === serverUrl)
       || servers.find((s) => s.id === String(message?.serverId || ''));
     if (!server) {
       sendResponse({ success: false, error: '未找到匹配的已启用媒体服务器' });
@@ -1236,8 +1244,9 @@ export async function handleEmbyLibraryResolveStream(
 
     const settings = await deps.getSettings();
     const servers = getEnabledServers(settings);
-    const serverUrl = normalizeServerUrl(serverUrlRaw);
-    const server = servers.find((s) => normalizeServerUrl(s.url) === serverUrl)
+    const serverUrl = displayServerUrl(serverUrlRaw);
+    // 同上：按地址找服务器，大小写敏感那把，待拍板（见 handleEmbyLibrarySetPlayed）。
+    const server = servers.find((s) => displayServerUrl(s.url) === serverUrl)
       || servers.find((s) => s.id === String(message?.serverId || ''));
 
     if (!server) {
@@ -1318,8 +1327,9 @@ export async function handleEmbyLibraryReportProgress(
 
     const settings = await deps.getSettings();
     const servers = getEnabledServers(settings);
-    const serverUrl = normalizeServerUrl(serverUrlRaw);
-    const server = servers.find((s) => normalizeServerUrl(s.url) === serverUrl)
+    const serverUrl = displayServerUrl(serverUrlRaw);
+    // 同上：按地址找服务器，大小写敏感那把，待拍板（见 handleEmbyLibrarySetPlayed）。
+    const server = servers.find((s) => displayServerUrl(s.url) === serverUrl)
       || servers.find((s) => s.id === String(message?.serverId || ''));
     if (!server) {
       sendResponse({ success: false, error: '未找到匹配的已启用媒体服务器' });
@@ -1356,9 +1366,11 @@ export async function handleEmbyLibraryReportProgress(
         : 0);
 
     const updateEntry = (code: string, entry: EmbyLibraryIndexEntry): EmbyLibraryIndexEntry => {
+        // 仍用大小写敏感那把：与上面「按地址找服务器」同族（本轮不改判定，
+        // 只把字符串处理并到唯一入口），登记待拍板。
         const sameItem = entry.itemId === itemId
           && entry.serverType === server.type
-          && normalizeServerUrl(entry.serverUrl) === serverUrl;
+          && displayServerUrl(entry.serverUrl) === serverUrl;
         if (!sameItem) return entry;
         updated = true;
         const runtimeTicks = durationTicks > 0
@@ -1457,7 +1469,7 @@ export async function handleEmbyUserLogin(
   deps: EmbyLibraryHandlerDeps = defaultDeps(),
 ): Promise<void> {
   try {
-    const serverUrl = normalizeServerUrl(String(message?.serverUrl || ''));
+    const serverUrl = displayServerUrl(String(message?.serverUrl || ''));
     const username = String(message?.username || '').trim();
     const password = String(message?.password || '');
     if (!serverUrl || !username) {

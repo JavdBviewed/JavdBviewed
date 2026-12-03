@@ -1,6 +1,7 @@
 import { hasWatchedEvidence } from '../media/watchHistory';
 import type { EmbyLibraryIndexEntry, EmbyLibraryState } from '../embyLibrary/types';
-import { normalizeServerKey, normalizeServerUrl } from '../embyLibrary/domain/libraryIndex';
+// 服务器键与副本身份一律取 `serverIdentity`（§3.1 第 3 条：copyId 只能有一个定义点）。
+import { displayServerUrl, entryCopyId, serverKeyOf } from '../embyLibrary/domain/serverIdentity';
 import { normalizeVideoCodeCandidate } from '../../shared/utils/videoCodeExtractor';
 import {
   recordMissingWatchedCopies,
@@ -9,14 +10,6 @@ import {
   type MediaDeletionHistoryState,
   type WatchedMediaTitleSnapshot,
 } from './mediaCleanupModel';
-
-function entryServerKey(entry: EmbyLibraryIndexEntry): string {
-  return `${entry.serverType}:${normalizeServerKey(entry.serverUrl)}`;
-}
-
-function entryCopyId(entry: EmbyLibraryIndexEntry): string {
-  return `${entry.serverType}:${normalizeServerKey(entry.serverUrl)}:${entry.itemId}`;
-}
 
 export type Drive115CleanupLibraryState = {
   updatedAt?: number;
@@ -142,7 +135,7 @@ function relevantEntries(
   successfulServerKeys: ReadonlySet<string>,
 ): Array<{ code: string; entry: EmbyLibraryIndexEntry }> {
   return Object.entries(state.entries || {}).flatMap(([code, entries]) => entries
-    .filter((entry) => successfulServerKeys.has(entryServerKey(entry)))
+    .filter((entry) => successfulServerKeys.has(serverKeyOf(entry.serverType, entry.serverUrl)))
     .map((entry) => ({ code, entry })));
 }
 
@@ -164,7 +157,7 @@ export function buildEmbyCleanupSnapshots(
       copyId: entryCopyId(entry),
       source: entry.serverType,
       serverName: entry.serverName,
-      serverUrl: normalizeServerUrl(entry.serverUrl),
+      serverUrl: displayServerUrl(entry.serverUrl),
       serverId: entry.serverId,
       itemId: entry.itemId,
       fileName: entry.path?.split(/[\\/]/).pop(),
@@ -183,7 +176,7 @@ export function buildEmbyCleanupSnapshots(
 export function collectEmbyServerKeys(state: EmbyLibraryState): Set<string> {
   return new Set(Object.values(state.entries || {})
     .flat()
-    .map((entry) => entryServerKey(entry)));
+    .map((entry) => serverKeyOf(entry.serverType, entry.serverUrl)));
 }
 
 export function processEmbySyncCleanupState(input: {
@@ -218,7 +211,7 @@ export function processEmbySyncCleanupState(input: {
     previousTitles,
     nextCopyIds,
     now,
-    (_title, copy) => removedKeys.has(`${copy.source}:${normalizeServerKey(String(copy.serverUrl || ''))}`),
+    (_title, copy) => removedKeys.has(serverKeyOf(copy.source, String(copy.serverUrl || ''))),
   );
   return {
     cleanup: scan.state,

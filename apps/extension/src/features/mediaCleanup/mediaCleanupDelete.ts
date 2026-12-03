@@ -1,5 +1,6 @@
 import type { EmbyMediaServer } from '../embyLibrary/types';
 import { buildEmbyAuthHeaders } from '../embyLibrary/domain/embyUserAuth';
+import { displayServerUrl } from '../embyLibrary/domain/serverIdentity';
 import type { MediaCleanupCopySnapshot } from './mediaCleanupModel';
 
 export type MediaCleanupDeleteDeps = {
@@ -12,10 +13,6 @@ export type MediaCleanupDeleteDeps = {
    */
   deleteDrive115FolderAttachments?: (input: { cid?: string; folderPath?: string }) => Promise<{ ok: boolean; message: string }>;
 };
-
-function normalizeServerUrl(value: unknown): string {
-  return String(value || '').trim().replace(/\/+$/, '');
-}
 
 /**
  * 以宿主全局为 this 调用 fetch，规避 Service Worker / 页面上下文裸调 fetch
@@ -193,10 +190,13 @@ async function deleteEmbyCopy(
   }
   const settings = await deps.getSettings() as { emby?: { mediaServers?: EmbyMediaServer[] } } | null;
   const servers = Array.isArray(settings?.emby?.mediaServers) ? settings.emby.mediaServers : [];
-  const serverUrl = normalizeServerUrl(copy.serverUrl);
+  // 这里只是把「抄来的第二份字符串处理」并进唯一入口；比较仍是大小写敏感那把——
+  // 命中即向那台服务器发删除请求，改成大小写不敏感等于扩大网络动作，与 handlers.ts
+  // 「按地址找服务器」那一族同批待用户拍板（见 tests/regression/serverIdentitySingleKey.test.ts 注释）。
+  const serverUrl = displayServerUrl(copy.serverUrl);
   const server = servers.find((candidate) => (
     candidate.type === copy.source
-    && normalizeServerUrl(candidate.url) === serverUrl
+    && displayServerUrl(candidate.url) === serverUrl
   ));
   if (!server) return { ok: false, message: '对应媒体服务器配置已不存在' };
   const candidates = credentialCandidates(server);

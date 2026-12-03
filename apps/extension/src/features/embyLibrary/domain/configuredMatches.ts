@@ -11,7 +11,8 @@
  * 忽略尾斜杠）。此前配置写 `https://Media.Example` 而索引条目存另一种大小写时，
  * 这里过滤成空集合，「已入库」「真实已看」两个维度整条不出牌，界面无任何提示。
  */
-import { findLibraryMatches, serverKeyOf } from './libraryIndex';
+import { findLibraryMatches } from './libraryIndex';
+import { serverKeyOf } from './serverIdentity';
 import type { EmbyLibraryIndex, EmbyLibraryIndexEntry } from '../types';
 
 /**

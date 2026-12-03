@@ -12,7 +12,8 @@ import type {
   EmbyRelatedItemView,
   EmbyWatchUserData,
 } from '../types';
-import { buildMediaItemImageUrl, normalizeServerUrl } from './libraryIndex';
+import { buildMediaItemImageUrl } from './libraryIndex';
+import { displayServerUrl } from './serverIdentity';
 import { parseEmbyUserData } from './watchState';
 import { buildEmbyAuthHeaders } from './embyUserAuth';
 import { EMBY_FETCH_TIMEOUT_MESSAGE, EMBY_LIBRARY_REQUEST_TIMEOUT_MS } from './fetchWithTimeout';
@@ -57,7 +58,7 @@ export async function fetchEmbyItemDetail(params: {
   /** 整组请求（item + similar + collections，含 item 的多候选路径）共享的超时预算 */
   timeoutMs?: number;
 }): Promise<{ success: boolean; detail?: EmbyItemDetailView; error?: string }> {
-  const base = normalizeServerUrl(params.server.url);
+  const base = displayServerUrl(params.server.url);
   const itemId = String(params.itemId || '').trim();
   const fetchImpl = params.fetchImpl || fetch;
   if (!base || !itemId) return { success: false, error: '缺少服务器或 itemId' };
@@ -157,7 +158,7 @@ async function fetchItemJson(
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; status: number; json: unknown; tried: string[] }> {
-  const base = normalizeServerUrl(server.url);
+  const base = displayServerUrl(server.url);
   const headers = buildEmbyAuthHeaders(server);
   const tried: string[] = [];
   const userId = String(server.userId || '').trim();
@@ -226,7 +227,7 @@ export async function fetchSimilarItems(
   limit = 24,
   signal?: AbortSignal,
 ): Promise<EmbyRelatedItemView[]> {
-  const base = normalizeServerUrl(server.url);
+  const base = displayServerUrl(server.url);
   if (!base || !itemId) return [];
   try {
     const qs = new URLSearchParams({
@@ -266,7 +267,7 @@ export async function fetchCollectionsContainingItem(
   limit = 24,
   signal?: AbortSignal,
 ): Promise<EmbyRelatedItemView[]> {
-  const base = normalizeServerUrl(server.url);
+  const base = displayServerUrl(server.url);
   const userId = String(server.userId || '').trim();
   if (!base || !itemId || (server.type !== 'jellyfin' && !userId)) return [];
   try {
@@ -328,7 +329,7 @@ export function buildChapterImageUrl(
   mediaSourceId?: string,
   maxWidth = 300,
 ): string | undefined {
-  const base = normalizeServerUrl(server.url);
+  const base = displayServerUrl(server.url);
   const id = String(itemId || '').trim();
   if (!base || !id) return undefined;
   const qs = new URLSearchParams();
@@ -466,7 +467,7 @@ export function mapEmbyItemToDetailView(
 
   return {
     itemId,
-    serverUrl: normalizeServerUrl(server.url),
+    serverUrl: displayServerUrl(server.url),
     serverType: server.type === 'jellyfin' ? 'jellyfin' : 'emby',
     serverId: item.ServerId ? String(item.ServerId) : undefined,
     name: String(item.Name || itemId),

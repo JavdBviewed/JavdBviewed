@@ -71,6 +71,7 @@ import {
 import { handleClearAllRecords } from './clearRecordsHandler';
 import { getBackgroundAlarmDiagnosticsSnapshot } from './alarmRouter';
 import { reportWatchProgress } from '../../features/media/mediaWatchEvidence';
+import { displayServerUrl, entryCopyId } from '../../features/embyLibrary/domain/serverIdentity';
 import { syncVideoRecordSourceForCode } from '../../features/media/videoRecordSource';
 import { handleCrosslineSessionMessage } from './crosslineSessionMessageHandler';
 import { handleCrosslinePromptMessage } from './crosslinePromptMessageHandler';
@@ -293,12 +294,15 @@ export function registerMiscRouter(): void {
               const fileId = String(message?.fileId || '').trim();
               const pickCode = String(message?.pickCode || '').trim();
               const sourceItemId = String(message?.sourceItemId || pickCode || fileId || '').trim();
-              const serverUrl = String(message?.serverUrl || '').trim().replace(/\/+$/, '');
+              // 播放器上报的副本身份也走唯一构造点（§3.1 第 3 条）：此前这里自己
+              // 去空白去尾斜杠再拼一把，地址含大写时与索引侧的 copyId 落成两个证据桶，
+              // 「取消已看」的撤销围栏只压得住其中一个。
+              const serverUrl = displayServerUrl(message?.serverUrl);
               const copyId = String(message?.copyId || (
                 source === 'drive115' && (fileId || pickCode)
                   ? `115:${fileId || pickCode}`
                   : serverUrl && sourceItemId
-                    ? `${source}:${serverUrl}:${sourceItemId}`
+                    ? entryCopyId({ serverType: String(source), serverUrl, itemId: sourceItemId })
                     : ''
               )).trim();
               const evidence = await reportWatchProgress({

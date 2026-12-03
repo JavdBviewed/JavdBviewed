@@ -10,37 +10,23 @@ import type {
   EmbyMediaServer,
 } from '../types';
 import { normalizeVideoCodeCandidate } from '../../../shared/utils/videoCodeExtractor';
+import { displayServerUrl } from './serverIdentity';
 import { parseEmbyUserData } from './watchState';
 import { resolveMediaItemCode } from './mediaItemCode';
 
 const GENERIC_FIRST_WORDS = new Set(['THE', 'THIS', 'WHAT', 'WITH', 'MOVIE', 'VIDEO', 'SAMPLE']);
 
-export function normalizeServerUrl(url: string): string {
-  return String(url || '').trim().replace(/\/+$/, '');
-}
-
-/**
- * 服务器索引键的归一化：统一大小写（协议/host），
- * 使「改地址大小写/尾斜杠」后的同一服务器仍能匹配到旧 entry。
- */
-export function normalizeServerKey(value: string): string {
-  return normalizeServerUrl(value).toLowerCase();
-}
-
-/**
- * 服务器索引键的唯一读侧口径：`{emby|jellyfin}:{归一化且小写的 URL}`。
- *
- * 读侧（徽章过滤 / 观看投影 / 来源对账 / 清理面板）一律走这里，不再各自
- * `normalizeServerUrl`——历史实现有三套规范化，配置里 host 大小写与索引条目
- * 不一致时整条判定为空，界面连「已入库」都不出。写侧（条目落库）仍保留
- * 用户配置的原始大小写，只在比较时归一。
- */
-export function serverKeyOf(
-  serverType: string,
-  serverUrl: string,
-): string {
-  return `${serverType}:${normalizeServerKey(serverUrl)}`;
-}
+// 服务器地址的口径已整体搬到 `serverIdentity.ts`（全仓唯一定义点：判定键、副本身份、
+// 展示/回连地址各一个函数）。下面四个出口只是**兼容别名**，给既有 import 面与既有
+// 用例用，不含任何逻辑；新代码请直接从 `serverIdentity` 取。
+// 旧名 `normalizeServerUrl` / `normalizeServerKey` / `buildEntryCopyId` 的调用点清零后
+// 就可以摘掉，别再新增。
+export {
+  displayServerUrl as normalizeServerUrl,
+  entryCopyId as buildEntryCopyId,
+  serverUrlKey as normalizeServerKey,
+} from './serverIdentity';
+export { serverKeyOf, serverUrlKey } from './serverIdentity';
 
 export function normalizeVideoCode(value: string): string | null {
   const text = String(value || '').trim();
@@ -97,21 +83,6 @@ export function videoCodeLookupKeys(value: string): string[] {
 /** 该值归一后是否仍像一个番号（catalog 键 `media:<hash>` 返回 false，用于挡住垃圾键入库）。 */
 export function looksLikeVideoCode(value: string): boolean {
   return normalizeVideoCode(value) !== null;
-}
-
-/**
- * 同一份物理副本的身份键：`{emby|jellyfin}:{归一化且小写的 URL}:{itemId}`。
- *
- * 收口原因（追加 B）：写侧此前有两套——`media/watchHistory` 与
- * `embyLibrary/background/handlers` 用 `normalizeServerUrl`（保留大小写），
- * `mediaCleanup/mediaCleanupSync` 用 `normalizeServerKey`（小写）。地址带大写时同一副本
- * 在持久证据里落成两个 copyId 桶，「来源撤销」的 revokedAt 只压得住其中一个 → 取消已看静默失效。
- * 新代码一律走这里；地址本来就是小写时键形态不变，历史键由读侧合并兼容（不重写存量）。
- */
-export function buildEntryCopyId(
-  entry: Pick<EmbyLibraryIndexEntry, 'serverType' | 'serverUrl' | 'itemId'>,
-): string {
-  return `${serverKeyOf(entry.serverType, entry.serverUrl)}:${String(entry.itemId || '').trim()}`;
 }
 
 export function extractCodeFromMediaItem(item: EmbyMediaItem): string | null {
@@ -195,7 +166,7 @@ export function buildMediaItemImageUrl(
   let itemId = String(item.Id || '').trim();
   if (!itemId) return undefined;
 
-  const serverUrl = normalizeServerUrl(server.url);
+  const serverUrl = displayServerUrl(server.url);
   if (!serverUrl) return undefined;
 
   const tags = item.ImageTags || {};
@@ -277,7 +248,7 @@ export function buildLibraryIndex(
 
 export function buildLibraryIndexWithDiagnostics(server: EmbyMediaServer, items: EmbyMediaItem[], now = Date.now()) {
   const entries: Record<string, EmbyLibraryIndexEntry[]> = {};
-  const serverUrl = normalizeServerUrl(server.url);
+  const serverUrl = displayServerUrl(server.url);
   const diagnostics = { indexedItemCount: 0, uniqueCodeCount: 0, unrecognizedItemCount: 0, ambiguousItemCount: 0 };
 
   for (const item of items) {
@@ -370,7 +341,7 @@ export function buildMediaItemUrl(
 ): string {
   const route = entry.serverType === 'jellyfin' ? 'details' : 'item';
   const serverIdParam = entry.serverId ? `&serverId=${encodeURIComponent(entry.serverId)}` : '';
-  return `${normalizeServerUrl(entry.serverUrl)}/web/index.html#!/${route}?id=${encodeURIComponent(entry.itemId)}${serverIdParam}`;
+  return `${displayServerUrl(entry.serverUrl)}/web/index.html#!/${route}?id=${encodeURIComponent(entry.itemId)}${serverIdParam}`;
 }
 
 /**

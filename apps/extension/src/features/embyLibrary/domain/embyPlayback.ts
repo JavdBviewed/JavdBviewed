@@ -12,7 +12,7 @@
 import type { EmbyMediaServer } from '../types';
 import { buildEmbyAuthHeaders } from './embyUserAuth';
 import { EMBY_LIBRARY_REQUEST_TIMEOUT_MS, fetchWithTimeout } from './fetchWithTimeout';
-import { normalizeServerUrl } from './libraryIndex';
+import { displayServerUrl } from './serverIdentity';
 
 export type EmbyStreamType = 'mp4' | 'm3u8' | 'auto';
 
@@ -125,7 +125,7 @@ export function buildEmbySubtitleStreamUrl(params: {
   token: string;
   format?: 'vtt' | 'srt';
 }): string {
-  const base = normalizeServerUrl(params.base);
+  const base = displayServerUrl(params.base);
   const format = params.format || 'vtt';
   const q = new URLSearchParams();
   if (params.token) q.set('api_key', params.token);
@@ -313,7 +313,7 @@ export async function resolveEmbyStreamUrl(params: {
   /** PlaybackInfo 超时（毫秒），默认对齐媒体库请求口径 */
   timeoutMs?: number;
 }): Promise<EmbyResolvedStream> {
-  const base = normalizeServerUrl(params.server.url);
+  const base = displayServerUrl(params.server.url);
   const itemId = String(params.itemId || '').trim();
   const fetchImpl = params.fetchImpl || fetch;
   const token = String(params.server.accessToken || params.server.apiKey || '').trim();

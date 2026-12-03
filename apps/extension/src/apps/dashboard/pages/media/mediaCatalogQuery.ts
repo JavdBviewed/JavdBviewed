@@ -1,6 +1,6 @@
+import { serverUrlKey } from '../../../../features/embyLibrary/domain/serverIdentity';
 import {
   buildMediaSourceMatchRules,
-  normalizeMediaServerUrl,
   type MediaBrowseItem,
   type MediaItemSource,
   type MediaSourceChannel,
@@ -45,7 +45,7 @@ function buildQueryEntry(item: MediaBrowseItem): MediaCatalogQueryEntry {
   const sourceServerKeys = Array.from(new Set(
     copies
       .map((copy) => {
-        const serverUrl = normalizeMediaServerUrl(copy.serverUrl);
+        const serverUrl = serverUrlKey(copy.serverUrl);
         return serverUrl ? `${copy.source}\u0000${serverUrl}` : '';
       })
       .filter(Boolean),

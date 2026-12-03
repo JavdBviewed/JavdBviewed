@@ -87,6 +87,64 @@ describe('outbound-only aggregate policy', () => {
     expect(Object.keys(storage.cloud_sync_pending_delta_v1)).toEqual(['storage_item\0settings']);
   });
 
+  // 副本身份键收口（records-derived-states §3.1 第 3 条）：这里此前裸拼 `e.serverUrl` 判
+  // 「这条 catalog 记录对应的副本还在不在」。另一台设备把同一台服务器写成
+  // `https://MEDIA.test/` 时，旧写法认不出是同一副本 → 直接把还活着的 catalog 行删掉，
+  // 番号 → 副本身份的桥接就此断掉。并到 entryCopyId 后按同一把钥匙认人（方向是少删，不多删）。
+  it('入站索引写回按副本身份键保留 catalog：地址换大小写/尾斜杠仍是同一副本', async () => {
+    await flushIndexReportOutbox(reportApi);
+    storage.emby_library_state = {
+      entries: {},
+      catalog: {
+        'media:same': { serverType: 'emby', serverName: '本地', serverUrl: 'https://media.test', itemId: 'x', itemName: 'ABC-123', code: 'ABC-123', updatedAt: 1 },
+        'media:other': { serverType: 'emby', serverName: '本地', serverUrl: 'https://other.test', itemId: 'y', itemName: 'DEF-456', code: 'DEF-456', updatedAt: 1 },
+      },
+      updatedAt: 1,
+    };
+    const remote = {
+      entries: {
+        'ABC-123': [{
+          serverType: 'emby', serverName: '远端', serverUrl: 'https://MEDIA.test/',
+          itemId: 'x', itemName: 'ABC-123', updatedAt: 5,
+        }],
+      },
+      updatedAt: 5,
+    };
+
+    await createExtensionEntityStore().applyRemote([{ ...entities[0], payload: { key: aggregateKeys[0], value: remote } }]);
+
+    const written = storage.emby_library_state as { catalog?: Record<string, unknown> };
+    // 同一副本（只差大小写与尾斜杠）→ 保留；真不在这台配置里的那条 → 照旧剔除。
+    // 并键之前这里是空集合：两条都被当「副本已消失」删掉。
+    expect(Object.keys(written.catalog ?? {})).toEqual(['media:same']);
+  });
+
+  it('地址写法完全一致时 catalog 去留不变（收口前后逐字节同结果）', async () => {
+    await flushIndexReportOutbox(reportApi);
+    storage.emby_library_state = {
+      entries: {},
+      catalog: {
+        'media:same': { serverType: 'emby', serverName: '本地', serverUrl: 'https://media.test', itemId: 'x', itemName: 'ABC-123', code: 'ABC-123', updatedAt: 1 },
+        'media:gone': { serverType: 'emby', serverName: '本地', serverUrl: 'https://media.test', itemId: 'z', itemName: 'DEF-456', code: 'DEF-456', updatedAt: 1 },
+      },
+      updatedAt: 1,
+    };
+    const remote = {
+      entries: {
+        'ABC-123': [{
+          serverType: 'emby', serverName: '远端', serverUrl: 'https://media.test',
+          itemId: 'x', itemName: 'ABC-123', updatedAt: 5,
+        }],
+      },
+      updatedAt: 5,
+    };
+
+    await createExtensionEntityStore().applyRemote([{ ...entities[0], payload: { key: aggregateKeys[0], value: remote } }]);
+
+    const written = storage.emby_library_state as { catalog?: Record<string, unknown> };
+    expect(Object.keys(written.catalog ?? {})).toEqual(['media:same']);
+  });
+
   it('preserves legacy full and pending behavior for old Cloud capability 404', async () => {
     await flushIndexReportOutbox({ ...reportApi, getIndexReportCapabilities: async () => { throw new SyncHttpError(404, 'old server'); } });
     const full = await collectLocalSyncEntities();

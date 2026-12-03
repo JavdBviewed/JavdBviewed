@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { entryCopyId } from '../../features/embyLibrary/domain/serverIdentity';
 
 const testState = vi.hoisted(() => {
   const listeners: Array<(
@@ -11,12 +12,25 @@ const testState = vi.hoisted(() => {
     addListener: vi.fn((listener) => listeners.push(listener)),
     removeListener: vi.fn(),
     clearInvalidSourceCopies: vi.fn(),
+    enqueueCompletedPlayback: vi.fn(),
+    reportWatchProgress: vi.fn(),
+    syncVideoRecordSourceForCode: vi.fn(),
   };
 });
 
 vi.mock('../../features/mediaCleanup/mediaCleanupStorage', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../features/mediaCleanup/mediaCleanupStorage')>(),
   clearInvalidSourceCopies: testState.clearInvalidSourceCopies,
+  enqueueCompletedPlayback: testState.enqueueCompletedPlayback,
+}));
+// 观看证据写入与番号库来源回写都在存储层，本文件只验「上报时算出的副本身份键」。
+vi.mock('../../features/media/mediaWatchEvidence', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../features/media/mediaWatchEvidence')>(),
+  reportWatchProgress: testState.reportWatchProgress,
+}));
+vi.mock('../../features/media/videoRecordSource', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../features/media/videoRecordSource')>(),
+  syncVideoRecordSourceForCode: testState.syncVideoRecordSourceForCode,
 }));
 
 type MessageListener = (
@@ -53,6 +67,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   testState.clearInvalidSourceCopies.mockReset();
+  testState.enqueueCompletedPlayback.mockReset();
+  testState.reportWatchProgress.mockReset();
+  testState.syncVideoRecordSourceForCode.mockReset();
 });
 
 async function dispatch(message: Record<string, unknown>) {
@@ -144,5 +161,65 @@ describe('MEDIA_CLEANUP_CLEAR_INVALID_COPIES', () => {
     });
     expect(testState.clearInvalidSourceCopies).not.toHaveBeenCalled();
     expect(sendResponse).toHaveBeenCalledWith({ success: false, error: '清除目标数量超过上限（1000）' });
+  });
+});
+// ---------------------------------------------------------------------------
+// 副本身份键（服务器地址口径收口，records-derived-states §3.1 第 3 条）
+// ---------------------------------------------------------------------------
+describe('MEDIA_WATCH_EVIDENCE_REPORT 的副本身份键', () => {
+  it('地址大小写/尾斜杠换了写法，播放器上报仍落进索引侧同一个证据桶', async () => {
+    testState.reportWatchProgress.mockResolvedValue({ watched: false, lastPlayedAt: 0 });
+    testState.syncVideoRecordSourceForCode.mockResolvedValue(undefined);
+
+    await dispatch({
+      type: 'MEDIA_WATCH_EVIDENCE_REPORT',
+      source: 'emby',
+      code: 'SSIS-001',
+      serverUrl: '  HTTP://Emby.Home:8096//  ',
+      sourceItemId: 'item-9',
+      percent: 40,
+    });
+
+    // 与索引侧 buildLibraryIndex → entryCopyId 完全同形：地址大小写不再换键。
+    const expected = entryCopyId({
+      serverType: 'emby',
+      serverUrl: 'http://emby.home:8096',
+      itemId: 'item-9',
+    });
+    expect(testState.reportWatchProgress.mock.calls[0]?.[0]).toMatchObject({ copyId: expected });
+    expect(testState.reportWatchProgress.mock.calls[0]?.[0]).toMatchObject({
+      copyId: 'emby:http://emby.home:8096:item-9',
+    });
+  });
+
+  it('上报自带 copyId 时原样采用，不二次加工', async () => {
+    testState.reportWatchProgress.mockResolvedValue({ watched: false, lastPlayedAt: 0 });
+    testState.syncVideoRecordSourceForCode.mockResolvedValue(undefined);
+
+    await dispatch({
+      type: 'MEDIA_WATCH_EVIDENCE_REPORT',
+      source: 'emby',
+      code: 'SSIS-002',
+      serverUrl: 'HTTP://Emby.Home:8096/',
+      sourceItemId: 'item-9',
+      copyId: ' given-copy-id ',
+    });
+
+    expect(testState.reportWatchProgress.mock.calls[0]?.[0]).toMatchObject({ copyId: 'given-copy-id' });
+  });
+
+  it('115 来源仍按 fileId/pickCode 记账，不受地址口径影响', async () => {
+    testState.reportWatchProgress.mockResolvedValue({ watched: false, lastPlayedAt: 0 });
+    testState.syncVideoRecordSourceForCode.mockResolvedValue(undefined);
+
+    await dispatch({
+      type: 'MEDIA_WATCH_EVIDENCE_REPORT',
+      source: 'drive115',
+      code: 'SSIS-003',
+      fileId: ' fid-7 ',
+      pickCode: 'pick-7',
+    });
+
+    expect(testState.reportWatchProgress.mock.calls[0]?.[0]).toMatchObject({ copyId: '115:fid-7' });
   });
 });

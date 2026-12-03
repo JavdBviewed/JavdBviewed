@@ -9,7 +9,7 @@
  */
 import type { EmbyMediaServer } from '../types';
 import { buildEmbyAuthHeaders, hasEmbyUserSession } from './embyUserAuth';
-import { normalizeServerUrl } from './libraryIndex';
+import { displayServerUrl } from './serverIdentity';
 import { EMBY_LIBRARY_REQUEST_TIMEOUT_MS } from './fetchWithTimeout';
 
 export type EmbyProgressReportResult = {
@@ -57,7 +57,7 @@ export async function reportEmbyPlaybackProgress(params: {
   /** 整次进度写回（UserData + 会话 Start/Progress/Stop）共享的超时预算 */
   timeoutMs?: number;
 }): Promise<EmbyProgressReportResult> {
-  const base = normalizeServerUrl(params.server.url);
+  const base = displayServerUrl(params.server.url);
   const itemId = String(params.itemId || '').trim();
   const fetchImpl = params.fetchImpl || fetch;
   const positionTicks = secondsToTicks(params.positionSeconds);

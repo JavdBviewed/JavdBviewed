@@ -20,6 +20,7 @@ import { STORAGE_KEYS, isEmbyLibraryEnabled } from '../../../../utils/config';
 import { getSettings, getValue } from '../../../../utils/storage';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
 import { normalizeVideoCodeCandidate } from '../../../../shared/utils/videoCodeExtractor';
+import { entryCopyId } from '../../../../features/embyLibrary/domain/serverIdentity';
 import {
   coverArtStyle,
   buildCarouselWindow,
@@ -2211,9 +2212,15 @@ const MediaCard = memo(function MediaCard({
       setBusy(true);
       try {
         const copies = item.copies?.length ? item.copies : [{
+          // 副本身份走唯一构造点：此前这里自己拼了一份（只去尾斜杠、保留大小写），
+          // 地址含大写时与索引/证据侧的 copyId 不是同一个桶。
           copyId: item.source === '115'
             ? `115:${item.itemId || item.pickCode}`
-            : `${item.source}:${String(item.serverUrl || '').replace(/\/+$/, '')}:${item.itemId}`,
+            : entryCopyId({
+              serverType: item.source,
+              serverUrl: String(item.serverUrl || ''),
+              itemId: String(item.itemId || ''),
+            }),
           source: item.source,
           serverName: item.serverName,
           serverUrl: item.serverUrl,

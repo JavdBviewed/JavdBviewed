@@ -9,7 +9,7 @@
  * 提供「清除失效条目」（本地清索引条目 + 操作记录）。
  * 115 / 无地址副本不参与孤儿判定（无来源服务器可反查，语义不同）。
  */
-import { normalizeServerKey } from '../embyLibrary/domain/libraryIndex';
+import { serverKeyOf } from '../embyLibrary/domain/serverIdentity';
 import {
   getServerIndexKey,
   resolveEnabledMediaServers,
@@ -23,7 +23,7 @@ export function getCleanupCopyServerKey(
   if (copy.source === '115') return null;
   const url = String(copy.serverUrl || '').trim();
   if (!url) return null;
-  return `${copy.source}:${normalizeServerKey(url)}`;
+  return serverKeyOf(copy.source, url);
 }
 
 /** 「当前启用来源」键集合（与索引对账同一白名单口径）。 */

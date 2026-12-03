@@ -4,10 +4,12 @@
  * @module apps/dashboard/pages/media
  */
 import { describe, expect, it } from 'vitest';
+import { entryCopyId } from '../../../../features/embyLibrary/domain/serverIdentity';
 import {
   buildCarouselWindow,
   buildMediaSyncTargets,
   buildMediaSourceChannels,
+  getMediaSourceCopies,
   filterMediaItems,
   formatMediaSourceCopyLabel,
   getMediaSourceCopyPlaybackStatus,
@@ -92,6 +94,19 @@ describe('mediaBrowseModel', () => {
     });
   });
 
+  it('没有 copies 的条目，兜底副本身份与 domain 的 entryCopyId 同形', () => {
+    const item = {
+      ...MEDIA_PREVIEW_ITEMS[0],
+      source: 'emby',
+      serverUrl: '  HTTP://Emby.Home:8096//  ',
+      itemId: 'item-9',
+    } as MediaBrowseItem;
+
+    expect(getMediaSourceCopies(item)[0]?.copyId)
+      .toBe(entryCopyId({ serverType: 'emby', serverUrl: 'http://emby.home:8096', itemId: 'item-9' }));
+    expect(getMediaSourceCopies(item)[0]?.copyId).toBe('emby:http://emby.home:8096:item-9');
+  });
+
   it('builds source channels from enabled user settings', () => {
     const channels = buildMediaSourceChannels({
       emby: {
@@ -115,6 +130,44 @@ describe('mediaBrowseModel', () => {
       '115 片库',
     ]);
     expect(channels.some((channel) => channel.label.includes('已停用'))).toBe(false);
+  });
+
+  // 地址口径收口（records-derived-states §3.1）：媒体库页此前自己写了第三份规范化
+  // （`new URL()` + 只小写协议与 host、保留 path 大小写），于是「同一台服务器换个大小写写法」
+  // 在这里会多出一条来源渠道、且兜底副本身份与索引侧对不上。现在两侧都走 serverIdentity。
+  it('同一台服务器换个大小写写法只出一条来源渠道', () => {
+    const channels = buildMediaSourceChannels({
+      emby: {
+        enabled: true,
+        libraryEnabled: true,
+        mediaServers: [
+          { id: 'a', type: 'emby', name: '一号写法', url: 'HTTP://Emby.Home:8096/', enabled: true },
+          { id: 'b', type: 'emby', name: '二号写法', url: 'http://emby.home:8096//', enabled: true },
+        ],
+      },
+    });
+
+    expect(channels.map((channel) => channel.id)).toHaveLength(1);
+    expect(channels[0]?.label).toBe('Emby · 一号写法');
+  });
+
+  it('条目地址换了大小写写法，仍命中勾选的那台来源', () => {
+    const channels = buildMediaSourceChannels({
+      emby: {
+        enabled: true,
+        libraryEnabled: true,
+        mediaServers: [{ id: 'main', type: 'emby', name: '主服务器', url: 'http://Emby.Home:8096', enabled: true }],
+      },
+    });
+    const items: MediaBrowseItem[] = [
+      { ...MEDIA_PREVIEW_ITEMS[0], serverUrl: 'http://emby.home:8096/' },
+      { ...MEDIA_PREVIEW_ITEMS[2], serverUrl: 'http://other.home:8096' },
+    ];
+
+    // 只配了一台，勾选集合就是它；条目地址写法不同也应命中。
+    expect(filterMediaItems(items, channels.map((channel) => channel.id), '', 'all', channels)
+      .map((item) => item.serverUrl))
+      .toEqual(['http://emby.home:8096/']);
   });
 
   it('hides 115 channel unless drive and at least one library root are enabled', () => {
@@ -636,7 +689,7 @@ describe('mediaBrowseModel 来源多选', () => {
     expect(filterMediaItems(catalog, [home.id, drive115.id], '', 'all', channels))
       .toEqual([shared, only115]);
     expect(filterMediaItems(catalog, [second.id], '', 'all', channels)).toEqual([onlySecond]);
-    // 同一台服务器地址写法不同也要认得（尾斜杠），比对键沿用 normalizeMediaServerUrl。
+    // 同一台服务器地址写法不同也要认得（尾斜杠），比对键沿用 serverIdentity.serverUrlKey。
     expect(filterMediaItems(catalog, [home.id], '', 'all', channels)).toEqual([shared]);
   });
 

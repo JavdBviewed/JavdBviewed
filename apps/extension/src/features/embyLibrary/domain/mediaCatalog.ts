@@ -2,13 +2,13 @@
 import type { EmbyMediaItem, EmbyMediaServer, EmbyLibraryIndexEntry, EmbyLibraryIndex } from '../types';
 import type { VideoRecord } from '../../../types';
 import { resolveMediaItemCode } from './mediaItemCode';
-import { normalizeServerKey, normalizeServerUrl } from './libraryIndex';
+import { displayServerUrl, serverKeyOf } from './serverIdentity';
 import { parseEmbyUserData } from './watchState';
 export type MediaCatalog = Record<string, EmbyLibraryIndexEntry & { code?: string }>;
 function safeServerUrl(raw: string): string {
-  const url = new URL(normalizeServerUrl(raw));
+  const url = new URL(displayServerUrl(raw));
   url.username = ''; url.password = ''; url.search = ''; url.hash = '';
-  return normalizeServerUrl(url.toString());
+  return displayServerUrl(url.toString());
 }
 export async function mediaRecordId(type: string, url: string, itemId: string): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify([type, safeServerUrl(url), itemId]));
@@ -26,7 +26,7 @@ export async function catalogFromLibrary(index: EmbyLibraryIndex): Promise<Media
 }
 export async function buildMediaCatalog(server: EmbyMediaServer, items: EmbyMediaItem[], now: number): Promise<MediaCatalog> {
   const catalog: MediaCatalog = {};
-  const serverUrl = normalizeServerUrl(server.url);
+  const serverUrl = displayServerUrl(server.url);
   for (const item of items) {
     const itemId = String(item.Id || '').trim(); if (!itemId) continue;
     const id = await mediaRecordId(server.type, serverUrl, itemId);
@@ -41,7 +41,7 @@ export function mergeMediaCatalog(previous: MediaCatalog = {}, incoming: MediaCa
   const completeKeys = new Set([...complete].map(key => key.toLowerCase()));
   const enabledKeys = new Set([...enabled].map(key => key.toLowerCase()));
   for (const [id, entry] of Object.entries(previous)) {
-    const key = `${entry.serverType}:${normalizeServerKey(entry.serverUrl)}`;
+    const key = serverKeyOf(entry.serverType, entry.serverUrl);
     if (enabledKeys.has(key) && !completeKeys.has(key)) next[id] = entry;
   }
   return { ...next, ...incoming };
