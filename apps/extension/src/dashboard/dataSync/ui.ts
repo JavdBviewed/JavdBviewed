@@ -339,6 +339,12 @@ export class SyncUI {
 
     /**
      * 绑定取消同步按钮事件
+     *
+     * 这是 `#cancelSyncBtn` 全仓唯一的一处点击绑定：取消动作的接收方（`dataSync/index.ts` 的
+     * `handleCancelSyncRequest` → 停掉所有同步 + 复位这块进度）与按钮的复位都在本模块，
+     * 绑定也只能有这一处。数据同步标签页曾另绑过一次，一次点击派发两次取消请求、
+     * 页面每次重新初始化还会再多一次；12-04 已删掉那一处，不许再绑回来
+     * （钉住的地方见 `tests/dom/syncCancelClickOnce.test.ts`）。
      */
     private bindCancelSyncEvent(): void {
         const cancelBtn = document.getElementById('cancelSyncBtn');

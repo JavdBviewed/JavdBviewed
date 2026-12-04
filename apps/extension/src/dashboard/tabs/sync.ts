@@ -15,7 +15,7 @@ import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat
 // StripChat 的显示名走站点身份唯一出口，不再在同步记录里第二处写死
 import { siteDisplayName } from '../../shared/siteIdentity';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
-import { recordSyncRun } from '../../platform/storage/syncHistory';
+import { recordSyncRun, waitForSyncHistoryWrites } from '../../platform/storage/syncHistory';
 import type { ActorRecord } from '../../types';
 
 /** 站点标识 → 现有可按这一站单独触发的动作。 */
@@ -48,6 +48,8 @@ const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
     const result = await runStripchatFollowRound({ apply: true }, { loadActors, upsertActor: dbActorsPut });
     if (!result.ok) {
         // 这一轮没跑成也发一条：界面可能已经写进一部分结果，这一页要当场重看
+        // 这里不等它写完就把消息发出去（发完还要立刻把那句话交回卡片），
+        // "记录先落地、页面再重画"由重画那一头保证：见 refreshView 里的 waitForSyncHistoryWrites
         void recordSyncRun({
             kind: 'site',
             siteId: STRIPCHAT_SITE_ID,
@@ -189,9 +191,15 @@ export class SyncTab {
 
     /**
      * 重新读取来源并重画界面
+     *
+     * 先等一次同步记录的写入，再取数：这一页是听到"跑完了 / 没跑成"才重画的，
+     * 而那两条消息都可能在自己的记录还没写完时就发出来（见 `platform/storage/syncHistory.ts`
+     * 的 `waitForSyncHistoryWrites`）。不等这一句，读到的就是写入前那张表——
+     * 刚跑失败的那条当场看不见，要刷新一次页面才出现。
      */
     private async refreshView(): Promise<void> {
         try {
+            await waitForSyncHistoryWrites();
             const sources = await collectSiteSyncSources();
             this.lastSources = sources;
             if (!this.view) this.view = this.buildView();
@@ -209,23 +217,14 @@ export class SyncTab {
 
     /**
      * 设置事件监听器
+     *
+     * 「取消同步」那颗按钮不在这里绑：按钮长在同步进度那块里，它的点击、接收与复位都在
+     * 数据同步模块（`dashboard/dataSync/ui.ts` 的 `bindCancelSyncEvent()` → `sync-cancel-requested`
+     * → `dataSync/index.ts` 的 `handleCancelSyncRequest`）。这里再绑一次会让一次点击派发两次
+     * 取消请求；而本方法每次重新初始化这一页都会再跑一遍、又没人解绑，点一下的派发次数会一路涨。
      */
     private setupEventListeners(): void {
-        this.bindCancelSyncButton();
         this.bindEventBusListeners();
-    }
-
-    /**
-     * 绑定取消同步按钮事件
-     */
-    private bindCancelSyncButton(): void {
-        const cancelBtn = document.getElementById('cancelSyncBtn');
-        if (cancelBtn) {
-            cancelBtn.addEventListener('click', () => {
-                const event = new CustomEvent('sync-cancel-requested');
-                document.dispatchEvent(event);
-            });
-        }
     }
 
     /**

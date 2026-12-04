@@ -151,6 +151,25 @@ function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/**
+ * 等一次"已经排上的写入写完"。
+ *
+ * 为什么要给界面用：记一条同步是排着队写的（见上面的 `enqueueWrite`），而记的那一头并没有
+ * 等自己排上的那一笔写完，就把"这次同步跑完了 / 没跑成"的消息发了出去。页面一听到消息就重画，
+ * 读到的是写入**之前**的那张表——刚跑失败的那条当场看不见，非要刷新一次页面才出现。
+ * 所以规矩定在这一句：**记录先落地，页面再重画**。谁要画这张表，画之前先等一次（见
+ * `dashboard/tabs/sync.ts` 的 `refreshView()`）。
+ *
+ * 三条边界：
+ * - 只等"调用这一刻已经排上的"，不等后来新排的，也不排定时器反复试；
+ * - 写完才算等到，写失败同样算等到（`recordSyncRun` 自己吞掉写失败，这里不许把错抛给界面）；
+ * - 表里只放真写进去的记录，不许由界面临时插一行充数。
+ */
+export async function waitForSyncHistoryWrites(): Promise<void> {
+  // `writeQueue` 的每一环都已经吞掉过错误，await 它只可能是"排上的都走完了"
+  await writeQueue;
+}
+
 /** 记一次同步。只在流程真正结束的那一刻调用，界面渲染不写这里。 */
 export async function recordSyncRun(draft: SyncRunDraft): Promise<SyncRunRecord> {
   const finishedAt = draft.finishedAt ?? Date.now();
