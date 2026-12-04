@@ -1288,18 +1288,16 @@ test.describe('settings React pages in Chromium', () => {
       await expect(previewCard).toHaveClass(/jdb-settings-search-highlight/);
       await expect(previewCard.locator('#previewDelay')).toBeVisible();
 
-      await page.getByRole('tab', { name: '影片页增强' }).click();
+      // 11-19 提交 9fdbd8798：V4 删掉了顶部页签条，换组改走左树选中目标卡（锚点同义）
+      await selectEnhancementCard(page, 'external-entry-panel');
       const externalEntryToggle = page.locator('[data-enhancement-feature="外部入口面板"] input#veEnableExternalEntryPanel');
       if (!await externalEntryToggle.isChecked()) await externalEntryToggle.locator('xpath=ancestor::label[1]').click();
-      await page.locator('[data-enhancement-feature="外部入口面板"]').hover();
       await expect(page.locator('[data-settings-search-target="online-availability-site:fanza"]')).toBeAttached();
-      await page.getByRole('tab', { name: '列表页增强' }).click();
-      await page.locator('[data-enhancement-feature="视频预览"]').hover();
+      await selectEnhancementCard(page, 'video-preview');
       await expect(page.locator('[data-settings-search-target="magnet-concurrency:magnetPageMaxConcurrentRequests"]')).toHaveCount(0);
-      await page.getByRole('tab', { name: '影片页增强' }).click();
+      await selectEnhancementCard(page, 'magnet-search');
       const magnetToggle = page.locator('[data-enhancement-feature="磁力资源搜索"] input#enableMagnetSearch');
       if (!await magnetToggle.isChecked()) await magnetToggle.locator('xpath=ancestor::label[1]').click();
-      await page.locator('[data-enhancement-feature="磁力资源搜索"]').hover();
       await expect(page.locator('[data-settings-search-target="magnet-concurrency:magnetPageMaxConcurrentRequests"]')).toHaveAttribute('max', '8');
       await expect(page.locator('[data-settings-search-target="magnet-concurrency:magnetBgGlobalMaxConcurrent"]')).toHaveAttribute('max', '16');
       await expect(page.locator('[data-settings-search-target="magnet-concurrency:magnetBgPerHostMaxConcurrent"]')).toHaveAttribute('max', '4');
