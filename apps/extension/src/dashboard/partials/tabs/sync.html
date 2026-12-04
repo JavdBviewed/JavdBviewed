@@ -5,6 +5,12 @@
   <!-- 单站视图：面包屑 + 内容清单 + 批次 + 说明 -->
   <div id="sync-site-detail" class="sync-view" data-sync-view="detail" hidden></div>
 
+  <!-- 媒体影片资料同步批次：和设置页读到的是同一批任务。
+       必须与上面两个站点视图平级——那两个块每次重画都整块替换内容，放进来会被抹掉。
+       这里的 id 由 mountMediaMetadataBatches 的 MEDIA_METADATA_SYNC_MOUNT_ID 定义，
+       两处对应关系由 tests/regression/mediaMetadataBatchesSyncMount.test.ts 钉住。 -->
+  <div id="media-metadata-sync-tasks"></div>
+
   <!-- 同步进度：既有的拉取流程继续往这里写 -->
   <div id="syncProgress" class="sync-progress-container" style="display: none;">
     <div class="progress-section">
