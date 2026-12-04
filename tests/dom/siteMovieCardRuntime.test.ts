@@ -141,3 +141,126 @@ it('favorites update duplicate cards without changing status or navigating the n
   const stale = favorite(); document.querySelector('a.movie-box')?.setAttribute('href', '/REUSE-004');
   stale?.click(); await tick(); expect(favorites.get('ABC-001')).toBe(true); expect(favorites.has('REUSE-004')).toBe(false);
 });
+
+// ── 读在途时的点击不许丢（2026-12-04 缺陷）────────────────────────────────
+// 装配层任何一次状态刷新（跨页签失效、焦点恢复、演员判定数据就绪）都会把全部卡片置脏重读；
+// 此前这段窗口里用户的点击既被 disabled 吞掉、又被 save 的在途判断丢弃，等于点了没反应。
+describe('site movie cards queued clicks', () => {
+  const writeCalls = () => vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SITE_MOVIE:SET_STATUS');
+  const favoriteCalls = () => vi.mocked(chrome.runtime.sendMessage).mock.calls.filter(([m]) => m.type === 'SITE_MOVIE:SET_FAVORITE');
+  /** 排一次装配层状态刷新并把它的回包按住，返回放行函数——按住的就是"读在途"那段窗口。 */
+  async function holdRefreshRead() {
+    let reply: ((value: unknown) => void) | undefined;
+    let refs: Array<{ externalId: string }> = [];
+    vi.mocked(chrome.runtime.sendMessage).mockImplementationOnce((message, callback) => {
+      if (message.type === 'SITE_MOVIE:GET_MANY') { reply = callback; refs = message.refs; return; }
+      callback?.({ success: true });
+    });
+    listener?.({ type: 'SITE_MOVIE:CHANGED' }); await tick();
+    if (!reply) throw new Error('装配层没有排上这次状态重读');
+    return async () => {
+      reply?.({ success: true, movies: refs.map(r => view(r.externalId, rows.get(r.externalId))) });
+      await tick();
+    };
+  }
+
+  it('honours a tier click that lands while a status re-read is in flight', async () => {
+    start(); await tick();
+    const release = await holdRefreshRead();
+    // 读在途不许把按钮置灰：置灰＝浏览器直接吞掉这一击，用户点了完全没反应。
+    expect(action(0, 'want')?.disabled).toBe(false);
+    action(2, 'want')?.click();
+    expect(action(2, 'want')?.dataset.pending).toBe('true');
+    expect(hosts()[2]?.shadowRoot?.textContent).toContain('正在保存');
+    expect(hosts()[2]?.getAttribute('aria-busy')).toBe('true');
+    expect(writeCalls()).toHaveLength(0);
+    await release();
+    expect(rows.get('ABC-001')).toBe('want');
+    expect(action(0, 'want')?.getAttribute('aria-pressed')).toBe('true');
+    expect(action(2, 'want')?.getAttribute('aria-pressed')).toBe('true');
+    expect(action(2, 'want')?.dataset.pending).toBe('false');
+    expect(hosts()[2]?.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('keeps only the last tier when the same card is clicked repeatedly during one re-read', async () => {
+    start(); await tick();
+    const release = await holdRefreshRead();
+    action(0, 'want')?.click(); action(0, 'viewed')?.click(); action(0, 'browsed')?.click(); await tick();
+    expect(writeCalls()).toHaveLength(0);
+    expect(action(0, 'browsed')?.dataset.pending).toBe('true');
+    expect(action(0, 'viewed')?.dataset.pending).toBe('false');
+    await release();
+    expect(writeCalls().map(([m]) => m.status)).toEqual(['browsed']);
+    expect(rows.get('ABC-001')).toBe('browsed');
+    expect(action(0, 'browsed')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('does not rewrite a tier the re-read had already saved', async () => {
+    start(); await tick();
+    const release = await holdRefreshRead();
+    action(0, 'viewed')?.click();
+    expect(action(0, 'viewed')?.dataset.pending).toBe('true');
+    rows.set('ABC-001', 'viewed');
+    await release();
+    expect(writeCalls()).toHaveLength(0);
+    expect(action(0, 'viewed')?.getAttribute('aria-pressed')).toBe('true');
+    expect(action(0, 'viewed')?.dataset.pending).toBe('false');
+    expect(hosts()[0]?.shadowRoot?.textContent).not.toContain('正在保存');
+  });
+
+  it('does not repeat a tier whose write is already in flight', async () => {
+    start(); await tick();
+    let write: ((value: unknown) => void) | undefined;
+    vi.mocked(chrome.runtime.sendMessage).mockImplementationOnce((_message, callback) => { write = callback; });
+    action(0, 'want')?.click(); await tick();
+    action(0, 'want')?.click(); action(0, 'want')?.click(); await tick();
+    expect(writeCalls()).toHaveLength(1);
+    expect(action(0, 'want')?.dataset.pending).toBe('true');
+    write?.({ success: true, movie: view('ABC-001', 'want') }); await tick();
+    expect(writeCalls()).toHaveLength(1);
+    expect(action(0, 'want')?.getAttribute('aria-pressed')).toBe('true');
+    expect(action(0, 'want')?.dataset.pending).toBe('false');
+  });
+
+  it('replays a favorite click queued during the same re-read window', async () => {
+    start(); await tick();
+    const release = await holdRefreshRead();
+    const favorite = () => hosts()[0]?.shadowRoot?.querySelector<HTMLButtonElement>('[data-favorite]');
+    expect(favorite()?.disabled).toBe(false);
+    favorite()?.click();
+    expect(favorite()?.dataset.pending).toBe('true');
+    expect(favoriteCalls()).toHaveLength(0);
+    await release();
+    expect(favorites.get('ABC-001')).toBe(true);
+    expect(favorite()?.dataset.pending).toBe('false');
+    expect(hosts()[2]?.shadowRoot?.querySelector('[data-favorite]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('voids a queued tier when the page changes generation before the re-read lands', async () => {
+    start(); await tick();
+    const release = await holdRefreshRead();
+    action(0, 'viewed')?.click();
+    expect(action(0, 'viewed')?.dataset.pending).toBe('true');
+    history.pushState(null, '', '/forum/'); window.dispatchEvent(new PopStateEvent('popstate')); await tick();
+    await release();
+    expect(writeCalls()).toHaveLength(0);
+    expect(rows.has('ABC-001')).toBe(false);
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('voids a queued tier when the card is re-bound to another movie before the re-read lands', async () => {
+    rows.set('REUSE-004', 'want'); start(); await tick();
+    const release = await holdRefreshRead();
+    // 第二张卡是 XYZ-002（本片独有），把它换成另一部片：这张卡上排着的档位必须作废。
+    action(1, 'viewed')?.click();
+    expect(action(1, 'viewed')?.dataset.pending).toBe('true');
+    const second = document.querySelectorAll('.item')[1]; if (!second) throw new Error('Missing card');
+    second.innerHTML = card('REUSE-004').replace(/^<div class="item">|<\/div>$/g, '');
+    await tick();
+    await release();
+    expect(writeCalls().map(([m]) => m.ref.externalId)).not.toContain('XYZ-002');
+    expect(writeCalls().map(([m]) => m.ref.externalId)).not.toContain('REUSE-004');
+    expect(rows.get('REUSE-004')).toBe('want');
+    expect(rows.has('XYZ-002')).toBe(false);
+  });
+});

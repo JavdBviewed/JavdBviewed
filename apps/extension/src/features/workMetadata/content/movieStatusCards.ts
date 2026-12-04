@@ -13,7 +13,15 @@ import { SITE_MOVIE_BATCH_SIZE, siteMovieKey, type SiteMovieRef, type SiteMovieV
 import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieStatusCards.css?inline';
 const labels: Record<VideoStatus, string> = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' };
-interface State { ref: SiteMovieRef; movie: MovieSnapshot; view?: SiteMovieView; busy: boolean; reading: boolean; error: string }
+/** 收藏按钮的档位标识（状态按钮用 status 值本身，见 labels）。 */
+const FAVORITE_TARGET = 'favorite';
+/** 一次用户选择：要么改状态档位，要么改收藏。 */
+type StatusChange = { status: VideoStatus } | { isFavorite: boolean };
+/** 用户在这张卡上点的那一档：target 用来让按钮在补发前一直显示"正在保存…"，change 是最终要写下去的内容。 */
+interface CardIntent { target: string; change: StatusChange }
+interface State { ref: SiteMovieRef; movie: MovieSnapshot; view?: SiteMovieView; busy: boolean; reading: boolean; error: string;
+  /** 已经点了但还没落定的那一档（读取在途时排队、写入在途时被覆盖），本次读写落定后自动补发；卡片换代或换片即作废。 */
+  pending: CardIntent | null }
 interface Mount { host: HTMLElement; state: State; badge: HTMLElement; media: HTMLElement; feedback: HTMLElement; buttons: HTMLButtonElement[]; retry: HTMLButtonElement; restorePosition: () => void }
 type Settings = ExtensionSettings['listEnhancement'];
 /** WP-2 演员类过滤注入面：hasActive 决定是否保有过滤宿主，reasons 提供同步判定（installer 注入 movieCardActorFilter 单例）。 */
@@ -34,6 +42,17 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
   const mounts = new Map<Element, Mount>();
   const dirty = new Set<string>();
   const current = (token: number) => token === generation && location.href === pageUrl;
+  /** 这张卡现在接不接用户的点击：读到过可用结果就接；还没读到结果时，只在读取在途才接（这一档会排到读完之后）。 */
+  function accepts(state: State): boolean {
+    if (!current(generation)) return false;
+    if (state.view) return state.view.authority.kind !== 'unavailable';
+    return state.reading;
+  }
+  /** 落定后的本机状态是否已经是用户点的那一档（是就不用再写一遍，也不许把"正在保存…"挂着不走）。 */
+  function satisfied(view: SiteMovieView | undefined, intent: CardIntent): boolean {
+    if (!view) return false;
+    return 'status' in intent.change ? view.status === intent.change.status : view.isFavorite === intent.change.isFavorite;
+  }
   function remove(root: Element, mount: Mount): void { filtering.remove(root); mount.host.remove(); mount.restorePosition(); mounts.delete(root); }
   function clear(): void {
     filtering.clear(); generation += 1; running = false; pageUrl = '';
@@ -44,7 +63,8 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     for (const [root, mount] of mounts) {
       if (mount.state !== state) continue;
       const view = state.view;
-      const judgeable = display && !state.reading && !state.busy && !state.error && !dirty.has(siteMovieKey(state.ref));
+      // 排队补发期间不出隐藏结论：这张卡的选择还没落定，按旧状态把卡藏掉会让用户点了找不到。
+      const judgeable = display && !state.reading && !state.busy && !state.pending && !state.error && !dirty.has(siteMovieKey(state.ref));
     const baseReasons = judgeable ? movieCardFilterReasons(view, display, settings.categoryFilter) : [];
     // WP-2 演员判定与状态判定同门控：读写忙/脏/错误期不出结论，未解析卡由判定层自然返回空。
     const actorReasons = judgeable ? actorExtras?.reasons(state.ref, settings) ?? [] : [];
@@ -54,12 +74,21 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
       mount.media.textContent = view?.authority.kind === 'legacy' ? mediaBadges(view.media).join(' · ') : '';
       mount.media.hidden = !settings.showStatusBadge || !mount.media.textContent;
       mount.badge.title = view?.group ? automaticMovieStateNotice(view) : view?.authority.kind === 'legacy' ? '共用已关联记录的状态' : '拓展本机状态';
-      mount.feedback.textContent = state.error || (view?.group && (view.group.conflicts.status || view.group.conflicts.favorite || view.group.conflicts.lists.length) ? '来源选择不一致，请在详情确认' : '') || (view?.authority.kind === 'unavailable' ? '请在详情页处理失效关联' : '');
+      // 排队/在途都算「正在保存…」，与详情页同一说法；失败时错误文案优先，绝不让一次点击看上去没发生过。
+      const busyNotice = !state.error && (state.busy || state.pending !== null);
+      mount.feedback.textContent = state.error || (busyNotice ? '正在保存…' : '') || (view?.group && (view.group.conflicts.status || view.group.conflicts.favorite || view.group.conflicts.lists.length) ? '来源选择不一致，请在详情确认' : '') || (view?.authority.kind === 'unavailable' ? '请在详情页处理失效关联' : '');
+      // 进度提示不是失败，不能用错误配色；其余既有说法维持原样式不变。
+      mount.feedback.dataset.tone = busyNotice ? 'busy' : 'error';
+      // 让读屏也知道这张卡还有未落定的操作；提示文字本身走 role="status" 播报。
+      mount.host.setAttribute('aria-busy', String(busyNotice));
       mount.retry.hidden = !state.error;
       mount.retry.disabled = state.busy || state.reading;
       for (const button of mount.buttons) {
         if (button.dataset.favorite !== undefined) button.textContent = view?.isFavorite ? '已收藏' : '收藏';
-        button.disabled = state.busy || state.reading || !view || view.authority.kind === 'unavailable';
+        // 读取在途不再置灰：置灰会让浏览器直接吞掉这一击，用户点了完全没反应。改为可点，点击由 save() 排队补发。
+        button.disabled = !accepts(state);
+        const target = button.dataset.favorite !== undefined ? FAVORITE_TARGET : button.dataset.status ?? '';
+        button.dataset.pending = state.pending?.target === target ? 'true' : 'false';
         button.setAttribute('aria-pressed', String(button.dataset.favorite !== undefined ? view?.isFavorite === true : button.dataset.status === view?.status));
       }
     }
@@ -85,14 +114,29 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
           if (!current(token)) return;
           for (const { state } of batch) state.error = error instanceof Error ? error.message : '影片状态读取失败，请重试';
         } finally {
-          if (current(token)) for (const { state } of batch) { state.reading = false; render(state); }
+          if (current(token)) for (const { state } of batch) { state.reading = false; replay(state, token); render(state); }
         }
       }
     } finally { if (token === generation) running = false; }
   }
-  async function save(state: State, change: { status: VideoStatus } | { isFavorite: boolean }): Promise<void> {
-    if (state.busy || state.reading || !state.view || state.view.authority.kind === 'unavailable' || !current(generation)) return;
-    const token = generation; state.busy = true; state.error = ''; render(state);
+  /** 本次读取/写入落定后，把用户在这张卡上记下的那一档补发出去；卡片已换代、已被摘走或已经就是那一档，就把它清掉。 */
+  function replay(state: State, token: number): void {
+    const intent = state.pending;
+    if (!intent) return;
+    // 还有一次读写在途：继续排队，由那一次的落定处再补发，这里不抢先写。
+    if (state.reading || state.busy) return;
+    // 排队项只属于记下它的那一代：换页、换片（states 里已经不再是这个对象）、读失败后没读到可用结果、
+    // 或落定后本机状态已经是那一档，都就此作废——不许把上一部的选择写到下一部上，也不许留一条挂死的"正在保存…"。
+    if (!current(token) || states.get(siteMovieKey(state.ref)) !== state || !accepts(state) || satisfied(state.view, intent)) { state.pending = null; render(state); return; }
+    void save(state, intent);
+  }
+  async function save(state: State, intent: CardIntent): Promise<void> {
+    if (!accepts(state)) return;
+    // 读或写还在途时这一击不许丢：记下用户点的那一档，等本次落定后自动补发（render 期间按钮就显示"正在保存…"）。
+    if (state.busy || state.reading || !state.view) { state.pending = intent; render(state); return; }
+    // 直接落写也把这一档记在卡片上：整段写入期间按钮都保持"正在处理"观感，落定后由 finally 撤下。
+    const change = intent.change;
+    const token = generation; state.pending = intent; state.busy = true; state.error = ''; render(state);
     try {
       const result = await requestLocalMovie({ ...('status' in change ? { type: 'SITE_MOVIE:SET_STATUS' as const, status: change.status } : { type: 'SITE_MOVIE:SET_FAVORITE' as const, isFavorite: change.isFavorite }), ref: state.ref,
         ...sourceWriteExpectation(state.view), expectedBindingRevision: state.view.bindingRevision, ...(state.movie.title?.value ? { title: state.movie.title.value } : {}) });
@@ -106,7 +150,12 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     } catch (error) {
       if (current(token)) state.error = error instanceof Error ? error.message : '影片状态保存失败，请重试';
     } finally {
-      if (current(token)) { state.busy = false; render(state); schedule(); }
+      if (current(token)) {
+        state.busy = false;
+        // 这一档刚刚已经试过了（无论成败）：这里只等写入期间新排进来的那一档；失败不自动重试，免得把错误提示冲掉、把后台写打成循环。
+        if (state.pending === intent) state.pending = null;
+        replay(state, token); render(state); schedule();
+      }
     }
   }
   function mount(binding: MovieBinding, state: State): void {
@@ -126,14 +175,14 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
       button.textContent = label; button.title = `标记为${label}`;
       button.addEventListener('click', () => {
         if (!host.isConnected || !root.contains(host) || (binding.link && (!root.contains(binding.link) || binding.link.href !== href))) return;
-        void save(state, { status: value as VideoStatus });
+        void save(state, { target: value, change: { status: value as VideoStatus } });
       }); actions.append(button); buttons.push(button);
     }
     if (settings.enableStatusQuickAction) {
       const button = document.createElement('button'); button.type = 'button'; button.dataset.favorite = ''; button.setAttribute('aria-label', '拓展收藏');
       button.addEventListener('click', () => {
         if (!host.isConnected || !root.contains(host) || (binding.link && (!root.contains(binding.link) || binding.link.href !== href))) return;
-        void save(state, { isFavorite: state.view?.isFavorite !== true });
+        void save(state, { target: FAVORITE_TARGET, change: { isFavorite: state.view?.isFavorite !== true } });
       }); actions.append(button); buttons.push(button);
     }
     const feedback = document.createElement('span'); feedback.className = 'feedback'; feedback.setAttribute('role', 'status');
@@ -162,7 +211,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
       if (!movie) continue;
       roots.add(binding.root); keys.add(key);
       let state = states.get(key);
-      if (!state) { state = { ref, movie, busy: false, reading: false, error: '' }; states.set(key, state); dirty.add(key); }
+      if (!state) { state = { ref, movie, busy: false, reading: false, error: '', pending: null }; states.set(key, state); dirty.add(key); }
       state.movie = movie;
       const previous = mounts.get(binding.root);
       if (previous?.state === state && previous.host.isConnected) { render(state); continue; }

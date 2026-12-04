@@ -10,4 +10,8 @@ button[aria-pressed="true"] { background: #225f52; color: white; border-color: #
 button:focus-visible { outline: 2px solid #193fe4; outline-offset: 2px; }
 button:disabled { cursor: default; opacity: .7; }
 .feedback:not(:empty) { pointer-events: auto; background: #fff5ed; color: #8b321c; padding: 3px 6px; border-radius: 4px; }
+/* 已记下待生效的那一档：先按选中态上色，再用半透明表示"还没落定"，免得用户以为点了没反应。 */
+button[data-pending="true"] { background: #225f52; color: white; border-color: #225f52; opacity: .65; }
+/* 「正在保存…」是进度不是失败，不能用错误配色。 */
+.feedback[data-tone="busy"]:not(:empty) { background: #eef4f2; color: #245147; }
 [hidden], .actions:empty { display: none; }
