@@ -151,7 +151,8 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       autoCaptured = true;
       const serial = readSerial;
       const title = mounted?.movie.title?.value;
-      void requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'browsed', ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
+      // automatic:true 声明这是页面自动录入而非用户手点：服务侧只填从未写过的同组来源，不动已写成员。
+      void requestLocalMovie({ type: 'SITE_MOVIE:SET_STATUS', ref, status: 'browsed', automatic: true, ...sourceWriteExpectation(view), expectedBindingRevision: view.bindingRevision,
         ...(title && title.length <= 4096 ? { title } : {}), ...detailCategories() })
         .then(response => { if (valid() && serial === readSerial && response.movie) { render(response.movie); if (response.statusUpdated) options.onStatusUpdated?.(); } })
         .catch(() => { /* 自动录入失败不打扰用户；下次进入本页再判。 */ });

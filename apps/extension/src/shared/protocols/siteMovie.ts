@@ -134,7 +134,7 @@ export type SiteMovieSingleRequest = Base & (
   | { type: 'SITE_MOVIE:GET' }
   | { type: 'SITE_MOVIE:GET_LISTS' }
   | { type: 'SITE_MOVIE:SET_LIST'; listId: string; included: boolean; expectedBindingRevision: number; title?: string; categories?: string[] }
-  | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string; categories?: string[] }
+  | { type: 'SITE_MOVIE:SET_STATUS'; status: VideoStatus; expectedBindingRevision: number; title?: string; categories?: string[]; automatic?: boolean }
   | { type: 'SITE_MOVIE:SET_FAVORITE'; isFavorite: boolean; expectedBindingRevision: number; title?: string; categories?: string[] }
   | { type: 'SITE_MOVIE:SEARCH'; query: string }
   | { type: 'SITE_MOVIE:SEARCH_SOURCES'; query: string }
@@ -194,7 +194,8 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   }
   validateRef(input.ref);
   const fields: Record<string, string[]> = {
-    'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title', 'categories'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title', 'categories'],
+    // automatic 只登记给 SET_STATUS：详情页「进入即录入」用它声明本次写入不是用户手点，服务侧据此不改写已写过的同组来源。
+    'SITE_MOVIE:GET': [], 'SITE_MOVIE:GET_LISTS': [], 'SITE_MOVIE:SET_LIST': ['listId', 'included', 'expectedBindingRevision', 'title', 'categories'], 'SITE_MOVIE:SET_STATUS': ['status', 'expectedBindingRevision', 'title', 'categories', 'automatic'],
     'SITE_MOVIE:SET_FAVORITE': ['isFavorite', 'expectedBindingRevision', 'title', 'categories'],
     'SITE_MOVIE:SEARCH': ['query'], 'SITE_MOVIE:SEARCH_SOURCES': ['query'],
     'SITE_MOVIE:BIND_SOURCE': ['targetRef', 'expectedTargetBindingRevision', 'expectedBindingRevision'], 'SITE_MOVIE:BIND': ['legacyRecordId', 'expectedBindingRevision'],
@@ -229,6 +230,8 @@ export function parseSiteMovieRequest(value: unknown): SiteMovieRequest {
   if (Object.keys(input).some(k => !['type', 'ref', ...allowed].includes(k))) throw new Error('影片参数无效');
   if (allowed.includes('expectedBindingRevision') && (!Number.isSafeInteger(input.expectedBindingRevision) || Number(input.expectedBindingRevision) < 0)) throw new Error('关联版本无效');
   if (input.type === 'SITE_MOVIE:SET_STATUS' && !SITE_MOVIE_STATUSES.includes(input.status as VideoStatus)) throw new Error('影片状态无效');
+  // 自动录入标记必须是布尔值；缺省视为用户明确操作。其它类型带该键已在上面白名单被拒。
+  if (Object.hasOwn(input, 'automatic') && typeof input.automatic !== 'boolean') throw new Error('自动录入标记无效');
   if (input.type === 'SITE_MOVIE:SET_LIST' && (!text(input.listId, 512) || typeof input.included !== 'boolean')) throw new Error('清单参数无效');
   if (input.type === 'SITE_MOVIE:SET_FAVORITE' && typeof input.isFavorite !== 'boolean') throw new Error('收藏状态无效');
   if (Object.hasOwn(input, 'title') && !text(input.title, 4096)) throw new Error('影片标题无效');

@@ -92,10 +92,18 @@ export function createAutomaticMovieService(deps: Dependencies) {
       return view(snapshot, request.ref, { ...old, record: saved }, shared, await oldMedia([saved]), includeDetails);
     }
     if (request.type === 'SITE_MOVIE:SET_LIST' && !(await deps.getLists()).some(list => list.id === request.listId && isLocalMovieList(list))) throw new Error('本地清单已删除或不可用');
+    // 详情页自动录入带 automatic 标记；用户手点/收藏/清单入口不带，仍按「一次明确选择更新该维所有成员」整组一起改。
+    const autoRecord = request.type === 'SITE_MOVIE:SET_STATUS' && request.automatic === true;
     const expected = canonicalSourceStateSnapshot(snapshot); const now = Date.now();
     const saved = await deps.writeSnapshot(request.ref, live => {
       if (!live || canonicalSourceStateSnapshot(live) !== expected) throw changed();
-      return live.members.map(member => changeLocalMovieChoice(member.state ?? initialLocalMovie(member.ref), request, now));
+      // 写事务要求 next 与 current.members 等长等键，因此跳过的成员回填原行而不是减行；
+      // updatedAt>0 即该成员已有明确选择（含用户手点），自动录入不得改写它。
+      return live.members.map(member => {
+        const previous = member.state ?? initialLocalMovie(member.ref);
+        if (autoRecord && member.state !== null && member.state.updatedAt > 0) return previous;
+        return changeLocalMovieChoice(previous, request, now);
+      });
     });
     return view(saved, request.ref, old, await summary(saved, old), new Map(), includeDetails);
   }
