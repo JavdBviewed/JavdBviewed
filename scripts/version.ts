@@ -108,7 +108,12 @@ function generateAndWriteBuildVersion(versionData: VersionData, isReleaseCommit:
         // release 构建时可添加额外逻辑；当前无特殊处理
     }
 
-    versionData.build = (versionData.build || 0) + 1;
+    // JAVDB_BUILD_ID_ONLY=1：只刷新构建指纹（提交号/时间/脏态），不自增构建号、也不回写版本文件。
+    // 用途是验证构建与发布门禁——它们必须带上"当前这枚提交"的指纹，否则产物会自称是别的提交。
+    const idOnly = process.env.JAVDB_BUILD_ID_ONLY === '1';
+    if (!idOnly) {
+        versionData.build = (versionData.build || 0) + 1;
+    }
 
     // Always get the real git state, regardless of release or not.
     const gitHash = getGitHash();
@@ -119,7 +124,9 @@ function generateAndWriteBuildVersion(versionData: VersionData, isReleaseCommit:
 
     const buildId = `+${gitHash}${gitState}-${timestamp}`;
 
-    syncVersionArtifacts(versionData);
+    if (!idOnly) {
+        syncVersionArtifacts(versionData);
+    }
     const envContent = [
         `VITE_APP_VERSION=${versionData.version}`,
         `VITE_APP_BUILD_NUMBER=${versionData.build}`,
@@ -132,7 +139,11 @@ function generateAndWriteBuildVersion(versionData: VersionData, isReleaseCommit:
     fs.writeFileSync(viteEnvFilePath, envContent, 'utf8');
     
     const artifactVersion = formatArtifactVersion(versionData);
-    console.log(`\x1b[32mVersion updated to: ${versionData.version} build ${versionData.build} (${buildId})\x1b[0m`);
+    if (idOnly) {
+        console.log(`\x1b[36m[build-id-only] 未自增构建号、未改写版本文件；仅刷新 .env.local 指纹为 ${buildId}`);
+    } else {
+        console.log(`\x1b[32mVersion updated to: ${versionData.version} build ${versionData.build} (${buildId})\x1b[0m`);
+    }
     console.log(`\x1b[32mArtifact version: ${artifactVersion}\x1b[0m`);
     console.log(`\x1b[32mVersion written to ${path.basename(viteEnvFilePath)} for Vite.\x1b[0m`);
 }

@@ -48,7 +48,18 @@ async function main() {
 
         // 发布门禁需要可重复构建，显式跳过版本文件递增，避免验证本身污染工作区。
         if (process.env.JAVDB_BUILD_SKIP_VERSION_BUMP === '1') {
-            console.log('[build] Skipping version/build bump for release gate.');
+            // 跳过的是"自增构建号 + 改写版本文件"，不是"刷新指纹"：
+            // 指纹必须跟着当前提交走，否则验证出来的产物会自称是上一枚提交（12-04 已两次踩到）。
+            console.log('[build] Skipping version/build bump; refreshing build id only.');
+            try {
+                execSync('node --import tsx scripts/version.ts', {
+                    cwd: root,
+                    stdio: 'inherit',
+                    env: { ...process.env, JAVDB_BUILD_ID_ONLY: '1' },
+                });
+            } catch (e) {
+                console.warn('[build] Failed to refresh build id (id-only mode). Proceeding with existing .env.local.');
+            }
         } else {
             try {
                 execSync('node --import tsx scripts/version.ts', {
