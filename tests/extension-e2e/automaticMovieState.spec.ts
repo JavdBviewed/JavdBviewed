@@ -84,7 +84,9 @@ test('stale expectations and a late second-member write failure never partially 
     // 这一侧没有旧记录权威，凭空带一个原站记录 id 也是过期前提，必须被拒（automaticMovieService.ts:85 第二条判据）
     expect((await set(page, initial.group.token, { status: 'want', expectedSourceRecordId: 'synthetic-stale-legacy-id' })).success).toBe(false);
     expect((await exported(page)).movieStates).toEqual(before.movieStates);
-    // 缺组 token 而修订号吻合的纯来源侧写入按 11-12 提交 3f00fdf2c 的契约放行，但必须整组一起改，不许留下半组
+    // 缺组 token 而修订号吻合的纯来源侧写入按 11-12 提交 3f00fdf2c 的契约放行，但必须整组一起改，不许留下半组。
+    // 这里是用户手点：本文件所有 set() 都不带 automatic 标记，走的是「用户一次明确选择仅更新该维的所有成员」（site-automatic-state.md:21）。
+    // 详情页自动录入是另一条路径，带 automatic 标记、只填从未写过的成员，不许照本段推断成"自动录入可以整组冲掉别人的选择"；那条契约由 autoRecordKeepsManual.spec.ts 与 automaticMovieServiceAutoRecord.test.ts 锁住。
     expect((await set(page, undefined, { status: 'want' })).success).toBe(true);
     expect((await get(page)).status).toBe('want');
     expect((await get(page, 1)).status).toBe('want');
@@ -126,9 +128,10 @@ test('normal content capture refreshes both open pages and a changed proof stops
   const profile = info.outputPath('profile-content'); const context = await launchExtensionContext(options(profile), { headless: true });
   try {
     const dashboard = await open(context);
-    // 本用例断言来源面板注入，2026-11-22 起面板默认关，所以显式开；另预置关闭「进入详情页即录入已浏览」——该行为自 11-16 提交 65987d0c7 起默认开，每打开一个作品页就向整组抢写一次已浏览。
-    // 实测不关它时：第二页 abc-001 打开后紧挨着写两条 movieStates（ABC-001 从已看改回已浏览、abc-001 记为已浏览），把上一页刚点下的已看冲掉，两个页面的「共享组已看」因此永远等不到（25 秒预算内 53 次轮询恒为 false）。
-    // 只关这个子开关：关主开关 enableVisitRecording 会连来源资料采集一起停掉，本用例要验的就是采集（同族实测不可用）。
+    // 本用例断言来源面板注入，2026-11-22 起面板默认关，所以显式开；仍预置关闭「进入详情页即录入已浏览」，12-04 实测这一处撤不掉。
+    // 自动录入整组冲掉手点已看的缺陷已在服务侧修掉（带 automatic 标记的整组写只填从未写过的成员），但修完仍过不了：本用例要求两个页面都显示「已看」，
+    // 而修好后的正确结果就是第一条成员保留手点的已看、第二条成员按自身规则记为已浏览——整组从此各有各的选择，页面按既有契约显示分歧而不是「已看」。撤预置的实测读数：viewed 按钮 aria-pressed=false（53 次轮询全 false）。
+    // 该期望要改成「分歧可见」才算撤掉这处绕路，属断言目标变更，等裁决；默认配置下的行为回归另见 autoRecordKeepsManual.spec.ts。
     await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true, enableVisitRecordingDetail: false } } });
     await context.route('https://www.javbus.com/**', route => {
       const id = new URL(route.request().url()).pathname.slice(1);
