@@ -1,6 +1,7 @@
 import { sendRuntimeMessage } from '../../platform/browser/runtimeMessages';
 import type { CrosslinePageRequest, CrosslinePageResponse, CrosslinePromptStatus } from '../../shared/protocols/crosslineSession';
-import { classifyJavdbLoginHtml, JAVDB_LOGOUT_PATH } from '../../features/routeManagement/javdbLoginVerification';
+import { classifyJavdbLoginHtml } from '../../features/routeManagement/javdbLoginVerification';
+import { installCrosslineLogoutEvidence, onCrosslineLogout } from './crosslineLogoutEvidence';
 import './crosslineLoginPrompt.css';
 
 /** One non-modal entry per document; credentials remain in the background. */
@@ -125,19 +126,6 @@ export function installCrosslineLoginPrompt(options: { origin?: string } = {}): 
       if (alive(epoch) && reply.success && reply.status?.enabled && reply.status.targetState === 'anonymous' && reply.status.sources.length) render(reply.status, anchor, epoch);
     } catch { /* Automatic checks stay silent; manual operations have visible errors. */ }
   }
-  const onLogout = (event: Event) => {
-    if (!event.isTrusted || !(event.target instanceof Element)) return;
-    const control = event.target.closest('a[href],form[action],button[formaction]');
-    if (!control) return;
-    const raw = control.getAttribute('href') ?? control.getAttribute('action') ?? control.getAttribute('formaction');
-    if (!raw) return;
-    try {
-      const url = new URL(raw, origin);
-      if (url.origin === origin && JAVDB_LOGOUT_PATH.test(url.pathname)) {
-        remove(); void request({ type: 'JAVDB_CROSSLINE_PAGE:LOGOUT' }).catch(() => undefined);
-      }
-    } catch { /* Ignore unrelated controls. */ }
-  };
   const resize = () => positionPanel?.();
   window.addEventListener('resize', resize);
   const visibility = () => { if (document.visibilityState === 'visible') void evaluate(); };
@@ -146,13 +134,15 @@ export function installCrosslineLoginPrompt(options: { origin?: string } = {}): 
   const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === 'local' && (changes.settings || changes.javdbCrosslineSessionEnabled)) { remove(); void evaluate(); }
   };
-  document.addEventListener('click', onLogout, true); document.addEventListener('submit', onLogout, true);
   document.addEventListener('visibilitychange', visibility);
+  // 退出取证由内容入口的同步段负责；这里补一次同源挂载并只挂界面撤销，避免同一文档重复投递退出。
+  installCrosslineLogoutEvidence({ origin });
+  const leaveLogoutWatch = onCrosslineLogout(remove);
   window.addEventListener('pagehide', hide); window.addEventListener('pageshow', show);
   chrome.storage?.onChanged?.addListener(changed);
   void evaluate();
   return () => {
-    disposed = true; remove(); window.removeEventListener('resize', resize); document.removeEventListener('click', onLogout, true); document.removeEventListener('submit', onLogout, true);
+    disposed = true; remove(); leaveLogoutWatch(); window.removeEventListener('resize', resize);
     document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show);
     chrome.storage?.onChanged?.removeListener(changed);
   };

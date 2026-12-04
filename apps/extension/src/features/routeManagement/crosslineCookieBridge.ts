@@ -1,6 +1,7 @@
 /** JavDB 镜像站点的本机登录态补写；不处理 Cloudflare 挑战 cookie。 */
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { isCrosslineProbeActive, isCrosslineLogoutSuppressed, withCrosslineProbeGuard } from './crosslineSessionGuards';
+import { crosslineMirrorHost } from './crosslineHostShape';
 import type { CrosslineCopyOutcome, CrosslineLoginState } from '../../shared/protocols/crosslineSession';
 import type { CrosslineDiagnosticError, CrosslineErrorStage, CrosslineSessionStatus } from '../../shared/protocols/crosslineSession';
 
@@ -56,8 +57,8 @@ function sourceKey(cookie: chrome.cookies.Cookie): string {
 
 /** Host shape only; every operation must also check the enabled route configuration. */
 export function mirrorHost(domain: string): string | null {
-  const host = domain.toLowerCase().replace(/^\./, '').replace(/^www\./, '');
-  return /^javdb(?:\d+)?\.com$/.test(host) ? host : null;
+  // 形态判定与内容入口共用同一实现，避免两处各写一份域名正则。
+  return crosslineMirrorHost(domain);
 }
 
 export function isUsableSession(cookie: chrome.cookies.Cookie): boolean {
