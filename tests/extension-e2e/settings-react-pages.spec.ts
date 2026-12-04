@@ -58,6 +58,22 @@ async function gotoExtensionPage(
   }
 }
 
+/**
+ * 增强设置页 V4（11-19 提交 9fdbd8798）的子设置到达方式：点左树功能行选中该卡——
+ * 选中即写 #enh-<slug> 锚点，选中卡的子设置常驻展开（取代悬停展开），未选中的卡不在舞台上。
+ * 本函数只负责"选中该卡并确认锚点已写入"，可见性断言仍留在各用例原位。
+ */
+async function selectEnhancementCard(
+  page: import('@playwright/test').Page,
+  slug: string,
+): Promise<void> {
+  const row = page.locator(`[data-enh-tree-slug="${slug}"]`);
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(row).toHaveClass(/is-selected/);
+  await expect(page).toHaveURL(new RegExp(`#tab-settings/enhancement-settings/enh-${slug}$`));
+}
+
 test.describe('settings React pages in Chromium', () => {
   test('renders each page through its React mount without losing navigation or scroll', async ({}, testInfo) => {
     const harnessOptions = resolveExtensionHarnessOptions({
@@ -170,7 +186,9 @@ test.describe('settings React pages in Chromium', () => {
         extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/display-settings'),
         page.locator('[data-enhancement-settings-react="1"]').last(),
       );
-      expect(new URL(page.url()).hash).toBe('#tab-settings/enhancement-settings/list');
+      // 11-19 提交 9fdbd8798：V4 无页签，旧子页签 hash 向后兼容为"落组内首卡"，
+      // 落页后当场把 hash 规范成该卡的 #enh-<slug> 锚点；退役重定向的落点语义不变。
+      await expect.poll(() => new URL(page.url()).hash).toBe('#tab-settings/enhancement-settings/enh-content-filter');
       await expect(page.locator('[data-display-settings-react="1"]')).toHaveCount(0);
       await expect(page.locator('[id="display-settings"]')).toHaveCount(0);
     } finally {
@@ -351,12 +369,12 @@ test.describe('settings React pages in Chromium', () => {
       await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/display-settings'), {
         waitUntil: 'domcontentloaded',
       });
-      // 10-03 IA 线：display-settings 页退役，旧 hash 当场重定向到增强列表子 tab；
-      // #hideViewed 迁入内容过滤卡 numeric 子 tab（默认激活 pane），卡细节默认折叠（120ms 展开定时器）
-      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/list$/);
+      // 10-03 IA 线：display-settings 页退役，旧 hash 落到增强页列表组；
+      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点，且选中卡子设置常驻展开（不再靠 120ms 悬停定时器）
+      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-content-filter$/);
       const filterCard = page.locator('[data-enhancement-feature="内容过滤"]');
-      await filterCard.hover();
-      await expect(filterCard).toHaveAttribute('data-expanded', '1');
+      await selectEnhancementCard(page, 'content-filter');
+      await expect(filterCard.locator('.enhancement-feature-card__details')).toBeVisible();
       const toggle = page.locator('#hideViewed');
       const toggleRow = page.locator('[data-ui-pattern="setting-toggle-row"]', { has: toggle }).first();
       await expect(toggleRow).toBeVisible();
@@ -393,16 +411,19 @@ test.describe('settings React pages in Chromium', () => {
         waitUntil: 'domcontentloaded',
       });
 
-      // 10-03 IA 线：display-settings 页退役，旧 hash 当场重定向到增强列表子 tab
-      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/list$/);
+      // 10-03 IA 线：display-settings 页退役，旧 hash 落到增强页列表组；
+      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点 enh-content-filter
+      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-content-filter$/);
       await expect(page.locator('[data-enhancement-settings-react="1"]').last()).toBeVisible();
       // 负锁：退役的提示条与跳转按钮不得复活
       await expect(page.locator('#actorPenetrationHint')).toHaveCount(0);
       await expect(page.locator('#goEnhancementActorPenetrationBtn')).toHaveCount(0);
 
       // 干净 profile：enableActorPenetration 默认 false；开关为演员穿透卡主开关，
-      // 已提升至卡头（恒可见；checkbox 本身是隐藏控件，点其可点击 label）
+      // 11-19 提交 9fdbd8798 起卡头随所属卡进出舞台，先点左树选中该卡（checkbox 本身是隐藏控件，点其可点击 label）
+      await selectEnhancementCard(page, 'actor-penetration');
       const penetrationToggle = page.locator('#enableActorPenetration');
+      const penetrationCard = page.locator('[data-enhancement-feature="演员穿透"]');
       const penetrationRow = page.locator('[data-ui-pattern="setting-toggle-row"]', { has: penetrationToggle }).first();
       await expect(penetrationRow).toBeVisible();
       expect(await penetrationToggle.isChecked()).toBe(false);
@@ -417,11 +438,15 @@ test.describe('settings React pages in Chromium', () => {
           ?.listEnhancement?.enableActorPenetration;
       })).toBe(true);
 
-      // 经退役 hash 重新进入页面（读 storage），开关保持开启——持久化往返
+      // 经退役 hash 重新进入页面（读 storage），开关保持开启——持久化往返。
+      // 同一文档内的 hash 导航不重挂载 React 页：退役 hash 原样停在 …/list，
+      // 已选中的卡也继续留在舞台上（11-19 提交 9fdbd8798 的锚点只在选中值变化时写 hash，
+      // 重复点同一行不会改写 hash），所以这里锁"仍在舞台上"而不是再点一次树；下面两条断言目标一字未动
       await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/display-settings'), {
         waitUntil: 'domcontentloaded',
       });
       await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/list$/);
+      await expect(penetrationCard).toHaveClass(/enh-v4-stage-active/);
       await expect(penetrationRow).toBeVisible();
       await expect(penetrationToggle).toBeChecked();
     } finally {
@@ -590,10 +615,10 @@ test.describe('settings React pages in Chromium', () => {
       await expect(filterToggle).toHaveCount(1);
       await expect(filterToggle).toBeChecked();
       const filterCard = page.locator('[data-enhancement-feature="内容过滤"]');
-      await filterCard.hover();
-      // 卡细节默认折叠（10-03 IA 线）：等 120ms 展开定时器落地，再切到规则子 tab
-      //（09-29-cftabs：默认激活 pane 为 numeric，规则行在 rules pane）
-      await expect(filterCard).toHaveAttribute('data-expanded', '1');
+      // 11-19 提交 9fdbd8798：到达子设置改为点左树选中该卡（选中卡子设置常驻展开，取代 120ms 悬停展开定时器）；
+      // 规则行仍在 rules pane（09-29-cftabs：默认激活 pane 为 numeric），选中后切 pane 再断言
+      await selectEnhancementCard(page, 'content-filter');
+      await expect(filterCard.locator('.enhancement-feature-card__details')).toBeVisible();
       await page.locator('#cf-tab-rules').click();
       const rule = page.locator('#filterRulesList > div').first();
       await expect(rule).toBeVisible();
@@ -1076,10 +1101,12 @@ test.describe('settings React pages in Chromium', () => {
       await expect(betaNotice.locator('a[href="https://github.com/JavdBviewed/JavdBviewed/issues"]')).toBeVisible();
       await expect(page.locator('#enhancement-settings .enhancement-notice')).toHaveCount(0);
       const previewCard = page.locator('[data-enhancement-feature="视频预览"]');
+      // 11-19 提交 9fdbd8798：卡只有被左树选中才站上舞台，先按契约选中再断言卡头
+      await selectEnhancementCard(page, 'video-preview');
       await expect(previewCard.locator('.enhancement-feature-status.available')).toHaveText('可用');
       await expect(previewCard.locator('.enhancement-feature-card__master')).toBeVisible();
 
-      await page.getByRole('tab', { name: '其他增强' }).click();
+      await selectEnhancementCard(page, 'library-match');
       const libraryCard = page.locator('[data-enhancement-feature="本地媒体库匹配"]');
       const help = libraryCard.locator('.enhancement-feature-card__help');
       await expect(help).toBeAttached();
@@ -1088,24 +1115,23 @@ test.describe('settings React pages in Chromium', () => {
       await help.locator('.enhancement-feature-card__help-trigger').click();
       await expect(help).toHaveAttribute('open', '');
       await expect(help.locator('.enhancement-feature-card__help-popover')).toContainText('先在 115 设置中配置媒体库根目录');
-      await page.getByRole('tab', { name: '列表页增强' }).click();
+      await selectEnhancementCard(page, 'video-preview');
 
       const previewConfig = page.locator('#listVideoPreviewConfig');
       const previewDetails = previewCard.locator('.enhancement-feature-card__details');
       await expect(previewConfig).toBeAttached();
-      await page.mouse.move(0, 0);
-      await expect(previewDetails).toHaveCSS('max-height', '0px');
-
-      await previewCard.hover();
+      // 原口径是"不悬停则 max-height 归零、悬停才展开"，11-19 提交 9fdbd8798 的常驻展开已把它取代：
+      // 选中卡的子设置常驻展开，未选中的卡整张不在舞台上。断言目标仍是"这段子设置可读"，只是换成契约的两半。
       await expect(previewDetails).not.toHaveCSS('max-height', '0px');
-      await page.mouse.move(0, 0);
-      await expect(previewDetails).toHaveCSS('max-height', '0px');
+      await expect(previewDetails).toBeVisible();
+      await expect(page.locator('[data-enhancement-feature="点击增强"]')).toBeHidden();
 
       const orchestratorButton = page.locator('#showOrchestratorBtn');
       await expect(orchestratorButton).toBeVisible();
       await orchestratorButton.click();
       await expect(page.locator('#orchestratorModal')).toBeVisible();
-      await page.locator('#orchestratorCloseBtn').click();
+      // 11-19 提交 9fdbd8798 的调度中心页面化：遗留关闭钮在内嵌态隐藏，唯一返回入口是「← 返回增强设置」
+      await page.locator('#backFromOrchestratorBtn').click();
       await expect(page.locator('#orchestratorModal')).not.toBeVisible();
 
       const videoPreviewToggle = page.locator('#enableVideoPreview');
@@ -1172,16 +1198,15 @@ test.describe('settings React pages in Chromium', () => {
       await expect(page.locator('[data-enhancement-settings-react="1"]').last()).toBeVisible();
       await page.waitForTimeout(800);
 
-      await page.getByRole('tab', { name: '其他增强' }).click();
+      await selectEnhancementCard(page, 'library-match');
       const libraryMatchToggle = page.locator('#enableLibraryMatchStatus').last();
       await expect(libraryMatchToggle).toBeChecked();
 
-      await page.getByRole('tab', { name: '演员页增强' }).click();
+      await selectEnhancementCard(page, 'actor-category-filter');
       const actorFilterCard = page.locator('[data-enhancement-feature="影片类别过滤"]');
-      await actorFilterCard.evaluate((element) => {
-        element.dispatchEvent(new Event('jdb:enhancement:reveal-card'));
-      });
-      await expect(actorFilterCard).toHaveAttribute('data-expanded', '1');
+      // 原口径靠 reveal-card 事件顶替悬停把卡展开，11-19 提交 9fdbd8798 起选中卡子设置常驻展开：
+      // 点左树选中就是到达方式，下面断言的记录区可读性一字未动
+      await expect(actorFilterCard.locator('.enhancement-feature-card__details')).toBeVisible();
       await expect(page.locator('#lastAppliedTagsDisplay')).toBeVisible();
       await expect(page.locator('#appliedTagsContainer')).toContainText('单体作品');
       await expect(page.locator('#appliedTagsContainer')).toContainText('含磁链');
@@ -1196,7 +1221,7 @@ test.describe('settings React pages in Chromium', () => {
     }
   });
 
-  test('keeps enhancement child settings hidden until the card is engaged', async ({}, testInfo) => {
+  test('keeps the selected enhancement card child settings expanded and unselected cards off the stage', async ({}, testInfo) => {
     const harnessOptions = resolveExtensionHarnessOptions({
       ...process.env,
       JAVDB_EXTENSION_USE_CHROME_DATA: '0',
@@ -1218,13 +1243,14 @@ test.describe('settings React pages in Chromium', () => {
       const card = page.locator('[data-enhancement-feature="点击增强"]');
       const details = card.locator('.enhancement-feature-card__details');
       await expect(details).toBeAttached();
-      await page.mouse.move(0, 0);
-      await expect(details).toHaveCSS('max-height', '0px');
-      await expect(details).toHaveCSS('pointer-events', 'none');
-
-      await card.hover();
+      // 旧前提"不悬停就收拢、悬停才展开"已被 11-19 提交 9fdbd8798 的常驻展开取代，
+      // 按裁决改写为契约的两半：未选中的卡整张不在舞台上；选中后子设置常驻展开且可交互。
+      await expect(card).toBeHidden();
+      await selectEnhancementCard(page, 'click-enhancement');
+      await expect(card).toHaveClass(/enh-v4-stage-active/);
       await expect(details).not.toHaveCSS('max-height', '0px');
       await expect(details).toHaveCSS('pointer-events', 'auto');
+      await expect(details).toBeVisible();
     } finally {
       await context.close();
     }
@@ -1283,7 +1309,7 @@ test.describe('settings React pages in Chromium', () => {
     }
   });
 
-  test('keeps every rendered enhancement child configuration fully collapsed while its subtab is idle', async ({}, testInfo) => {
+  test('keeps only the selected enhancement card on stage across every feature group', async ({}, testInfo) => {
     const harnessOptions = resolveExtensionHarnessOptions({
       ...process.env,
       JAVDB_EXTENSION_USE_CHROME_DATA: '0',
@@ -1303,44 +1329,36 @@ test.describe('settings React pages in Chromium', () => {
       });
 
       let detailsCount = 0;
-      for (const subtab of [
-        { id: 'list', label: '列表页增强' },
-        { id: 'video', label: '影片页增强' },
-        { id: 'actor', label: '演员页增强' },
-        { id: 'other', label: '其他增强' },
-      ]) {
-        await page.getByRole('tab', { name: subtab.label }).click();
-        const masterToggles = page.locator(
-          `[data-enhancement-subtab="${subtab.id}"] .enhancement-feature-card__master input[type="checkbox"]:not(:disabled)`,
-        );
-        for (let index = 0; index < await masterToggles.count(); index += 1) {
-          const toggle = masterToggles.nth(index);
-          if (!await toggle.isChecked()) await toggle.locator('xpath=ancestor::label[1]').click();
-        }
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(700);
+      // 原用例断的是"未悬停时每张卡的子设置都收拢"，11-19 提交 9fdbd8798 起该前提不再成立：
+      // V4 无页签、无悬停展开，改为"右舞台只显左树选中的那一张卡，且它的子设置常驻展开"。
+      // 按裁决改写为正向断言：选中卡常驻展开；同组其余卡整张不在舞台上。
+      const groups = [
+        { tabId: 'list', slug: 'content-filter', title: '内容过滤' },
+        { tabId: 'video', slug: 'external-entry-panel', title: '外部入口面板' },
+        { tabId: 'actor', slug: 'actor-action-buttons', title: '演员操作按钮' },
+        { tabId: 'other', slug: 'visit-recording', title: '访问录入番号库' },
+      ];
+      for (const group of groups) {
+        await selectEnhancementCard(page, group.slug);
+        // 只挑"子设置区恒定渲染"的卡来断常驻展开：卡内子设置区随主开关条件渲染，
+        // 单开关卡（如详情页增强）压根没有这块 DOM
+        const stageCard = page.locator(`[data-enhancement-feature="${group.title}"]`);
+        const stageDetails = stageCard.locator('.enhancement-feature-card__details');
+        await expect(stageCard).toHaveClass(/enh-v4-stage-active/);
+        await expect(stageDetails).toBeVisible();
+        await expect(stageDetails).not.toHaveCSS('max-height', '0px');
+        await expect(stageDetails).toHaveCSS('pointer-events', 'auto');
 
-        const state = await page.locator(`[data-enhancement-subtab="${subtab.id}"] .enhancement-feature-card__details`).evaluateAll((details) => (
-          details.map((detail) => {
-            const style = getComputedStyle(detail);
-            return {
-              ariaHidden: detail.getAttribute('aria-hidden'),
-              height: detail.getBoundingClientRect().height,
-              maxHeight: style.maxHeight,
-              overflow: style.overflow,
-              pointerEvents: style.pointerEvents,
-            };
-          })
-        ));
-
-        detailsCount += state.length;
-        for (const detail of state) {
-          expect(detail.ariaHidden).toBe('true');
-          expect(detail.height).toBe(0);
-          expect(detail.maxHeight).toBe('0px');
-          expect(detail.overflow).toBe('hidden');
-          expect(detail.pointerEvents).toBe('none');
+        const offStage = await page.locator(`[data-enhancement-subtab="${group.tabId}"] section[data-enhancement-feature]:not(.enh-v4-stage-active)`).evaluateAll((cards) => cards.map((card) => ({
+          title: card.getAttribute('data-enhancement-feature'),
+          display: getComputedStyle(card).display,
+          details: card.querySelectorAll('.enhancement-feature-card__details').length,
+        })));
+        expect(offStage.length, `组 ${group.tabId} 应存在未选中的卡`).toBeGreaterThan(0);
+        for (const card of offStage) {
+          expect(card.display, `未选中卡「${card.title}」不应在舞台上`).toBe('none');
         }
+        detailsCount += offStage.reduce((sum, card) => sum + card.details, 0) + 1;
       }
       expect(detailsCount).toBeGreaterThan(0);
     } finally {
@@ -1367,13 +1385,14 @@ test.describe('settings React pages in Chromium', () => {
         waitUntil: 'domcontentloaded',
       });
 
-      for (const [subtabId, subtab] of [
-        ['list', '列表页增强'],
-        ['video', '影片页增强'],
-        ['actor', '演员页增强'],
-        ['other', '其他增强'],
-      ]) {
-        await page.getByRole('tab', { name: subtab }).click();
+      for (const [subtabId, slug] of [
+        ['list', 'content-filter'],
+        ['video', 'detail-enhancement'],
+        ['actor', 'actor-category-filter'],
+        ['other', 'library-match'],
+      ] as const) {
+        // 11-19 提交 9fdbd8798：V4 删掉了页签条，改按左树选中该组一张卡把整组带进舞台
+        await selectEnhancementCard(page, slug);
         const cards = page.locator(`[data-enhancement-subtab="${subtabId}"] .enhancement-feature-card`);
         expect(await cards.count()).toBeGreaterThan(0);
         for (let index = 0; index < await cards.count(); index += 1) {
@@ -1390,6 +1409,7 @@ test.describe('settings React pages in Chromium', () => {
       }
 
       const libraryCard = page.locator('[data-enhancement-feature="本地媒体库匹配"]');
+      await selectEnhancementCard(page, 'library-match');
       await expect(libraryCard.locator('.enhancement-feature-name')).toContainText('🗂️');
       await expect(libraryCard.locator('.enhancement-risk-notice')).toContainText('调用限制提示');
       const usageHelp = libraryCard.locator('details.enhancement-usage-help');
@@ -1399,22 +1419,22 @@ test.describe('settings React pages in Chromium', () => {
       await expect(usageHelp.locator('ol')).toContainText('完成一次索引');
       await expect(usageHelp.locator('ol')).toContainText('不在列表页实时搜索 115');
 
-      await page.getByRole('tab', { name: '影片页增强' }).click();
+      await selectEnhancementCard(page, 'external-entry-panel');
       const externalCard = page.locator('[data-enhancement-feature="外部入口面板"]');
-      await externalCard.hover();
-      await expect(externalCard).toContainText('检测 FANZA、Jable、MISSAV');
+      // 12-04 提交 a1faf9008 把站点显示名收进 shared/siteIdentity 一处定义，界面写法 MISSAV → MissAV；
+      // 断言目标（这条在线可用性检测说明）不变，只跟随规范名改字面
+      await expect(externalCard).toContainText('检测 FANZA、Jable、MissAV');
 
+      await selectEnhancementCard(page, 'magnet-search');
       const magnetCard = page.locator('[data-enhancement-feature="磁力资源搜索"]');
       const magnetToggle = page.locator('#enableMagnetSearch');
       if (!await magnetToggle.isChecked()) await magnetToggle.locator('xpath=ancestor::label[1]').click();
-      await magnetCard.hover();
       await expect(magnetCard).toContainText('搜索源说明');
 
-      await page.getByRole('tab', { name: '演员页增强' }).click();
+      await selectEnhancementCard(page, 'actor-category-filter');
       const actorFilterCard = page.locator('[data-enhancement-feature="影片类别过滤"]');
       const actorFilterToggle = page.locator('#enableActorEnhancement');
       if (!await actorFilterToggle.isChecked()) await actorFilterToggle.locator('xpath=ancestor::label[1]').click();
-      await actorFilterCard.hover();
       await expect(actorFilterCard).toContainText('智能兼容');
     } finally {
       await context.close();
@@ -1438,26 +1458,26 @@ test.describe('settings React pages in Chromium', () => {
       const page = await context.newPage();
       const enhancementUrl = extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/enhancement-settings');
       await page.goto(enhancementUrl, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('tab', { name: '影片页增强' }).click();
-
+      await selectEnhancementCard(page, 'smart-title-translation');
       const translationCard = page.locator('[data-enhancement-feature="智能标题翻译"]');
-      await translationCard.hover();
+      // 该卡的子设置区随主开关条件渲染（默认关闭时这块 DOM 不存在），所以这里只锁"卡已站上舞台"
+      await expect(translationCard).toHaveClass(/enh-v4-stage-active/);
       await expect(page.locator('#traditionalApiKey')).toHaveCount(0);
 
+      await selectEnhancementCard(page, 'detail-enhancement');
       const mainCard = page.locator('[data-enhancement-feature="详情页增强"]');
-      await mainCard.hover();
       const mainToggle = mainCard.locator('#enableVideoEnhancement');
       if (!await mainToggle.isChecked()) {
         await mainToggle.locator('xpath=ancestor::label[1]').click();
       }
       // 主开关与数据行为分属不同卡片：状态选择器位于「状态标记/数据行为」
-      // 卡片内容仅在 hover/focus/reveal 时展开，断言 visibility 前必须先展开目标卡片
+      // 11-19 提交 9fdbd8798 起"展开"等于左树选中该卡（选中卡子设置常驻展开），断言 visibility 前先选中目标卡
+      await selectEnhancementCard(page, 'want-sync-behavior');
       const statusCard = page.locator('[data-enhancement-feature="状态标记/数据行为"]');
-      await statusCard.hover();
       const starSelect = page.locator('#veAutoMarkWatchedStars');
       await expect(mainToggle).toBeChecked();
       await expect.poll(async () => starSelect.count()).toBe(1);
-      await expect(statusCard).toHaveAttribute('data-expanded', '1');
+      await expect(statusCard.locator('.enhancement-feature-card__details')).toBeVisible();
       await expect(starSelect).toBeVisible();
       await expect(starSelect.locator('option')).toHaveCount(6);
       await expect(starSelect.locator('option').first()).toHaveAttribute('value', '0');
@@ -1489,8 +1509,10 @@ test.describe('settings React pages in Chromium', () => {
       });
 
       const previewCard = page.locator('[data-enhancement-feature="视频预览"]');
-      await previewCard.hover();
-      await expect(previewCard).toHaveAttribute('data-expanded', '1');
+      // 11-19 提交 9fdbd8798：输入项可读的前置条件由"悬停展开"换成"左树选中该卡（子设置常驻展开）"；
+      // 本用例真正要断的 :hover / :focus 配色可读性在下面两主题循环里原样保留
+      await selectEnhancementCard(page, 'video-preview');
+      await expect(previewCard.locator('.enhancement-feature-card__details')).toBeVisible();
       const delayInput = previewCard.locator('#previewDelay');
       await expect(delayInput).toBeVisible();
 
@@ -1583,15 +1605,15 @@ test.describe('settings React pages in Chromium', () => {
         waitUntil: 'domcontentloaded',
       });
 
+      await selectEnhancementCard(page, 'content-filter');
       const contentFilter = page.locator('#enableContentFilter');
       if (!await contentFilter.isChecked()) {
         await contentFilter.locator('xpath=ancestor::label[1]').click();
       }
       const card = page.locator('[data-enhancement-feature="内容过滤"]');
-      await card.hover();
-      // 卡细节默认折叠（10-03 IA 线）：等展开定时器落地，再切到规则子 tab
-      //（09-29-cftabs：加规则按钮在 rules pane，且仅主开关开启时在 DOM）
-      await expect(card).toHaveAttribute('data-expanded', '1');
+      // 11-19 提交 9fdbd8798：选中卡子设置常驻展开，取代"等展开定时器落地"；
+      // 加规则按钮仍在 rules pane（09-29-cftabs：且仅主开关开启时在 DOM）
+      await expect(card.locator('.enhancement-feature-card__details')).toBeVisible();
       await page.locator('#cf-tab-rules').click();
       await page.locator('#addFilterRule').click();
 
