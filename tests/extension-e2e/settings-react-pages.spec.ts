@@ -523,8 +523,13 @@ test.describe('settings React pages in Chromium', () => {
         await expect(section).toBeVisible();
         const cardTransform = await section.evaluate((element) => getComputedStyle(element).transform);
         await section.hover();
-        await page.waitForTimeout(250);
-        expect(await section.evaluate((element) => getComputedStyle(element).transform)).not.toBe(cardTransform);
+        // 这里断的是 CSS 过渡走完之后的样式，不是"指针落下即生效"：卡片带 duration-200 的 transform 过渡，
+        // 同文档 hash 导航后残留的平滑滚动又会在读数前把目标顶离指针位，固定 sleep + 一次性读数实测会假红。
+        // 轮询里重新悬停只为把指针按回目标，判据一字未改（离开预悬停值）；上限 5s，不会拖成静默等待。
+        await expect.poll(async () => {
+          await section.hover();
+          return section.evaluate((element) => getComputedStyle(element).transform);
+        }, { timeout: 5_000, intervals: [150] }).not.toBe(cardTransform);
 
         if (pageId === 'enhancement-settings') {
           // 卡片页（10-03 IA 线）：主开关提升至卡头、卡细节默认折叠，旧口径的 (0,0) 离卡采样点
@@ -542,18 +547,22 @@ test.describe('settings React pages in Chromium', () => {
           const cardHeader = section.locator('.enhancement-feature-card__header').first();
           await cardHeader.hover();
           const rowBackground = await bodyRow.evaluate((element) => getComputedStyle(element).backgroundColor);
-          await bodyRow.hover();
-          await page.waitForTimeout(250);
-          expect(await bodyRow.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(rowBackground);
+          // 同上：行背景带 duration-200 过渡，断的是过渡走完后的颜色；重新悬停只为把指针按回行上
+          await expect.poll(async () => {
+            await bodyRow.hover();
+            return bodyRow.evaluate((element) => getComputedStyle(element).backgroundColor);
+          }, { timeout: 5_000, intervals: [150] }).not.toBe(rowBackground);
         } else {
           // webdav/sync/log 无卡片展开定时器，保持原离卡 (0,0) 复位口径
           const toggleRow = page.locator('[data-ui-pattern="setting-toggle-row"]').first();
           await expect(toggleRow).toBeVisible();
           await page.mouse.move(0, 0);
           const rowBackground = await toggleRow.evaluate((element) => getComputedStyle(element).backgroundColor);
-          await toggleRow.hover();
-          await page.waitForTimeout(80);
-          expect(await toggleRow.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(rowBackground);
+          // 同上：这条实测最脆弱（原等待只有 80ms，且前一轮 hash 导航的滚动还没落定）
+          await expect.poll(async () => {
+            await toggleRow.hover();
+            return toggleRow.evaluate((element) => getComputedStyle(element).backgroundColor);
+          }, { timeout: 5_000, intervals: [150] }).not.toBe(rowBackground);
         }
       }
     } finally {
@@ -623,9 +632,11 @@ test.describe('settings React pages in Chromium', () => {
       const rule = page.locator('#filterRulesList > div').first();
       await expect(rule).toBeVisible();
       const ruleBefore = await rule.evaluate((element) => getComputedStyle(element).backgroundColor);
-      await rule.hover();
-      await page.waitForTimeout(250);
-      expect(await rule.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(ruleBefore);
+      // 同上：规则行 hover 背景带 duration-200 过渡，断的是过渡走完后的颜色，判据未改
+      await expect.poll(async () => {
+        await rule.hover();
+        return rule.evaluate((element) => getComputedStyle(element).backgroundColor);
+      }, { timeout: 5_000, intervals: [150] }).not.toBe(ruleBefore);
 
     } finally {
       await context.close();
