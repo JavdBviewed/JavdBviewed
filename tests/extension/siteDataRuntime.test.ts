@@ -298,6 +298,19 @@ describe('siteDataRuntime 补做冷窗口丢弃', () => {
     expect(requests.some(r => r.url.endsWith('/streams'))).toBe(true); // stream 注册每周期幂等回放
   });
 
+  /**
+   * 本地历史回填的收尾补做（localBackupBackfill.flushSiteDataAfterBackfill）直接复用这条互斥：
+   * 「已有周期在飞就不再另起一轮」不是它自己判的，而是这里兜住的，故把它钉成用例。
+   */
+  it('周期在飞：重复触发复用同一个 Promise，只跑一轮拉取', async () => {
+    const first = runtime.runSiteDataSyncCycle();
+    const second = runtime.runSiteDataSyncCycle();
+    expect(second).toBe(first); // 在飞即复用同一 Promise，不排队第二轮
+    await Promise.all([first, second]);
+    const pullRounds = requests.filter(r => r.url.includes('/v1/site-data/changes')).length;
+    expect(pullRounds, '并发触发只该有一轮 changes 拉取').toBe(1);
+  });
+
   it('changes 增量：adapted save 落库 + 游标推进；未适配站点走 opaque', async () => {
     const slot = ['field', 1, ['site', 1, 'javdb', 'movie', 'ABC'], 'title', 'und'];
     const unknownSlot = ['field', 1, ['site', 1, 'someapi', 'movie', 'X'], 'title', 'und'];
