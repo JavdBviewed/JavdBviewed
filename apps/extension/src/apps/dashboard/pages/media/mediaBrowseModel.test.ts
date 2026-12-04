@@ -600,8 +600,8 @@ describe('mediaBrowseModel 来源多选', () => {
       enabled: true,
       libraryEnabled: true,
       mediaServers: [
-        { type: 'emby', name: 'Emby-home', url: 'http://47.108.74.231:18096', enabled: true },
-        { type: 'emby', name: 'Emby-134', url: 'http://47.108.74.231:38096', enabled: true },
+        { type: 'emby', name: 'Emby-home', url: 'http://203.0.113.57:18096', enabled: true },
+        { type: 'emby', name: 'Emby-134', url: 'http://203.0.113.57:38096', enabled: true },
       ],
     },
     drive115: { enabled: true, mediaLibraryRoots: [{ cid: '9', name: '片库', enabled: true }] },
@@ -618,7 +618,7 @@ describe('mediaBrowseModel 来源多选', () => {
 
   it('一个都没勾 = 未筛选，结果等同全部来源而不是空列表', () => {
     const catalog = [
-      { ...MEDIA_PREVIEW_ITEMS[0], serverUrl: 'http://47.108.74.231:18096' },
+      { ...MEDIA_PREVIEW_ITEMS[0], serverUrl: 'http://203.0.113.57:18096' },
       { ...MEDIA_PREVIEW_ITEMS[1] },
       { ...MEDIA_PREVIEW_ITEMS[5], source: '115' as const },
     ];
@@ -656,12 +656,12 @@ describe('mediaBrowseModel 来源多选', () => {
     const shared: MediaBrowseItem = {
       ...MEDIA_PREVIEW_ITEMS[0],
       source: 'emby',
-      serverUrl: 'http://47.108.74.231:18096',
+      serverUrl: 'http://203.0.113.57:18096',
       copies: [
         {
           copyId: 'emby:home:1',
           source: 'emby',
-          serverUrl: 'http://47.108.74.231:18096/',
+          serverUrl: 'http://203.0.113.57:18096/',
           itemId: '1',
         },
         { copyId: '115:1', source: '115', itemId: 'f1', fileId: 'f1', pickCode: 'p1' },
@@ -679,7 +679,7 @@ describe('mediaBrowseModel 来源多选', () => {
         {
           copyId: 'emby:134:3',
           source: 'emby',
-          serverUrl: 'http://47.108.74.231:38096',
+          serverUrl: 'http://203.0.113.57:38096',
           itemId: '3',
         },
       ],

@@ -60,7 +60,7 @@ describe('isCleanupCopySourceInvalid', () => {
   it('旧地址副本（不在白名单）→ 失效', () => {
     const keys = getValidCleanupSourceKeys(VALID_SETTINGS);
     expect(isCleanupCopySourceInvalid({ source: 'emby', serverUrl: 'http://192.168.1.66:18096' }, keys)).toBe(false);
-    expect(isCleanupCopySourceInvalid({ source: 'emby', serverUrl: 'http://47.108.74.231:18096' }, keys)).toBe(true);
+    expect(isCleanupCopySourceInvalid({ source: 'emby', serverUrl: 'http://203.0.113.57:18096' }, keys)).toBe(true);
   });
 
   it('大小写 / 尾斜杠差异不算失效', () => {

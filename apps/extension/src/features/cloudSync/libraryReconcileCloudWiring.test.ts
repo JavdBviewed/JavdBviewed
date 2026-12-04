@@ -90,7 +90,7 @@ function makeChromeStub(initial: Record<string, unknown>): ChromeStub {
 }
 
 const OLD_URL = 'http://192.168.1.66:18096';
-const NEW_URL = 'http://47.108.74.231:18096';
+const NEW_URL = 'http://203.0.113.57:18096';
 
 function server(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {

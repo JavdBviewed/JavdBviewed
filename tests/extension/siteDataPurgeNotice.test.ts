@@ -48,14 +48,14 @@ describe('siteDataPurgeNotice', () => {
     // runtime 是 `recordSiteDataPurgeNotice(purged)` 直传，字段名是 staleHosts/removedEndpoints…
     // 真机上就因为我这里只认 hosts，留痕落成了 hosts: []，界面显示「未知」
     const notice = await store.recordSiteDataPurgeNotice({
-      staleHosts: ['192.168.0.134:19999', 'old.test'],
+      staleHosts: ['198.51.100.134:19999', 'old.test'],
       removedEndpoints: 1,
       removedPartitions: 1,
       removedActions: 1,
       strandedPending: 1,
       removedRecords: 0,
     });
-    expect(notice!.hosts).toEqual(['192.168.0.134:19999', 'old.test']);
+    expect(notice!.hosts).toEqual(['198.51.100.134:19999', 'old.test']);
     expect(notice!.endpoints).toBe(1);
     expect(notice!.pending).toBe(1);
     // IP:端口 不是番号，不该被脱敏尺吃掉

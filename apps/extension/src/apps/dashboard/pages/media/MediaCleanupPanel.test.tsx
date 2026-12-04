@@ -28,7 +28,7 @@ vi.mock('../../../../dashboard/ui/toast', () => ({ showMessage }));
 import { MediaCleanupPanel } from './MediaCleanupPanel';
 
 const OLD_URL = 'http://192.168.1.66:18096';
-const NEW_URL = 'http://47.108.74.231:18096';
+const NEW_URL = 'http://203.0.113.57:18096';
 
 const ORPHAN_COPY_ID = 'emby:old-server:i1';
 const VALID_COPY_ID = 'emby:new-server:i2';

@@ -105,7 +105,7 @@ describe('同步记录换成一行字', () => {
       message: [
         'TypeError: Failed to fetch https://api.internal.invalid/v1/site-data?token=deadbeefdeadbeef&key=supersecretvalue',
         '    at runSync (chrome-extension://abcdefghijklmnop/dashboard/sync.ts:88:9)',
-        '    at Object.<anonymous> (/home/ryen/Git/JavdBviewed-project/apps/extension/src/dashboard/tabs/sync.ts:12:3)',
+        '    at Object.<anonymous> (/home/testuser/Git/JavdBviewed-project/apps/extension/src/dashboard/tabs/sync.ts:12:3)',
       ].join('\n'),
       lastPage: 4,
     }));
@@ -116,7 +116,7 @@ describe('同步记录换成一行字', () => {
     expect(detail.tip).not.toContain('deadbeef');
     expect(detail.tip).not.toContain('supersecretvalue');
     expect(detail.tip).not.toContain('at runSync');
-    expect(detail.tip).not.toContain('/home/ryen');
+    expect(detail.tip).not.toContain('/home/testuser');
     expect(detail.tip).not.toContain('.ts:');
   });
 

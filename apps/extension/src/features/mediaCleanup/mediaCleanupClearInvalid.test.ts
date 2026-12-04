@@ -25,7 +25,7 @@ import { CLEAR_INVALID_SOURCE_MESSAGE, clearInvalidSourceCopies } from './mediaC
 import type { MediaCleanupState } from './mediaCleanupModel';
 
 const OLD_URL = 'http://192.168.1.66:18096';
-const NEW_URL = 'http://47.108.74.231:18096';
+const NEW_URL = 'http://203.0.113.57:18096';
 
 const ORPHAN_COPY_ID = 'emby:1';
 const VALID_COPY_ID = 'emby:2';

@@ -20,16 +20,16 @@ import type {
 /** 现场同款三条登记来源（地址编码后的 id 与页面一致）。 */
 const channels: MediaSourceChannel[] = [
   {
-    id: 'server:emby:http%3A%2F%2F10.0.0.8%3A18096',
+    id: 'server:emby:http%3A%2F%2F192.0.2.8%3A18096',
     label: 'Emby · Emby-home',
     source: 'emby',
-    serverUrl: 'http://10.0.0.8:18096',
+    serverUrl: 'http://192.0.2.8:18096',
   },
   {
-    id: 'server:emby:http%3A%2F%2F10.0.0.8%3A38096',
+    id: 'server:emby:http%3A%2F%2F192.0.2.8%3A38096',
     label: 'Emby · Emby-134',
     source: 'emby',
-    serverUrl: 'http://10.0.0.8:38096',
+    serverUrl: 'http://192.0.2.8:38096',
   },
   { id: '115', label: '115 片库', source: '115' },
 ];

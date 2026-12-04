@@ -30,7 +30,7 @@ import { persistEmbyForm, runManualLibrarySync } from './embySettingsActions';
 import { mapSettingsToEmbyForm } from './embySettingsModel';
 
 const OLD_URL = 'http://192.168.1.66:18096';
-const NEW_URL = 'http://47.108.74.231:18096';
+const NEW_URL = 'http://203.0.113.57:18096';
 
 function currentSettings(): Record<string, unknown> {
   return {
