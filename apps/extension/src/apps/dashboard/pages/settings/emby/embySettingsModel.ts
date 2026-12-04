@@ -552,7 +552,7 @@ export function serverCredentialCapabilityLines(
 ): string[] {
   if (input.loggedIn) {
     return [
-      '用户会话已登录：资料库同步、详情拉取、播放解析、进度写回、标记已看全部可用（会话令牌优先，API Key 兜底）',
+      '用户会话已登录：资料库同步、详情拉取、播放解析、进度写回、标记已看全部可用（优先用站点登录会话，读不到时改用 API Key）',
     ];
   }
   switch (serverCredentialMode(input)) {

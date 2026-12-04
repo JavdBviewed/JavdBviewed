@@ -46,7 +46,7 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
   {
     id: 'webdav-settings',
     title: 'WebDAV 冷备份',
-    description: '全量备份与换机恢复兜底',
+    description: '全量备份，换机后用它恢复',
     icon: 'fa-cloud-upload-alt',
   },
   {

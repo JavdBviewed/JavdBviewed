@@ -1242,7 +1242,7 @@ function CloudConnectionSummary(props: {
             disabled={props.disabled || (!props.loggedIn && !props.hasSavedCredentials)}
             title={
               props.loggedIn
-                ? '全量兜底：上传本机全部数据并与云端对账（日常改动为自动增量）'
+                ? '全量同步：上传本机全部数据并与云端对账（日常改动会自动增量同步）'
                 : props.authInvalid
                   ? '已保存的密码可能已失效，点击打开编辑连接更新账号密码'
                   : props.autoConnectionState === 'connecting'
