@@ -6,6 +6,7 @@ import { actorKey, type ActorRef, type SourceSubscription, type SourceSubscripti
 import styles from './content.css?inline';
 export function createActorSubscriptionController() {
   let root: HTMLElement | undefined;
+  // context 只服务面板自身的主题装配，不属于订阅协议的字段，任何出站消息都不得带上它。
   let current: { ref: ActorRef; name: string; url: string; context: SiteContext } | undefined;
   let subscription: SourceSubscription | undefined;
   let generation = 0; let busy = false;
@@ -36,7 +37,9 @@ export function createActorSubscriptionController() {
   async function change(enabled: boolean, removed: boolean) {
     if (!current || busy) return; const ticket = generation; busy = true; render('正在保存订阅…');
     try {
-      const response = await sendRuntimeMessage<SourceSubscriptionResponse>({ type: 'SOURCE_SUBSCRIPTION:SET', ...current, enabled, removed, expectedRevision: subscription?.revision ?? 0 });
+      // 逐字段组装载荷：订阅协议对多余键直接拒收，整份展开会把只供面板主题用的 context 一起发出去。
+      const { ref, name, url } = current;
+      const response = await sendRuntimeMessage<SourceSubscriptionResponse>({ type: 'SOURCE_SUBSCRIPTION:SET', ref, name, url, enabled, removed, expectedRevision: subscription?.revision ?? 0 });
       if (ticket !== generation) return;
       if (!response?.success) throw new Error('write'); subscription = response.subscription; busy = false; render(removed ? '已取消订阅，已有发现保留；可以随时重新订阅。' : '');
     } catch { if (ticket === generation) { busy = false; render('订阅保存失败，请刷新订阅后重试。', true); } }
