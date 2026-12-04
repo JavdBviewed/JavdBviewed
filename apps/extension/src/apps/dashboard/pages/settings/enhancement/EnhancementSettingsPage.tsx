@@ -50,6 +50,7 @@ import {
   type SettingsChangeEntry,
 } from './settingsChangeLog';
 import { EnhancementFeatureTreePanel } from './EnhancementFeatureTreePanel';
+import { ENHANCEMENT_STAGE_CARD_CONTEXT } from './EnhancementFeatureCard';
 import { OrchestratorPageView } from './OrchestratorPageView';
 import { SettingsChangeLogBar } from './SettingsChangeLogBar';
 
@@ -469,46 +470,48 @@ export function EnhancementSettingsPage() {
         {view === 'orchestrator' ? (
           <OrchestratorPageView />
         ) : (
-          <div className="enh-v4-layout" data-enh-v4="layout">
-            <EnhancementFeatureTreePanel
-              form={form}
-              selectedSlug={selectedSlug}
-              onSelect={onSelectSlug}
-              onToggle={onTreeToggle}
-            />
-            <main className="enh-v4-stage" data-enh-v4="stage" aria-label="功能舞台">
-              <div className="enh-v4-stage-meta" data-enh-v4="stage-meta">
-                <span data-enh-stage-status="1">状态：{stageMasterState(form, selectedNode)}</span>
-                <span
-                  data-enh-stage-priority="1"
-                  title={getFeaturePriorityBadge(selectedNode.title)?.tooltip ?? '该功能调度阶段随任务定义，无独立优先级映射'}
-                >
-                  调度优先级：{getFeaturePriorityBadge(selectedNode.title)?.text ?? '随功能定义'}
-                </span>
-                <span data-enh-stage-lastchange="1">上次变更：{formatLastChangeForCard(changeLog, selectedNode.title)}</span>
-                <span className="enh-v4-spacer" aria-hidden="true" />
-                <span data-enh-stage-count="1">共 {ENHANCEMENT_FEATURE_TREE.length} 项 · 开启 {countEnabledFeatures(form)} 项</span>
-              </div>
-              <div id="tabpanel-list" data-enhancement-subtab="list" className="enh-v4-tabpanel">
-                <ListTab form={form} setToggle={setToggle} patchForm={patchForm} onOpenFilterRuleEditor={onOpenFilterRuleEditor} onToggleRule={onToggleRule} onDeleteRule={onDeleteRule} />
-              </div>
-              <div id="tabpanel-video" data-enhancement-subtab="video" className="enh-v4-tabpanel">
-                <VideoTab form={form} setToggle={setToggle} patchForm={patchForm} aiModel={aiModel} />
-              </div>
-              <div id="tabpanel-actor" data-enhancement-subtab="actor" className="enh-v4-tabpanel">
-                <ActorTab
-                  form={form}
-                  setToggle={setToggle}
-                  patchForm={patchForm}
-                  lastAppliedActorTags={lastAppliedActorTags}
-                  onClearLastAppliedActorTags={onClearLastAppliedActorTags}
-                />
-              </div>
-              <div id="tabpanel-other" data-enhancement-subtab="other" className="enh-v4-tabpanel">
-                <OtherTab form={form} setToggle={setToggle} patchForm={patchForm} />
-              </div>
-            </main>
-          </div>
+          <ENHANCEMENT_STAGE_CARD_CONTEXT.Provider value={selectedNode.title}>
+            <div className="enh-v4-layout" data-enh-v4="layout">
+              <EnhancementFeatureTreePanel
+                form={form}
+                selectedSlug={selectedSlug}
+                onSelect={onSelectSlug}
+                onToggle={onTreeToggle}
+              />
+              <main className="enh-v4-stage" data-enh-v4="stage" aria-label="功能设置">
+                <div className="enh-v4-stage-meta" data-enh-v4="stage-meta">
+                  <span data-enh-stage-status="1">状态：{stageMasterState(form, selectedNode)}</span>
+                  <span
+                    data-enh-stage-priority="1"
+                    title={getFeaturePriorityBadge(selectedNode.title)?.tooltip ?? '该功能调度阶段随任务定义，无独立优先级映射'}
+                  >
+                    调度优先级：{getFeaturePriorityBadge(selectedNode.title)?.text ?? '随功能定义'}
+                  </span>
+                  <span data-enh-stage-lastchange="1">上次变更：{formatLastChangeForCard(changeLog, selectedNode.title)}</span>
+                  <span className="enh-v4-spacer" aria-hidden="true" />
+                  <span data-enh-stage-count="1">共 {ENHANCEMENT_FEATURE_TREE.length} 项 · 开启 {countEnabledFeatures(form)} 项</span>
+                </div>
+                <div id="tabpanel-list" data-enhancement-subtab="list" className="enh-v4-tabpanel">
+                  <ListTab form={form} setToggle={setToggle} patchForm={patchForm} onOpenFilterRuleEditor={onOpenFilterRuleEditor} onToggleRule={onToggleRule} onDeleteRule={onDeleteRule} />
+                </div>
+                <div id="tabpanel-video" data-enhancement-subtab="video" className="enh-v4-tabpanel">
+                  <VideoTab form={form} setToggle={setToggle} patchForm={patchForm} aiModel={aiModel} />
+                </div>
+                <div id="tabpanel-actor" data-enhancement-subtab="actor" className="enh-v4-tabpanel">
+                  <ActorTab
+                    form={form}
+                    setToggle={setToggle}
+                    patchForm={patchForm}
+                    lastAppliedActorTags={lastAppliedActorTags}
+                    onClearLastAppliedActorTags={onClearLastAppliedActorTags}
+                  />
+                </div>
+                <div id="tabpanel-other" data-enhancement-subtab="other" className="enh-v4-tabpanel">
+                  <OtherTab form={form} setToggle={setToggle} patchForm={patchForm} />
+                </div>
+              </main>
+            </div>
+          </ENHANCEMENT_STAGE_CARD_CONTEXT.Provider>
         )}
         {view === 'cards' ? <SettingsChangeLogBar entries={changeLog} onClear={onClearChangeLog} /> : null}
       </div>

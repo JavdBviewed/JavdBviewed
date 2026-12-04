@@ -3,7 +3,7 @@
  * @description 功能增强设置卡片的统一视觉与展开交互
  * @module apps/dashboard/pages/settings/enhancement
  */
-import { Children, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Children, createContext, useContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import { VIDEO_SITE_IDS } from '../../../../../features/siteSupport/domain/dataKinds';
 import type { CardPriorityInfo } from './listCardPriority';
 
@@ -79,6 +79,12 @@ function renderSiteCapsules(raw: string): ReactNode {
 }
 
 /**
+ * 当前被选中的功能卡卡名（由增强设置页写入；页面外单独使用卡片时为 null）。
+ * 卡片用它判断自己的子设置到底上不上屏，不再只看自己的悬停态。
+ */
+export const ENHANCEMENT_STAGE_CARD_CONTEXT = createContext<string | null>(null);
+
+/**
  * 功能增强卡片：首个子节点作为主开关，其余内容作为可展开的子配置。
  */
 export function EnhancementFeatureCard({
@@ -140,7 +146,11 @@ export function EnhancementFeatureCard({
     return () => section.removeEventListener('jdb:enhancement:reveal-card', reveal);
   });
 
-  const isExpanded = expanded;
+  const stageCardTitle = useContext(ENHANCEMENT_STAGE_CARD_CONTEXT);
+  // 子设置是否真的在屏幕上：自己展开（hover/聚焦）或这张卡被选中常驻展开（V4 一页只显一张卡，
+  // 选中卡的子设置由 CSS 常驻放开）。aria-hidden 必须跟着这个判据走，
+  // 只看 hover 态会把肉眼可见的子设置标成读不到。
+  const detailsVisible = expanded || (stageCardTitle !== null && stageCardTitle === title);
 
   return (
     <section
@@ -148,7 +158,7 @@ export function EnhancementFeatureCard({
       className="enhancement-feature-card"
       data-ui-pattern="setting-section"
       data-enhancement-feature={title}
-      data-expanded={isExpanded ? '1' : '0'}
+      data-expanded={expanded ? '1' : '0'}
       onMouseEnter={() => open()}
       onMouseLeave={close}
       onFocusCapture={() => open(true)}
@@ -210,8 +220,8 @@ export function EnhancementFeatureCard({
       ) : null}
       {details.length > 0 ? (
         <div
-          className={`enhancement-feature-card__details${isExpanded ? ' is-open' : ''}`}
-          aria-hidden={!isExpanded}
+          className={`enhancement-feature-card__details${detailsVisible ? ' is-open' : ''}`}
+          aria-hidden={!detailsVisible}
         >
           {details}
         </div>
