@@ -25,7 +25,8 @@
  *
  * 触发：alarmRouter 的 site-data-sync 分支在 handleSiteDataSyncAlarm 后 fire-and-forget
  * 调用本模块；未登录/无 Cloud 配置（peekSiteDataRuntimeContext()=null）时零副作用返回
- * （不扫描、不写标记）。
+ * （不扫描、不写标记）。回填跑完就地补做一次同步周期（见 flushSiteDataAfterBackfill），
+ * 让攒下的来源观察当场出站之后再对外可见 done，免得读侧看到「回填结束了、云端一条没多」。
  * @module features/siteData
  */
 import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
@@ -35,7 +36,7 @@ import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition
 import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
 import { getSiteDataRecord, listSiteDataActions } from '../../platform/storage/siteDataDatabase';
 import { discoveryStateReadOps, noteSourceHeadCaptured, SITE_DATA_MAX_OPS_PER_ACTION, workKeyArray } from './siteDataWriteHook';
-import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext } from './siteDataRuntime';
+import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, runSiteDataSyncCycle } from './siteDataRuntime';
 
 /** 完成标记键（版本化：协议键形状若变更，bump 版本即重放）。 */
 export const BACKFILL_STATE_KEY = 'siteDataBackfillState_v1';
@@ -254,6 +255,37 @@ export function __resetLocalBackupBackfillForTests(): void {
 }
 
 /**
+ * 回填收尾补做一次同步周期：把 head 阶段攒进 outbox 的来源观察当场推出去。
+ *
+ * 顺序口径（done=true 已在内存态置起，但**标记落盘排在本函数之后**）：落盘的 done 是外部读侧
+ * ——闹钟轮询、设置页、真浏览器用例——判定「回填结束」的唯一信号，标记一出现就有人会去数
+ * 已出站的来源。先落标记再补做，中间这段窗口读到的正是「跑完了但什么都没上来」，
+ * 那是要修的观感本身而不是修完的样子；先补做再落标记，则「看见 done」必然「已经推过一次出站」。
+ * 出错不影响落盘（本函数吞掉全部异常）；挂住只是推迟落盘，期间闹钟再触发拿到的是 runLocalBackupBackfill
+ * 的在飞 Promise，最坏退化成修复前的行为——等下一个闹钟周期带走这批。
+ * 一轮周期泵出的待发项有上限（sender.pump 每轮 8 条），回填量大时剩下的仍由后续周期接力。
+ *
+ * 只复用现成机制，不新建定时器 / 存储键 / 开关 / 事件名：
+ *  - 互斥：runSiteDataSyncCycle 自带在飞复用（siteDataRuntime 的 cycleInFlight），
+ *    已有周期在跑时这里拿到的就是同一个 Promise，不会并发打第二次网络；
+ *  - 一次性：done 落盘后 doBackfill 头部按 already-done 短路，回填全生命周期只走到这里一次，
+ *    加上 runLocalBackupBackfill 的 inFlight 单飞，重复触发在结构上就不成立；
+ *  - 无运行时上下文（未登录 / 未配置云）：不在这里另判一次，交给周期自己的
+ *    resolveEndpoint → skipped='not-configured' 早退（零网络请求、零状态改动）；
+ *    若是「仍在登录态但上下文被上一轮周期清掉」，这一趟正好把它焐回来并把这批带走，
+ *    而不是再等一个闹钟——所以此处刻意不加 peek 守卫，加了反而把缺陷留在边角。
+ * 补做自身出错不许把「回填已完成」改掉——outbox 已落库，下一个闹钟周期照样带走这批；
+ * 因此整段吞异常且不重试（没有重试队列，也没有重排定时器）。
+ */
+async function flushSiteDataAfterBackfill(): Promise<void> {
+  try {
+    await runSiteDataSyncCycle();
+  } catch {
+    // 周期自身的分诊已经处理过登录态与端点问题；这里再往外抛会吞掉 done 标记。
+  }
+}
+
+/**
  * 回填主入口：幂等、可重入（在飞 Promise 复用）、断点续跑。
  * alarmRouter 在 site-data-sync 闹钟里 fire-and-forget 调用；异常由调用方吞掉。
  */
@@ -294,6 +326,8 @@ async function doBackfill(deps: BackfillDeps): Promise<BackfillRunResult> {
     if (runState.paused) return { status: 'paused', paused: runState.paused, counts: runState.counts };
     runState.done = true;
     runState.finishedAt = Date.now();
+    // 只在 done 这一条出口补做：paused / no-context / 抛错路径都在上面返回或下面重抛，够不到这里。
+    await flushSiteDataAfterBackfill();
     await writeState(runState);
     return { status: 'done', counts: runState.counts };
   } catch (error) {
