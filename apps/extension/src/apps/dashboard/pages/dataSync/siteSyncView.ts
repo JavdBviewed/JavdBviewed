@@ -193,7 +193,7 @@ export class SiteSyncView {
       `<span class="sync-history-time">${escapeHtml(row.timeText)}</span>`,
       `<span class="sync-history-label">${escapeHtml(row.label)}</span>`,
       `<span class="sync-history-outcome sync-history-outcome-${row.tone}">${escapeHtml(row.outcomeText)}</span>`,
-      `<span class="sync-history-detail">${escapeHtml(row.detailText)}</span>`,
+      `<span class="sync-history-detail"${row.detailTip ? ` title="${escapeHtml(row.detailTip)}"` : ''}>${escapeHtml(row.detailText)}</span>`,
       `<span class="sync-history-duration">${escapeHtml(row.durationText)}</span>`,
       `</div>`,
     ].join('')).join('');

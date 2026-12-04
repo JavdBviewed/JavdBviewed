@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  buildHistoryDetail,
   buildHistoryDetailText,
   buildSyncHistoryRow,
   buildSyncHistoryRows,
@@ -57,9 +58,9 @@ describe('同步记录换成一行字', () => {
   it('中断的说断在哪一页；没跑成的补断点与出错条数', () => {
     expect(buildHistoryDetailText(record({ outcome: 'cancelled', lastPage: 7, syncedCount: 240 })))
       .toBe('停在第 7 页 · 已同步 240 条');
-    expect(buildHistoryDetailText(record({ outcome: 'failed', lastPage: 3, errorCount: 2 })))
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: '', lastPage: 3, errorCount: 2 })))
       .toBe('停在第 3 页 · 出错 2 条');
-    expect(buildHistoryDetailText(record({ outcome: 'failed' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: '' }))).toBe('');
   });
 
   it('状态三种说法，与结果一一对应', () => {
@@ -67,6 +68,79 @@ describe('同步记录换成一行字', () => {
     expect(buildSyncHistoryRow(record({ outcome: 'failed' }), NOW).outcomeText).toBe('没跑成');
     expect(buildSyncHistoryRow(record({ outcome: 'cancelled' }), NOW).outcomeText).toBe('中途取消');
     expect(buildSyncHistoryRow(record({ outcome: 'failed' }), NOW).tone).toBe('failed');
+  });
+
+  it('没跑成：先说为什么，再补断在哪一页、错了几条', () => {
+    expect(buildHistoryDetailText(record({
+      outcome: 'failed',
+      message: '用户未登录，请先登录 JavDB 账号',
+      lastPage: 3,
+      errorCount: 2,
+    }))).toBe('用户未登录，请先登录 JavDB 账号 · 停在第 3 页 · 出错 2 条');
+  });
+
+  it('没跑成又没给原因：与今天一致，只报断点，不冒出 undefined', () => {
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: '' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: '   ' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: 'undefined' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: '[object Object]' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', message: 'Error: ' }))).toBe('');
+    expect(buildHistoryDetailText(record({ outcome: 'failed', lastPage: 5, message: '  at runSync (chrome-extension://abcdefghijklmnop/dashboard/sync.ts:88:9)' })))
+      .toBe('停在第 5 页');
+  });
+
+  it('跑完与取消这两类一个字都不多说，也不给悬浮说明', () => {
+    expect(buildHistoryDetailText(record({ outcome: 'ok', message: '已观看同步完成', syncedCount: 12, skippedCount: 3 })))
+      .toBe('同步 12 条 · 跳过 3 条');
+    expect(buildHistoryDetailText(record({ outcome: 'cancelled', message: '同步已取消', lastPage: 7, syncedCount: 240 })))
+      .toBe('停在第 7 页 · 已同步 240 条');
+    expect(buildHistoryDetailText(record({ outcome: 'cancelled', message: '' }))).toBe('已停止');
+    expect(buildHistoryDetail(record({ outcome: 'ok', message: '后端一串原始错误 https://x.invalid/a?token=deadbeefdeadbeef' })).tip).toBe('');
+    expect(buildHistoryDetail(record({ outcome: 'cancelled', message: 'TypeError: Failed to fetch' })).tip).toBe('');
+  });
+
+  it('后端原话不像人话：换一句看得懂的，堆栈网址令牌既不进那一格也不进悬浮说明', () => {
+    const detail = buildHistoryDetail(record({
+      outcome: 'failed',
+      message: [
+        'TypeError: Failed to fetch https://api.internal.invalid/v1/site-data?token=deadbeefdeadbeef&key=supersecretvalue',
+        '    at runSync (chrome-extension://abcdefghijklmnop/dashboard/sync.ts:88:9)',
+        '    at Object.<anonymous> (/home/ryen/Git/JavdBviewed-project/apps/extension/src/dashboard/tabs/sync.ts:12:3)',
+      ].join('\n'),
+      lastPage: 4,
+    }));
+    expect(detail.text).toBe('站点没连上，可能是网络不稳，也可能站点一时打不开 · 停在第 4 页');
+    expect(detail.tip).toContain('Failed to fetch');
+    expect(detail.tip).not.toContain('http');
+    expect(detail.tip).not.toContain('token');
+    expect(detail.tip).not.toContain('deadbeef');
+    expect(detail.tip).not.toContain('supersecretvalue');
+    expect(detail.tip).not.toContain('at runSync');
+    expect(detail.tip).not.toContain('/home/ryen');
+    expect(detail.tip).not.toContain('.ts:');
+  });
+
+  it('只有栈帧的一句话：宁可什么都不说', () => {
+    expect(buildHistoryDetailText(record({
+      outcome: 'failed',
+      message: 'Error: \n    at Object.<anonymous> (dashboard/sync.js:1:1)',
+    }))).toBe('');
+  });
+
+  it('原因太长：那一格只留一句，完整的话在悬浮说明里', () => {
+    const long = '这一趟跑到一半的时候站点页面突然打不开了，来回重试了三次还是一样，最后没有再往下走';
+    const detail = buildHistoryDetail(record({ outcome: 'failed', message: long, lastPage: 8 }));
+    const shownReason = detail.text.split(' · ')[0];
+    expect(Array.from(shownReason).length).toBeLessThanOrEqual(40);
+    expect(shownReason.endsWith('…')).toBe(true);
+    expect(detail.tip).toContain('来回重试了三次还是一样');
+    expect(detail.tip.length).toBeGreaterThan(shownReason.length);
+    expect(buildSyncHistoryRow(record({ outcome: 'failed', message: long }), NOW).detailTip).toBe(long);
+  });
+
+  it('一句短原因原样端出去，不加悬浮说明', () => {
+    expect(buildHistoryDetail(record({ outcome: 'failed', message: '用户未登录，请先登录 JavDB 账号' })))
+      .toEqual({ text: '用户未登录，请先登录 JavDB 账号', tip: '' });
   });
 
   it('一整张表新的在上', () => {
