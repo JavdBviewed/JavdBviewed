@@ -57,9 +57,11 @@
     </div>
   </div>
 
-  <!-- 同步结果 -->
+  <!-- 同步结果：跑完一次同步后，那一页的结果就写在这条里（成了说做了什么，没成带上原因）。
+       这里的两个 id 由 dashboard/dataSync/ui.ts 的 SYNC_RESULT_BANNER_ID / SYNC_RESULT_TEXT_ID 定义，
+       两边对应关系由 tests/regression/syncResultBannerTargets.test.ts 钉住。 -->
   <div id="syncResult" class="sync-result" style="display: none;">
     <i class="fas fa-check-circle"></i>
-    <span>同步完成</span>
+    <span id="syncResultText">同步完成</span>
   </div>
 </div>

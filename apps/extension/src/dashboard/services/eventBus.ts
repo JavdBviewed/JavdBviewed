@@ -9,7 +9,6 @@ export interface EventMap {
     'user-login-status-changed': { isLoggedIn: boolean; profile?: any };
     'user-profile-updated': { profile: any };
     'user-logout': {};
-    'data-sync-refresh-requested': {};
     'data-sync-status-changed': { status: string; type?: string };
     'data-sync-progress': { progress: any };
     'data-sync-completed': { result: any };

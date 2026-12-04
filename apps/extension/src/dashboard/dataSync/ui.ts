@@ -2,14 +2,29 @@
  * 数据同步UI管理模块
  */
 
-import { logAsync } from '../logger';
-import { userService } from '../services/userService';
 import { emit } from '../services/eventBus';
 import type { SyncType, SyncProgress, SyncResult } from './types';
 import type { SyncOption, SyncMode } from '../config/syncConfig';
 import { SYNC_OPTIONS } from '../config/syncConfig';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { JAVDB_ACTOR_SOURCE } from '../../shared/records/actorSource';
+
+/**
+ * 同步结果条的节点标识：这块条在模板里就一个出处
+ * （`apps/extension/src/dashboard/partials/tabs/sync.html` 的 `<div id="syncResult">`），
+ * 查找键只许用这里的常量，模板与查找键的同源关系由
+ * `tests/regression/syncResultBannerTargets.test.ts` 钉住。
+ */
+export const SYNC_RESULT_BANNER_ID = 'syncResult';
+
+/**
+ * 同步结果条里承载那句结果的文案节点标识，与上面的条子同一套规矩：
+ * 只在本文件定义一次，模板照着写，两边不一致就让锁变红。
+ */
+export const SYNC_RESULT_TEXT_ID = 'syncResultText';
+
+/** 缺节点时的告警要指回模板，改版的人一眼知道该补哪儿。 */
+const SYNC_RESULT_TEMPLATE_PATH = 'apps/extension/src/dashboard/partials/tabs/sync.html';
 
 /**
  * UI管理类
@@ -38,7 +53,6 @@ export class SyncUI {
             return; // 防止重复初始化
         }
 
-        await this.checkUserLoginStatus();
         this.renderSyncOptions();
         if (!this.eventsInitialized) {
             this.bindCancelSyncEvent();
@@ -46,29 +60,6 @@ export class SyncUI {
         }
 
         SyncUI.globalInitialized = true;
-    }
-
-    /**
-     * 检查用户登录状态并显示/隐藏数据同步区域
-     */
-    public async checkUserLoginStatus(): Promise<void> {
-        try {
-            const userProfile = await userService.getUserProfile();
-            // 兼容实际 DOM：优先使用 #data-sync-section-main，回退 #data-sync-section
-            const mainSection = document.getElementById('data-sync-section-main') as HTMLElement | null;
-            const fallbackSection = document.getElementById('data-sync-section') as HTMLElement | null;
-            const dataSyncSection = (mainSection || fallbackSection) as HTMLElement | null;
-            const loginNotice = document.getElementById('sync-login-notice') as HTMLElement | null;
-
-            if (dataSyncSection) {
-                const isLoggedIn = !!(userProfile && userProfile.isLoggedIn);
-                dataSyncSection.style.display = isLoggedIn ? 'block' : 'none';
-                if (loginNotice) loginNotice.style.display = isLoggedIn ? 'none' : 'block';
-                logAsync('INFO', isLoggedIn ? '用户已登录，显示数据同步区域' : '用户未登录，隐藏数据同步区域');
-            }
-        } catch (error: any) {
-            logAsync('ERROR', '检查用户登录状态失败', { error: error.message });
-        }
     }
 
     /**
@@ -459,7 +450,7 @@ export class SyncUI {
      */
     public showSyncProgress(show: boolean): void {
         const progressElement = document.getElementById('syncProgress');
-        const resultElement = document.getElementById('syncResult');
+        const resultElement = document.getElementById(SYNC_RESULT_BANNER_ID);
         
         if (progressElement) {
             progressElement.style.display = show ? 'block' : 'none';
@@ -865,64 +856,90 @@ export class SyncUI {
 
     /**
      * 显示同步结果
+     *
+     * 这一条只认页面里真存在的那块结果条。文案节点在条子里头：模板带着它就直接用，
+     * 模板被改版删掉了就地补一个，两种情况都要把话说出来——
+     * 以前是「条子和文案节点都得在」，缺一就整块一声不吭（同族翻车见
+     * `tests/regression/syncResultBannerTargets.test.ts` 的文件头）。
      */
     public showSyncResult(result: SyncResult): void {
-        const resultElement = document.getElementById('syncResult');
-        const resultText = document.getElementById('syncResultText');
-        
-        if (resultElement && resultText) {
-            resultElement.className = `sync-result ${result.success ? 'success' : 'error'}`;
-            resultElement.style.display = 'flex';
-            
-            // 构建详细的结果消息
-            let message = result.message;
-            if (result.details) {
-                message += `\n${result.details}`;
+        const resultElement = document.getElementById(SYNC_RESULT_BANNER_ID);
+        if (!resultElement) {
+            // 条子整块没了才是真挂：控制台留一行指回缺失标识与模板文件，界面上不额外报错
+            console.warn(`[dataSync] 缺少同步结果条节点 "${SYNC_RESULT_BANNER_ID}"，这次同步的结果无处显示（模板：${SYNC_RESULT_TEMPLATE_PATH}）`);
+            return;
+        }
+
+        resultElement.className = `sync-result ${result.success ? 'success' : 'error'}`;
+        resultElement.style.display = 'flex';
+
+        // 构建详细的结果消息
+        let message = result.message;
+        if (result.details) {
+            message += `\n${result.details}`;
+        }
+
+        // 如果有统计信息，添加到消息中
+        if (result.syncedCount !== undefined) {
+            const stats: string[] = [];
+            if (result.syncedCount > 0) {
+                stats.push(`同步: ${result.syncedCount}`);
             }
-            
-            // 如果有统计信息，添加到消息中
-            if (result.syncedCount !== undefined) {
-                const stats = [];
-                if (result.syncedCount > 0) {
-                    stats.push(`同步: ${result.syncedCount}`);
-                }
-                if (result.skippedCount !== undefined && result.skippedCount > 0) {
-                    stats.push(`跳过: ${result.skippedCount}`);
-                }
-                if (result.errorCount !== undefined && result.errorCount > 0) {
-                    stats.push(`错误: ${result.errorCount}`);
-                }
-                if (stats.length > 0) {
-                    message += `\n(${stats.join(', ')})`;
-                }
+            if (result.skippedCount !== undefined && result.skippedCount > 0) {
+                stats.push(`跳过: ${result.skippedCount}`);
             }
-            
-            resultText.textContent = message;
-            resultText.style.whiteSpace = 'pre-line'; // 支持换行显示
-            
-            // 更新图标
-            const icon = resultElement.querySelector('i');
-            if (icon) {
-                icon.className = result.success ? 'fas fa-check-circle' : 'fas fa-exclamation-circle';
+            if (result.errorCount !== undefined && result.errorCount > 0) {
+                stats.push(`错误: ${result.errorCount}`);
             }
-            
-            // 不自动隐藏，让用户手动关闭或开始下一次同步时隐藏
-            // 添加关闭按钮（如果还没有）
-            let closeBtn = resultElement.querySelector('.result-close-btn') as HTMLButtonElement;
-            if (!closeBtn) {
-                closeBtn = document.createElement('button');
-                closeBtn.className = 'result-close-btn';
-                closeBtn.innerHTML = '<i class="fas fa-times"></i>';
-                closeBtn.title = '关闭';
-                closeBtn.style.cssText = 'margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; padding: 4px 8px; opacity: 0.7; transition: opacity 0.2s;';
-                closeBtn.addEventListener('mouseenter', () => closeBtn.style.opacity = '1');
-                closeBtn.addEventListener('mouseleave', () => closeBtn.style.opacity = '0.7');
-                closeBtn.addEventListener('click', () => {
-                    resultElement.style.display = 'none';
-                });
-                resultElement.appendChild(closeBtn);
+            if (stats.length > 0) {
+                message += `\n(${stats.join(', ')})`;
             }
         }
+
+        const resultText = this.ensureSyncResultText(resultElement);
+        resultText.textContent = message;
+        resultText.style.whiteSpace = 'pre-line'; // 支持换行显示
+
+        // 更新图标
+        const icon = resultElement.querySelector('i');
+        if (icon) {
+            icon.className = result.success ? 'fas fa-check-circle' : 'fas fa-exclamation-circle';
+        }
+
+        // 不自动隐藏，让用户手动关闭或开始下一次同步时隐藏
+        // 添加关闭按钮（如果还没有）
+        let closeBtn = resultElement.querySelector('.result-close-btn') as HTMLButtonElement | null;
+        if (!closeBtn) {
+            closeBtn = document.createElement('button');
+            closeBtn.className = 'result-close-btn';
+            closeBtn.innerHTML = '<i class="fas fa-times"></i>';
+            closeBtn.title = '关闭';
+            closeBtn.style.cssText = 'margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; padding: 4px 8px; opacity: 0.7; transition: opacity 0.2s;';
+            const closeTarget: HTMLButtonElement = closeBtn;
+            closeTarget.addEventListener('mouseenter', () => closeTarget.style.opacity = '1');
+            closeTarget.addEventListener('mouseleave', () => closeTarget.style.opacity = '0.7');
+            closeTarget.addEventListener('click', () => {
+                resultElement.style.display = 'none';
+            });
+            resultElement.appendChild(closeTarget);
+        }
+    }
+
+    /**
+     * 取结果条里写文案的那个节点；模板被改版删掉时就地补一个。
+     *
+     * 补出来的节点放在关闭按钮之前，顺序与模板里写好的那份一致。
+     */
+    private ensureSyncResultText(resultElement: HTMLElement): HTMLElement {
+        const existing = document.getElementById(SYNC_RESULT_TEXT_ID);
+        if (existing) {
+            return existing;
+        }
+        console.warn(`[dataSync] 同步结果条里缺少文案节点 "${SYNC_RESULT_TEXT_ID}"，已就地补一个（模板：${SYNC_RESULT_TEMPLATE_PATH}）`);
+        const created = document.createElement('span');
+        created.id = SYNC_RESULT_TEXT_ID;
+        resultElement.insertBefore(created, resultElement.querySelector('.result-close-btn'));
+        return created;
     }
 
     /**
@@ -989,13 +1006,6 @@ export class SyncUI {
     }
 
     /**
-     * 刷新UI状态
-     */
-    public async refresh(): Promise<void> {
-        await this.checkUserLoginStatus();
-    }
-
-    /**
      * 重置UI状态
      */
     public reset(): void {
@@ -1007,7 +1017,7 @@ export class SyncUI {
         this.resetProgressBars();
 
         // 隐藏结果显示
-        const resultElement = document.getElementById('syncResult');
+        const resultElement = document.getElementById(SYNC_RESULT_BANNER_ID);
         if (resultElement) {
             resultElement.style.display = 'none';
         }

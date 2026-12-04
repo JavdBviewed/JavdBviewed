@@ -57,18 +57,6 @@ export async function initDataSyncSection(): Promise<void> {
 }
 
 /**
- * 刷新数据同步区域
- */
-export async function refreshDataSyncSection(): Promise<void> {
-    try {
-        const ui = SyncUI.getInstance();
-        await ui.refresh();
-    } catch (error: any) {
-        logAsync('ERROR', '刷新数据同步区域失败', { error: error.message });
-    }
-}
-
-/**
  * 绑定同步事件
  */
 function bindSyncEvents(): void {
@@ -92,18 +80,9 @@ function bindSyncEvents(): void {
  * 绑定事件总线监听器
  */
 function bindEventBusListeners(): void {
-    // 监听数据同步刷新请求
-    on('data-sync-refresh-requested', () => {
-        // logAsync('DEBUG', '收到数据同步刷新请求');
-        refreshDataSyncSection();
-    });
-
-    // 监听用户登录状态变化
-    on('user-login-status-changed', () => {
-        // logAsync('DEBUG', '用户登录状态变化', { isLoggedIn });
-        const ui = SyncUI.getInstance();
-        ui.checkUserLoginStatus();
-    });
+    // 这里不再订阅"刷新数据同步区域"与登录状态变化：12-01 这一页改成按站点画卡之后，
+    // 每站能不能取数由这一站自己的登录态决定，不再按账号登录与否整块隐藏；
+    // 登录状态变化后的重新取数与重画由数据同步标签页自己做（见 dashboard/tabs/sync.ts）。
 
     // 监听用户退出登录
     on('user-logout', () => {
@@ -488,7 +467,6 @@ export const MODULE_INFO = {
 // 默认导出主要功能
 export default {
     init: initDataSyncSection,
-    refresh: refreshDataSyncSection,
     cancel: cancelCurrentSync,
     getStatus: getSyncStatus,
     reset: resetSyncState,

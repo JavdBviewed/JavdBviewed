@@ -425,8 +425,8 @@ function displayUserProfile(profile: UserProfile): void {
     infoContainer.style.display = 'block';
     loginPrompt.style.display = 'none';
 
-    // 刷新数据同步区域
-    refreshDataSyncSection();
+    // 这里只改顶部的账号显示：数据同步页按站点画卡，每站能不能取数由这一站自己的登录态决定，
+    // 不再由这里点名去隐藏或显示同步区（原来的点名走的是早已不存在的节点）。
     // 自动展示 115 用户信息的缓存（不阻塞，不触发网络刷新）
     setTimeout(() => { loadDrive115UserInfo({ allowNetwork: false }); }, 0);
 }
@@ -529,22 +529,6 @@ function showLoginPrompt(): void {
     // 隐藏用户信息，显示登录提示
     infoContainer.style.display = 'none';
     loginPrompt.style.display = 'block';
-
-    // 刷新数据同步区域
-    refreshDataSyncSection();
-}
-
-/**
- * 刷新数据同步区域（使用事件总线避免循环依赖）
- */
-function refreshDataSyncSection(): void {
-    try {
-        // 使用事件总线通知数据同步模块刷新
-        emit('data-sync-refresh-requested', {});
-        // logAsync('DEBUG', '已发送数据同步刷新请求');
-    } catch (error: any) {
-        logAsync('ERROR', '发送数据同步刷新请求失败', { error: error.message });
-    }
 }
 
 /**
