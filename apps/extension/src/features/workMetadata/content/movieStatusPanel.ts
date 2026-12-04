@@ -128,7 +128,12 @@ export function createMovieStatusController(options: MovieStatusControllerOption
           if (!refreshPending) keepFeedbackOnNextLoad = false;
         }
       } catch (error) {
-        if (valid()) { feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false; }
+        if (valid()) {
+          feedback.textContent = error instanceof Error ? error.message : '保存失败，请重试'; retry.hidden = false;
+          // 写入在途期间已经排上的那次自触发重读，同样不许把失败原因擦掉：
+          // 用户得先看见为什么没生效，再决定点「重新读取」（手动重读仍照旧清提示）。
+          if (refreshPending) keepFeedbackOnNextLoad = true;
+        }
       } finally { if (valid()) setBusy(false); }
     }
     /** WP-1 类别捎带：详情页 genres 实体 externalId（genre slug）随状态/收藏写入；未解析出类别时不发字段，保留库内旧值。 */

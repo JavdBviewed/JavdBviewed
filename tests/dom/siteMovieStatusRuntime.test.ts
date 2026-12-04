@@ -76,6 +76,28 @@ describe('JavBus local status flow', () => {
     button('viewed')?.click(); await tick(); await tick(); // 豁免是每轮写各挂一次，不是一次性烧掉
     expect(notice()).toBe('已保存');
   });
+  it('keeps the failure notice across a refresh queued while the save is in flight', async () => {
+    let saveReply: ((value: unknown) => void) | undefined;
+    let listener: ((message: { type: string }) => void) | undefined;
+    vi.mocked(chrome.runtime.onMessage.addListener).mockImplementation(callback => { listener = callback; });
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+      if (message.type === 'SITE_MOVIE:SET_STATUS') { saveReply = callback; return; } // 写入悬着不回，制造"在途"
+      if (message.type === 'SITE_MOVIE:GET') {
+        callback?.({ success: true, movie: { ref: message.ref, status: 'want', isFavorite: false, authority: { kind: 'local' }, bindingRevision: 0, updatedAt: 1, media: { state: 'unavailable' } } });
+        return;
+      }
+      callback?.({ success: true, heads: [] });
+    });
+    start(); await tick();
+    button('viewed')?.click(); await tick();
+    listener?.({ type: 'SITE_MOVIE:CHANGED' });          // 写入在途时排上一次自触发重读
+    saveReply?.({ success: false, error: '保存失败，请重试' }); // 失败落地
+    await tick(); await tick(); await tick();
+    expect(notice()).toBe('保存失败，请重试');                 // 修复前：这次重读会把失败原因擦干净
+    retryButton()?.click(); await tick(); await tick();
+    expect(notice()).toBe('');                            // 手动重读仍然清掉旧提示
+  });
+
   it('does not claim success or replace the selected state when storage rejects', async () => {
     status = 'want'; start(); await tick(); failSave = true;
     button('viewed')?.click(); await tick();
