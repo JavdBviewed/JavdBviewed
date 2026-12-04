@@ -22,6 +22,9 @@ module.exports = defineConfig({
       'tests/regression/**/*.test.ts',
       'tests/dom/**/*.test.ts',
       'tests/extension/**/*.test.ts',
+      'apps/extension/src/ui/patterns/**/*.test.tsx',
+      'apps/extension/src/ui/primitives/{Button,Card,Checkbox,Input,MediaCover,Tabs,Toast,Toggle}/**/*.test.tsx',
+      'apps/extension/src/apps/dashboard/pages/settings/**/*.test.tsx',
     ],
   },
 });
