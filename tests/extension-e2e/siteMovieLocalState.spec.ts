@@ -58,7 +58,7 @@ test('local status survives navigation, reload and full browser restart in a sep
     await expect(status(page, 'want')).toHaveAttribute('aria-pressed', 'true');
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     const databases = await worker.evaluate(() => indexedDB.databases());
-    expect(databases).toContainEqual({ name: 'javdb_multisite_v1', version: 8 }); // 11-23 \`7e25388dd\` 把库升到 8，用例当时没跟上（一直恒红）
+    expect(databases).toContainEqual({ name: 'javdb_multisite_v1', version: 8 }); // 11-23 提交 7e25388dd 把站点新库升到 8，用例当时没跟上（之后一直恒红）
     expect(databases).toContainEqual({ name: 'javdb_v1', version: 14 });
     const id = await readExtensionId(context); const popup = await context.newPage();
     await popup.goto(extensionPageUrl(id, 'popup/popup.html'));
