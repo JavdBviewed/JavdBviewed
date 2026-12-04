@@ -57,7 +57,7 @@ test('v4 upgrades without row changes and automatic comparison respects independ
       expect(result.projection.members.map((r: any) => r.externalId)).toEqual(['ABC-001', 'abc-001']);
     }
     expect((await project(rows[2].head.key)).projection.members).toHaveLength(1);
-    const after = await snapshot(worker); expect(after.version).toBe(7); expect(after.indexNames).toEqual(['by-identity-code', 'by-ref']); expect(after.rows).toEqual(before.rows);
+    const after = await snapshot(worker); expect(after.version).toBe(8); expect(after.indexNames).toEqual(['by-identity-code', 'by-ref']); expect(after.rows).toEqual(before.rows); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）；:50 的 4 是夹具自己开库传的版本，不是站点库版本，保留
     await page.locator('[data-source-library-page]').getByRole('button').filter({ hasText: 'javbus' }).first().click();
     await page.getByRole('button', { name: '比较关联资料', exact: true }).click();
     const panel = page.locator('[data-source-projection]'); await expect(panel).toContainText('按来源身份依据自动识别'); await expect(panel).toContainText('2 个影片来源');

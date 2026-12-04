@@ -42,7 +42,7 @@ test('shares an exact registered page through Dashboard actions and keeps explic
     await page.getByRole('button', { name: '解除关联', exact: true }).click();await expect(page.getByText('这条来源使用独立的拓展状态', { exact: true })).toBeVisible();
     expect(await view(page)).toMatchObject({ authority: { kind: 'local' }, status: 'untracked', bindingRevision: 1 });expect(await get(page)).toEqual(saved);
     await page.reload();expect((await view(page)).authority.kind).toBe('local');expect((await exported(page)).movieStates).toMatchObject([{ key: siteMovieKey(ref), bindingRevision: 1 }]);
-    expect((await worker.evaluate(() => indexedDB.databases())).filter(db => db.name === 'javdb_v1' || db.name === 'javdb_multisite_v1')).toEqual(expect.arrayContaining([{ name: 'javdb_v1', version: 14 }, { name: 'javdb_multisite_v1', version: 7 }]));
+    expect((await worker.evaluate(() => indexedDB.databases())).filter(db => db.name === 'javdb_v1' || db.name === 'javdb_multisite_v1')).toEqual(expect.arrayContaining([{ name: 'javdb_v1', version: 14 }, { name: 'javdb_multisite_v1', version: 8 }])); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）
     await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ readsDoNotBindOrWrite: true, automaticExactPage: true, writesProtectUserFields: true, favoriteAndLists: true, durableExplicitUnlink: true, databases: [14, 4], providerAcceptance: false }));
   });
 });
