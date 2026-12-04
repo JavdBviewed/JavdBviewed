@@ -17,10 +17,15 @@ import { buildCatalogPresenceKeys, matchesCatalogPresence, matchesWatchedCode, p
  * 两维独立，未钉住维度回落派生；旧记录无字段=行为零变化。
  *
  * 判定函数不读取 chrome：索引与服务器配置由后台或页面调用方读取后注入。
+ *
+ * 12-04（纯性能）：整份名单扫出来的键集（真实已看 / 目录存在性 / 本地码 / 115 码 / 已配置服务器）
+ * 与「这一页是哪几行」无关，因此单独收成 `prepareMediaStateProjections`：调用方按快照算一次，
+ * 翻页时作为可选入参传给 `buildMediaStateHitMap` 复用。不传仍自算，判定结果两种走法一字不差。
  */
 import { buildLocalMediaCodeSet, hasLocalMediaHit, type LocalMediaLibraryIndex } from '../localMediaLibrary';
 import type { VideoRecord } from '../../types';
-import { findConfiguredLibraryMatches } from '../embyLibrary/domain/configuredMatches';
+import { getConfiguredServerKeys, isEntryOnConfiguredServer } from '../embyLibrary/domain/configuredMatches';
+import { findLibraryMatches } from '../embyLibrary/domain/libraryIndex';
 import { computeWatchState } from '../embyLibrary/domain/watchState';
 import { lookupByCode } from '../drive115/mediaLibrary';
 import type { EmbyLibraryIndex } from '../embyLibrary/types';
@@ -37,7 +42,20 @@ export function computeEmbyHidingHit(
   videoCode: string,
   servers: unknown,
 ): { inLibrary: boolean; realWatched: boolean } {
-  const matches = findConfiguredLibraryMatches(index, videoCode, servers);
+  return embyHitFromConfiguredKeys(index, videoCode, getConfiguredServerKeys(servers));
+}
+
+/**
+ * 已配置服务器键集合就位后的 Emby 命中判定（与 `computeEmbyHidingHit` 同一个实现）。
+ * 牌子侧批量判定时服务器集合按快照算一次即可，不再每个候选番号重算一遍。
+ */
+function embyHitFromConfiguredKeys(
+  index: EmbyLibraryIndex | null | undefined,
+  videoCode: string,
+  configuredServerKeys: ReadonlySet<string>,
+): { inLibrary: boolean; realWatched: boolean } {
+  if (configuredServerKeys.size === 0) return { inLibrary: false, realWatched: false };
+  const matches = findLibraryMatches(index, videoCode).filter((entry) => isEntryOnConfiguredServer(entry, configuredServerKeys));
   if (matches.length === 0) return { inLibrary: false, realWatched: false };
   const realWatched = matches.some((entry) => computeWatchState(entry.userData) === 'watched');
   return { inLibrary: true, realWatched };
@@ -49,6 +67,24 @@ export function hasDrive115Hit(
   videoCode: string,
 ): boolean {
   return lookupByCode(state, videoCode).length > 0;
+}
+
+/**
+ * 115 网盘索引的番号键集合（派生集合）：与 `lookupByCode` 同一比较口径——
+ * 条目 code 原样大写、候选值 trim 后大写，两侧都不做归一，改成集合查表不改变任何结论。
+ */
+function buildDrive115CodeSet(state: Drive115LibraryIndexState | null | undefined): ReadonlySet<string> {
+  const codes = new Set<string>();
+  for (const entry of state?.entries ?? []) {
+    if (entry && entry.code) codes.add(entry.code.toUpperCase());
+  }
+  return codes;
+}
+
+/** 候选番号是否落在 115 番号集合里（与 `hasDrive115Hit` 逐字符同判据）。 */
+function matchesDrive115Code(codes: ReadonlySet<string>, videoCode: string): boolean {
+  const target = String(videoCode ?? '').trim().toUpperCase();
+  return target !== '' && codes.has(target);
 }
 
 /** 单条记录的媒体库状态命中（与 computeEmbyHidingHit 返回同形，115 并入 inLibrary）。 */
@@ -82,6 +118,41 @@ export interface BuildMediaStateHitMapInput {
   watchEvidence?: unknown;
 }
 
+/** 建派生集合只吃快照，不吃行——`BuildMediaStateHitMapInput` 去掉 records 的那几项。 */
+export type MediaStateSnapshot = Omit<BuildMediaStateHitMapInput, 'records'>;
+
+/**
+ * 快照派生集合（12-04 翻页复用）：四个「从整份名单扫出来的键集」加一份服务器键。
+ * 牌子判定每翻一页都要用它们，但只与索引/网盘/本地/证据/服务器配置有关，与这一页是哪 50 行无关，
+ * 所以按快照算一次、翻页复用；名单/服务器/钉住任一变化时由调用方换一代快照重算。
+ */
+export interface MediaStateProjections {
+  /** 「真实已看」键集（含原样大写与归一形态，来自持久证据 ∪ 当前索引摘要）。 */
+  watchedKeys: ReadonlySet<string>;
+  /** 扫描目录的「已入库」键集（番号维 + 精确来源身份维）。 */
+  catalogPresenceKeys: ReadonlySet<string>;
+  /** 本地文件索引的归一番号集。 */
+  localMediaCodes: ReadonlySet<string>;
+  /** 115 网盘索引的番号集（原样大写，见 `buildDrive115CodeSet` 口径说明）。 */
+  drive115Codes: ReadonlySet<string>;
+  /** 已配置且启用的服务器键集合（空集 = 一条都不入库，与徽章同口径）。 */
+  configuredServerKeys: ReadonlySet<string>;
+}
+
+/**
+ * 按快照算一次派生集合（纯函数，无缓存、无定时器）：
+ * 缓存归调用方管（records 侧绑 `keyFor()` 那把代次串），这里只负责「算且只算这份快照该有的结果」。
+ */
+export function prepareMediaStateProjections(snapshot: MediaStateSnapshot): MediaStateProjections {
+  return {
+    watchedKeys: projectWatchedKeys(snapshot.embyIndex, snapshot.servers, snapshot.watchEvidence),
+    catalogPresenceKeys: buildCatalogPresenceKeys(snapshot.embyIndex, snapshot.servers),
+    localMediaCodes: buildLocalMediaCodeSet(snapshot.localState),
+    drive115Codes: buildDrive115CodeSet(snapshot.drive115State),
+    configuredServerKeys: getConfiguredServerKeys(snapshot.servers),
+  };
+}
+
 /**
  * 记录主键（与存储键同源）：有 id 用 id，否则用 videoCode 原值；皆无 → 空串（不命中）。
  * filterAndSortRecords 侧以同一键查表，保证两侧一致。
@@ -96,15 +167,18 @@ export function getMediaStateRecordKey(record: VideoRecord | null | undefined): 
 /**
  * 全量 records → Map<记录主键, MediaStateHit>（纯函数）。
  * 仅收录至少命中一维的记录；零命中零成本。
+ *
+ * 第二个入参可选：传了就复用这份按快照算好的派生集合（翻页走这条路），
+ * 不传仍自算一次（现有调用方一字不改，判定结果完全相同）。
  */
-export function buildMediaStateHitMap(input: BuildMediaStateHitMapInput): Map<string, MediaStateHit> {
+export function buildMediaStateHitMap(
+  input: BuildMediaStateHitMapInput,
+  projections?: MediaStateProjections | null,
+): Map<string, MediaStateHit> {
   const map = new Map<string, MediaStateHit>();
   const records = Array.isArray(input.records) ? input.records : [];
 
-  const watched = projectWatchedKeys(input.embyIndex, input.servers, input.watchEvidence);
-  const localCodes = buildLocalMediaCodeSet(input.localState);
-  // catalog（本机扫描资料）的已入库键集合：番号维 + 精确来源身份维，整份索引只建一次。
-  const catalogPresence = buildCatalogPresenceKeys(input.embyIndex, input.servers);
+  const derived = projections ?? prepareMediaStateProjections(input);
   for (const record of records) {
     if (!record || typeof record !== 'object') continue;
     const candidates = [...new Set([record.videoCode, record.id]
@@ -113,12 +187,14 @@ export function buildMediaStateHitMap(input: BuildMediaStateHitMapInput): Map<st
 
     let hit: MediaStateHit | null = null;
     for (const code of candidates) {
-      const embyHit = computeEmbyHidingHit(input.embyIndex, code, input.servers);
+      const embyHit = embyHitFromConfiguredKeys(input.embyIndex, code, derived.configuredServerKeys);
       const candidateHit: MediaStateHit = {
-        inLibrary: matchesCatalogPresence(catalogPresence, code) || embyHit.inLibrary || hasDrive115Hit(input.drive115State, code) || hasLocalMediaHit(localCodes, code),
+        inLibrary: matchesCatalogPresence(derived.catalogPresenceKeys, code) || embyHit.inLibrary
+          || matchesDrive115Code(derived.drive115Codes, code)
+          || hasLocalMediaHit(derived.localMediaCodes, code),
         // 与 inLibrary 用同一套归一候选键（缺陷①）：此前只按 `code.toUpperCase()` 查，
         // 记录写 `ABC123` 而证据键是 `ABC-123` 时，牌子就只剩「已入库」，正是用户报的形状。
-        realWatched: matchesWatchedCode(watched, code),
+        realWatched: matchesWatchedCode(derived.watchedKeys, code),
       };
       if (!candidateHit.inLibrary && !candidateHit.realWatched) continue;
       hit = candidateHit;

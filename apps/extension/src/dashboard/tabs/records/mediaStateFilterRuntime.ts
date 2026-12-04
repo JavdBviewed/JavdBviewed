@@ -12,6 +12,9 @@ import { evidenceFromDeletionHistory, mergeWatchEvidenceStates } from '../../../
  * - settings 键变更也会失效：服务器配置（地址/启用状态）改完，命中集立刻重算，
  *   不再等别的索引写入来捎带触发。
  *
+ * 同一天补的口径（纯性能，判定结果一字不变）：整份名单扫出来的派生集合按 `keyFor()` 那把代次串
+ * 缓存一次，翻页取命中只查表不再重扫；invalidate / dispose 一律丢掉，不留陈旧键集。
+ *
  * 本地文件索引只读；站点侧 EMBY_LIBRARY_STATE_UPDATED（tabs.sendMessage）dashboard 收不到，
  * 故变更感知完全走 storage.onChanged。
  */
@@ -21,7 +24,14 @@ import { STATE } from '../../state';
 import { loadDrive115LibraryState, type Drive115LibraryIndexState } from '../../../features/drive115/mediaLibrary';
 import type { EmbyLibraryIndex } from '../../../features/embyLibrary/types';
 import type { VideoRecord } from '../../../types';
-import { buildMediaStateHitMap, getMediaStateRecordKey, normalizeMediaStateOverrides, type MediaStateHit } from './mediaStateFilterModel';
+import {
+  buildMediaStateHitMap,
+  getMediaStateRecordKey,
+  normalizeMediaStateOverrides,
+  prepareMediaStateProjections,
+  type MediaStateHit,
+  type MediaStateProjections,
+} from './mediaStateFilterModel';
 
 export interface CreateMediaStateFilterRuntimeOptions {
   getRecords: () => VideoRecord[];
@@ -79,6 +89,14 @@ export function createMediaStateFilterRuntime(
   let loading: Promise<void> | null = null;
   let cacheKey: string | null = null;
   let hits: Map<string, MediaStateHit> | null = null;
+  /**
+   * 按快照算一次的派生集合（12-04 翻页复用）：整份索引扫出来的那几个键集与行无关，
+   * 算一次就能撑住后续每一次翻页取命中。**绑的就是 `keyFor()` 那把代次串**（记录 id 串 +
+   * indexRevision + 三份 updatedAt + 服务器指纹 + 钉住指纹），不另造计数——只绑 `embyIndex.updatedAt`
+   * 会漏掉「只改服务器地址/启用状态」那条失效路。
+   */
+  let projections: MediaStateProjections | null = null;
+  let projectionsKey = '';
   let disposed = false;
   let indexRevision = 0;
   /**
@@ -167,17 +185,48 @@ export function createMediaStateFilterRuntime(
   let pageSourceKey = '';
   let pageHits: Map<string, MediaStateHit> | null = null;
 
+  /**
+   * 取当前代次的派生集合：代次串（= cacheKey）对不上就按这份快照重算一次，正常路径由 recompute 备好。
+   * 代次串没变就交回上一份键集——这一页的命中与整表那张因此永远出自同一代快照，
+   * 不会出现「牌按新配置画、筛选按旧配置滤」那种自相矛盾。
+   */
+  const projectionsFor = (servers: unknown): MediaStateProjections => {
+    if (projections !== null && projectionsKey === cacheKey) return projections;
+    projections = prepareMediaStateProjections({
+      embyIndex,
+      drive115State,
+      localState,
+      watchEvidence,
+      servers,
+    });
+    projectionsKey = cacheKey ?? '';
+    return projections;
+  };
+
+  const clearDerivedCaches = (): void => {
+    // 常驻内存的派生集合（1500 索引 ≈ 几千个键，几百 KB 级）不能变成陈旧数据来源：
+    // 快照失效与页面卸载都一律丢掉。
+    projections = null;
+    projectionsKey = '';
+    pageSource = null;
+    pageSourceKey = '';
+    pageHits = null;
+  };
+
   const recompute = (key: string): void => {
+    cacheKey = key;
+    const servers = readServers();
+    // 首屏这一次全量扫描省不掉（牌子该不该画得先有这份名单），省的是「之后每翻一页再扫一遍」。
+    const derived = projectionsFor(servers);
     hits = buildMediaStateHitMap({
       records: options.getRecords(),
       embyIndex,
       drive115State,
       localState,
       watchEvidence,
-      servers: readServers(),
-    });
-    cacheKey = key;
-    bakedServersFingerprint = serversFingerprint();
+      servers,
+    }, derived);
+    bakedServersFingerprint = fingerprintOf(servers);
     // 快照又动了一次 → 上一批按行现算的命中作废（翻页那一页的行是按页换的，不能沿用旧判定）。
     pageSource = null;
     pageSourceKey = '';
@@ -187,14 +236,16 @@ export function createMediaStateFilterRuntime(
   const getHitsForRecords = (records: readonly VideoRecord[]): ReadonlyMap<string, MediaStateHit> | null => {
     if (!loaded || cacheKey === null) return null;
     if (pageHits !== null && pageSource === records && pageSourceKey === cacheKey) return pageHits;
+    const servers = readServers();
     const built = buildMediaStateHitMap({
       records,
       embyIndex,
       drive115State,
       localState,
       watchEvidence,
-      servers: readServers(),
-    });
+      servers,
+      // 复用同一份派生集合：翻页只做「按行查表」，不再重扫整份名单。
+    }, projectionsFor(servers));
     pageSource = records;
     pageSourceKey = cacheKey;
     pageHits = built;
@@ -312,10 +363,18 @@ export function createMediaStateFilterRuntime(
     invalidate: () => {
       loaded = false;
       cacheKey = null;
+      clearDerivedCaches();
     },
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      // 页面卸载即交还派生集合与命中集，不让它长期占着几百 KB 的陈旧判定；
+      // 同时按「未就位」对外（getHits / getHitsForRecords / ready 全回落空），
+      // 免得卸载后的补渲染还拿旧快照现算出一批牌子。
+      loaded = false;
+      cacheKey = null;
+      hits = null;
+      clearDerivedCaches();
       try {
         chrome.storage.onChanged.removeListener(onStorageChanged);
       } catch {}
