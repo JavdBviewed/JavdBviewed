@@ -631,7 +631,7 @@ test.describe('media cleanup delete failure repro (mocked background)', () => {
         (args: { keys: typeof storageKeys; now: number; copyId: string }) => {
           const t = args.now;
           return chrome.storage.local.set({
-            [args.keys.settings]: {},
+            [args.keys.settings]: { emby: { enabled: true, mediaServers: [{ id: 'emby-e2e', type: 'emby', name: 'E2E', url: 'http://emby.e2e.local:8096', apiKey: 'mock', enabled: true }] } }, // 复制项指向这台来源；不配它面板按「来源已失效」显示，看不到待确认
             [args.keys.cleanup]: {
               version: 1,
               baseline: { capturedAt: t - 5000, candidateCount: 1 },
