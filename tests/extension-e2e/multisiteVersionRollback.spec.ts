@@ -12,6 +12,10 @@ import { changeSubscription, mergeDiscovery } from '../../apps/extension/src/fea
 import type { SourceLibraryBackup } from '../../apps/extension/src/shared/protocols/sourceLibraryBackup';
 
 const baselinePath = process.env.JAVDB_EXTENSION_BASELINE_ZIP;
+// 基线包的出处（12-04 实测可比对）：扩展仓自己的 GitHub Release `v2.1.5`（预发布），
+// 资产名 javdb-extension-v2.1.5-build-355.zip，3,937,618 字节，SHA-256 与下一行钉死的值逐字一致；
+// 用法 JAVDB_EXTENSION_BASELINE_ZIP=<该文件路径> 跑本文件，缺它则整条用例跳过。
+// 注意：扩展发布件走扩展仓的 Release，不在 JavdBviewed-release 仓（那边只放客户端，见 spec/frontend/release-process.md:4）。
 const baselineHash = '1d4bfe949be384eaa6dcc1bc8c700714ef74a2f2189e8ae8a73f12ee73ca6ec3';
 const dbNames = ['javdb_v1', 'javdb_multisite_v1'];
 const movieStores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks'];
