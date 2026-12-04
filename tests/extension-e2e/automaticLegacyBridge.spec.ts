@@ -35,6 +35,10 @@ test('shares legacy state through real services, keeps original choices, and res
  await run(info,async(worker,page)=>{
   const original=await worker.evaluate(()=>AutomaticLegacyHarness.states());
   const initial=await view(worker);expect(initial).toMatchObject({status:'viewed',authority:{kind:'legacy',via:'proven-identity'},group:{count:3},media:{state:'ready',realWatched:true},shared:{userNotes:legacy.userNotes}});
+  // 11-12 提交 3f00fdf2c 只放宽纯来源侧缺 token 的写入；旧记录桥接这一侧仍必须核对展示组 token，缺 token 必须被拒且不留副作用。
+  await expect(call(worker,{type:'SITE_MOVIE:SET_STATUS',ref,status:'want',expectedBindingRevision:0,expectedSourceRecordId:legacy.id})).rejects.toThrow('作品来源或状态已变化');
+  expect(await old(page)).toMatchObject({status:'viewed',isFavorite:true,listIds:legacy.listIds,userNotes:legacy.userNotes});
+  expect(await worker.evaluate(()=>AutomaticLegacyHarness.states())).toEqual(original);
   for(const request of [{type:'SITE_MOVIE:SET_STATUS',status:'want'},{type:'SITE_MOVIE:SET_FAVORITE',isFavorite:false},{type:'SITE_MOVIE:SET_LIST',listId:'local',included:false}] as const){
    const current=await view(worker);await call(worker,{...request,ref,expectedBindingRevision:0,...sourceWriteExpectation(current)});
   }
@@ -47,7 +51,7 @@ test('shares legacy state through real services, keeps original choices, and res
   expect(await view(worker)).toMatchObject({status:'browsed',bindingRevision:1,authority:{kind:'local'}});
   await expect(call(worker,{type:'SITE_MOVIE:SET_STATUS',ref,status:'viewed',expectedBindingRevision:0,...sourceWriteExpectation(current)})).rejects.toThrow();
   await call(worker,{type:'SITE_MOVIE:UNBIND',ref:attached,expectedBindingRevision:1});expect((await call(worker,{type:'SITE_MOVIE:GET',ref:attached})).movie?.status).toBe('browsed');
-  await writeFile(info.outputPath('safe-result.json'),JSON.stringify({syntheticProfile:true,realIndexedDB:true,sharedDimensions:3,sourceChoicesUnchanged:true,manualAttachmentDoesNotSplitGroup:true,unlinkRestoresOriginal:true},null,2));
+  await writeFile(info.outputPath('safe-result.json'),JSON.stringify({syntheticProfile:true,realIndexedDB:true,bridgeWriteWithoutTokenRejected:true,rejectedWriteLeftOldRecordUntouched:true,sharedDimensions:3,sourceChoicesUnchanged:true,manualAttachmentDoesNotSplitGroup:true,unlinkRestoresOriginal:true},null,2));
  });
 });
 for(const change of ['duplicate','tombstone','url','other-member'] as const)test(`rejects concurrent old-store ${change} inside the write transaction`,async({},info)=>{

@@ -74,21 +74,29 @@ test('automatic status, favorites and lists use visible group actions and preser
   } finally { await restored?.close(); await context.close(); await rm(profile, { recursive: true, force: true }); await rm(otherProfile, { recursive: true, force: true }); }
 });
 
-test('missing or stale expectations and a late second-member write failure never partially change the group', async ({}, info) => {
+test('stale expectations and a late second-member write failure never partially change the group', async ({}, info) => {
   const profile = info.outputPath('profile-failure'); const context = await launchExtensionContext(options(profile), { headless: true });
   try {
     const page = await open(context); await seed(page); const initial = await get(page); const before = await exported(page);
-    expect((await set(page, undefined, { status: 'want' })).success).toBe(false);
+    // 修订号不符必须被拒：11-12 提交 3f00fdf2c 把纯来源侧的写保护落在绑定修订号与写时活组快照上（localMovieService.ts:94 + automaticMovieService.ts:85）
+    expect((await set(page, initial.group.token, { status: 'want', expectedBindingRevision: 1 })).success).toBe(false);
     expect((await set(page, 'a'.repeat(64), { status: 'want' })).success).toBe(false);
+    // 这一侧没有旧记录权威，凭空带一个原站记录 id 也是过期前提，必须被拒（automaticMovieService.ts:85 第二条判据）
+    expect((await set(page, initial.group.token, { status: 'want', expectedSourceRecordId: 'synthetic-stale-legacy-id' })).success).toBe(false);
     expect((await exported(page)).movieStates).toEqual(before.movieStates);
+    // 缺组 token 而修订号吻合的纯来源侧写入按 11-12 提交 3f00fdf2c 的契约放行，但必须整组一起改，不许留下半组
+    expect((await set(page, undefined, { status: 'want' })).success).toBe(true);
+    expect((await get(page)).status).toBe('want');
+    expect((await get(page, 1)).status).toBe('want');
+    const current = await get(page); const mid = await exported(page);
     const sw = await worker(context);
     await sw.evaluate(() => { const original = IDBObjectStore.prototype.put; let calls = 0; IDBObjectStore.prototype.put = function (...args) { if (this.name === 'movieStates' && ++calls === 2) { IDBObjectStore.prototype.put = original; throw new DOMException('synthetic failure', 'QuotaExceededError'); } return original.apply(this, args); }; });
-    expect((await set(page, initial.group.token, { status: 'want' })).success).toBe(false);
-    expect((await exported(page)).movieStates).toEqual(before.movieStates);
-    expect((await set(page, initial.group.token, { status: 'want' })).success).toBe(true);
-    expect((await set(page, initial.group.token, { status: 'viewed' })).success).toBe(false);
+    expect((await set(page, current.group.token, { status: 'want' })).success).toBe(false);
+    expect((await exported(page)).movieStates).toEqual(mid.movieStates);
+    expect((await set(page, current.group.token, { status: 'want' })).success).toBe(true);
+    expect((await set(page, current.group.token, { status: 'viewed' })).success).toBe(false);
     expect((await get(page, 1)).status).toBe('want');
-    await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ missingTokenRejected: true, staleTokenRejected: true, secondPutRollback: true, explicitRetrySucceeded: true }, null, 2));
+    await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ staleRevisionRejected: true, forgedTokenRejected: true, staleSourceRecordIdRejected: true, rejectionsLeftGroupUntouched: true, tokenFreeWriteAllowed: true, tokenFreeWriteChangedWholeGroup: true, secondPutRollback: true, explicitRetrySucceeded: true, staleTokenAfterWriteRejected: true }, null, 2));
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 });
 
