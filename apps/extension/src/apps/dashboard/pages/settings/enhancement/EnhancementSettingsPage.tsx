@@ -34,10 +34,15 @@ import {
   ORCH_ANCHOR_HASH,
   encodeFeatureHash,
   findFeatureNodeBySlug,
+  findFeatureNodeByTitle,
   getFeaturePriorityBadge,
   parseEnhancementHash,
   toDashboardHash,
 } from './enhancementFeatureTree';
+import {
+  ENHANCEMENT_ACTIVATE_SUBTAB_EVENT,
+  type EnhancementSubtabActivationDetail,
+} from '../../../../../features/settingsSearch/domain/enhancementActivation';
 import {
   appendSettingsChangeLog,
   clearSettingsChangeLog,
@@ -209,21 +214,30 @@ export function EnhancementSettingsPage() {
   }, []);
 
   useEffect(() => {
-    // 遗留跨页跳转事件：V4 无页签，落到该组第一卡
+    // 设置搜索命中某条设置后的切位事件。一页只显一张卡：只报分组会把命中的那条设置留在
+    // 没上屏的卡里（搜到了却看不见），所以带上卡名时直达那张卡；卡名由功能树换成节点，
+    // 这里不再另存一份映射。只报分组（旧深链/遗留面板）时口径不变：落到该组第一卡。
     const activateSubtab = (event: Event) => {
-      const detail = (event as CustomEvent<{ subtab?: string }>).detail;
+      const detail = (event as CustomEvent<EnhancementSubtabActivationDetail>).detail;
+      const hitNode = detail?.enhancementFeature
+        ? findFeatureNodeByTitle(detail.enhancementFeature)
+        : undefined;
       const next = detail?.subtab;
-      if (next !== 'list' && next !== 'video' && next !== 'actor' && next !== 'other') return;
+      const legacyGroup: EnhancementSubtab | null =
+        next === 'list' || next === 'video' || next === 'actor' || next === 'other' ? next : null;
+      const groupNode = legacyGroup ? findFeatureNodeBySlug(legacySubtabToSlug(legacyGroup)) : undefined;
+      const targetNode = hitNode ?? groupNode;
+      if (!targetNode) return;
       setView('cards');
-      setSelectedSlug(legacySubtabToSlug(next));
+      setSelectedSlug(targetNode.slug);
       try {
-        localStorage.setItem('enhancementSubtab', next);
+        localStorage.setItem('enhancementSubtab', targetNode.tabId);
       } catch {
         /* ignore */
       }
     };
-    window.addEventListener('jdb:enhancement:activate-subtab', activateSubtab);
-    return () => window.removeEventListener('jdb:enhancement:activate-subtab', activateSubtab);
+    window.addEventListener(ENHANCEMENT_ACTIVATE_SUBTAB_EVENT, activateSubtab);
+    return () => window.removeEventListener(ENHANCEMENT_ACTIVATE_SUBTAB_EVENT, activateSubtab);
   }, []);
 
   // —— V4 URL 锚点：#tab-settings/enhancement-settings/enh-<slug> / .../orchestrator ——
@@ -677,4 +691,3 @@ function FilterRuleEditor({
     </div>
   );
 }
-

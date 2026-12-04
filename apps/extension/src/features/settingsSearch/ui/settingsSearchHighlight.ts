@@ -4,6 +4,10 @@
  * @module features/settingsSearch
  */
 import type { RevealSettingsSearchTargetOptions, SettingsSearchTarget } from '../domain/types';
+import {
+  ENHANCEMENT_ACTIVATE_SUBTAB_EVENT,
+  type EnhancementSubtabActivationDetail,
+} from '../domain/enhancementActivation';
 
 const STORAGE_KEY = 'jdb:settingsSearch:target';
 const HIGHLIGHT_CLASS = 'jdb-settings-search-highlight';
@@ -89,9 +93,12 @@ function revealEnhancementContext(element: Element): void {
 
 function revealEnhancementSubtab(enhancementRoot: HTMLElement, element: Element): void {
   const reactSubtab = element.closest<HTMLElement>('[data-enhancement-subtab]')?.dataset.enhancementSubtab;
-  if (reactSubtab) {
-    window.dispatchEvent(new CustomEvent('jdb:enhancement:activate-subtab', {
-      detail: { subtab: reactSubtab },
+  // 卡名取自命中控件所属的功能卡：V4 一页只显示一张卡，只报分组会被页面落到组内第一卡，
+  // 命中的那条设置就会落在没上屏的卡里（看得见搜索结果、读不到设置项）。
+  const feature = findOwningEnhancementFeature(element);
+  if (reactSubtab || feature) {
+    window.dispatchEvent(new CustomEvent<EnhancementSubtabActivationDetail>(ENHANCEMENT_ACTIVATE_SUBTAB_EVENT, {
+      detail: { subtab: reactSubtab, enhancementFeature: feature },
     }));
     return;
   }
@@ -113,6 +120,11 @@ function revealEnhancementSubtab(enhancementRoot: HTMLElement, element: Element)
   } catch {
     // Ignore storage failures in restricted contexts.
   }
+}
+
+/** 命中控件所属功能卡的卡名；不在卡片结构里（遗留页签形态）时返回 undefined。 */
+function findOwningEnhancementFeature(element: Element): string | undefined {
+  return element.closest<HTMLElement>('[data-enhancement-feature]')?.dataset.enhancementFeature;
 }
 
 function waitForEnhancementCardToRender(element: HTMLElement, waitMs: number): Promise<void> {
