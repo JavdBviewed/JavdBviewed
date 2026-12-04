@@ -13,12 +13,31 @@ async function routes(context: BrowserContext) {
 }
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
 async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`); await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page; }
+/**
+ * 预置「列表状态快捷操作」为关。卡片上的状态按钮与收藏按钮同由 `enableStatusQuickAction` 门控
+ * （`movieStatusCards.ts:124` 状态按钮、`:132` 收藏按钮），而该开关自 `9855ccbe1`（2026-11-16 用户拍板）起默认开
+ * （默认值锁见 `tests/regression/getSettingsListEnhancement.test.ts:67`）。本用例里"卡片上有收藏文案但没有收藏按钮"
+ * 与后面"开启后按钮出现并能跨页签同步"是一组正反门控断言：默认翻开之后，"没有按钮"这一半不再由出厂值提供，
+ * 所以在 setup 里显式把开关关掉，断言目标一字不改。该用例由 `6c31838b6`（2026-11-10）写下，早于那次翻默认。
+ * 粒度提醒：不能用 `enableListFavoriteQuickAction`，那是 JavDB 遗留列表收藏按钮的开关
+ * （`features/listEnhancement/content/favoriteQuickAction.ts:21`），管不到新站卡片；也不能用列表增强总开关，
+ * 那会连状态牌子一起摘掉，"卡片上有收藏文案"这条就没内容可断。getSettings 对 listEnhancement 做 deep-merge
+ * （`storage.ts:242-244`），其余默认值不受影响。
+ */
+async function disableCardQuickAction(context: BrowserContext) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await worker.evaluate(() => new Promise<void>(resolve => chrome.storage.local.get('settings', stored => {
+    const next = ((stored && stored.settings) || {}) as Record<string, unknown>;
+    next.listEnhancement = { ...((next.listEnhancement as Record<string, unknown> | undefined) || {}), enableStatusQuickAction: false };
+    chrome.storage.local.set({ settings: next }, () => resolve());
+  })));
+}
 const star = (page: Page) => page.locator('[data-site-movie-status] [data-favorite]');
 test('detail and card favorites survive restart and backup; state-only favorites are queryable and cancellable', async ({}, info) => {
   const profile = info.outputPath('profile'); const restored = info.outputPath('restored-profile');
   let context = await launchExtensionContext(options(profile), { headless: true });
   try {
-    await routes(context); await suppressReleaseAnnouncementForTest(context);
+    await routes(context); await suppressReleaseAnnouncementForTest(context); await disableCardQuickAction(context);
     let panel = await dashboard(context); const page = await context.newPage(); await page.goto('https://www.javbus.com/ABC-001');
     await expect(star(page)).toBeEnabled(); await page.locator('[data-site-movie-status] [data-status="viewed"]').click();
     await star(page).click(); await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
@@ -27,6 +46,7 @@ test('detail and card favorites survive restart and backup; state-only favorites
     await expect(cards.locator('[data-site-movie-card]')).toContainText('收藏');
     await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveCount(0);
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    // 这一段是门控的正向半：显式开启后卡片必须出收藏按钮，并与详情页双向同步
     await worker.evaluate(async () => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, listEnhancement: { ...settings.listEnhancement, enabled: true, showStatusBadge: true, enableStatusQuickAction: true } } }); });
     await cards.reload();
     await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveAttribute('aria-pressed', 'true');
