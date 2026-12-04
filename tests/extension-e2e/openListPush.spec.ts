@@ -60,8 +60,14 @@ test('OpenList content button sends a verified task through the extension backgr
   try {
     context = await launchExtensionContext(harness, { headless: false, channel: 'chromium', extraArgs: ['--no-proxy-server'] });
     const blocked: string[] = [];
-    await context.route(/^https?:\/\//, (route) => {
-      if (new URL(route.request().url()).hostname === '127.0.0.1') return route.continue();
+    // 夹具页面必须落在站点名册内的域上：名册外的 origin 会被 contentSiteRouting.selectContentRuntime 判成
+    // unregistered-origin（11-08 提交 3e49dc20b 起），内容脚本整条 JavDB 管线不启动，推送按钮永远不出现。
+    // 沿用 sourceWatchedSync 的做法：文档地址用已注册的 https://javdb.com，响应仍全部来自 loopback 合成服务器，不访问真实原站。
+    const fixtureOrigin = `http://127.0.0.1:${sitePort}`;
+    await context.route(/^https?:\/\//, async (route) => {
+      const request = new URL(route.request().url());
+      if (request.hostname === '127.0.0.1') return route.continue();
+      if (request.origin === 'https://javdb.com') return route.fulfill({ response: await route.fetch({ url: `${fixtureOrigin}${request.pathname}${request.search}` }) });
       blocked.push(route.request().url());
       return route.abort();
     });
@@ -72,7 +78,7 @@ test('OpenList content button sends a verified task through the extension backgr
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const siteUrl = `http://127.0.0.1:${sitePort}/v/mock`;
+    const siteUrl = 'https://javdb.com/v/mock';
     await page.goto(siteUrl, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.openlist-push-btn')).toHaveCount(0);
 

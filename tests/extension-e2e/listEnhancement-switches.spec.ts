@@ -38,7 +38,10 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_ID = 'gnegjfjccmeafanpmbjboegcbchcghka';
 const MOCK_FILE = path.resolve(__dirname, 'fixtures/javdbListEnhancementMock.html');
-const MOCK_URL = 'http://localhost:4599/web/mock-list-enhancement.html';
+// 同 listHiding-switches.spec.ts：名册外的 origin 会被 selectContentRuntime 判成 unregistered-origin
+// （11-08 提交 3e49dc20b 起），内容脚本不启动，x-btn / 预览 / 快捷操作这些扩展产物自然一个都不出现。
+// 夹具正文仍由 page.route 从仓库里的 mock 文件喂入，断言目标一字未改。
+const MOCK_URL = 'https://javdb.com/';
 const SETTINGS_KEY = 'settings';
 
 function buildSettings(overrides: Record<string, unknown> = {}): Record<string, unknown> {

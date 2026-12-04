@@ -37,7 +37,11 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_ID = 'gnegjfjccmeafanpmbjboegcbchcghka';
 const MOCK_FILE = path.resolve(__dirname, 'fixtures/javdbListMock.html');
-const MOCK_URL = 'http://localhost:4599/web/mock-list.html';
+// 夹具必须挂在站点名册内的域上：名册外的 origin 会被 contentSiteRouting.selectContentRuntime 判成
+// unregistered-origin（11-08 提交 3e49dc20b 起），内容脚本整条 JavDB 管线根本不启动，
+// 隐藏标记就永远不会出现——原来写 localhost:4599 时这个文件只有扩展自身设置页那条能过。
+// 正文仍由下面的 page.route 从仓库里的 mock 文件喂入，不访问真实原站；断言目标一字未改。
+const MOCK_URL = 'https://javdb.com/';
 const SETTINGS_KEY = 'settings';
 // 规则弹窗作用域：legacy partial 与 React 弹窗复用同名 id，限定到 React 弹窗容器避免 strict-mode 冲突
 const MODAL = '[data-enhancement-filter-rule-modal]';
