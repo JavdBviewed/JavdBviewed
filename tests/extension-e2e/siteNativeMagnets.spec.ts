@@ -2,7 +2,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import path from 'node:path';
 import {rm,writeFile} from 'node:fs/promises';
-import {launchExtensionContext,resolveExtensionHarnessOptions,suppressReleaseAnnouncementForTest,readExtensionId,extensionPageUrl} from '../../scripts/extensionHarness';
+import {launchExtensionContext,resolveExtensionHarnessOptions,suppressReleaseAnnouncementForTest,readExtensionId,extensionPageUrl,seedExtensionStorage} from '../../scripts/extensionHarness';
 const row=(n:number,subtitle=false)=>`<tr><td><a href="magnet:?xt=urn:btih:${String(n).repeat(40)}">ABC-001 ${subtitle?'中文字幕':'HD'}</a></td><td>${n} GB</td><td>2026-01-01</td></tr>`;
 async function send(page:Page,body:Record<string,unknown>):Promise<any>{return page.evaluate(message=>new Promise((resolve,reject)=>chrome.runtime.sendMessage(message,result=>chrome.runtime.lastError?reject(new Error(chrome.runtime.lastError.message)):resolve(result))),body);}
 test('keeps native actions intact through late rows, copy, filtering, table replacement and settings',async({},info)=>{
@@ -14,7 +14,8 @@ test('keeps native actions intact through late rows, copy, filtering, table repl
    if(!['GET','HEAD'].includes(route.request().method())){if(['www.javbus.com','javbus.com','javdb.com','javdb575.com','javdb570.com','javdb36.com'].includes(url.hostname))nativeWrites++;else otherBlockedWrites++;return route.abort();}
    if(url.origin==='https://www.javbus.com')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div class="container"><h3>ABC-001 Synthetic movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span>ABC-001</p></div></div></div><table id="magnet-table"><tbody><tr><td>Loading</td></tr></tbody></table></body></html>'});return route.abort();
   });
-  await suppressReleaseAnnouncementForTest(context);const dash=await context.newPage();await dash.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(dash.locator('[data-source-library-page]')).toBeVisible();
+  await suppressReleaseAnnouncementForTest(context);await seedExtensionStorage(context,{settings:{userExperience:{enableVisitRecordingDetail:false}}}); // 预置关闭「进入详情页即录入已浏览」（2026-11-16 提交 65987d0c7 起默认开）：本用例打开作品页只为验原生磁链工具，该行为会抢先把 ABC-001 的状态行写成 browsed，把本用例末尾「磁链操作不改站点状态」的期望撞红。只关这个子开关——关主开关 enableVisitRecording 会连来源资料采集一起停掉（同族实测不可用）
+  const dash=await context.newPage();await dash.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(dash.locator('[data-source-library-page]')).toBeVisible();
   const configure=async(enabled:boolean)=>dash.evaluate(async value=>{const {settings={}}=await chrome.storage.local.get('settings');const next={...settings,userExperience:{...settings.userExperience,enableMagnetSearch:value}};await chrome.storage.local.set({settings:next});for(const tab of await chrome.tabs.query({url:'https://www.javbus.com/*'}))if(tab.id)await chrome.tabs.sendMessage(tab.id,{type:'settings-updated',settings:next});},enabled);
   await configure(true);
   const ref={siteId:'javbus',kind:'movie',externalId:'ABC-001'};const old={id:'old-magnet',title:'Old record',status:'want',videoCode:'ABC-001',notes:'keep',createdAt:1,updatedAt:1};expect((await send(dash,{type:'DB:VIEWED_PUT',payload:{record:old}})).success).toBe(true);
