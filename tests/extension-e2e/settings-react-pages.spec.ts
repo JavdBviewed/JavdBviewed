@@ -1030,7 +1030,10 @@ test.describe('settings React pages in Chromium', () => {
         url: 'https://dav.jianguoyun.com/dav/',
       });
 
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      // 夹具面补稳：裸 reload 偶尔撞上 React 首帧没挂上（本文件顶部的 gotoExtensionPage 重试式落页
+      // 就是为此存在，跨页外壳那组用例已在用），与"WebDAV 保存是否生效"无关。改用同一个兜底落页，
+      // 判据不变：仍然断 reload 之后配置列表里有这条配置名。
+      await gotoExtensionPage(page, pageUrl, page.locator('#webdavConfigList'));
       await expect(page.locator('#webdavConfigList')).toContainText('持久化检查');
       await expect.poll(async () => page.evaluate(async () => {
         const state = await chrome.storage.local.get('settings');
