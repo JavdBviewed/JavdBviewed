@@ -1,5 +1,6 @@
 import { automaticMovieStateNotice } from '../automaticMovieStateNotice';
 import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
+import { isMovieCardStatusQuickActionEnabled } from '../../../shared/utils/listEnhancementGates';
 /**
  * @file movieStatusCards.ts
  * @description 列表卡片共用本地影片状态，按页面身份释放和批量读取
@@ -161,8 +162,10 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
   function mount(binding: MovieBinding, state: State): void {
     const root = binding.root;
     const href = binding.link?.href;
+    // 快捷按钮的取舍一次判定（门控里已含主开关），下面三处都读这个结果而不是开关字段
+    const quickAction = isMovieCardStatusQuickActionEnabled(settings);
     const host = document.createElement('div'); host.dataset.siteMovieCard = ''; host.dataset.javdbExtensionOwned = '';
-    host.hidden = !settings.showStatusBadge && !settings.enableStatusQuickAction;
+    host.hidden = !settings.showStatusBadge && !quickAction;
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = styles;
     const section = document.createElement('section'); section.setAttribute('aria-label', '拓展影片状态');
@@ -170,7 +173,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     const media = document.createElement('span'); media.className = 'badge media-badge'; media.hidden = true;
     const actions = document.createElement('div'); actions.className = 'actions';
     const buttons: HTMLButtonElement[] = [];
-    if (settings.enableStatusQuickAction) for (const [value, label] of Object.entries(labels)) {
+    if (quickAction) for (const [value, label] of Object.entries(labels)) {
       const button = document.createElement('button'); button.type = 'button'; button.dataset.status = value;
       button.textContent = label; button.title = `标记为${label}`;
       button.addEventListener('click', () => {
@@ -178,7 +181,7 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
         void save(state, { target: value, change: { status: value as VideoStatus } });
       }); actions.append(button); buttons.push(button);
     }
-    if (settings.enableStatusQuickAction) {
+    if (quickAction) {
       const button = document.createElement('button'); button.type = 'button'; button.dataset.favorite = ''; button.setAttribute('aria-label', '拓展收藏');
       button.addEventListener('click', () => {
         if (!host.isConnected || !root.contains(host) || (binding.link && (!root.contains(binding.link) || binding.link.href !== href))) return;
@@ -200,7 +203,8 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
   }
   function update(page: SitePage): void {
     const actorActive = actorExtras?.hasActive(settings) === true;
-    if (!settings.enabled || (!settings.showStatusBadge && !settings.enableStatusQuickAction && !hasMovieCardFilters(display, settings.categoryFilter, actorActive)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
+    // 快捷按钮判定与 JavDB 遗留列表同源（子开关随主开关压制），两条路径不许各有各的说法
+    if (!settings.enabled || (!settings.showStatusBadge && !isMovieCardStatusQuickActionEnabled(settings) && !hasMovieCardFilters(display, settings.categoryFilter, actorActive)) || page.snapshot.kind === 'unsupported' || page.snapshot.kind === 'detail') { clear(); return; }
     if (pageUrl !== location.href) { clear(); pageUrl = location.href; }
     filtering.update(page.bindings.list, hasMovieCardFilters(display, settings.categoryFilter, actorActive));
     const movies = new Map(page.snapshot.movies.filter(movie => movie.ref.kind === 'movie').map(movie => [siteMovieKey(movie.ref as SiteMovieRef), movie]));

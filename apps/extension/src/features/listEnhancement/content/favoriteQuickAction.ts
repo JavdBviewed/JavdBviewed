@@ -7,6 +7,7 @@ import type { ExtensionSettings, VideoRecord, VideoStatus } from '../../../types
 import { dbViewedGet, dbViewedPut } from '../../../platform/storage/dbRuntimeClient';
 import { showToast } from '../../../platform/browser/toast';
 import { VIDEO_STATUS } from '../../../utils/config';
+import { isListFavoriteQuickActionEnabled } from '../../../shared/utils/listEnhancementGates';
 import { STATE, getContentRecord, setContentRecord, log } from '../../contentState';
 
 const FAVORITE_ICON_ACTIVE = '♥';
@@ -18,7 +19,8 @@ export function renderListFavoriteQuickAction(
   settings: ExtensionSettings | null = STATE.settings,
 ): void {
   const existing = item.querySelector('.jdb-list-favorite-actions');
-  if ((settings as any)?.listEnhancement?.enableListFavoriteQuickAction !== true) {
+  // 与状态快捷标识同一条形状：子开关不越过主开关（收在 listEnhancementGates，不在这里重写）
+  if (!isListFavoriteQuickActionEnabled(settings)) {
     existing?.remove();
     return;
   }

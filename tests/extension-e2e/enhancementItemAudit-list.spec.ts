@@ -858,9 +858,10 @@ test.describe('列表页增强逐项审计（真机）', () => {
   test('Phase6 L03 主开关负向：关闭后无列表增强注入', async () => {
     if (!audit) return test.skip(true, 'L01 未执行');
     const { page, context } = audit;
-    // 设计约定（listObserverPolicy）：主开关关闭时安装"独立状态观察器"，
-    // 状态/收藏快捷按钮仅受各自子开关控制。故负向断言需同时关闭这两个子开关，
-    // 主开关真正负责的是列表增强本体（x-btn / 水印 / 标题优化等）。
+    // 门控口径（shared/utils/listEnhancementGates.ts，指回 2026-11-18 裁决原文 :35-37）：
+    // 主开关是总闸，状态/收藏快捷按钮的子开关随主开关压制——主开关关闭即不装。
+    // 下面两个子开关的预置只是把「主开关负责本体」这一条与子开关各自的关法一起验掉，
+    // 不是负向断言的前提；主开关真正负责的是列表增强本体（x-btn / 水印 / 标题优化等）。
     await patchSettings(context, {
       'userExperience.enableListEnhancement': false,
       'listEnhancement.enableStatusQuickAction': false,

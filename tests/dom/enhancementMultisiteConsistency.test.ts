@@ -41,7 +41,9 @@ const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: stri
     { feature: '启用滚动翻页', file: 'features/listEnhancement/listEnhancementManager.ts', anchor: 'scrollPaging' },
     { feature: '列表显示控制', file: 'features/listEnhancement/ui/listDisplayControl.ts', anchor: 'columnCount' },
     { feature: '资源标签', file: 'features/listEnhancement/content/resourceTagIndex.ts', anchor: 'resourceTag' },
-    { feature: '快捷操作', file: 'features/listEnhancement/content/statusQuickActions.ts', anchor: 'enableStatusQuickAction' },
+    // 快捷按钮的门控收进 shared/utils/listEnhancementGates 后，账本锚点改指消费点的门函数名
+    // （与下方「访问录入番号库」「更换网页图标」两条同口径：锚点=门槛函数，不再锚开关字段）
+    { feature: '快捷操作', file: 'features/listEnhancement/content/statusQuickActions.ts', anchor: 'isListStatusQuickActionEnabled' },
     { feature: '类别快捷操作', file: 'apps/content/javdbContent.ts', anchor: 'categoryQuickActionsManager' },
     { feature: '内容过滤', file: 'apps/content/javdbContent.ts', anchor: 'contentFilterManager' },
     { feature: '磁力资源搜索', file: 'apps/content/javdbContent.ts', anchor: 'magnetSearchManager' },

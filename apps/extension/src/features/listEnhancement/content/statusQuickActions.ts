@@ -7,6 +7,7 @@ import type { ExtensionSettings, VideoRecord, VideoStatus } from '../../../types
 import { dbViewedGet, dbViewedPut } from '../../../platform/storage/dbRuntimeClient';
 import { showToast } from '../../../platform/browser/toast';
 import { VIDEO_STATUS } from '../../../utils/config';
+import { isListStatusQuickActionEnabled } from '../../../shared/utils/listEnhancementGates';
 import { STATE, getContentRecord, setContentRecord, log } from '../../contentState';
 
 type TrackedStatus = typeof VIDEO_STATUS.BROWSED | typeof VIDEO_STATUS.WANT | typeof VIDEO_STATUS.VIEWED;
@@ -49,7 +50,8 @@ export function renderListStatusQuickActions(
   settings: ExtensionSettings | null = STATE.settings,
 ): void {
   const existing = item.querySelector('.jdb-list-status-actions');
-  if ((settings as any)?.listEnhancement?.enableStatusQuickAction !== true) {
+  // 门控走单一入口：子开关随主开关压制，关掉「列表增强」就不该再长出快捷按钮
+  if (!isListStatusQuickActionEnabled(settings)) {
     existing?.remove();
     return;
   }

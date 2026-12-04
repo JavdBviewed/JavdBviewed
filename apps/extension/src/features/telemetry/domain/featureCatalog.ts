@@ -5,6 +5,7 @@
  */
 import type { TelemetryPayload } from './types';
 import { isVideoEnhancementMainOn, isVideoEnhancementSubOn } from '../../videoDetail/videoEnhancementGate';
+import { isListEnhancementEnabled, isListFavoriteQuickActionEnabled, isListStatusQuickActionEnabled } from '../../../shared/utils/listEnhancementGates';
 
 export type TelemetryFeatureKey = keyof TelemetryPayload['features'];
 export type TelemetryFeatureCategory =
@@ -40,10 +41,6 @@ function isExternalEntryPanelActive(settings: any): boolean {
 
 function isVideoEnhancementEnabled(settings: any): boolean {
   return isVideoEnhancementMainOn(settings);
-}
-
-function isListEnhancementEnabled(settings: any): boolean {
-  return settings?.userExperience?.enableListEnhancement !== false && settings?.listEnhancement?.enabled !== false;
 }
 
 export const TELEMETRY_FEATURE_CATALOG = [
@@ -231,14 +228,14 @@ export const TELEMETRY_FEATURE_CATALOG = [
     label: '列表状态快捷标识',
     category: 'list',
     order: 255,
-    select: (settings) => isListEnhancementEnabled(settings) && settings?.listEnhancement?.enableStatusQuickAction === true,
+    select: (settings) => isListStatusQuickActionEnabled(settings),
   },
   {
     key: 'listFavoriteQuickActionEnabled',
     label: '列表收藏快捷按钮',
     category: 'list',
     order: 256,
-    select: (settings) => isListEnhancementEnabled(settings) && settings?.listEnhancement?.enableListFavoriteQuickAction === true,
+    select: (settings) => isListFavoriteQuickActionEnabled(settings),
   },
   {
     key: 'actorEnhancementEnabled',
