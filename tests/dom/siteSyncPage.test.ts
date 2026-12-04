@@ -440,4 +440,25 @@ describe('数据同步页 · 同步记录', () => {
     const block = document.getElementById('sync-history');
     expect(block?.querySelectorAll('select, input, button')).toHaveLength(0);
   });
+
+  it('那一格装不下的原因：格子里是裁短的一句，完整的话挂在这格的悬浮说明上', () => {
+    const long = '这一趟跑到一半的时候站点页面突然打不开了，来回重试了三次还是一样，最后没有再往下走';
+    makeView(THREE_SITES, {}, [run({ id: 'e', outcome: 'failed', message: long, lastPage: 8 })]);
+    const cell = document.querySelector('[data-sync-history="e"] .sync-history-detail');
+    const shown = cell?.textContent ?? '';
+    const tip = cell?.getAttribute('title') ?? '';
+    // 那一格只留一句，裁掉的用省略号表示
+    expect(shown).toContain('…');
+    expect(shown).toContain('这一趟跑到一半的时候站点页面突然打不开了');
+    expect(shown.length).toBeLessThan(tip.length);
+    // 完整的那句只有从悬浮说明才读得到
+    expect(tip).toBe(`${long} · 停在第 8 页`);
+  });
+
+  it('一句话说得完的原因不外加悬浮说明', () => {
+    makeView(THREE_SITES, {}, [run({ id: 'f', outcome: 'failed', message: '用户未登录，请先登录 JavDB 账号', lastPage: 3 })]);
+    const cell = document.querySelector('[data-sync-history="f"] .sync-history-detail');
+    expect(cell?.textContent).toBe('用户未登录，请先登录 JavDB 账号 · 停在第 3 页');
+    expect(cell?.hasAttribute('title')).toBe(false);
+  });
 });
