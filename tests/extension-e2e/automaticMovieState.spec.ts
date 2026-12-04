@@ -126,7 +126,10 @@ test('normal content capture refreshes both open pages and a changed proof stops
   const profile = info.outputPath('profile-content'); const context = await launchExtensionContext(options(profile), { headless: true });
   try {
     const dashboard = await open(context);
-    await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } }); // 2026-11-22 面板默认关；本测试断言来源面板注入，显式开
+    // 本用例断言来源面板注入，2026-11-22 起面板默认关，所以显式开；另预置关闭「进入详情页即录入已浏览」——该行为自 11-16 提交 65987d0c7 起默认开，每打开一个作品页就向整组抢写一次已浏览。
+    // 实测不关它时：第二页 abc-001 打开后紧挨着写两条 movieStates（ABC-001 从已看改回已浏览、abc-001 记为已浏览），把上一页刚点下的已看冲掉，两个页面的「共享组已看」因此永远等不到（25 秒预算内 53 次轮询恒为 false）。
+    // 只关这个子开关：关主开关 enableVisitRecording 会连来源资料采集一起停掉，本用例要验的就是采集（同族实测不可用）。
+    await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true, enableVisitRecordingDetail: false } } });
     await context.route('https://www.javbus.com/**', route => {
       const id = new URL(route.request().url()).pathname.slice(1);
       if (!['ABC-001','abc-001'].includes(id)) return route.abort();
