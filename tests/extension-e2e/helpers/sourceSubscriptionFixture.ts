@@ -31,11 +31,12 @@ function html(url: URL) {
 /**
  * 打开扩展自己的界面并等到要看的那一段出现。
  * 12-06：演员订阅的管理控件搬到演员库页（信息库 → 演员库），这一段只能在导航得到的页面上改；
- * 新发现仍留在「来源资料」页。落点变了，等到的仍是同一段界面与同一批消息。
+ * 同一天新站发现合并卡搬到新作品页（信息库 → 新作品）——这页的入口已按用户要求撤下，
+ * 每天检订阅攒下的新发现不该没人看得见。落点变了，等到的仍是同一段界面与同一批消息。
  */
 export async function dashboard(context: BrowserContext, view: 'subscriptions' | 'discoveries' = 'subscriptions') {
   const page = await context.newPage();
-  const hash = view === 'subscriptions' ? '#tab-actors' : '#tab-sources/discoveries';
+  const hash = view === 'subscriptions' ? '#tab-actors' : '#tab-new-works';
   await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + hash);
   await expect(page.locator(`[data-source-subscriptions="${view}"]`)).toBeVisible();return page;
 }

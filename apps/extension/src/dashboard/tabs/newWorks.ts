@@ -3,6 +3,12 @@
 
 import { newWorksManager } from '../../features/newWorks';
 import { updateNewWorksCloudScanGuidance } from './newWorksCloudScanGuidanceRuntime';
+// 新站发现合并卡 12-06 从已撤下入口的「来源资料」页搬到本页下方。
+import {
+    hideSourceDiscoveryBoard,
+    mountSourceDiscoveryBoard,
+    unmountSourceDiscoveryBoard,
+} from '../../apps/dashboard/components/mountSourceDiscoveryBoard';
 // 移除未使用的 actorManager 与 newWorksCollector 引用
 import { actorSelector } from '../components/actorSelector';
 import { showMessage } from '../ui/toast';
@@ -443,11 +449,15 @@ export class NewWorksTab {
                 this.active = true;
                 this.autoSyncScheduler.setActive(true);
                 this.statsScheduler.setActive(true);
+                // 新站发现这块跟着页面进眼前：它自己会读列表，新作品页不驱动它。
+                mountSourceDiscoveryBoard();
             },
             onRestore: () => {
                 this.active = true;
                 this.autoSyncScheduler.setActive(true);
                 this.statsScheduler.setActive(true);
+                // 切回本页时重新挂上：这块自己会重读发现列表与筛选，不用新作品页喂数据。
+                mountSourceDiscoveryBoard();
                 if (this.isInitialized) {
                     void this.render();
                     void updateNewWorksCloudScanGuidance();
@@ -459,11 +469,12 @@ export class NewWorksTab {
                     });
                 }
             },
-            onHidden: () => this.suspendForHiddenTab(),
+            onHidden: () => { hideSourceDiscoveryBoard(); this.suspendForHiddenTab(); },
             onDispose: () => {
                 this.autoSyncScheduler.dispose();
                 this.statsScheduler.dispose();
                 this.suspendForHiddenTab();
+                unmountSourceDiscoveryBoard();
                 if (this.refreshEventHandler) {
                     window.removeEventListener('newworks-refresh', this.refreshEventHandler);
                     this.refreshEventHandler = null;

@@ -50,10 +50,12 @@ export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
     items: [
       { id: 'records', label: '番号库', tabId: 'tab-records' },
       // 12-06 用户原话：这页没有任何需求、放在这儿没用。撤下入口，但页面与数据都留着：
-      // 已保存资料检索、扩展收藏、本地清单与新发现这四段只在这里，
+      // 已保存资料检索、扩展收藏与本地清单这三段只在这里，
       // 新作品页与演员页的链接、以及 18 个真浏览器用例仍按 #tab-sources 直达。
       // 演员订阅的管理控件原先也只有这页能改（后台那条一分钟闹钟别处关不掉），
-      // 12-06 已搬到演员库页；这页的分段名单由 hiddenNavPagesAreFrozen 钉住。
+      // 12-06 已搬到演员库页；新站发现合并卡同一天搬到新作品页（每天检订阅攒的新片得有地方读掉）。
+      // 这页的分段名单由 hiddenNavPagesAreFrozen 钉住；旧 #tab-sources/discoveries 直达仍解析到本页，
+      // 但那段界面已经不在这里了。
       { id: 'sources', label: '来源资料', tabId: 'tab-sources', hidden: true },
       { id: 'actors', label: '演员库', tabId: 'tab-actors' },
       { id: 'new-works', label: '新作品', tabId: 'tab-new-works' },

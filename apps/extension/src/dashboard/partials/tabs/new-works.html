@@ -11,8 +11,11 @@
     </div>
   </div>
 
-  <!-- 订阅管理 12-06 搬到演员库页，这条链接跟着改落点；发现列表仍在「来源资料」页里。 -->
-  <p><a href="#tab-actors">管理新站演员订阅</a> · <a href="#tab-sources/discoveries">查看新站发现</a></p>
+  <!-- 订阅管理 12-06 搬到演员库页，这条链接跟着改落点。
+       新站发现那段 12-06 也搬到了本页下方（见文末「新站发现」），不再往已撤下入口的
+       「来源资料」页指：Dashboard 的地址栏只认 #tab-* 这一段，写成 #页内锚点 会被当成
+       切换页面、把人甩回首页，所以这里不留链接，改由下方那块自己的标题说明。 -->
+  <p><a href="#tab-actors">管理新站演员订阅</a></p>
   <!-- 新作品统计信息 -->
   <div class="stats-section">
     <h4>JavDB 新作品概览</h4>
@@ -153,5 +156,21 @@
         <!-- 分页控件将由 JS 动态填充 -->
       </div>
     </div>
+  </div>
+
+  <!-- 新站发现：检查订阅后查到的新片，按可靠的作品依据或你手动关联的结果合并成一张卡，
+       每张卡都保留它来自哪一站、由哪几位演员带出来；标已读、恢复显示只在这里能点。
+       这一段 12-06 从已撤下入口的「来源资料」页搬到这里——每天检订阅都会攒出新发现，
+       它得待在用户导航得到的页面上。整块内容由 React 挂载，节点 id 来自
+       mountSourceDiscoveryBoard 的 SOURCE_DISCOVERY_BOARD_MOUNT_ID；两处对应关系由
+       tests/regression/sourceDiscoveryBoardMount.test.ts 钉住（别再出现改版后整块静默消失）。 -->
+  <div class="new-works-site-discovery-section">
+    <div class="new-works-list-header">
+      <div>
+        <h4>新站发现</h4>
+        <p>JavBus、MissAV 这些站的演员订阅查到的新片，按作品合并后显示在这里；JavDB 的新作品在上方列表里。</p>
+      </div>
+    </div>
+    <div id="source-discovery-board"></div>
   </div>
 </div>
