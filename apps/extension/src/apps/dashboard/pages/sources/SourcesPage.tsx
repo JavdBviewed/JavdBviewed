@@ -1,4 +1,3 @@
-import { SourceSubscriptions } from './SourceSubscriptions';
 /** @file SourcesPage.tsx @description 多站点来源资料检索及详情入口 @module apps/dashboard/pages/sources */
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Button } from '../../../../ui/primitives/Button/Button';
@@ -14,6 +13,7 @@ import { parseSourceListHash } from '../../../../shared/utils/siteListNavigation
 import { SourceFavorites } from './SourceFavorites';
 import { SourceBackup } from './SourceBackup';
 import { SourceDetail } from './SourceDetail';
+import { SourceSubscriptions } from '../../components/SourceSubscriptions';
 
 type PageRequest = { query: string; siteId: string; cursor?: SourceMovieCursor; trail: Array<SourceMovieCursor | undefined> };
 const FIRST_PAGE: PageRequest = { query: '', siteId: '', trail: [] };

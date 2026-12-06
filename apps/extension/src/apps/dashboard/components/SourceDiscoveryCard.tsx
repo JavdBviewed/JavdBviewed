@@ -1,7 +1,7 @@
 /** 一张发现卡保留所有原始来源；冲突由用户明确选择，不静默吞掉false。 */
 import type { ReactElement } from 'react';
-import { Button } from '../../../../ui/primitives/Button/Button';
-import type { SourceDiscoveryGroup, SourceDiscoveryGroupRequest } from '../../../../shared/protocols/sourceDiscoveryGroup';
+import { Button } from '../../../ui/primitives/Button/Button';
+import type { SourceDiscoveryGroup, SourceDiscoveryGroupRequest } from '../../../shared/protocols/sourceDiscoveryGroup';
 type StateAction = Extract<SourceDiscoveryGroupRequest, { type: 'SOURCE_SUBSCRIPTION:GROUP_STATE' }>;
 export function SourceDiscoveryCard({ group, disabled, onAction }: { group: SourceDiscoveryGroup; disabled: boolean; onAction: (action: StateAction) => void }): ReactElement {
   const first = group.works[0];

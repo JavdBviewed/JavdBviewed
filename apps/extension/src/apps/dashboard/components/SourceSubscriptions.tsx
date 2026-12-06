@@ -1,13 +1,14 @@
 /** 新站演员订阅和发现列表，共用分页与显式操作反馈。 */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { Button } from '../../../../ui/primitives/Button/Button';
-import { Card } from '../../../../ui/primitives/Card/Card';
-import { EmptyState } from '../../../../ui/patterns/EmptyState/EmptyState';
-import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
+import { Button } from '../../../ui/primitives/Button/Button';
+import { Card } from '../../../ui/primitives/Card/Card';
+import { EmptyState } from '../../../ui/patterns/EmptyState/EmptyState';
+import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
 import { SourceDiscoveryCard } from './SourceDiscoveryCard';
 import { useSourceSubscriptionRuntime } from './useSourceSubscriptionRuntime';
-import { actorKey } from '../../../../shared/protocols/sourceSubscription';
-import type { SourceSubscription, SourceSubscriptionRequest, SourceSubscriptionResponse } from '../../../../shared/protocols/sourceSubscription';
+import { actorKey } from '../../../shared/protocols/sourceSubscription';
+import type { SourceSubscription, SourceSubscriptionRequest, SourceSubscriptionResponse } from '../../../shared/protocols/sourceSubscription';
+import { siteDisplayName } from '../../../shared/siteIdentity';
 type PageRequest = { after?: string; trail: Array<string | undefined> };
 export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions' | 'discoveries'; refreshKey: unknown }): ReactElement {
   const [request, setRequest] = useState<PageRequest>({ trail: [] });
@@ -58,7 +59,14 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
   }
   const disabled = busy || loading;const next = loaded?.data.next;
   const items = mode === 'subscriptions' ? loaded?.data.subscriptions : loaded?.data.groups;
-  return <Card flat title={mode === 'subscriptions' ? '演员订阅' : '新发现'} data-source-subscriptions={mode}>
+  // 订阅按站点归拢：先看到哪几站在跑，再看每站下面订了哪些演员（保持后台返回的翻页顺序）。
+  const subscriptions = loaded?.data.subscriptions ?? [];
+  const bySite: Array<{ siteId: string; items: SourceSubscription[] }> = [];
+  for (const item of subscriptions) {
+    const group = bySite.find(entry => entry.siteId === item.ref.siteId);
+    if (group) group.items.push(item);else bySite.push({ siteId: item.ref.siteId, items: [item] });
+  }
+  return <Card flat title={mode === 'subscriptions' ? '演员订阅管理' : '新发现'} data-source-subscriptions={mode}>
     <p className="mt-0 text-xs leading-6 text-[var(--color-fg-muted)]">{mode === 'subscriptions' ? '在支持的演员页订阅后，可在这里检查作品。手动每次最多检查10页。自动检查仅在本机开启，每次处理一页，进度自动保存；关闭此页后仍会继续。导入备份不会开启自动检查。暂停或取消会保留已有发现。JavDB 原有订阅仍在新作品中心管理。' : '有可靠作品依据或已手动关联的发现会合并展示，并保留每个站点和演员来源。仅番号相同不会自动合并。已读和隐藏按各自的明确选择判断；新来源不会重置已有选择，状态不一致时可在卡片中统一设置。'}</p>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" disabled={loading} onClick={() => { setRequest(value => ({ ...value }));void refreshRuntime(); }}>刷新列表</Button>
@@ -73,22 +81,25 @@ export function SourceSubscriptions({ mode, refreshKey }: { mode: 'subscriptions
     {(error || loadError) && <p role="alert" className="text-xs leading-6">{error || loadError}</p>}
     {!loading && !error && !loadError && !items?.length && <EmptyState title={next ? '本页没有符合条件的记录' : mode === 'subscriptions' ? '还没有新站演员订阅' : '暂时没有符合条件的发现'} description={next ? '可以继续查看下一页。' : mode === 'subscriptions' ? '打开 JavBus 演员页，点击“订阅演员”。' : '检查订阅后在这里查看作品，也可以切换筛选。'} />}
     <div className="flex flex-col gap-3">
-      {mode === 'subscriptions' ? loaded?.data.subscriptions?.map(item => <article key={item.key} className="min-w-0 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3">
-        <a className="break-words text-sm font-semibold" href={item.url} target="_blank" rel="noopener noreferrer">{item.name}</a>
-        <p className="my-2 break-all text-xs text-[var(--color-fg-muted)]">{item.ref.siteId} · {item.enabled ? '已订阅' : '已暂停'} · {item.scan ? `已检查 ${item.scan.pages} 页${item.scan.status === 'partial' ? '，可继续' : '，本轮完成'}` : '尚未检查'}</p>
-        <label className="mb-3 flex flex-wrap items-center gap-2 text-xs">本机自动检查
-          <select aria-label={`${item.name} 自动检查`} value={runtime?.entries.find(entry => actorKey(entry.ref) === item.key)?.intervalMinutes ?? 0} disabled={disabled || !runtime || Boolean(runtimeError) || !item.enabled} className="rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 text-[var(--color-fg)]" onChange={event => void action({ type: 'SOURCE_SUBSCRIPTION:SCHEDULE', ref: item.ref, expectedRevision: item.revision, intervalMinutes: Number(event.target.value) })}>
-            <option value={0}>仅手动</option><option value={60}>每 1 小时</option><option value={360}>每 6 小时</option><option value={720}>每 12 小时</option><option value={1440}>每 24 小时</option>
-          </select>
-          {runtime?.entries.filter(entry => actorKey(entry.ref) === item.key).map(entry => <span key={entry.revision} className="text-[var(--color-fg-muted)]">{entry.nextCheckAt <= Date.now() ? '等待本机下次检查' : `下次约 ${new Date(entry.nextCheckAt).toLocaleString()}`}</span>)}
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={disabled || Boolean(runtime?.active) || !item.enabled} onClick={() => void action({ type: 'SOURCE_SUBSCRIPTION:SCAN', ref: item.ref, expectedRevision: item.revision, restart: false }, item)}>{item.scan?.status === 'partial' ? '继续检查' : '检查作品'}</Button>
-          {item.scan && <Button size="sm" variant="secondary" disabled={disabled || Boolean(runtime?.active) || !item.enabled} onClick={() => void action({ type: 'SOURCE_SUBSCRIPTION:SCAN', ref: item.ref, expectedRevision: item.revision, restart: true }, item)}>从第一页重新检查</Button>}
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, !item.enabled, false)}>{item.enabled ? '暂停订阅' : '恢复订阅'}</Button>
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, false, true)}>取消订阅</Button>
-        </div>
-      </article>) : loaded?.data.groups?.map(group => <SourceDiscoveryCard key={group.key} group={group} disabled={disabled} onAction={input => void action(input)} />)}
+      {mode === 'subscriptions' ? bySite.map(group => <section key={group.siteId} className="flex flex-col gap-3">
+        <h4 className="m-0 text-xs font-semibold text-[var(--color-fg-muted)]">{siteDisplayName(group.siteId)} · {group.items.length} 位演员</h4>
+        {group.items.map(item => <article key={item.key} className="min-w-0 rounded-[var(--radius-2)] border border-[var(--color-border)] p-3">
+          <a className="break-words text-sm font-semibold" href={item.url} target="_blank" rel="noopener noreferrer">{item.name}</a>
+          <p className="my-2 break-all text-xs text-[var(--color-fg-muted)]">{item.enabled ? '已订阅' : '已暂停'} · {item.scan ? `已检查 ${item.scan.pages} 页${item.scan.status === 'partial' ? '，可继续' : '，本轮完成'}` : '尚未检查'}</p>
+          <label className="mb-3 flex flex-wrap items-center gap-2 text-xs">本机自动检查
+            <select aria-label={`${item.name} 自动检查`} value={runtime?.entries.find(entry => actorKey(entry.ref) === item.key)?.intervalMinutes ?? 0} disabled={disabled || !runtime || Boolean(runtimeError) || !item.enabled} className="rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 text-[var(--color-fg)]" onChange={event => void action({ type: 'SOURCE_SUBSCRIPTION:SCHEDULE', ref: item.ref, expectedRevision: item.revision, intervalMinutes: Number(event.target.value) })}>
+              <option value={0}>仅手动</option><option value={60}>每 1 小时</option><option value={360}>每 6 小时</option><option value={720}>每 12 小时</option><option value={1440}>每 24 小时</option>
+            </select>
+            {runtime?.entries.filter(entry => actorKey(entry.ref) === item.key).map(entry => <span key={entry.revision} className="text-[var(--color-fg-muted)]">{entry.nextCheckAt <= Date.now() ? '等待本机下次检查' : `下次约 ${new Date(entry.nextCheckAt).toLocaleString()}`}</span>)}
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={disabled || Boolean(runtime?.active) || !item.enabled} onClick={() => void action({ type: 'SOURCE_SUBSCRIPTION:SCAN', ref: item.ref, expectedRevision: item.revision, restart: false }, item)}>{item.scan?.status === 'partial' ? '继续检查' : '检查作品'}</Button>
+            {item.scan && <Button size="sm" variant="secondary" disabled={disabled || Boolean(runtime?.active) || !item.enabled} onClick={() => void action({ type: 'SOURCE_SUBSCRIPTION:SCAN', ref: item.ref, expectedRevision: item.revision, restart: true }, item)}>从第一页重新检查</Button>}
+            <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, !item.enabled, false)}>{item.enabled ? '暂停订阅' : '恢复订阅'}</Button>
+            <Button size="sm" variant="secondary" disabled={disabled} onClick={() => change(item, false, true)}>取消订阅</Button>
+          </div>
+        </article>)}
+      </section>) : loaded?.data.groups?.map(group => <SourceDiscoveryCard key={group.key} group={group} disabled={disabled} onAction={input => void action(input)} />)}
     </div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs"><span>第 {(loaded?.request.trail.length ?? 0) + 1} 页</span><span className="flex gap-2">
       <Button size="sm" variant="secondary" disabled={disabled || !loaded?.request.trail.length} onClick={() => { if (loaded) { const trail = loaded.request.trail;setRequest({ after: trail.at(-1), trail: trail.slice(0, -1) }); } }}>上一页</Button>

@@ -57,6 +57,11 @@ import {
     openActorWorksWorkflow,
 } from './actors/actorSingleActionWorkflow';
 import { dashboardTabLifecycle } from './tabLifecycle';
+import {
+    hideActorSubscriptionManager,
+    mountActorSubscriptionManager,
+    unmountActorSubscriptionManager,
+} from '../../apps/dashboard/components/mountActorSubscriptionManager';
 
 export class ActorsTab {
     private currentPage = 1;
@@ -286,9 +291,14 @@ export class ActorsTab {
     private ensureLifecycle(): void {
         if (this.lifecycleUnregister) return;
         this.lifecycleUnregister = dashboardTabLifecycle.register('tab-actors', {
-            onActive: () => { this.active = true; },
+            onActive: () => {
+                this.active = true;
+                mountActorSubscriptionManager();
+            },
             onRestore: () => {
                 this.active = true;
+                // 订阅管理跟着页面回到眼前：这块自己会重读列表与检查状态，不用演员库去驱动它。
+                mountActorSubscriptionManager();
                 if (this.isInitialized) {
                     this.restoreCachedActorList();
                     // 仅当隐藏期间数据有变更才重新查询渲染，否则缓存即最新（S1 §9.2）
@@ -298,10 +308,11 @@ export class ActorsTab {
                     }
                 }
             },
-            onHidden: () => this.suspendForHiddenTab(),
+            onHidden: () => { hideActorSubscriptionManager(); this.suspendForHiddenTab(); },
             onDispose: () => {
                 this.suspendForHiddenTab();
                 this.disposeActorPanels();
+                unmountActorSubscriptionManager();
                 if (this.actorsDataUpdatedHandler) {
                     document.removeEventListener('actors-data-updated', this.actorsDataUpdatedHandler);
                     this.actorsDataUpdatedHandler = null;
