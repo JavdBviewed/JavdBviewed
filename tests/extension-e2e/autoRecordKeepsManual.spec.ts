@@ -8,6 +8,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl, seedExtensionStorage } from '../../scripts/extensionHarness';
 import { options, send } from './helpers/sourceSubscriptionFixture';
 import { siteMovieKey, type SiteMovieRecord } from '../../apps/extension/src/shared/protocols/siteMovie';
+import { readSourceLibrary } from './helpers/sourceLibrarySeed';
 
 const ref = (externalId: string) => ({ siteId: 'javbus', kind: 'movie' as const, externalId });
 const refs = [ref('ABC-001'), ref('abc-001')];
@@ -18,9 +19,7 @@ function detailHtml(id: string): string {
 }
 
 async function rows(page: Page): Promise<Map<string, SiteMovieRecord>> {
-  const result = await send(page, { type: 'SOURCE_BACKUP:EXPORT' });
-  expect(result.success, result.error).toBe(true);
-  const list = JSON.parse(result.text as string).movieStates as SiteMovieRecord[];
+  const list = (await readSourceLibrary(page)).movieStates as SiteMovieRecord[];
   return new Map(list.map(row => [row.key, row]));
 }
 

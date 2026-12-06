@@ -5,6 +5,7 @@ import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensi
 import { options, send, exported, fixtureProxy } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
+import { seedSourceLibrary as seed, restoreSourceLibrary, SOURCE_LIBRARY_ONLY } from './helpers/sourceLibrarySeed';
 const ref = { siteId: 'javdb', kind: 'movie', externalId: 'AbC123' } as const;
 const record = { id: 'synthetic-old-key', title: 'Existing synthetic movie', videoCode: 'ABC-001', javdbUrl: 'https://javdb575.com/v/AbC123', status: 'viewed', userNotes: 'Keep personal notes', tags: ['synthetic'], listIds: ['local-exact'], mediaStateOverrides: { realWatched: true }, createdAt: 1, updatedAt: 2 };
 async function put(page: Page, value: Record<string, unknown>) { expect((await send(page, { type: 'DB:VIEWED_PUT', payload: { record: value } })).success).toBe(true); }
@@ -21,7 +22,7 @@ async function withBrowser(info: { outputPath(name: string): string }, run: (pag
   try {
     await context.route(/^https?:\/\//, route => route.abort());await suppressReleaseAnnouncementForTest(context);
     const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();
-    expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(sourceBackup()) })).success).toBe(true);
+    await seed(page, sourceBackup());
     expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id: 'local-exact', name: 'Synthetic list', type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
     await put(page, record);const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');await run(page, worker);
   } finally { await context.close();await rm(profile, { recursive: true, force: true });proxy.close(); }
@@ -132,17 +133,18 @@ for (const first of ['import', 'status'] as const) test(`serializes backup and s
     await put(page, { ...record, id: otherId, javdbUrl: 'https://javdb.com/v/AnotherPage', status: 'want' });
     expect((await view(page)).authority.legacyRecordId).toBe(record.id);
     const backup = { ...sourceBackup(), movieStates: [{ key: siteMovieKey(ref), ref, schemaVersion: 1, status: 'untracked', bindingRevision: 1, legacyRecordId: otherId, updatedAt: 3 }] };
+    // 备份写入这一路从独立入口改走完整备份恢复：同一把 javdb:source-movie-relations 锁、同一个补充导入。
     const requests = {
-      import: { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(backup) },
-      status: { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0, expectedSourceRecordId: record.id },
+      import: () => send(page, { type: 'restore-from-json', jsonData: JSON.stringify({ sourceLibrary: backup }), ...SOURCE_LIBRARY_ONLY }),
+      status: () => send(page, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0, expectedSourceRecordId: record.id }),
     };
     await holdRelations(page);
     let firstResult: Promise<any> | undefined;
     let secondResult: Promise<any> | undefined;
     try {
-      firstResult = send(page, requests[first]);
+      firstResult = requests[first]();
       await expect.poll(() => pendingRelations(page)).toBe(1);
-      secondResult = send(page, requests[first === 'import' ? 'status' : 'import']);
+      secondResult = requests[first === 'import' ? 'status' : 'import']();
       await expect.poll(() => pendingRelations(page)).toBe(2);
       expect((await get(page)).status).toBe('viewed');
     } finally { await releaseRelations(page); }
@@ -168,7 +170,7 @@ test('refuses source edits and backup imports before writing if cross-context lo
     try {
       const edit = await send(page, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0, expectedSourceRecordId: record.id });
       const backup = { ...sourceBackup(), movieStates: [{ key: siteMovieKey(ref), ref, schemaVersion: 1, status: 'want', bindingRevision: 1, updatedAt: 3 }] };
-      const imported = await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(backup) });
+      const imported = await restoreSourceLibrary(page, backup);
       expect(edit.success).toBe(false);expect(imported.success).toBe(false);
       expect(await get(page)).toEqual(before);expect((await exported(page)).movieStates).toEqual([]);
     } finally { await worker.evaluate(() => { Reflect.deleteProperty(navigator, 'locks'); }); }

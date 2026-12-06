@@ -6,18 +6,14 @@
  * 对外文案是人话（不含实现术语），结构化原因走 BackupShapeError.violation（不含任何值）。
  * f1 未放行键 → 精确报出该键名与所在段；
  * f2 六张表逐段都能报出自己段名与行序号；
- * f3 通用文案不再吞原因（导出/导入两侧都带定位）；
+ * f3 完整备份预检入口不再把原因压成一句（来源段坏数据带定位返回）；
  * f4 定位文本不含字段值。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { validateSourceLibraryBackup } from '../../apps/extension/src/features/workMetadata/sourceLibraryBackup';
 import { isBackupShapeError } from '../../apps/extension/src/features/workMetadata/backupViolation';
-import { handleSourceBackup } from '../../apps/extension/src/apps/background/sourceBackupHandler';
+import { readSourceLibrarySection } from '../../apps/extension/src/features/webdavSync/application/sourceLibrarySection';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
-
-/** 备份存储用假实现：诊断文案要跑通导出/导入两条入口，但不碰真库。 */
-const store = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
-vi.mock('../../apps/extension/src/platform/storage/sourceBackupStore', () => ({ readSourceLibraryBackup: store.read, importSourceLibraryBackup: store.write }));
 
 const ref = { siteId: 'javbus', kind: 'movie' as const, externalId: 'ABC-001' };
 const key = siteMovieKey(ref);
@@ -94,34 +90,22 @@ describe('f2. 六张表各自都能报出段名与行序号', () => {
   });
 });
 
-describe('f3. 入口不再把原因压成一句', () => {
-  const own = () => ({ id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL('dashboard/dashboard.html') }) as chrome.runtime.MessageSender;
-  beforeEach(() => { store.read.mockResolvedValue(shell({ movieStates: [{ ...stateRow, bogusKey: 1 }] })); store.write.mockResolvedValue({ addedStates: 1, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0 }); });
-  it('f3c 导出侧（WebDAV 立即备份同一条自检）：报错带段位/行/键', async () => {
-    const response = await handleSourceBackup({ type: 'SOURCE_BACKUP:EXPORT' }, own());
-    expect(response.success).toBe(false);
-    if (response.success) return;
-    expect(response.error).toContain('导出资料备份失败');
-    expect(response.error).toContain('影片状态');
-    expect(response.error).toContain('bogusKey');
+describe('f3. 完整备份预检入口不再把原因压成一句', () => {
+  // 原先这一组打的是「来源资料」页专用的独立导入/导出入口（SOURCE_BACKUP:IMPORT/EXPORT），
+  // 那对入口 12-07 随页删除。仍在产品里的同类入口是完整备份的预检：
+  // 它在任何写入之前先整段验一遍来源资料，坏数据的定位文案原样回给调用方。
+  it('f3a 预检侧：报错带段位/行/键', () => {
+    let message = '';
+    try { readSourceLibrarySection({ sourceLibrary: shell({ movieStates: [{ ...stateRow, bogusKey: 1 }] }) }); } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain('影片状态');
+    expect(message).toContain('第 1 行');
+    expect(message).toContain('bogusKey');
   });
-  it('f3a 导入侧：报错带段位/行/键', async () => {
-    const text = JSON.stringify(shell({ movieStates: [{ ...stateRow, bogusKey: 1 }] }));
-    const response = await handleSourceBackup({ type: 'SOURCE_BACKUP:IMPORT', text }, own());
-    expect(response.success).toBe(false);
-    if (response.success) return;
-    expect(response.error).toContain('影片状态');
-    expect(response.error).toContain('第 1 行');
-    expect(response.error).toContain('bogusKey');
-    expect(response.error).toContain('现有资料未被覆盖');
-  });
-  it('f3b 非校验类失败仍给通用可行动文案，不泄露异常原文', async () => {
-    store.read.mockRejectedValue(new Error('synthetic-private-record'));
-    const response = await handleSourceBackup({ type: 'SOURCE_BACKUP:EXPORT' }, own());
-    expect(response.success).toBe(false);
-    if (response.success) return;
-    expect(response.error).toContain('导出资料备份失败');
-    expect(JSON.stringify(response)).not.toContain('synthetic-private-record');
+  it('f3b 合法来源段照常通过预检，不被当成缺失', () => {
+    expect(readSourceLibrarySection({ sourceLibrary: shell() })).toMatchObject({ format: 'javdb-source-library', version: 6 });
+    expect(readSourceLibrarySection({})).toBeUndefined();
   });
 });
 

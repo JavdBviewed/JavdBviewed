@@ -4,6 +4,7 @@ import { type ServerResponse } from 'node:http';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { actor, actorUrl, options, fixtureProxy, fulfill, dashboard, send, exported } from './helpers/sourceSubscriptionFixture';
+import { seedSourceLibrary as seed } from './helpers/sourceLibrarySeed';
 const key = 'source_subscription_scheduling_v1';
 const alarm = 'source-subscription-check-v1';
 async function state(page: Page): Promise<any> { const result = await send(page, { type: 'SOURCE_SUBSCRIPTION:RUNTIME' });expect(result.success).toBe(true);return result.runtime; }
@@ -43,7 +44,7 @@ test('device scheduling advances one page per alarm, survives interruption and n
     expect(saved.sourceWorks[0].discoveredAt).toBe(firstTime);expect(reads).toEqual(['/star/synthetic-a', '/star/synthetic-a/2', '/star/synthetic-a/2']);
     expect((await state(page)).entries[0].nextCheckAt).toBeGreaterThan(Date.now() + 3500000);
     await context.close();context = await launch(profiles[1]);await suppressReleaseAnnouncementForTest(context);page = await dashboard(context);worker = context.serviceWorkers()[0];
-    expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(saved) })).success).toBe(true);
+    await seed(page, saved);
     expect((await state(page)).entries).toEqual([]);expect(await worker.evaluate(name => chrome.alarms.get(name), alarm)).toBeUndefined();
     await fireDue(worker);await expect.poll(async () => await worker.evaluate(name => chrome.alarms.get(name), alarm)).toBeUndefined();
     expect(reads).toHaveLength(3);expect((await exported(page)).sourceWorks).toEqual(saved.sourceWorks);

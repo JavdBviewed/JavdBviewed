@@ -2,7 +2,8 @@
 import {test,expect,type BrowserContext,type Page} from '@playwright/test';
 import {rm,writeFile} from 'node:fs/promises';
 import {launchExtensionContext,suppressReleaseAnnouncementForTest,readExtensionId,extensionPageUrl} from '../../scripts/extensionHarness';
-import {options,send,exported} from './helpers/sourceSubscriptionFixture';
+import {options,send} from './helpers/sourceSubscriptionFixture';
+import { seedSourceLibrary as seed, readSourceLibrary as exported } from './helpers/sourceLibrarySeed';
 import {advanceSourceMovie} from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import {siteMovieKey,sourceWriteExpectation,type SiteMovieRef} from '../../apps/extension/src/shared/protocols/siteMovie';
 const ref=(externalId:string):SiteMovieRef=>({siteId:'javbus',kind:'movie',externalId});
@@ -18,7 +19,7 @@ async function projection(page:Page,index:number){const key=fixture().sourceHead
 test('binds a source through explicit UI, shares the target core, and restores original choices after unlink and restart',async({},info)=>{
  const profile=info.outputPath('profile');let context=await launchExtensionContext(options(profile),{headless:true});
  try{
-  let page=await open(context);expect((await send(page,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(fixture())})).success).toBe(true);
+  let page=await open(context);await seed(page, fixture());
   const before=await exported(page);const stale=await get(page,0);
   await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('[data-source-library-page]').getByRole('button').filter({hasText:'Synthetic XYZ-002'}).click();
   const picker=page.locator('[data-source-binding-picker]');await picker.locator('summary').click();await picker.getByRole('textbox',{name:'查找来源作品'}).fill('ABC-001');await picker.getByRole('button',{name:'查找已保存来源',exact:true}).click();
@@ -40,12 +41,12 @@ test('binds a source through explicit UI, shares the target core, and restores o
 test('fixed target does not chase later source rebindings and survives format5 restore',async({},info)=>{
  const profile=info.outputPath('profile'),restoredProfile=info.outputPath('restored');const context=await launchExtensionContext(options(profile),{headless:true});let restored:BrowserContext|undefined;
  try{
-  const page=await open(context);expect((await send(page,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(fixture())})).success).toBe(true);
+  const page=await open(context);await seed(page, fixture());
   await bind(page,2,0);await bind(page,0,3);
   expect((await get(page,2)).group.count).toBe(1);expect((await projection(page,2)).members).toEqual([refs[2]]);expect((await get(page,0)).group.count).toBe(2);
   const current=await get(page,2);expect((await send(page,{type:'SITE_MOVIE:SET_STATUS',ref:refs[2],status:'want',expectedBindingRevision:1,...sourceWriteExpectation(current)})).success).toBe(true);
   expect((await get(page,0)).status).toBe('untracked');expect((await get(page,3)).status).toBe('untracked');expect((await get(page,2)).status).toBe('want');
-  const saved=await exported(page);restored=await launchExtensionContext(options(restoredProfile),{headless:true});const other=await open(restored);expect((await send(other,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(saved)})).success).toBe(true);
+  const saved=await exported(page);restored=await launchExtensionContext(options(restoredProfile),{headless:true});const other=await open(restored);await seed(other, saved);
   expect((await get(other,2)).status).toBe('want');expect((await get(other,0)).status).toBe('untracked');
   // 显式选择自己的原作品，恢复独立证明资格；不会自动改写X原状态。
   await bind(other,0,0);expect((await get(other,2)).group.count).toBe(3);expect((await get(other,0)).status).toBe('want');
@@ -56,7 +57,7 @@ test('fixed target does not chase later source rebindings and survives format5 r
 test('an attachment added during token hashing invalidates a write and a failed second root write rolls back',async({},info)=>{
  const profile=info.outputPath('profile');const context=await launchExtensionContext(options(profile),{headless:true});
  try{
-  const page=await open(context);expect((await send(page,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(fixture())})).success).toBe(true);
+  const page=await open(context);await seed(page, fixture());
   const current=await get(page,0);const worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
   await worker.evaluate(({ref,target})=>{
    const original=crypto.subtle.digest.bind(crypto.subtle);let armed=true;

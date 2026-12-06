@@ -9,7 +9,6 @@ import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages
 import { VIDEO_SITE_IDS } from '../../../../features/siteSupport/domain/dataKinds';
 import type { SourceMovieCursor, SourceMoviePage, SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
 import { SourceFavorites } from './SourceFavorites';
-import { SourceBackup } from './SourceBackup';
 import { SourceDetail } from './SourceDetail';
 // 订阅管理这段 12-06 搬到演员库页（信息库 → 演员库），发现这段搬到新作品页（信息库 → 新作品），
 // 清单混看这段搬到收藏中心（信息库 → 收藏中心 → 按站点）；
@@ -59,7 +58,6 @@ export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactE
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-5 p-5" data-source-library-page>
       <PageHeader title="来源资料" description="查看浏览时保存的各站影片资料，保留各自的标题、演员和发行信息。" />
-      {isActive && <SourceBackup onImported={() => setAttempt({ ...FIRST_PAGE })} />}
       <div className="flex flex-wrap gap-2" aria-label="来源资料视图">
         <Button variant={mode === 'sources' ? 'primary' : 'secondary'} aria-pressed={mode === 'sources'} onClick={() => setMode('sources')}>已保存资料</Button>
         <Button variant={mode === 'favorites' ? 'primary' : 'secondary'} aria-pressed={mode === 'favorites'} onClick={() => setMode('favorites')}>扩展收藏</Button>

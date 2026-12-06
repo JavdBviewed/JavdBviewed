@@ -6,6 +6,7 @@ import { options, send } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceMovieInput } from '../../apps/extension/src/shared/protocols/sourceMovie';
+import { seedSourceLibrary as seedLibrary, readSourceLibrary } from './helpers/sourceLibrarySeed';
 const ref = (externalId: string) => ({ siteId: 'javbus', kind: 'movie' as const, externalId });
 const refs = [ref('ABC-001'), ref('abc-001')];
 function source(externalId: string) {
@@ -25,10 +26,10 @@ async function open(context: BrowserContext) {
 }
 async function seed(page: Page) {
   for (const id of ['one', 'two']) expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id, name: `Synthetic ${id}`, type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
-  expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(backup()) })).success).toBe(true);
+  await seedLibrary(page, backup());
 }
 async function get(page: Page, index = 0) { const result = await send(page, { type: 'SITE_MOVIE:GET', ref: refs[index] }); expect(result.success, result.error).toBe(true); return result.movie; }
-async function exported(page: Page) { const result = await send(page, { type: 'SOURCE_BACKUP:EXPORT' }); expect(result.success, result.error).toBe(true); return JSON.parse(result.text); }
+async function exported(page: Page) { return readSourceLibrary(page); }
 async function set(page: Page, token: string | undefined, extra: Record<string, unknown>, index = 0) { return send(page, { type: 'SITE_MOVIE:SET_STATUS', ref: refs[index], expectedBindingRevision: 0, ...(token ? { expectedGroupToken: token } : {}), ...extra }); }
 async function worker(context: BrowserContext): Promise<Worker> { return context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker'); }
 
@@ -67,7 +68,7 @@ test('automatic status, favorites and lists use visible group actions and preser
     const final = await exported(page); await context.close(); context = await launchExtensionContext(options(profile), { headless: true }); page = await open(context);
     expect((await get(page)).status).toBe('browsed'); expect((await get(page, 1)).status).toBe('want');
     restored = await launchExtensionContext(options(otherProfile), { headless: true }); const newPage = await open(restored);
-    expect((await send(newPage, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(final) })).success).toBe(true);
+    await seedLibrary(newPage, final);
     expect((await exported(newPage)).movieStates).toEqual(final.movieStates); expect((await get(newPage)).group).toBeUndefined();
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: info.outputPath('shared-state-mobile.png'), fullPage: true });
     await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ synthetic: true, realCrossSiteAcceptance: false, groupMembers: 2, batchGroupHashes: 1, uiStatusFavoriteListActions: true, readonlyDidNotCopyState: true, explicitNegativeChoices: true, unlinkAndRestart: true, backupVersion: 4, freshProfileRestore: true }, null, 2));
@@ -166,7 +167,7 @@ test('explicit contradictory choices remain visible until the user resolves that
     const page=await open(context);
     for(const id of ['one','two'])expect((await send(page,{type:'DB:LISTS_PUT',payload:{record:{id,name:id,type:'local',source:'local',createdAt:1,updatedAt:1}}})).success).toBe(true);
     const fixture=backup();Object.assign(fixture.movieStates[1],{statusChoice:'untracked',isFavorite:false,listChoices:{one:false,two:true},listIds:['two']});
-    expect((await send(page,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(fixture)})).success).toBe(true);
+    await seedLibrary(page, fixture);
     const current=await get(page);expect(current).toMatchObject({status:null,isFavorite:null,listIds:['two'],group:{conflicts:{status:true,favorite:true,lists:['one']}}});
     await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('[data-source-library-page]').getByRole('button').filter({hasText:'javbus'}).first().click();
     await expect(page.getByText('观看状态、收藏、清单存在不同选择',{exact:false})).toBeVisible();

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { missavCard, missavDetail } from '../fixtures/missav';
+import { seedSourceLibrary as seed, readSourceLibrary } from './helpers/sourceLibrarySeed';
 const origin = 'https://missav.ws'; const id = 'abc-001-uncensored-leak';
 const ref = { siteId: 'missav', kind: 'movie', externalId: id };
 const detailUrl = `${origin}/dm75/cn/${id}`;
@@ -57,7 +58,7 @@ test('MissAV delayed lists and details share local services, exact variant ident
   await status().getByRole('button', { name: '解除关联', exact: true }).click(); await expect(status().locator('[data-status="want"]')).toHaveAttribute('aria-pressed', 'true');
   await detail.setViewportSize({ width: 390, height: 844 }); await detail.screenshot({ path: info.outputPath('missav-detail-mobile.png'), fullPage: true });
   expect(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const backup = await send(dash, { type: 'SOURCE_BACKUP:EXPORT' }); expect(backup.success).toBe(true);
+  const backup = await readSourceLibrary(dash);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   expect(await worker.evaluate(async () => (await indexedDB.databases()).find(d => d.name === 'javdb_multisite_v1')?.version)).toBe(8); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）
   const savedPage = await context.newPage(); await savedPage.goto(`${origin}/cn/saved`);
@@ -67,7 +68,7 @@ test('MissAV delayed lists and details share local services, exact variant ident
   expect((await send(dash, { type: 'SITE_MOVIE:GET', ref })).movie).toMatchObject({ status: 'want', isFavorite: true, bindingRevision: 2 });
   detail = await context.newPage(); await detail.goto(detailUrl); await expect(status().locator('[data-status="want"]')).toHaveAttribute('aria-pressed', 'true');
   await context.close(); context = await launchExtensionContext(options(restored), { headless: true }); await routes(context, mutations); await suppressReleaseAnnouncementForTest(context); dash = await dashboard(context);
-  expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: backup.text })).success).toBe(true);
+  await seed(dash, backup);
   expect((await send(dash, { type: 'SITE_MOVIE:GET', ref })).movie).toMatchObject({ status: 'want', isFavorite: true, bindingRevision: 2 });
   expect((await send(dash, { type: 'SOURCE_MOVIE:QUERY', query: '', limit: 50, siteId: 'missav' })).page.items).toHaveLength(2);
   await writeFile(info.outputPath('result.json'), JSON.stringify({ syntheticHtml: true, realMV3: true, databaseVersion: 4, variantsSeparate: true, localFavorite: true, explicitLegacyBridge: true, legacyFieldsPreserved: true, restartAndBackup: true, emptySavedNotConsumed: true, siteWrites: 0 }));

@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { changeSubscription, mergeDiscovery } from '../../apps/extension/src/features/sourceSubscriptions/state';
 import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { seedSourceLibrary as seed, readSourceLibrary } from './helpers/sourceLibrarySeed';
 function fullSourceFixture() {
   const source = sourceBackupFixture();
   source.sourceObservations[0].input.identity = { scheme: 'av-catalog', code: 'ABC-001', facts: [{ name: 'future.edition', value: 'synthetic-original' }] };
@@ -37,8 +38,7 @@ async function open(context: BrowserContext, allowedUrl = '') {
   await expect(page.locator('#exportBtn')).toBeVisible(); return page;
 }
 async function sourceContents(page: Page) {
-  const result = await send(page, { type: 'SOURCE_BACKUP:EXPORT' }); expect(result.success).toBe(true);
-  const { exportedAt: _at, ...contents } = JSON.parse(result.text); return contents;
+  const { exportedAt: _at, ...contents } = await readSourceLibrary(page); return contents;
 }
 const onlySources = { categories: { settings: false, userProfile: false, viewed: false, actors: false, newWorks: false, lists: false, magnets: false, logs: false, magnetPushLogs: false, importStats: false, sourceLibrary: true } };
 async function configureDav(worker: Worker, url: string) {
@@ -56,7 +56,7 @@ test('existing local ZIP buttons restore source history and exact legacy favorit
     for (const id of ['local-independent', 'local-legacy']) expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id, name: id, type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
     const old = { id: 'synthetic-old-id', title: 'Synthetic legacy', status: 'viewed', isFavorite: true, notes: 'Synthetic note', listIds: ['local-legacy'], createdAt: 1, updatedAt: 2 };
     expect((await send(page, { type: 'DB:VIEWED_PUT', payload: { record: old } })).success).toBe(true);
-    expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
+    await seed(page, fixture);
     const original = await sourceContents(page);
     expect(original.sourceHeads[0].identity.facts).toEqual([{ name: 'future.edition', value: 'synthetic-original' }]);
     const downloadPromise = page.waitForEvent('download'); await page.locator('#exportBtn').click();
@@ -114,7 +114,7 @@ test('uploads and downloads a real ZIP through isolated WebDAV and protects both
     await context.route(/^https?:\/\//, route => route.request().url().startsWith(baseUrl) ? route.continue() : route.abort());
     let page = await open(context, baseUrl); let worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await configureDav(worker, baseUrl);
-    const fixture = fullSourceFixture(); expect((await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(fixture) })).success).toBe(true);
+    const fixture = fullSourceFixture(); await seed(page, fixture);
     const before = await sourceContents(page);
     expect(await send(page, { type: 'webdav-upload' })).toMatchObject({ success: true });
     const file = [...files.keys()].find(key => key.endsWith('.zip')); expect(file).toBeTruthy();

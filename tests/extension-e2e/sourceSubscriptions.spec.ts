@@ -4,6 +4,7 @@ import { type ServerResponse } from 'node:http';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { origin, actor, actorUrl, options, fixtureProxy, fulfill, dashboard, send, exported } from './helpers/sourceSubscriptionFixture';
+import { seedSourceLibrary as seed, restoreSourceLibrary } from './helpers/sourceLibrarySeed';
 const subscriptionData = (value: any) => ({ sourceSubscriptions: value.sourceSubscriptions, sourceWorks: value.sourceWorks });
 test('subscribes, scans ordinary tabs, preserves user states, resumes after restart and restores backups', async ({}, info) => {
   test.setTimeout(150000);
@@ -46,10 +47,10 @@ test('subscribes, scans ordinary tabs, preserves user states, resumes after rest
     expect(subscriptionData(await exported(dash))).toEqual(before);
     const callsAtRestart = reads.length;await expect(dash.locator('[data-source-subscriptions] article')).toHaveCount(2);expect(reads.length).toBe(callsAtRestart);
     await context.close();context = await launch(profiles[1]);await routes(context);await suppressReleaseAnnouncementForTest(context);dash = await dashboard(context);
-    const callsBeforeImport = reads.length;expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(saved) })).success).toBe(true);
+    const callsBeforeImport = reads.length;await seed(dash, saved);
     expect(subscriptionData(await exported(dash))).toEqual(before);expect(reads.length).toBe(callsBeforeImport);
     expect((await send(dash, { type: 'SOURCE_SUBSCRIPTION:SET', ref: actor, name: 'Synthetic actor', url: actorUrl, enabled: false, removed: true, expectedRevision: 1 })).success).toBe(true);
-    expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(saved) })).success).toBe(true);
+    await seed(dash, saved);
     const restored = await exported(dash);expect(restored.sourceSubscriptions.find((s: any) => s.ref.externalId === actor.externalId)).toMatchObject({ enabled: false, revision: 2 });expect(restored.sourceWorks).toEqual(saved.sourceWorks);
     expect(nativeWrites).toBe(0);
     await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ kind: 'synthetic-pages-real-mv3', nativeWrites, otherBlockedWrites, workCount: 3, sourcesPerWork: 2, pagesPerSubscription: 2, reads: reads.length, backupRestore: true, restart: true }, null, 2));
@@ -104,10 +105,10 @@ test('resumes a durable partial scan after browser restart and rolls back a late
     }
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await worker.evaluate(() => { const g = globalThis as any;g.sourceAdd = IDBObjectStore.prototype.add;IDBObjectStore.prototype.add = function(value: unknown, key?: IDBValidKey) { if (this.name === 'sourceWorks') throw new DOMException('Synthetic failure', 'QuotaExceededError');return g.sourceAdd.call(this, value, key); }; });
-    try { expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(extra) })).success).toBe(false); }
+    try { expect((await restoreSourceLibrary(dash, extra)).success).toBe(false); }
     finally { await worker.evaluate(() => { const g = globalThis as any;IDBObjectStore.prototype.add = g.sourceAdd;delete g.sourceAdd; }); }
     expect(subscriptionData(await exported(dash))).toEqual(subscriptionData(saved));
-    expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(extra) })).success).toBe(true);
+    expect((await restoreSourceLibrary(dash, extra)).success).toBe(true);
     const imported = await exported(dash);expect(imported.sourceSubscriptions).toHaveLength(2);expect(imported.sourceWorks).toHaveLength(6);
     expect((await send(dash, { type: 'SOURCE_SUBSCRIPTION:SCAN', ref: { ...actor, siteId: 'future-site' }, expectedRevision: 1, restart: false })).success).toBe(false);
     await writeFile(info.outputPath('safe-partial-result.json'), JSON.stringify({ restartResumedSecondPage: true, lateBackupFailureAtomic: true, unknownSitePreserved: true, unknownSiteExecutionRejected: true }));

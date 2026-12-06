@@ -5,6 +5,7 @@ import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensi
 import { options, send, exported, fixtureProxy } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { sourceMovieKey } from '../../apps/extension/src/shared/protocols/sourceMovie';
+import { seedSourceLibrary as seed, restoreSourceLibrary } from './helpers/sourceLibrarySeed';
 const ref = { siteId: 'javbus', kind: 'movie' as const, externalId: 'ABC-001' };
 const key = sourceMovieKey({ ref, localeHint: 'und' });
 const data = (value: string) => `var gid = 123; var uc = ${value}; var img = 'https://www.javbus.com/cover.jpg';`;
@@ -62,15 +63,15 @@ test('captures current-work evidence, tracks P→Q→P, preserves it across part
     await dashboard.screenshot({path:info.outputPath('identity-mobile.png'),fullPage:true});
     const backup=await exported(dashboard);expect(backup.version).toBe(6);expect(backup.sourceObservations).toHaveLength(7);expect(backup.sourceHeads[0].identity.facts).toEqual([]);
     await context.close();context=await launchExtensionContext(options(b),{headless:true,extraArgs:[`--proxy-server=${proxy.proxy}`]});await routes(context);await suppressReleaseAnnouncementForTest(context);dashboard=await panel(context);
-    const imported=await send(dashboard,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(backup)});expect(imported.success,imported.error).toBe(true);
+    await seed(dashboard, backup);
     expect((await read(dashboard)).identity.status).toBe('unknown');const restored=await exported(dashboard);expect(restored.sourceHeads).toEqual(backup.sourceHeads);expect(restored.sourceObservations).toEqual(backup.sourceObservations);
     const futureRef={...ref,siteId:'future-site'};
     const futureInput={ref:futureRef,sourceUrl:'https://future.example/ABC-001',localeHint:'und',fields:{code:{value:'ABC-001',coverage:'complete' as const}},identity:{scheme:'av-catalog',code:'ABC-001',facts:[{name:'future.edition',value:'original'}]}};
     const futureHead=advanceSourceMovie(undefined,futureInput,1)!;
     const futureBackup={format:'javdb-source-library',version:3,exportedAt:1,movieStates:[],sourceHeads:[futureHead],sourceObservations:[{key:[futureHead.key,1],headKey:futureHead.key,revision:1,observedAt:1,input:futureInput}],sourceSubscriptions:[],sourceWorks:[]};
-    expect((await send(dashboard,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify({...futureBackup,version:2})})).success).toBe(false);
+    expect((await restoreSourceLibrary(dashboard,{...futureBackup,version:2})).success).toBe(false);
     expect((await exported(dashboard)).sourceHeads).toHaveLength(1);
-    expect((await send(dashboard,{type:'SOURCE_BACKUP:IMPORT',text:JSON.stringify(futureBackup)})).success).toBe(true);
+    await seed(dashboard, futureBackup);
     const unknown=await send(dashboard,{type:'SOURCE_MOVIE:GET',key:futureHead.key});expect(unknown.identity.status).toBe('unknown');expect(unknown.head.identity).toEqual(futureInput.identity);
     await writeFile(info.outputPath('safe-result.json'),JSON.stringify({capturedThroughContent:true,identityRevisions:7,partialPreserved:true,unknownReplacedOldProof:true,transactionRollback:true,newProfileBackupRestored:true,unknownSiteFactsPreserved:true,legacyFormatNewFactsRejected:true}));
   }finally{await context.close();await Promise.all([rm(a,{recursive:true,force:true}),rm(b,{recursive:true,force:true})]);proxy.close();}

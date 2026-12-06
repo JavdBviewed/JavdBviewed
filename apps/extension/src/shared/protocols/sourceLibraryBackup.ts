@@ -1,4 +1,4 @@
-/** @file sourceLibraryBackup.ts @description 来源资料本地文件及Dashboard消息，非Cloud协议 @module shared/protocols */
+/** @file sourceLibraryBackup.ts @description 来源资料本机文件形状（完整备份内嵌段），非Cloud协议 @module shared/protocols */
 import type { SourceSubscription, SourceDiscoveredWork } from './sourceSubscription';
 import type { NativeWriteJournalEntry, SiteMovieRecord } from './siteMovie';
 import type { SourceMovieHead, SourceMovieObservation } from './sourceMovie';
@@ -28,5 +28,3 @@ export interface SourceBackupImportSummary {
   addedJournal?: number;
   keptJournal?: number;
 }
-export type SourceBackupRequest = { type: 'SOURCE_BACKUP:EXPORT' } | { type: 'SOURCE_BACKUP:IMPORT'; text: string };
-export type SourceBackupResponse = { success: true; text: string } | { success: true; summary: SourceBackupImportSummary } | { success: false; error: string };

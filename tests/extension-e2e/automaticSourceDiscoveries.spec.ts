@@ -9,6 +9,7 @@ import type { SourceMovieInput, SourceMovieHead, SourceMovieObservation } from '
 import type { SourceDiscoveryGroup } from '../../apps/extension/src/shared/protocols/sourceDiscoveryGroup';
 import type { SourceDiscoveredWork } from '../../apps/extension/src/shared/protocols/sourceSubscription';
 import type { SourceLibraryBackup } from '../../apps/extension/src/shared/protocols/sourceLibraryBackup';
+import { seedSourceLibrary as seed } from './helpers/sourceLibrarySeed';
 function fixture(id: string, classified = true, siteId = 'javbus') {
   const ref = { siteId, kind: 'movie' as const, externalId: id };
   const code = id.toUpperCase();
@@ -24,7 +25,7 @@ type Fixture = ReturnType<typeof fixture>;
 function backup(rows: Fixture[], discoveries = true): SourceLibraryBackup {
   return { format: 'javdb-source-library', version: 4, exportedAt: 10, movieStates: [], sourceHeads: rows.map(r => r.head), sourceObservations: rows.map(r => r.observation), sourceSubscriptions: rows.map(r => r.subscription), sourceWorks: discoveries ? rows.map(r => r.work) : [] };
 }
-async function importRows(page: Page, data: SourceLibraryBackup) { const r = await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(data) }); expect(r.success, r.error).toBe(true); }
+async function importRows(page: Page, data: SourceLibraryBackup) { await seed(page, data); }
 async function groups(page: Page, filter = 'all', after?: string): Promise<{ groups: SourceDiscoveryGroup[]; next?: string }> {
   const r = await send(page, { type: 'SOURCE_SUBSCRIPTION:GROUPS', filter, ...(after ? { after } : {}) }); expect(r.success, r.error).toBe(true); return r;
 }

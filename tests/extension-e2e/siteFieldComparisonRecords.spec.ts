@@ -17,6 +17,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
 import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
+import { seedSourceLibrary as seed } from './helpers/sourceLibrarySeed';
 
 const origin = 'https://www.javbus.com';
 const code = 'ABC-001';
@@ -147,7 +148,7 @@ test('番号库页点一次查询比出各站记成什么，同一条链在原�
     await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     const dash = await dashboard(context);
-    expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(seededBackup()) })).success).toBe(true);
+    await seed(dash, seededBackup());
     // 库是导入时变的，重载入一次让这块看到最新的来源。
     await dash.reload();
     await expect(dash.locator('.records-page')).toBeVisible({ timeout: 30_000 });

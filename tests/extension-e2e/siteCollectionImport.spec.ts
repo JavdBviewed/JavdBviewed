@@ -3,6 +3,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import path from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { seedSourceLibrary as seed, readSourceLibrary } from './helpers/sourceLibrarySeed';
 const ref = (id: string) => ({ siteId: 'javbus', kind: 'movie', externalId: id });
 const card = (id: string) => `<div class="item"><a class="movie-box" href="/${id}"><div class="photo-frame"><img title="Synthetic ${id}"></div><div class="photo-info"><date>${id}</date></div></a></div>`;
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
@@ -54,12 +55,12 @@ test('preview imports only confirmed members, retains partial failures and survi
     expect((await send(dash, { type: 'SITE_MOVIE:GET', ref: ref('ABC-001') })).movie.status).toBe('untracked');
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: info.outputPath('import-mobile.png'), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const backup = await send(dash, { type: 'SOURCE_BACKUP:EXPORT' }); expect(backup.success).toBe(true);
-    await writeFile(info.outputPath('source-backup.json'), backup.text);
+    const backup = await readSourceLibrary(dash);
+    await writeFile(info.outputPath('source-backup.json'), JSON.stringify(backup));
     await context.close(); context = await launchExtensionContext(options(profile), { headless: true }); await routes(context, posts);
     dash = await dashboard(context); await dash.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(dash.locator('[data-source-favorites] article')).toHaveCount(4);
     await context.close(); context = await launchExtensionContext(options(restored), { headless: true }); await routes(context, posts); await suppressReleaseAnnouncementForTest(context);
-    dash = await dashboard(context); expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: backup.text })).success).toBe(true);
+    dash = await dashboard(context); await seed(dash, backup);
     // 独立来源备份不包含旧库：三条独立收藏恢复，准确旧关联保留为不可用而不伪造旧影片。
     await dash.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(dash.locator('[data-source-favorites] article')).toHaveCount(3);
     expect((await send(dash, { type: 'SITE_MOVIE:GET', ref: ref('DEF-002') })).movie.authority.kind).toBe('unavailable'); expect(posts).toEqual([]);

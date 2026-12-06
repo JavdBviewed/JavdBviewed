@@ -10,6 +10,7 @@ import { missavDetail } from '../fixtures/missav';
 import { sourceBackupFixture } from '../fixtures/sourceLibraryBackup';
 import { changeSubscription, mergeDiscovery } from '../../apps/extension/src/features/sourceSubscriptions/state';
 import type { SourceLibraryBackup } from '../../apps/extension/src/shared/protocols/sourceLibraryBackup';
+import { seedSourceLibrary as seed } from './helpers/sourceLibrarySeed';
 
 const baselinePath = process.env.JAVDB_EXTENSION_BASELINE_ZIP;
 // 基线包的出处（12-04 实测可比对）：扩展仓自己的 GitHub Release `v2.1.5`（预发布），
@@ -202,7 +203,7 @@ test('published 2.x and multisite code preserve both databases through upgrade, 
       expect((await send(dash, { type: 'SOURCE_SUBSCRIPTION:STATE', key: work.key, field, value: true, expectedRevision: work.stateRevision })).success).toBe(true);
     }
     expect((await send(dash, { type: 'SOURCE_SUBSCRIPTION:SET', ref: actor, name: 'Synthetic actor', url: actorUrl, enabled: false, removed: true, expectedRevision: 1 })).success).toBe(true);
-    expect((await send(dash, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(unknownSiteBackup()) })).success).toBe(true);
+    await seed(dash, unknownSiteBackup());
     for (const page of context.pages()) if (page !== dash) await page.close();
     saved = await exported(dash); const beforeRollback = sourceData(saved); const newSchema = await databaseSnapshot(context);
     expect(newSchema.find(db => db.name === 'javdb_v1')).toEqual(baselineSchema.find(db => db.name === 'javdb_v1'));

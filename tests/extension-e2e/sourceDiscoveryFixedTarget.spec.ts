@@ -8,6 +8,7 @@ import { advanceSourceMovie } from '../../apps/extension/src/features/workMetada
 import { siteMovieKey, sourceWriteExpectation, type SiteMovieRef } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceLibraryBackup } from '../../apps/extension/src/shared/protocols/sourceLibraryBackup';
 import type { SourceDiscoveryGroup } from '../../apps/extension/src/shared/protocols/sourceDiscoveryGroup';
+import { seedSourceLibrary as seed } from './helpers/sourceLibrarySeed';
 
 const ref = (siteId: string, id: string): SiteMovieRef => ({ siteId, kind: 'movie', externalId: id });
 const TARGET = ref('javbus', 'ABC-001');
@@ -38,7 +39,7 @@ function fixture(extraAttachments: Array<SiteMovieRef> = []): SourceLibraryBacku
     sourceWorks: sites.map(site => work(site.siteId, site.externalId)),
   };
 }
-async function importRows(page: Page, data: SourceLibraryBackup) { const result = await send(page, { type: 'SOURCE_BACKUP:IMPORT', text: JSON.stringify(data) }); expect(result.success, result.error).toBe(true); }
+async function importRows(page: Page, data: SourceLibraryBackup) { await seed(page, data); }
 async function groups(page: Page, filter = 'all') { const result = await send(page, { type: 'SOURCE_SUBSCRIPTION:GROUPS', filter }); expect(result.success, result.error).toBe(true); return result.groups as SourceDiscoveryGroup[]; }
 const action = (group: SourceDiscoveryGroup, field: 'isRead' | 'isHidden', value: boolean) => ({ type: 'SOURCE_SUBSCRIPTION:GROUP_STATE', key: group.key, field, value, expectedMembers: group.members, ...(group.token ? { expectedGroupToken: group.token } : {}) });
 async function rowData(page: Page) { const data = await exported(page); delete data.exportedAt; return data; }

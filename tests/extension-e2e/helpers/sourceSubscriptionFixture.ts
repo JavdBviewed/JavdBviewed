@@ -40,4 +40,8 @@ export async function dashboard(context: BrowserContext, view: 'subscriptions' |
   await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + hash);
   await expect(page.locator(`[data-source-subscriptions="${view}"]`)).toBeVisible();return page;
 }
-export async function exported(page: Page) { const response = await send(page, { type: 'SOURCE_BACKUP:EXPORT' });expect(response.success).toBe(true);return JSON.parse(response.text); }
+/**
+ * 回读本机来源资料。12-07「来源资料」页的独立导出入口随页删除后，
+ * 这里改取完整备份内嵌的同源来源段（同一份 readSourceLibraryBackup 生成，字段一字不差）。
+ */
+export { readSourceLibrary as exported, seedSourceLibrary as seed } from './sourceLibrarySeed';
