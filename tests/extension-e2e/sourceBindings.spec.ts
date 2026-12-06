@@ -4,6 +4,7 @@ import {rm,writeFile} from 'node:fs/promises';
 import {launchExtensionContext,suppressReleaseAnnouncementForTest,readExtensionId,extensionPageUrl} from '../../scripts/extensionHarness';
 import {options,send} from './helpers/sourceSubscriptionFixture';
 import { seedSourceLibrary as seed, readSourceLibrary as exported } from './helpers/sourceLibrarySeed';
+import {routeSyntheticJavbus, prepareSitePanelHost, openSiteDetail, sitePanel, siteStatusButton} from './helpers/siteDetailPanel';
 import {advanceSourceMovie} from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import {siteMovieKey,sourceWriteExpectation,type SiteMovieRef} from '../../apps/extension/src/shared/protocols/siteMovie';
 const ref=(externalId:string):SiteMovieRef=>({siteId:'javbus',kind:'movie',externalId});
@@ -12,7 +13,7 @@ function fixture(){
  const sources=refs.map((ref,i)=>{const code=i<2?'ABC-001':ref.externalId;const input={ref,sourceUrl:`https://www.javbus.com/${ref.externalId}`,localeHint:'und',fields:{code:{value:code,coverage:'complete' as const},title:{value:`Synthetic ${ref.externalId}`,coverage:'complete' as const}},identity:{scheme:'av-catalog',code,facts:[{name:'javbus.uc',value:'0'}]}};const head=advanceSourceMovie(undefined,input,1)!;return {head,observation:{key:[head.key,1],headKey:head.key,revision:1,observedAt:1,input}};});
  return {format:'javdb-source-library',version:5,exportedAt:1,sourceHeads:sources.map(x=>x.head),sourceObservations:sources.map(x=>x.observation),sourceSubscriptions:[],sourceWorks:[],movieStates:refs.map((ref,i)=>({key:siteMovieKey(ref),schemaVersion:1,ref,status:i===2?'viewed':'untracked',...(i===2?{statusChoice:'viewed',isFavorite:true}:{}),updatedAt:i===2?1:0,bindingRevision:0}))};
 }
-async function open(context:BrowserContext){await context.route(/^https?:\/\//,route=>route.abort());await suppressReleaseAnnouncementForTest(context);const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();return page;}
+async function open(context:BrowserContext){await suppressReleaseAnnouncementForTest(context);const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();return page;}
 async function get(page:Page,index:number){const result=await send(page,{type:'SITE_MOVIE:GET',ref:refs[index]});expect(result.success,result.error).toBe(true);return result.movie;}
 async function bind(page:Page,from:number,to:number){const current=await get(page,from),target=await get(page,to);const result=await send(page,{type:'SITE_MOVIE:BIND_SOURCE',ref:refs[from],targetRef:refs[to],expectedBindingRevision:current.bindingRevision,expectedTargetBindingRevision:target.bindingRevision,...sourceWriteExpectation(current)});expect(result.success,result.error).toBe(true);return result.movie;}
 async function projection(page:Page,index:number){const key=fixture().sourceHeads[index].key;const result=await send(page,{type:'SOURCE_MOVIE:PROJECT',key});expect(result.success,result.error).toBe(true);return result.projection;}
@@ -20,15 +21,20 @@ test('binds a source through explicit UI, shares the target core, and restores o
  const profile=info.outputPath('profile');let context=await launchExtensionContext(options(profile),{headless:true});
  try{
   let page=await open(context);await seed(page, fixture());
+  await routeSyntheticJavbus(context,refs.map(r=>r.externalId));await prepareSitePanelHost(context);
   const before=await exported(page);const stale=await get(page,0);
-  await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('[data-source-library-page]').getByRole('button').filter({hasText:'Synthetic XYZ-002'}).click();
-  const picker=page.locator('[data-source-binding-picker]');await picker.locator('summary').click();await picker.getByRole('textbox',{name:'查找来源作品'}).fill('ABC-001');await picker.getByRole('button',{name:'查找已保存来源',exact:true}).click();
-  await picker.getByRole('button',{name:'javbus · ABC-001 · Synthetic ABC-001',exact:true}).click();expect((await get(page,2)).bindingRevision).toBe(0);
-  await picker.getByRole('button',{name:'确认共用作品',exact:true}).click();await expect(page.getByText('已识别 3 个同作品来源',{exact:false})).toBeVisible();
+  // 12-07：「关联到已保存的来源作品」那段选择器只在来源资料页详情里有，随页删除。
+  // 关联本身仍走同一条 SITE_MOVIE:BIND_SOURCE 消息，断言一字未改；这里只把"点哪几个按钮"换成"发这条消息"。
+  expect((await get(page,2)).bindingRevision).toBe(0);
+  await bind(page,2,0);
+  // 组通知文案仍在：原站详情页面板是它现在的界面落点，读的仍是同一句 automaticMovieStateNotice。
+  const site=await openSiteDetail(context,'XYZ-002');
+  await expect(sitePanel(site)).toContainText('已识别 3 个同作品来源');
   const attached=await get(page,2);expect(attached).toMatchObject({status:'untracked',isFavorite:false,bindingRevision:1,group:{count:3}});
   for(const index of [0,1,2])expect((await projection(page,index)).members.map((ref:SiteMovieRef)=>siteMovieKey(ref))).toEqual(refs.slice(0,3).map(siteMovieKey).sort());
   const staleWrite=await send(page,{type:'SITE_MOVIE:SET_STATUS',ref:refs[0],status:'want',expectedBindingRevision:0,...sourceWriteExpectation(stale)});expect(staleWrite.success).toBe(false);
-  await page.getByRole('button',{name:'想看',exact:true}).click();await expect(page.getByRole('button',{name:'想看',exact:true})).toHaveAttribute('aria-pressed','true');
+  // 状态按钮点的是原站面板上那颗同名按钮（同一批 SITE_MOVIE:SET_STATUS 写）。
+  const want=siteStatusButton(site,'want');await want.click();await expect(want).toHaveAttribute('aria-pressed','true');
   expect((await get(page,0)).status).toBe('want');expect((await get(page,1)).status).toBe('want');
   const saved=await exported(page);expect(saved.version).toBe(6);expect(saved.movieStates.find((row:any)=>row.key===siteMovieKey(refs[2]))).toMatchObject({status:'viewed',isFavorite:true,sourceTarget:refs[0],bindingRevision:1});
   await context.close();context=await launchExtensionContext(options(profile),{headless:true});page=await open(context);expect((await get(page,2)).status).toBe('want');

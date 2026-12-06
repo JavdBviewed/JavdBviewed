@@ -4,7 +4,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, suppressReleaseAnnouncementForTest, readExtensionId, extensionPageUrl } from '../../scripts/extensionHarness';
 import { options, send, exported, fixtureProxy } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
-import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
+import { siteMovieKey, sourceWriteExpectation } from '../../apps/extension/src/shared/protocols/siteMovie';
 import { seedSourceLibrary as seed, restoreSourceLibrary, SOURCE_LIBRARY_ONLY } from './helpers/sourceLibrarySeed';
 const ref = { siteId: 'javdb', kind: 'movie', externalId: 'AbC123' } as const;
 const record = { id: 'synthetic-old-key', title: 'Existing synthetic movie', videoCode: 'ABC-001', javdbUrl: 'https://javdb575.com/v/AbC123', status: 'viewed', userNotes: 'Keep personal notes', tags: ['synthetic'], listIds: ['local-exact'], mediaStateOverrides: { realWatched: true }, createdAt: 1, updatedAt: 2 };
@@ -27,20 +27,30 @@ async function withBrowser(info: { outputPath(name: string): string }, run: (pag
     await put(page, record);const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');await run(page, worker);
   } finally { await context.close();await rm(profile, { recursive: true, force: true });proxy.close(); }
 }
-test('shares an exact registered page through Dashboard actions and keeps explicit unlink durable', async ({}, info) => {
+test('shares an exact registered page through extension state writes and keeps explicit unlink durable', async ({}, info) => {
   await withBrowser(info, async (page, worker) => {
     const before = await get(page);expect(await view(page)).toMatchObject({ status: 'viewed', bindingRevision: 0, authority: { kind: 'legacy', via: 'same-source', legacyRecordId: record.id }, shared: { userNotes: record.userNotes } });
     expect((await exported(page)).movieStates).toEqual([]);expect(await get(page)).toEqual(before);
     expect((await send(page, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0 })).success).toBe(false);
     await page.reload();await page.locator('[data-source-library-page]').getByRole('button').filter({ hasText: 'Synthetic source title' }).click();
-    await expect(page.getByText('已按原站页面对应：Existing synthetic movie', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '想看', exact: true }).click();await expect(page.getByRole('button', { name: '想看', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '拓展收藏', exact: true }).click();expect((await get(page)).isFavorite).toBe(true);
-    const list = page.locator('[data-site-movie-lists]');await list.getByRole('button', { name: '本地清单', exact: true }).click();await expect(list.getByLabel('Synthetic list')).toBeChecked();await list.getByLabel('Synthetic list').uncheck();await expect(list.getByLabel('Synthetic list')).not.toBeChecked();
+    // 12-07：这页详情里的操作区（状态按钮／拓展收藏／本地清单／解除关联）随页删除，
+    // 同一批写改由消息发出，落库结果逐条照旧断言。界面文案那两条（"已按原站页面对应"、
+    // "这条来源使用独立的拓展状态"）只在被删的那段渲染，随界面删除；
+    // 同一批文案在原站详情页面板上仍由 automaticMovieState.spec.ts 钉住。
+    const current = await view(page);
+    expect((await send(page, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: current.bindingRevision, ...sourceWriteExpectation(current) })).success).toBe(true);
+    expect(await view(page)).toMatchObject({ status: 'want' });
+    const favorited = await view(page);
+    expect((await send(page, { type: 'SITE_MOVIE:SET_FAVORITE', ref, isFavorite: true, expectedBindingRevision: favorited.bindingRevision, ...sourceWriteExpectation(favorited) })).success).toBe(true);
+    expect((await get(page)).isFavorite).toBe(true);
+    const listed = await view(page);
+    expect((await send(page, { type: 'SITE_MOVIE:SET_LIST', ref, listId: 'local-exact', included: false, expectedBindingRevision: listed.bindingRevision, ...sourceWriteExpectation(listed) })).success).toBe(true);
+    expect((await view(page)).listIds).toEqual([]);
     const saved = await get(page);expect(saved).toMatchObject({ id: record.id, status: 'want', isFavorite: true, listIds: [], userNotes: record.userNotes, tags: record.tags, mediaStateOverrides: record.mediaStateOverrides, javdbUrl: record.javdbUrl });
     expect((await exported(page)).movieStates).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });await page.screenshot({ path: info.outputPath('exact-source-mobile.png'), fullPage: true });expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole('button', { name: '解除关联', exact: true }).click();await expect(page.getByText('这条来源使用独立的拓展状态', { exact: true })).toBeVisible();
+    const beforeUnlink = await view(page);
+    expect((await send(page, { type: 'SITE_MOVIE:UNBIND', ref, expectedBindingRevision: beforeUnlink.bindingRevision, ...sourceWriteExpectation(beforeUnlink) })).success).toBe(true);
     expect(await view(page)).toMatchObject({ authority: { kind: 'local' }, status: 'untracked', bindingRevision: 1 });expect(await get(page)).toEqual(saved);
     await page.reload();expect((await view(page)).authority.kind).toBe('local');expect((await exported(page)).movieStates).toMatchObject([{ key: siteMovieKey(ref), bindingRevision: 1 }]);
     expect((await worker.evaluate(() => indexedDB.databases())).filter(db => db.name === 'javdb_v1' || db.name === 'javdb_multisite_v1')).toEqual(expect.arrayContaining([{ name: 'javdb_v1', version: 14 }, { name: 'javdb_multisite_v1', version: 8 }])); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）

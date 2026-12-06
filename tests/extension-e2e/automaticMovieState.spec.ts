@@ -7,6 +7,7 @@ import { advanceSourceMovie } from '../../apps/extension/src/features/workMetada
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceMovieInput } from '../../apps/extension/src/shared/protocols/sourceMovie';
 import { seedSourceLibrary as seedLibrary, readSourceLibrary } from './helpers/sourceLibrarySeed';
+import { routeSyntheticJavbus, prepareSitePanelHost, openSiteDetail, sitePanel, siteListPicker, siteStatusButton } from './helpers/siteDetailPanel';
 const ref = (externalId: string) => ({ siteId: 'javbus', kind: 'movie' as const, externalId });
 const refs = [ref('ABC-001'), ref('abc-001')];
 function source(externalId: string) {
@@ -50,18 +51,20 @@ test('automatic status, favorites and lists use visible group actions and preser
     const first = await get(page); const second = await get(page, 1);
     expect(first.group.count).toBe(2); expect(first.group.token).toBe(second.group.token); expect(second).toMatchObject({ status: 'viewed', isFavorite: true, listIds: ['one'] });
     expect((await exported(page)).movieStates).toEqual(before.movieStates);
-    await page.getByRole('button', { name: '刷新', exact: true }).click();
-    await page.locator('[data-source-library-page]').getByRole('button').filter({ hasText: 'javbus' }).first().click();
-    await expect(page.getByText('已识别 2 个同作品来源，共享拓展内状态。', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: '想看', exact: true }).click(); await expect(page.getByRole('button', { name: '想看', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // 12-07：这组动作原先点在这页详情的操作区上；那段界面已删，落点换成合成原站详情页面板。
+    // 点的仍是同一批按钮（想看／拓展收藏／本地清单／不再自动关联此来源），发的仍是同一批 SITE_MOVIE 写。
+    await routeSyntheticJavbus(context, ['ABC-001', 'abc-001']); await prepareSitePanelHost(context);
+    const site = await openSiteDetail(context, 'ABC-001');
+    await expect(sitePanel(site)).toContainText('已识别 2 个同作品来源，共享拓展内状态。');
+    const want = siteStatusButton(site, 'want'); await want.click(); await expect(want).toHaveAttribute('aria-pressed', 'true');
     expect((await get(page, 1)).status).toBe('want');
-    await page.getByRole('button', { name: '拓展收藏', exact: true }).click(); expect((await get(page, 1)).isFavorite).toBe(false);
-    const picker = page.locator('[data-site-movie-lists]'); await picker.getByRole('button', { name: '本地清单', exact: true }).click();
+    await site.locator('[data-site-movie-status] [data-favorite]').click(); expect((await get(page, 1)).isFavorite).toBe(false);
+    const picker = siteListPicker(site); await picker.getByRole('button', { name: '本地清单', exact: true }).click();
     await picker.getByLabel('Synthetic one', { exact: true }).uncheck(); await expect(picker.getByLabel('Synthetic one', { exact: true })).not.toBeChecked();
     expect((await get(page, 1)).listIds).toEqual([]);
     const saved = await exported(page); expect(saved.version).toBe(6);
     for (const row of saved.movieStates) expect(row).toMatchObject({ status: 'want', statusChoice: 'want', isFavorite: false, listIds: [], listChoices: { one: false } });
-    await page.getByRole('button', { name: '不再自动关联此来源', exact: true }).click();
+    await site.locator('[data-site-movie-status]').getByRole('button', { name: '不再自动关联此来源', exact: true }).click();
     const detached = await get(page); expect(detached.group).toBeUndefined(); expect(detached.bindingRevision).toBe(1);
     expect((await send(page, { type: 'SITE_MOVIE:SET_STATUS', ref: refs[0], status: 'browsed', expectedBindingRevision: 1 })).success).toBe(true);
     expect((await get(page, 1)).status).toBe('want');
@@ -169,14 +172,16 @@ test('explicit contradictory choices remain visible until the user resolves that
     const fixture=backup();Object.assign(fixture.movieStates[1],{statusChoice:'untracked',isFavorite:false,listChoices:{one:false,two:true},listIds:['two']});
     await seedLibrary(page, fixture);
     const current=await get(page);expect(current).toMatchObject({status:null,isFavorite:null,listIds:['two'],group:{conflicts:{status:true,favorite:true,lists:['one']}}});
-    await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('[data-source-library-page]').getByRole('button').filter({hasText:'javbus'}).first().click();
-    await expect(page.getByText('观看状态、收藏、清单存在不同选择',{exact:false})).toBeVisible();
-    const picker=page.locator('[data-site-movie-lists]');await picker.getByRole('button',{name:'本地清单',exact:true}).click();
+    // 同上：分歧提示与清单选择改在原站详情页面板上读，断言的文案与控件一字未改。
+    await routeSyntheticJavbus(context,['ABC-001','abc-001']);await prepareSitePanelHost(context);
+    const site=await openSiteDetail(context,'ABC-001');
+    await expect(sitePanel(site)).toContainText('观看状态、收藏、清单存在不同选择');
+    const picker=siteListPicker(site);await picker.getByRole('button',{name:'本地清单',exact:true}).click();
     await expect.poll(()=>picker.getByRole('checkbox',{name:'one（来源选择不一致）',exact:true}).evaluate((el:HTMLInputElement)=>el.indeterminate)).toBe(true);
     await picker.getByRole('checkbox',{name:'one（来源选择不一致）',exact:true}).click();
     await expect.poll(async()=> (await get(page)).group.conflicts.lists).toEqual([]);
     const next=await get(page);expect(next.group.conflicts.status).toBe(true);expect(next.group.conflicts.favorite).toBe(true);
-    await page.getByRole('button',{name:'未标记',exact:true}).click();await expect(page.getByRole('button',{name:'未标记',exact:true})).toHaveAttribute('aria-pressed','true');
+    const untracked=siteStatusButton(site,'untracked');await untracked.click();await expect(untracked).toHaveAttribute('aria-pressed','true');
     expect((await get(page,1)).status).toBe('untracked');expect((await get(page,1)).group.conflicts.favorite).toBe(true);
     await writeFile(info.outputPath('safe-result.json'),JSON.stringify({explicitStatusConflict:true,favoriteConflict:true,listIndeterminate:true,oneDimensionResolutionPreservesOthers:true},null,2));
   }finally{await context.close();await rm(profile,{recursive:true,force:true});}

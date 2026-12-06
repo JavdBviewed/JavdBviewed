@@ -7,14 +7,12 @@ import { MediaCover } from '../../../../ui/primitives/MediaCover/MediaCover';
 import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
 import { SOURCE_FIELD_NAMES, sourcePublicUrl, type SourceMovieHead } from '../../../../shared/protocols/sourceMovie';
 import type { SourceMovieReadResponse } from '../../../../shared/protocols/sourceMovieQuery';
-import { SourceMovieActions } from './SourceMovieActions';
 import { SOURCE_FIELD_LABELS } from './sourceFieldLabels';
 import { SourceProjectionPanel } from './SourceProjectionPanel';
 export function SourceDetail({ sourceKey }: { sourceKey: string }): ReactElement {
   const [identity, setIdentity] = useState<SourceIdentityResolution>();
   const [head, setHead] = useState<SourceMovieHead | null>();
   const [error, setError] = useState(false);
-  const [bindingRefresh,setBindingRefresh] = useState(0);
   const [retry, setRetry] = useState(0);
   const [coverVisible, setCoverVisible] = useState(false);
   useEffect(() => {
@@ -51,7 +49,6 @@ export function SourceDetail({ sourceKey }: { sourceKey: string }): ReactElement
     })}</dl>
     <p className="m-0 text-xs">最后保存：{new Date(head.observedAt).toLocaleString()}</p>
     {identity && <SourceIdentitySummary identity={identity} />}
-    <SourceMovieActions key={head.key} head={head} onBindingChanged={()=>setBindingRefresh(value=>value+1)} />
-    <SourceProjectionPanel key={`projection-${head.key}`} sourceKey={head.key} refreshKey={bindingRefresh}/>
+    <SourceProjectionPanel key={`projection-${head.key}`} sourceKey={head.key} refreshKey={0}/>
   </div>;
 }
