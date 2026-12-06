@@ -24,7 +24,7 @@ export function createActorSubscriptionController() {
       button(subscription.enabled ? '暂停订阅' : '恢复订阅', () => void change(!subscription?.enabled, false));
       button('取消订阅', () => void change(false, true));
     }
-    const link = document.createElement('a'); link.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-sources/subscriptions'); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '打开新作品中心'; actions.append(link);
+    const link = document.createElement('a'); link.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-sources/subscriptions'); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '管理这一站的演员订阅'; actions.append(link);
   }
   async function refresh() {
     if (!current || busy) return; const ticket = generation; busy = true; render('正在读取订阅…');
