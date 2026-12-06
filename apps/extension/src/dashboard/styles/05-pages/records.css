@@ -3942,3 +3942,138 @@
         width: 100%;
     }
 }
+
+/* ===================================================================
+   各站对照（番号库页底部）- Site Field Comparison
+   ================================================================
+   这一块只住在 #site-field-comparison 里面（React 挂载），所有规则都压在
+   .records-page .site-field-comparison 之下：不新增全局选择器，
+   也不靠 Tailwind preflight（12-01 那次改版后定的口径：谁的页面谁的 class）。 */
+
+.records-page .records-site-comparison-section {
+    margin: 12px 0 0;
+    padding: 14px;
+    border: 1px solid var(--records-border);
+    border-radius: 20px;
+    background: var(--records-card);
+    box-shadow: var(--records-shadow-soft);
+}
+
+.records-page .site-field-comparison {
+    display: grid;
+    gap: 10px;
+}
+
+.records-page .site-field-comparison-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.records-page .site-field-comparison-bar label {
+    color: var(--records-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.records-page .site-field-comparison-bar input {
+    flex: 1 1 200px;
+    min-width: 160px;
+    max-width: 320px;
+    padding: 7px 12px;
+    border: 1px solid var(--records-border);
+    border-radius: 12px;
+    background: var(--surface-primary);
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+.records-page .site-field-comparison-bar input:focus {
+    outline: 2px solid color-mix(in srgb, var(--records-primary) 45%, transparent);
+    outline-offset: 1px;
+}
+
+.records-page .site-field-comparison-hint,
+.records-page .site-field-comparison-caption {
+    margin: 0;
+    color: var(--records-muted);
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.records-page .site-field-comparison-caption {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.records-page .site-field-comparison-code {
+    margin-left: 6px;
+    color: var(--records-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.records-page .site-field-comparison-body {
+    display: grid;
+    gap: 8px;
+}
+
+/* 每站一张卡，宽屏并排；窄屏自动折成一列，不撑破页面。 */
+.records-page .site-field-comparison-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+}
+
+.records-page .site-field-comparison-site {
+    padding: 12px;
+    border: 1px solid var(--records-border);
+    border-radius: 16px;
+    background: var(--records-soft);
+}
+
+.records-page .site-field-comparison-site p {
+    margin: 6px 0;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.records-page .site-field-comparison-name {
+    color: var(--records-primary);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+
+.records-page .site-field-comparison-site dl {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+}
+
+.records-page .site-field-comparison-site dl > div {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 8px;
+}
+
+.records-page .site-field-comparison-site dt {
+    color: var(--records-muted);
+    font-size: 12px;
+}
+
+.records-page .site-field-comparison-site dd {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.records-page .site-field-comparison-site dd a {
+    margin-left: 6px;
+    color: var(--records-primary);
+    text-decoration: underline;
+}

@@ -64,6 +64,13 @@ import {
 } from './records/batchImportTaskStore';
 import { fetchHtml, parseDetailPage, parseSearchResults } from '../../features/records';
 import { dashboardTabLifecycle } from './tabLifecycle';
+// 各站对照这块 12-07 落在本页底部：跨站取值只允许扩展自己的 Dashboard 顶层页面读，
+// 接在原站详情页上第一条消息就被发送方挡下（见 mountSiteFieldComparison 头部说明）。
+import {
+    hideSiteFieldComparison,
+    mountSiteFieldComparison,
+    unmountSiteFieldComparison,
+} from '../../apps/dashboard/components/mountSiteFieldComparison';
 
 // 防重复初始化（避免多次绑定事件导致重复行为）
 let RECORDS_TAB_INITIALIZED = false;
@@ -1114,9 +1121,13 @@ export function initRecordsTab(): void {
             recordsActive = true;
             // 10-24 state-dict：解除门控（无条件 ensureLoaded；runtime 单飞+版本键缓存，已载零成本）
             void mediaStateFilterRuntime?.ensureLoaded();
+            // 各站对照这块跟着页面进眼前：它只在点查询时读，挂上不会多发一条消息。
+            mountSiteFieldComparison();
         },
         onRestore: () => {
             recordsActive = true;
+            // 切回本页时重新挂上：上一次查到的对照直接回显，不再发一遍消息。
+            mountSiteFieldComparison();
             if (shouldRenderRecordsOnRestore({
                 hasRenderedPage: hasRenderedRecordsPage,
                 stale: recordsRenderStale,
@@ -1135,6 +1146,8 @@ export function initRecordsTab(): void {
             const recordsRoot = videoList.closest('.records-page') as HTMLElement | null;
             if (recordsRoot) recordRecordsLifecycleSnapshot('before-hidden', recordsRoot, videoList);
             recordsActive = false;
+            // 切走就收起这块：不在眼前时留着一片没人看的对照没有意义（读取本来就只在点查询时发生）。
+            hideSiteFieldComparison();
             queryRuntime.invalidate();
             batchSelectionController.clearAllSelection();
             filterRuntime.clearRenderedOptions();
@@ -1150,6 +1163,8 @@ export function initRecordsTab(): void {
             coverRuntimeController.teardownObserver();
             siteRecordsController?.dispose();
             siteRecordsController = null;
+            // 这块由 React 自己维护，节点还留在模板里，必须在这里拆干净，别把 root 挂在已废弃的页面上。
+            unmountSiteFieldComparison();
             recordsLifecycleUnregister?.();
             recordsLifecycleUnregister = null;
         },
