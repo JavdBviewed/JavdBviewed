@@ -22,6 +22,14 @@
  *        （数据行为不受主开关约束）。
  *   T5 子开关显式关（seed videoEnhancement.enableRelatedLists=false，主开）：
  *      - 无「相关清单」点击拦截 log（负向断言）。
+ *
+ * 日志判据口径：T1 的正向判据与 T4/T5 的负向判据都看「相关清单点击拦截已安装」这条
+ * 内容侧信息性日志。它在默认阈值下根本不会打印（console 代理级别不够时直接 return，
+ * 连原生 console 都不调用），所以此前 T1 恒红、T4/T5 恒过（判据与产品行为脱钩）。
+ * 现在每个用例都在页面加载前打开产品自带的逐条排查开关 window.__JDB_VERBOSE
+ * （见 helpers/contentVerbose），日志会以 INFO 打印；T1 由此真的能被满足，
+ * T4/T5 由此变成真会失败的判据（实测：关掉子开关时该日志确实不出现）。
+ * 默认阈值与断言文本都未改动。
  * @module tests/extension-e2e
  */
 import { expect, test } from '@playwright/test';
@@ -35,6 +43,7 @@ import {
   seedExtensionStorage,
   siteFetchText,
 } from '../../scripts/extensionHarness';
+import { enableContentVerboseLogging } from './helpers/contentVerbose';
 
 function resolveTestHarnessOptions(userDataDir: string): ReturnType<typeof resolveExtensionHarnessOptions> {
   return resolveExtensionHarnessOptions(
@@ -238,6 +247,10 @@ test.describe('content main chain on JavDB real site (S1.5)', () => {
       const page = context.pages()[0] ?? (await context.newPage());
       const consoleLines: string[] = [];
       page.on('console', (msg) => consoleLines.push(msg.text()));
+      // 内容侧信息性日志默认被 console 代理按级别丢弃（控制台看不到，也不进日志中心），
+      // T1 的正向判据与此前 T4/T5 的负向判据都因此与产品行为脱钩。
+      // 这里用产品自带的逐条排查开关打开它，四条 console 判据一字未改，只是真的能被观察到了。
+      await enableContentVerboseLogging(page, context);
 
       await page.goto(target.videoUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await dismissAgeGateIfPresent(page);
@@ -350,6 +363,10 @@ test.describe('content main chain on JavDB real site (S1.5)', () => {
       const page = context.pages()[0] ?? (await context.newPage());
       const consoleLines: string[] = [];
       page.on('console', (msg) => consoleLines.push(msg.text()));
+      // 内容侧信息性日志默认被 console 代理按级别丢弃（控制台看不到，也不进日志中心），
+      // T1 的正向判据与此前 T4/T5 的负向判据都因此与产品行为脱钩。
+      // 这里用产品自带的逐条排查开关打开它，四条 console 判据一字未改，只是真的能被观察到了。
+      await enableContentVerboseLogging(page, context);
 
       await page.goto(target.actorUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await dismissAgeGateIfPresent(page);
@@ -393,6 +410,10 @@ test.describe('content main chain on JavDB real site (S1.5)', () => {
       const page = context.pages()[0] ?? (await context.newPage());
       const consoleLines: string[] = [];
       page.on('console', (msg) => consoleLines.push(msg.text()));
+      // 内容侧信息性日志默认被 console 代理按级别丢弃（控制台看不到，也不进日志中心），
+      // T1 的正向判据与此前 T4/T5 的负向判据都因此与产品行为脱钩。
+      // 这里用产品自带的逐条排查开关打开它，四条 console 判据一字未改，只是真的能被观察到了。
+      await enableContentVerboseLogging(page, context);
 
       await page.goto(target.videoUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await dismissAgeGateIfPresent(page);
@@ -438,6 +459,10 @@ test.describe('content main chain on JavDB real site (S1.5)', () => {
       const page = context.pages()[0] ?? (await context.newPage());
       const consoleLines: string[] = [];
       page.on('console', (msg) => consoleLines.push(msg.text()));
+      // 内容侧信息性日志默认被 console 代理按级别丢弃（控制台看不到，也不进日志中心），
+      // T1 的正向判据与此前 T4/T5 的负向判据都因此与产品行为脱钩。
+      // 这里用产品自带的逐条排查开关打开它，四条 console 判据一字未改，只是真的能被观察到了。
+      await enableContentVerboseLogging(page, context);
 
       await page.goto(target.videoUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await dismissAgeGateIfPresent(page);

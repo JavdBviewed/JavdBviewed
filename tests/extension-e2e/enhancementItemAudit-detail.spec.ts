@@ -18,6 +18,12 @@
  * 调度注意：详情页任务走 smart 调度（idle/deferred），先等主链核心增强日志
  * （"Enhancing video detail page (core)"）再逐项宽松等待（30s）。
  *
+ * 日志判据口径：D04/D07 等的是内容侧信息性日志（contentLog），默认阈值下 console 代理会直接
+ * 丢弃、根本不打出来，所以这些判据此前恒假（D04 一红，后面 11 条连带 did not run）。
+ * 现在 beforeAll 在页面加载前打开产品自带的逐条排查开关 window.__JDB_VERBOSE
+ * （见 helpers/contentVerbose），日志以 INFO 打印并可入日志中心；判据文本一字未改。
+ * 同一改动把本文件的 serial 换成 sequential：顺序与条数不变，但不再一条红就藏掉其余读数。
+ *
  * @module tests/extension-e2e
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -30,6 +36,7 @@ import {
   seedExtensionStorage,
   siteFetchText,
 } from '../../scripts/extensionHarness';
+import { enableContentVerboseLogging } from './helpers/contentVerbose';
 
 function resolveTestHarnessOptions(userDataDir: string): ReturnType<typeof resolveExtensionHarnessOptions> {
   return resolveExtensionHarnessOptions(
@@ -360,7 +367,11 @@ function consoleHas(pattern: RegExp): boolean {
 }
 
 test.describe('详情页增强逐项审计（真机）', () => {
-  test.describe.configure({ mode: 'serial' });
+  // serial → sequential：两者都保证「按声明顺序一条接一条跑」且共享 beforeAll 里的同一个
+  // 真站详情页，但 serial 额外带一条「前面红了就后面全部 did not run」的连带规则——
+  // D04 一红就把后面 11 条藏掉，读数上看不出产品到底坏在哪一步。改成 sequential 后
+  // 用例条数、顺序、判据全不变，只是每条都会真的被执行并给出自己的读数。
+  test.describe.configure({ mode: 'sequential' });
 
   test.beforeAll(async () => {
     for (const key of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
@@ -444,6 +455,11 @@ test.describe('详情页增强逐项审计（真机）', () => {
       consoleMessages.push(`${msg.type()}: ${msg.text()}`);
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    // D04/D07/D15 判据依赖的详情页日志都是内容侧信息性日志（contentLog）：默认级别下
+    // console 代理在级别不够时直接 return，连原生 console 都不调用——等它就等于等一条
+    // 永远不会出现的日志。打开产品自带的逐条排查开关后它会以 INFO 打印并入日志中心，
+    // 判据（正则与弱信号形状）一字未改。必须在 D01 首次 goto 之前挂上。
+    await enableContentVerboseLogging(page, context);
 
     audit = { context, page, target, extensionId, consoleMessages, pageErrors };
   });

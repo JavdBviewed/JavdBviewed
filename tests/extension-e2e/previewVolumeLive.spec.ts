@@ -6,6 +6,7 @@ import {
   readExtensionId,
   resolveExtensionHarnessOptions,
 } from '../../scripts/extensionHarness';
+import { enableContentVerboseLogging } from './helpers/contentVerbose';
 
 test('popup volume reaches the active native preview without unmuting other videos (offline)', async ({}, testInfo) => {
   const options = resolveExtensionHarnessOptions({
@@ -23,6 +24,10 @@ test('popup volume reaches the active native preview without unmuting other vide
       body: '<!doctype html><html><body><div class="fancybox-is-open"><video id="preview-video" src="/sample.mp4"></video></div><video id="other"></video></body></html>',
     }));
     const page = await context.newPage();
+    // 「Volume control ready」是内容侧信息性日志（contentLog），默认级别下被 console 代理丢弃、
+    // 根本不会出现在控制台；这里用产品自带的逐条排查开关把它升到 INFO，
+    // 使下方 waitForEvent 的判据重新具备判别力（判据本身一字未改）。必须在 goto 之前打开。
+    await enableContentVerboseLogging(page, context);
     const volumeReady = page.waitForEvent('console', { predicate: event => event.text().includes('Volume control ready') });
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
     await volumeReady;
@@ -79,6 +84,10 @@ test('popup volume reaches an id-less preview inserted after a click (offline)',
       body: '<!doctype html><html><body><a href="/preview-video" id="previewTrigger">预览</a><div id="player"></div><video id="other" muted></video><script>document.querySelector("#previewTrigger").addEventListener("click",e=>{e.preventDefault();const video=document.createElement("video");video.src="/sample.mp4";video.muted=true;Object.defineProperty(video,"paused",{get:()=>window.mockPaused??false});document.querySelector("#player").appendChild(video);video.dispatchEvent(new Event("playing"));});</script></body></html>',
     }));
     const page = await context.newPage();
+    // 「Volume control ready」是内容侧信息性日志（contentLog），默认级别下被 console 代理丢弃、
+    // 根本不会出现在控制台；这里用产品自带的逐条排查开关把它升到 INFO，
+    // 使下方 waitForEvent 的判据重新具备判别力（判据本身一字未改）。必须在 goto 之前打开。
+    await enableContentVerboseLogging(page, context);
     const volumeReady = page.waitForEvent('console', { predicate: event => event.text().includes('Volume control ready') });
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
     await volumeReady;

@@ -10,6 +10,9 @@
  *   3) 新 DOM tab 被中和：href 改写为 #jdb-related-lists-panel、data-action 剥离；
  *   4) 点击 tab 后 #jdb-related-lists-panel 打开（aria-hidden=false）并渲染清单卡片，
  *      且 URL 仍停留在影片详情页（未发生原生导航）。
+ * 证据链 1) 的那条日志属内容侧信息性日志：默认阈值下 console 代理直接丢弃，页面上看不到它，
+ * 因此在页面加载前打开产品自带的逐条排查开关 window.__JDB_VERBOSE（见 helpers/contentVerbose）；
+ * 四条判据本身一字未改。
  * @module tests/extension-e2e
  */
 import { expect, test } from '@playwright/test';
@@ -19,6 +22,7 @@ import {
   readExtensionId,
   resolveExtensionHarnessOptions,
 } from '../../scripts/extensionHarness';
+import { enableContentVerboseLogging } from './helpers/contentVerbose';
 
 function resolveTestHarnessOptions(userDataDir: string): ReturnType<typeof resolveExtensionHarnessOptions> {
   return resolveExtensionHarnessOptions(
@@ -92,6 +96,10 @@ test.describe('related lists on JavDB new video-detail DOM (#48)', () => {
       const page = context.pages()[0] ?? (await context.newPage());
       const consoleLines: string[] = [];
       page.on('console', (msg) => consoleLines.push(msg.text()));
+      // 证据链 1) 的那条日志是内容侧信息性日志（contentLog），默认级别下 console 代理直接丢弃、
+      // 控制台上根本看不见（曾因此让本用例恒红，也恒真地掩盖过拦截未装的情况）。
+      // 这里按产品自己的方式打开逐条排查开关，让日志真实打印；判据与其余三步均未放宽。
+      await enableContentVerboseLogging(page, context);
 
       await page.goto(E2E_VIDEO_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await dismissAgeGateIfPresent(page);

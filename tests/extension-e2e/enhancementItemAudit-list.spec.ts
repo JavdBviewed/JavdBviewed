@@ -23,6 +23,10 @@
  * Phase 2–5 的设置切换 = SW 里改 chrome.storage 的 settings 字段后 reload
  * （与 dashboard 改设置同一持久化链路，reload 保证确定性）。
  *
+ * 日志判据口径：L11/L13/Phase3 L14 判据里的日志都是内容侧信息性日志（contentLog），
+ * 默认阈值下 console 代理在级别不够时直接 return，那条日志既不上控制台也不入日志中心，
+ * 于是判据恒假。beforeAll 在页面加载前打开产品自带的逐条排查开关 window.__JDB_VERBOSE
+ * （见 helpers/contentVerbose），日志升为 INFO；三条正则判据与 toEqual 的三条真值一字未改。
  * @module tests/extension-e2e
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -35,6 +39,7 @@ import {
   seedExtensionStorage,
   siteFetchText,
 } from '../../scripts/extensionHarness';
+import { enableContentVerboseLogging } from './helpers/contentVerbose';
 
 function resolveTestHarnessOptions(userDataDir: string): ReturnType<typeof resolveExtensionHarnessOptions> {
   return resolveExtensionHarnessOptions(
@@ -549,6 +554,11 @@ test.describe('列表页增强逐项审计（真机）', () => {
       consoleMessages.push(`${msg.type()}: ${msg.text()}`);
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    // 本文件 L11/L13/Phase3 L14 判据等的都是内容侧信息性日志（contentLog）：默认级别下
+    // console 代理连原生 console 都不调用，于是"等一条不会打印的日志"，判据恒假。
+    // 用产品自带的逐条排查开关（window.__JDB_VERBOSE）把它升到 INFO——
+    // 既打印又可入日志中心，判据恢复判别力；三条断言与正则一字未改。必须在首次 goto 前打开。
+    await enableContentVerboseLogging(page, context);
 
     audit = { context, page, target, extensionId, consoleMessages, pageErrors };
   }, { timeout: 240_000 });
