@@ -1,4 +1,4 @@
-import { sourceListHash } from '../../shared/utils/siteListNavigation';
+import { parseSiteListBrowserHash, siteListBrowserHash } from '../../shared/utils/siteListNavigation';
 import type { ListRecord } from '../../types';
 import { dbListsPut, dbListsDelete, dbListsGetAllNormalized } from '../dbClient';
 import { STATE } from '../state';
@@ -15,8 +15,15 @@ import {
 import { renderListSourceLinkButton } from './listsSourceLinks';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { clearTabWorkset } from './tabWorkset';
+// 「按站点看清单」这一段 12-06 从已撤下入口的「来源资料」页搬进收藏中心：
+// 原先这一页只有清单名字，看不出某份清单装着哪几站的片，也点不到逐条撤出。
+import {
+    hideSiteListBrowser,
+    mountSiteListBrowser,
+    unmountSiteListBrowser,
+} from '../../apps/dashboard/components/mountSiteListBrowser';
 
-type SubTab = 'lists' | 'series' | 'labels' | 'makers' | 'directors';
+type SubTab = 'lists' | 'series' | 'labels' | 'makers' | 'directors' | 'sites';
 
 export class ListsTab {
     public isInitialized: boolean = false;
@@ -28,6 +35,8 @@ export class ListsTab {
     private renderGeneration = 0;
     private lastRenderSignature: string | null = null;
     private lifecycleUnregister: (() => void) | null = null;
+    /** 「按站点」这一类的地址跟随：同页签内改 hash 也要落到位。 */
+    private siteListRouteHandler: (() => void) | null = null;
 
     async initialize(): Promise<void> {
         if (this.isInitialized) return;
@@ -35,6 +44,8 @@ export class ListsTab {
             this.ensureLifecycle();
             this.bindEvents();
             await this.loadAndRender();
+            // 地址里带 #tab-lists/sites/<清单> 时（从「查看全部影片」进来或刷新）直接落到那一类。
+            this.applySiteListRoute();
             this.isInitialized = true;
         } catch (e: any) {
             console.error('[ListsTab] initialize failed', e);
@@ -45,14 +56,20 @@ export class ListsTab {
     private ensureLifecycle(): void {
         if (this.lifecycleUnregister) return;
         this.lifecycleUnregister = dashboardTabLifecycle.register('tab-lists', {
-            onActive: () => { this.active = true; },
+            onActive: () => {
+                this.active = true;
+                this.applySiteListRoute();
+            },
             onRestore: () => {
                 this.active = true;
                 void this.loadAndRender();
+                this.applySiteListRoute();
             },
             onHidden: () => {
                 this.active = false;
                 this.renderGeneration += 1;
+                // 切走收藏中心就收掉「按站点」这块：清单读取随组件卸载一起停，回到本页再读最新一份。
+                hideSiteListBrowser();
                 // 保留 DOM 不清空：二次激活时无需整片重绘，避免每次切回都触发一轮逐帧提交等待。
                 // 数据新鲜度由 onRestore -> loadAndRender 的签名比对保证。
             },
@@ -68,6 +85,12 @@ export class ListsTab {
                     '#listsMakersContainer',
                     '#listsDirectorsContainer',
                 ]);
+                // 「按站点」这块由 React 自己维护，不能跟着上面一起清空，否则挂载还留着但节点没了。
+                unmountSiteListBrowser();
+                if (this.siteListRouteHandler) {
+                    window.removeEventListener('hashchange', this.siteListRouteHandler);
+                    this.siteListRouteHandler = null;
+                }
                 this.lifecycleUnregister?.();
                 this.lifecycleUnregister = null;
             },
@@ -126,7 +149,12 @@ export class ListsTab {
             if (this.handleSourceLinkClick(e, target)) return;
 
             const allMovies = target?.closest('[data-source-list-open]') as HTMLElement | null;
-            if (allMovies) { location.hash = sourceListHash(allMovies.getAttribute('data-source-list-open') || '');return; }
+            if (allMovies) {
+                // 「查看全部影片」不再往已撤下入口的那页指：本页的「按站点」就是它的落点，
+                // 地址带上清单标识，刷新后仍停在同一份清单上。
+                this.openSiteListView(allMovies.getAttribute('data-source-list-open') || '');
+                return;
+            }
             const renameConfirmBtn = target?.closest('.list-rename-confirm-btn') as HTMLElement | null;
             if (renameConfirmBtn) {
                 this.commitRename(renameConfirmBtn.getAttribute('data-list-id') || '');
@@ -220,6 +248,32 @@ export class ListsTab {
             const id = item.getAttribute('data-filter-id') || '';
             if (id) this.navigateToRecordsWithFilter(`director:${id}`);
         });
+
+        // 同页签内的地址变化也要落到「按站点」：例如从「上次的页面」回到 #tab-lists/sites/<清单>。
+        if (!this.siteListRouteHandler) {
+            this.siteListRouteHandler = () => { this.applySiteListRoute(); };
+            window.addEventListener('hashchange', this.siteListRouteHandler);
+        }
+    }
+
+    /** 打开「按站点」这一类，并把要看的那份清单写进地址（刷新后仍停在同一份清单上）。 */
+    private openSiteListView(listId: string): void {
+        location.hash = siteListBrowserHash(listId);
+        this.switchSubTab('sites');
+    }
+
+    /**
+     * 按地址决定要不要停在「按站点」：带 #tab-lists/sites/<清单> 就切过去并挂上那块，
+     * 不带就收掉它，别在别的分类下面空占一次清单读取。
+     */
+    private applySiteListRoute(): void {
+        if (!this.active) return;
+        if (parseSiteListBrowserHash(location.hash)) {
+            this.switchSubTab('sites');
+            return;
+        }
+        if (this.activeSubTab === 'sites') return;
+        hideSiteListBrowser();
     }
 
     private handleSourceLinkClick(e: Event, target: HTMLElement | null): boolean {
@@ -255,6 +309,7 @@ export class ListsTab {
             labels: 'lists-panel-labels',
             makers: 'lists-panel-makers',
             directors: 'lists-panel-directors',
+            sites: 'lists-panel-sites',
         };
         Object.entries(panels).forEach(([key, id]) => {
             document.getElementById(id)?.classList.toggle('lists-panel--hidden', key !== tab);
@@ -273,9 +328,16 @@ export class ListsTab {
                 labels: '搜索番号前缀…',
                 makers: '搜索片商名称…',
                 directors: '搜索導演名称…',
+                sites: '搜索清单名称 / ID…',
             };
             searchInput.placeholder = placeholders[tab];
         }
+        // 「按站点」那块自己带清单选择器，顶部搜索框在这儿没有可搜的东西：收起来，别留一个不动的框。
+        const searchRow = searchInput?.closest('.lists-search-row') as HTMLElement | null;
+        if (searchRow) searchRow.style.display = tab === 'sites' ? 'none' : '';
+
+        // 「按站点」那块由 React 挂载：进这一类才挂，离开就收掉，别在别的分类下面空占一次清单读取。
+        if (tab === 'sites') mountSiteListBrowser(); else hideSiteListBrowser();
 
         this.render();
     }
@@ -343,7 +405,22 @@ export class ListsTab {
             case 'labels':  this.renderLabelsPanel(); break;
             case 'makers':  this.renderMakersPanel(); break;
             case 'directors': this.renderDirectorsPanel(); break;
+            case 'sites':   this.renderSiteListPanel(); break;
         }
+    }
+
+    /**
+     * 「按站点」这一类里只补一个数：能挑的本地清单有几份。
+     * 清单里的影片由 apps/dashboard/components/SourceLists.tsx 自己读、自己画（同一批消息，
+     * 不再在 Vanilla 这边抄一遍查询），所以这里不碰 #site-list-browser 的内容。
+     */
+    private renderSiteListPanel(): void {
+        const countEl = document.getElementById('listsSitesCount') as HTMLElement | null;
+        const emptyTip = document.getElementById('listsEmptyTip') as HTMLElement | null;
+        const localCount = this.lists.filter(l => l?.source === 'local').length;
+        if (countEl) countEl.textContent = String(localCount);
+        // 这块的空态由 React 那侧说明（没挑清单 / 清单没影片），顶部那条"去同步"提示不该盖在上面。
+        if (emptyTip) emptyTip.style.display = 'none';
     }
 
     private renderListsPanel(): void {

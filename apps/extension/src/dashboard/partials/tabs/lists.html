@@ -26,6 +26,11 @@
     <button class="category-tab lists-subtab" data-subtab="directors">
       <i class="fas fa-user-tie"></i> 導演
     </button>
+    <!-- 按站点：这一份清单里装着哪几站的片、各站有几部，点开就能逐条撤出。
+         这一段 12-06 从已撤下入口的「来源资料」页搬进收藏中心。 -->
+    <button class="category-tab lists-subtab" data-subtab="sites" title="按站点看某一份清单里有哪些影片">
+      <i class="fas fa-globe"></i> 按站点
+    </button>
   </div>
 
   <div class="lists-toolbar">
@@ -110,6 +115,24 @@
       <div class="lists-section lists-section--full">
         <h5>收藏的導演 <span id="listsDirectorsCount" class="badge-pill">0</span></h5>
         <div id="listsDirectorsContainer" class="lists-list lists-list--grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 按站点 panel：一份清单里的影片按各自记录的站点归拢，能逐条撤出。
+       这一段 12-06 从已撤下入口的「来源资料」页搬到这里——收藏中心原先只有清单名字，
+       看不出某份清单装着哪几站的片。整块内容由 React 挂载，节点 id 来自
+       mountSiteListBrowser 的 SITE_LIST_BROWSER_MOUNT_ID；两处对应关系由
+       tests/regression/siteListBrowserMount.test.ts 钉住（别再出现改版后整块静默消失）。 -->
+  <div id="lists-panel-sites" class="lists-panel lists-panel--hidden">
+    <div class="lists-collection-notice">
+      <i class="fas fa-info-circle"></i>
+      选一份本地清单，看这一站在里面装了哪些影片；从这一站撤出某一片不会删除影片，也不改变看过没有。
+    </div>
+    <div class="lists-sections lists-sections--2col">
+      <div class="lists-section lists-section--full">
+        <h5>按站点 <span id="listsSitesCount" class="badge-pill">0</span></h5>
+        <div id="site-list-browser"></div>
       </div>
     </div>
   </div>

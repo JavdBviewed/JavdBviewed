@@ -937,6 +937,12 @@
     display: none !important;
 }
 
+/* 分类切换多了一类（按站点）以后窄屏放不下：让这一排换行，而不是把整页顶宽。
+   只作用于收藏中心自己——共用的 .category-tabs 外观下载任务也在用，不跟着改。 */
+.lists-page .lists-subtabs {
+    flex-wrap: wrap;
+}
+
 /* ===== 系列 / 番号 双列网格 ===== */
 .lists-page .lists-sections--2col {
     grid-template-columns: 1fr;

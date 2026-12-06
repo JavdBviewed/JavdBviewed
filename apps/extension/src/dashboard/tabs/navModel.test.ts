@@ -21,6 +21,19 @@ describe('Dashboard 9C navigation model', () => {
     expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
     expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/%00'))).toBe('#tab-sources');
   });
+  // 12-06：清单混看搬到收藏中心后，"看这一站的清单里有哪些片"的可恢复地址落在 #tab-lists/sites/<清单>。
+  // 地址回写会把不带子路径的状态削成 #tab-lists，刷新就丢掉这一类——所以这里钉住往返。
+  it('preserves the collection-center by-site list route and keeps other subtabs un routed', () => {
+    const hash = '#tab-lists/sites/' + encodeURIComponent('local/作品');
+    const state = resolveDashboardNavState(hash);
+    expect(state.tabId).toBe('tab-lists');
+    expect(state.subPath).toBe('sites/' + encodeURIComponent('local/作品'));
+    expect(buildDashboardNavHash(state)).toBe(hash);
+    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-lists'))).toBe('#tab-lists');
+    // 其余分类不写地址（与搬到之前一致）：点了不改变可恢复位置，就不会出现"刷新回到按站点"的错觉。
+    expect(resolveDashboardNavState('#tab-lists/series').subPath).toBeUndefined();
+    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-lists/sites/%00'))).toBe('#tab-lists');
+  });
   it('preserves settings drive subtab hashes during navigation', () => {
     const state = resolveDashboardNavState('#tab-settings/drive-settings/openlist');
     expect(state.subPath).toBe('drive-settings/openlist');

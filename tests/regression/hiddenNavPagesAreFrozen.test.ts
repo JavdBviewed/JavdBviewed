@@ -34,8 +34,9 @@ const HIDDEN_NAV_ITEMS: ReadonlyArray<{ id: string; reason: string }> = [
     id: 'sources',
     reason:
       '12-06 用户原话：这页没有任何需求、放在这儿没用。入口撤下但页面留着，' +
-      '因为已保存资料检索、扩展收藏与本地清单这三段只在这里，' +
-      '新作品页的链接也还按 #tab-sources 直达（演员订阅管理已搬到演员库页，新发现已搬到新作品页）',
+      '因为已保存资料检索（含资料详情里的跨站比较）与扩展收藏这两段只在这里，' +
+      '真浏览器用例也还按 #tab-sources 直达（演员订阅管理已搬到演员库页，' +
+      '新发现已搬到新作品页，本地清单混看已搬到收藏中心）',
   },
 ];
 
@@ -50,9 +51,12 @@ const NAV_MODEL = 'apps/extension/src/dashboard/tabs/navModel.ts';
  * 'discoveries' 已不在名单里：新站发现合并卡整段搬到新作品页（12-06），
  * 落点是 apps/extension/src/dashboard/partials/tabs/new-works.html 里的
  * #source-discovery-board（由 tests/regression/sourceDiscoveryBoardMount.test.ts 钉住）。
+ * 'lists' 已不在名单里：本地清单的混合成员浏览整段搬到收藏中心（12-06），
+ * 落点是 apps/extension/src/dashboard/partials/tabs/lists.html 里的
+ * #site-list-browser（由 tests/regression/siteListBrowserMount.test.ts 钉住）。
  * 把它加回这一页，本锁会红。
  */
-const FROZEN_SECTIONS = ['sources', 'favorites', 'lists'];
+const FROZEN_SECTIONS = ['sources', 'favorites'];
 
 describe('被撤下入口的页面不得继续长大', () => {
   const navSource = readSource(NAV_MODEL);
