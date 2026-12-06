@@ -190,7 +190,7 @@ test('favorite and list catalogs show inherited choices before filtering and rem
   await expect(favorites.locator('article').first()).toContainText('取消会应用到这组来源');
   await favorites.getByRole('button',{name:'取消收藏 ABC-001',exact:true}).click();await expect(favorites.locator('article')).toHaveCount(0);
   expect((await get(page,1)).isFavorite).toBe(false);expect((await get(page,1)).status).toBe('viewed');
-  await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources/lists/one');
+  await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-lists/sites/one');
   const lists=page.locator('[data-source-lists]');await expect(lists.locator('article')).toHaveCount(2);
   await expect(lists.locator('article').first()).toContainText('移除会应用到这组来源');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:info.outputPath('group-catalog-mobile.png'),fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
