@@ -28,8 +28,15 @@ function html(url: URL) {
   const second = url.pathname.endsWith('/2');
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div class="container"><h3>Synthetic actor</h3></div><div id="waterfall">${cards(second ? ['ABC-002', 'ABC-003'] : ['ABC-001', 'ABC-002'])}</div>${second ? '' : `<a id="next" href="${url.pathname}/2">Next</a>`}</body></html>`;
 }
-export async function dashboard(context: BrowserContext, view = 'subscriptions') {
-  const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources/' + view);
-  await expect(page.locator('[data-source-subscriptions]')).toBeVisible();return page;
+/**
+ * 打开扩展自己的界面并等到要看的那一段出现。
+ * 12-06：演员订阅的管理控件搬到演员库页（信息库 → 演员库），这一段只能在导航得到的页面上改；
+ * 新发现仍留在「来源资料」页。落点变了，等到的仍是同一段界面与同一批消息。
+ */
+export async function dashboard(context: BrowserContext, view: 'subscriptions' | 'discoveries' = 'subscriptions') {
+  const page = await context.newPage();
+  const hash = view === 'subscriptions' ? '#tab-actors' : '#tab-sources/discoveries';
+  await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + hash);
+  await expect(page.locator(`[data-source-subscriptions="${view}"]`)).toBeVisible();return page;
 }
 export async function exported(page: Page) { const response = await send(page, { type: 'SOURCE_BACKUP:EXPORT' });expect(response.success).toBe(true);return JSON.parse(response.text); }

@@ -184,16 +184,17 @@ test('ordinary actor scanning and actual detail capture converge into one discov
       await detail.goto(`http://www.javbus.com/${id}`);
       await expect(detail.locator('[data-site-movie-source]')).toContainText('已保存');
     }
-    await page.getByRole('button', { name: '新发现', exact: true }).click();
-    const cards = page.locator('[data-source-discovery-group]'); await expect(cards).toHaveCount(1);
+    // 订阅管理在演员库页，新发现仍在「来源资料」页：换页读同一批发现，卡片数与操作判据不变。
+    const discoveries = await dashboard(context, 'discoveries');
+    const cards = discoveries.locator('[data-source-discovery-group]'); await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('已按作品依据自动关联');
     await cards.getByRole('button', { name: '整组标为已读', exact: true }).click(); await expect(cards).toHaveCount(0);
-    expect((await savedWorks(page)).every(work => work.isRead)).toBe(true);
-    const before = await savedWorks(page);
+    expect((await savedWorks(discoveries)).every(work => work.isRead)).toBe(true);
+    const before = await savedWorks(discoveries);
     // 新有效详情不再提供原证明，原发现及选择仍在；重新查询后拆开显示。
     await detail.locator('#proof').evaluate(script => { script.textContent = "var gid = 123; var uc = 1; var img = 'http://www.javbus.com/cover.jpg';"; });
-    await expect.poll(async () => (await groups(page)).groups.length).toBe(2);
-    expect(await savedWorks(page)).toEqual(before);
+    await expect.poll(async () => (await groups(discoveries)).groups.length).toBe(2);
+    expect(await savedWorks(discoveries)).toEqual(before);
     await writeFile(info.outputPath('safe-result.json'), JSON.stringify({ synthetic: true, actorReads, realRendererSubscription: true, ordinaryTabScan: true, realContentCapture: true, cardsBeforeProof: 2, cardsAfterProof: 1, groupReadAction: true, proofChangePreservedDiscoveries: true }, null, 2));
   } finally { await context.close(); proxy.close(); await rm(profile, { recursive: true, force: true }); }
 });

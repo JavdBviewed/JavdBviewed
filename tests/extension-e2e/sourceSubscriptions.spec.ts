@@ -28,10 +28,13 @@ test('subscribes, scans ordinary tabs, preserves user states, resumes after rest
     await expect(dash.getByText('本次检查完成', { exact: true })).toBeVisible({ timeout: 40000 });
     let saved = await exported(dash);expect(saved.sourceSubscriptions[0].scan).toMatchObject({ pages: 2, status: 'complete' });expect(saved.sourceWorks).toHaveLength(3);
     expect(context.pages().filter(p => p.url().startsWith(origin))).toHaveLength(1);
-    await dash.getByRole('button', { name: '新发现', exact: true }).click();await expect(dash.locator('[data-source-subscriptions="discoveries"] article')).toHaveCount(3);
-    await dash.locator('[data-source-subscriptions] article').first().getByRole('button', { name: '标为已读' }).click();await expect(dash.locator('[data-source-subscriptions] article')).toHaveCount(2);
-    await dash.locator('[data-source-subscriptions] article').first().getByRole('button', { name: '隐藏', exact: true }).click();await expect(dash.locator('[data-source-subscriptions] article')).toHaveCount(1);
-    await dash.getByRole('button', { name: '演员订阅', exact: true }).click();await dash.getByRole('button', { name: '从第一页重新检查' }).click();await expect(dash.getByText('本次检查完成', { exact: true })).toBeVisible({ timeout: 40000 });
+    // 新发现仍留在「来源资料」页，订阅管理已在演员库页：两段各开一页，条数与操作判据一字未改。
+    const disc = await dashboard(context, 'discoveries');
+    await expect(disc.locator('[data-source-subscriptions="discoveries"] article')).toHaveCount(3);
+    await disc.locator('[data-source-subscriptions] article').first().getByRole('button', { name: '标为已读' }).click();await expect(disc.locator('[data-source-subscriptions] article')).toHaveCount(2);
+    await disc.locator('[data-source-subscriptions] article').first().getByRole('button', { name: '隐藏', exact: true }).click();await expect(disc.locator('[data-source-subscriptions] article')).toHaveCount(1);
+    await disc.close();
+    await dash.getByRole('button', { name: '从第一页重新检查' }).click();await expect(dash.getByText('本次检查完成', { exact: true })).toBeVisible({ timeout: 40000 });
     saved = await exported(dash);expect(saved.sourceWorks.filter((w: any) => w.isRead)).toHaveLength(1);expect(saved.sourceWorks.filter((w: any) => w.isHidden)).toHaveLength(1);
     // 第二个准确演员提供相同影片，合并来源边而不复制作品或重置状态。
     const second = { ...actor, externalId: 'synthetic-b' };
