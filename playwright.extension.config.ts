@@ -6,6 +6,9 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
+  // 开跑前体检：产物必须是当前提交打的。改完代码不重打产物 = 测的是旧包，
+  // 12-06 一天三次踩到（两次拿到假红），所以把它变成硬拒绝。
+  globalSetup: './tests/extension-e2e/helpers/distFreshnessGuard.ts',
   testDir: 'tests/extension-e2e',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
