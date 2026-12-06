@@ -58,10 +58,13 @@ export default function distFreshnessGuard(): void {
   }
 
   const built = buildId.replace(/^\+/, '').split('-')[0];
+  // 未提交的改动也要拦：产物写着 -dirty- / -staged- 时，代码与提交不是一回事。
+  // 只比提交号会放行「拿工作区改动打的产物去验某枚提交」这种混淆（12-06 实测到的盲区）。
+  const builtFromDirtyTree = /-(dirty|staged)-/.test(buildId);
   const current = headShort();
-  if (built !== current) {
+  if (built !== current || (builtFromDirtyTree && !process.env.JAVDB_E2E_ALLOW_DIRTY_DIST)) {
     throw new Error(
-      `[e2e] 产物与提交对不上：dist 是 ${built} 打的，当前 HEAD 是 ${current}。\n`
+      `[e2e] 产物与提交对不上：dist 是 ${built}${builtFromDirtyTree ? '（带未提交改动）' : ''} 打的，当前 HEAD 是 ${current}。\n`
       + '      改完代码不重打产物，测的就是旧包（12-06 一天三次踩到，两次得到假红）。\n'
       + '      请先执行：JAVDB_BUILD_SKIP_VERSION_BUMP=1 pnpm run build:extension\n'
       + '      确要跑这枚旧产物（如回滚验证）时：JAVDB_E2E_ALLOW_STALE_DIST=1',
