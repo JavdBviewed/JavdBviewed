@@ -468,7 +468,7 @@ function testInfoContext(): { outputPath: (name: string) => string } {
 }
 
 test.describe('列表页增强逐项审计（真机）', () => {
-  test.describe.configure({ mode: 'serial', timeout: 180_000 });
+  test.describe.configure({ mode: 'sequential', timeout: 180_000 });
 
   test.beforeAll(async () => {
     for (const key of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
