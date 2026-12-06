@@ -94,4 +94,10 @@ describe('演员订阅管理 · 挂载不再静默失效', () => {
     expect(entry, '释放演员库时必须仍然调用 unmountActorSubscriptionManager()').toContain('unmountActorSubscriptionManager();');
   });
 
+  it('这块只出现在演员库页：撤下入口的那页已经没有订阅段', () => {
+    const pageSource = readSource('apps/extension/src/apps/dashboard/pages/sources/SourcesPage.tsx');
+    expect(pageSource, '「来源资料」页的分段名单里不该再有 subscriptions（订阅管理已搬到演员库页）')
+      .not.toMatch(/'subscriptions'/);
+    expect(readSource(ACTORS_TEMPLATE), '演员库页要把这段说清楚给用户看').toContain('演员订阅管理');
+  });
 });

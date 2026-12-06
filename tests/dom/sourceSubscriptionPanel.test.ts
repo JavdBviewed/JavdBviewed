@@ -18,7 +18,9 @@ describe('actor subscription controls', () => {
     send.mockResolvedValueOnce({ success: true, subscription: { revision: 1, enabled: true } });
     (panel().querySelector('button') as HTMLButtonElement).click();await flush();
     expect(send.mock.calls[1][0]).toMatchObject({ type: 'SOURCE_SUBSCRIPTION:SET', ref: { externalId: 'a', kind: 'actor' }, expectedRevision: 0 });
-    expect(panel().textContent).toContain('暂停订阅');expect(panel().querySelector('a')?.href).toContain('#tab-sources/subscriptions');
+    expect(panel().textContent).toContain('暂停订阅');
+    // 演员订阅的管理控件 12-06 搬到演员库页，这条「管理这一站的演员订阅」跟着改落点。
+    expect(panel().querySelector('a')?.href).toContain('#tab-actors');
     controller.dispose();expect(document.querySelector('[data-source-subscription]')).toBeNull();
   });
   it('ignores a stale read after the actor page changes and provides a retry on failure', async () => {

@@ -11,7 +11,7 @@ import { querySourceMovies, readSourceMovieIdentityContext } from '../../platfor
 import { isDashboardSenderAllowed as isSourceLibrarySenderAllowed } from '../../platform/browser/dashboardSender';
 export { isSourceLibrarySenderAllowed };
 export async function handleSourceMovieRead(message: unknown, sender: chrome.runtime.MessageSender): Promise<SourceMovieReadResponse> {
-  if (!isSourceLibrarySenderAllowed(sender)) return {success:false,error:'请在拓展的来源资料页查看'};
+  if (!isSourceLibrarySenderAllowed(sender)) return {success:false,error:'来源资料只能在扩展自己的界面里查看'};
   try {
     const request = parseSourceMovieRead(message);
     if (request.type === 'SOURCE_MOVIE:PROJECT') {

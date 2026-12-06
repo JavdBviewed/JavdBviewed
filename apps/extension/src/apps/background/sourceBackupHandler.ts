@@ -10,7 +10,7 @@ function locate(error: unknown, action: string): string {
   return `${action}失败：本机资料里有备份不接受的内容 —— ${error.message}。现有资料未被覆盖`;
 }
 export async function handleSourceBackup(message: unknown, sender: chrome.runtime.MessageSender): Promise<SourceBackupResponse> {
-  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的来源资料页操作备份' };
+  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '来源资料备份只能在扩展自己的界面里操作' };
   try {
     if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('invalid');
     const request = message as Record<string, unknown>;

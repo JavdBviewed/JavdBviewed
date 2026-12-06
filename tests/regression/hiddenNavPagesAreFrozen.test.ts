@@ -34,15 +34,22 @@ const HIDDEN_NAV_ITEMS: ReadonlyArray<{ id: string; reason: string }> = [
     id: 'sources',
     reason:
       '12-06 用户原话：这页没有任何需求、放在这儿没用。入口撤下但页面留着，' +
-      '因为演员订阅的检查频率与暂停/停止目前只有这页能改（后台那条一分钟闹钟别处关不掉）',
+      '因为已保存资料检索、扩展收藏、本地清单与新发现这四段只在这里，' +
+      '新作品页与演员页的链接也还按 #tab-sources 直达（演员订阅管理已搬到演员库页）',
   },
 ];
 
 const SOURCES_PAGE = 'apps/extension/src/apps/dashboard/pages/sources/SourcesPage.tsx';
 const NAV_MODEL = 'apps/extension/src/dashboard/tabs/navModel.ts';
 
-/** 该页现有分段。要加新分段，请先按文件头说明给出它在可见页面上的落点。 */
-const FROZEN_SECTIONS = ['sources', 'favorites', 'lists', 'subscriptions', 'discoveries'];
+/**
+ * 该页现有分段。要加新分段，请先按文件头说明给出它在可见页面上的落点。
+ * 'subscriptions' 已不在名单里：演员订阅管理整段搬到演员库页（12-06），
+ * 落点是 apps/extension/src/dashboard/partials/tabs/actors.html 里的
+ * #actor-subscription-management（由 tests/regression/actorSubscriptionManagerMount.test.ts 钉住）。
+ * 把它加回这一页，本锁会红。
+ */
+const FROZEN_SECTIONS = ['sources', 'favorites', 'lists', 'discoveries'];
 
 describe('被撤下入口的页面不得继续长大', () => {
   const navSource = readSource(NAV_MODEL);
@@ -61,9 +68,9 @@ describe('被撤下入口的页面不得继续长大', () => {
 
   it('「来源资料」页的分段与冻结名单一致（加一段就红）', () => {
     const pageSource = readSource(SOURCES_PAGE);
-    const match = pageSource.match(/useState<('(?:sources|favorites|lists|subscriptions|discoveries)'(?:\s*\|\s*'[a-z]+')*)>\(/);
+    const match = pageSource.match(new RegExp(`useState<('(?:${FROZEN_SECTIONS.join('|')})'(?:\\s*\\|\\s*'[a-z]+')*)>\\(`));
     expect(match, '找不到分段定义：说明这页的结构变了，请连同本锁一起改并说明落点').toBeTruthy();
-    const sections = (match![1].match(/'[a-z]+'/g) ?? []).map(token => token.replace(/'/g, ''));
+    const sections = ((match as RegExpMatchArray | null)?.[1]?.match(/'[a-z]+'/g) ?? []).map(token => token.replace(/'/g, ''));
     expect(sections.sort()).toEqual([...FROZEN_SECTIONS].sort());
   });
 
