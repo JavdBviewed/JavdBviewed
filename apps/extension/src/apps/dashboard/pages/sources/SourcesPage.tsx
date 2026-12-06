@@ -1,4 +1,3 @@
-import { SourceSubscriptions } from './SourceSubscriptions';
 /** @file SourcesPage.tsx @description 多站点来源资料检索及详情入口 @module apps/dashboard/pages/sources */
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Button } from '../../../../ui/primitives/Button/Button';
@@ -14,15 +13,18 @@ import { parseSourceListHash } from '../../../../shared/utils/siteListNavigation
 import { SourceFavorites } from './SourceFavorites';
 import { SourceBackup } from './SourceBackup';
 import { SourceDetail } from './SourceDetail';
+// 订阅管理这段 12-06 搬到演员库页（信息库 → 演员库），这里只留发现列表；
+// 同一个共享组件、同一批消息，不是再抄一份。
+import { SourceSubscriptions } from '../../components/SourceSubscriptions';
 
 type PageRequest = { query: string; siteId: string; cursor?: SourceMovieCursor; trail: Array<SourceMovieCursor | undefined> };
 const FIRST_PAGE: PageRequest = { query: '', siteId: '', trail: [] };
 
 export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactElement {
-  const [mode, setMode] = useState<'sources' | 'favorites' | 'lists' | 'subscriptions' | 'discoveries'>(location.hash === '#tab-sources/subscriptions' ? 'subscriptions' : location.hash === '#tab-sources/discoveries' ? 'discoveries' : parseSourceListHash(location.hash) ? 'lists' : 'sources');
+  const [mode, setMode] = useState<'sources' | 'favorites' | 'lists' | 'discoveries'>(location.hash === '#tab-sources/discoveries' ? 'discoveries' : parseSourceListHash(location.hash) ? 'lists' : 'sources');
   const [listRoute, setListRoute] = useState(parseSourceListHash(location.hash));
   useEffect(() => {
-    const change = () => { const route = parseSourceListHash(location.hash);setListRoute(route);if (route) setMode('lists');else if (location.hash === '#tab-sources/subscriptions') setMode('subscriptions');else if (location.hash === '#tab-sources/discoveries') setMode('discoveries'); };
+    const change = () => { const route = parseSourceListHash(location.hash);setListRoute(route);if (route) setMode('lists');else if (location.hash === '#tab-sources/discoveries') setMode('discoveries'); };
     window.addEventListener('hashchange', change);return () => window.removeEventListener('hashchange', change);
   }, []);
   const [query, setQuery] = useState('');
@@ -69,10 +71,9 @@ export function SourcesPage({ isActive = true }: { isActive?: boolean }): ReactE
         <Button variant={mode === 'sources' ? 'primary' : 'secondary'} aria-pressed={mode === 'sources'} onClick={() => setMode('sources')}>已保存资料</Button>
         <Button variant={mode === 'favorites' ? 'primary' : 'secondary'} aria-pressed={mode === 'favorites'} onClick={() => setMode('favorites')}>扩展收藏</Button>
         <Button variant={mode === 'lists' ? 'primary' : 'secondary'} aria-pressed={mode === 'lists'} onClick={() => setMode('lists')}>本地清单</Button>
-        <Button variant={mode === 'subscriptions' ? 'primary' : 'secondary'} aria-pressed={mode === 'subscriptions'} onClick={() => setMode('subscriptions')}>演员订阅</Button>
         <Button variant={mode === 'discoveries' ? 'primary' : 'secondary'} aria-pressed={mode === 'discoveries'} onClick={() => setMode('discoveries')}>新发现</Button>
       </div>
-      {mode === 'subscriptions' || mode === 'discoveries' ? isActive && <SourceSubscriptions key={mode} mode={mode} refreshKey={attempt} /> : mode === 'lists' ? isActive && <SourceLists initialListId={listRoute?.listId} refreshKey={attempt} /> : mode === 'favorites' ? isActive && <SourceFavorites refreshKey={attempt} /> : <>
+      {mode === 'discoveries' ? isActive && <SourceSubscriptions key={mode} mode={mode} refreshKey={attempt} /> : mode === 'lists' ? isActive && <SourceLists initialListId={listRoute?.listId} refreshKey={attempt} /> : mode === 'favorites' ? isActive && <SourceFavorites refreshKey={attempt} /> : <>
       <Card flat className="min-w-0" title="查找来源资料">
         <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto_auto]" onSubmit={search}>
           <label className="min-w-0 flex-1 text-xs font-semibold">番号或标题

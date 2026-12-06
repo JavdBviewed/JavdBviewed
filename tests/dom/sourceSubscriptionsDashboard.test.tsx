@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { SourceSubscriptions } from '../../apps/extension/src/apps/dashboard/pages/sources/SourceSubscriptions';
+import { SourceSubscriptions } from '../../apps/extension/src/apps/dashboard/components/SourceSubscriptions';
 const send = vi.hoisted(() => vi.fn());
 vi.mock('../../apps/extension/src/platform/browser/runtimeMessages', () => ({ sendRuntimeMessage: send }));
 let root: ReturnType<typeof createRoot>;let host: HTMLElement;

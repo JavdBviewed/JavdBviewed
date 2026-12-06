@@ -24,7 +24,9 @@ export function createActorSubscriptionController() {
       button(subscription.enabled ? '暂停订阅' : '恢复订阅', () => void change(!subscription?.enabled, false));
       button('取消订阅', () => void change(false, true));
     }
-    const link = document.createElement('a'); link.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-sources/subscriptions'); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '管理这一站的演员订阅'; actions.append(link);
+    // 12-06：订阅管理整段搬到演员库页（信息库 → 演员库）；「来源资料」页里已经没有这一段了，
+    // 这条链接再指过去只会落到一个没有管理控件的画面。
+    const link = document.createElement('a'); link.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-actors'); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '管理这一站的演员订阅'; actions.append(link);
   }
   async function refresh() {
     if (!current || busy) return; const ticket = generation; busy = true; render('正在读取订阅…');

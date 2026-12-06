@@ -7,7 +7,7 @@ import { querySiteMovieFavorites } from '../../features/workMetadata/siteMovieFa
 import { scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
 import { viewedGetMany } from '../../platform/storage/indexedDb';
 export async function handleSiteMovieFavorites(message: unknown, sender: chrome.runtime.MessageSender): Promise<SiteFavoriteResponse> {
-  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '请在拓展的来源资料页查看收藏' };
+  if (!isSourceLibrarySenderAllowed(sender)) return { success: false, error: '扩展收藏只能在扩展自己的界面里查看' };
   try {
     const page = await querySiteMovieFavorites(parseSiteFavoriteQuery(message), { projectAutomatic: projectAutomaticMovieRecords, findSourceLegacy, scan: scanSiteMovieRecords, getLegacyMany: viewedGetMany });
     return { success: true, page };

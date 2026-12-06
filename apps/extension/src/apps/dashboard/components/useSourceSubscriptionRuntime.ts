@@ -1,8 +1,8 @@
 /** 只读轮询本机检查状态；页面打开/刷新本身不授权或启动扫描。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sendRuntimeMessage } from '../../../../platform/browser/runtimeMessages';
-import type { SourceSubscriptionResponse } from '../../../../shared/protocols/sourceSubscription';
-import { parseSourceSchedulingState, type SourceSchedulingState } from '../../../../shared/protocols/sourceSubscriptionScheduling';
+import { sendRuntimeMessage } from '../../../platform/browser/runtimeMessages';
+import type { SourceSubscriptionResponse } from '../../../shared/protocols/sourceSubscription';
+import { parseSourceSchedulingState, type SourceSchedulingState } from '../../../shared/protocols/sourceSubscriptionScheduling';
 export function useSourceSubscriptionRuntime(onFinished: () => void) {
   const [runtime, setRuntime] = useState<SourceSchedulingState>();
   const [runtimeError, setRuntimeError] = useState('');

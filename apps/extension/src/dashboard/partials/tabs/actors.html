@@ -125,4 +125,20 @@
             <!-- 分页控件将由 JS 动态填充 -->
         </div>
     </div>
+
+    <!-- 演员订阅管理：哪几站在跑、多久查一次、暂停或恢复、立刻查一次、停掉正在跑的、查到第几页。
+         这一段 12-06 从已撤下入口的「来源资料」页搬到这里：后台的自动检查每 1 分钟醒一次，
+         只有这里能改频率或关掉，所以它必须待在用户导航得到的页面上。
+         整块内容由 React 挂载，节点 id 来自 mountActorSubscriptionManager 的
+         ACTOR_SUBSCRIPTION_MANAGER_MOUNT_ID；两处对应关系由
+         tests/regression/actorSubscriptionManagerMount.test.ts 钉住（别再出现改版后整块静默消失）。 -->
+    <div class="actors-subscription-section">
+        <div class="actors-section-header">
+            <div>
+                <h4>演员订阅管理</h4>
+                <p>这里管的是 JavBus、MissAV 这些站的演员订阅；JavDB 演员的订阅在「新作品」里管。</p>
+            </div>
+        </div>
+        <div id="actor-subscription-management"></div>
+    </div>
 </div>
