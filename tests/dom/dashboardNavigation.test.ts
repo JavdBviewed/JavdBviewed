@@ -65,7 +65,6 @@ describe('Dashboard 9C navigation runtime', () => {
     ]);
     expect(readButtonLabels('.dashboard-sub-tab')).toEqual([
       '番号库',
-      '来源资料',
       '演员库',
       '新作品',
       '收藏中心',

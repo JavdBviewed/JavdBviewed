@@ -183,7 +183,8 @@ function renderSectionTabs(runtime: NavigationRuntime, activeState: DashboardNav
     return;
   }
 
-  if (group.items.length <= 1) {
+  const visibleItems = group.items.filter((item) => item.hidden !== true);
+  if (visibleItems.length <= 1) {
     runtime.sectionNavRoot.hidden = true;
     return;
   }
@@ -193,7 +194,7 @@ function renderSectionTabs(runtime: NavigationRuntime, activeState: DashboardNav
   const tabs = document.createElement('div');
   tabs.className = 'dashboard-sub-tabs';
 
-  for (const item of group.items) {
+  for (const item of visibleItems) {
     tabs.appendChild(createSubButton(group, item, activeState, onActivate));
   }
 

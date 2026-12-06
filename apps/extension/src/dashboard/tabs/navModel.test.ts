@@ -130,3 +130,30 @@ it('preserves download service deep links while retaining the old bare task rout
     expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
   }
 });
+
+describe('来源资料页的入口撤下但路由仍可达', () => {
+  const library = DASHBOARD_NAV_GROUPS.find(group => group.id === 'library');
+  const sources = library?.items.find(item => item.id === 'sources');
+
+  it('这一项标记为不在二级菜单出现', () => {
+    expect(sources?.hidden).toBe(true);
+  });
+
+  it('默认落点不是它（撤下入口不等于把它变成默认）', () => {
+    expect(library?.defaultItemId).not.toBe('sources');
+    expect(getDefaultNavState().tabId).not.toBe('tab-sources');
+  });
+
+  it('直接写地址仍然进得去（新作品页与演员页的链接靠这条）', () => {
+    const state = resolveDashboardNavState('#tab-sources/subscriptions');
+    expect(state.tabId).toBe('tab-sources');
+    expect(state.groupId).toBe('library');
+    expect(buildDashboardNavHash(state)).toBe('#tab-sources/subscriptions');
+  });
+
+  it('清单与收藏那几段深链同样不受影响', () => {
+    for (const path of ['lists/local', 'favorites', 'backup']) {
+      expect(resolveDashboardNavState(`#tab-sources/${path}`).tabId).toBe('tab-sources');
+    }
+  });
+});

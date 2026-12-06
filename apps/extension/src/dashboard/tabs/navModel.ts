@@ -11,6 +11,8 @@ export type DashboardNavItem = {
   label: string;
   tabId: string;
   subPath?: string;
+  /** 只保留路由可达，不在二级菜单里出现（撤下入口用，不是删页） */
+  hidden?: boolean;
 };
 
 export type DashboardNavGroup = {
@@ -47,7 +49,10 @@ export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
     defaultItemId: 'records',
     items: [
       { id: 'records', label: '番号库', tabId: 'tab-records' },
-      { id: 'sources', label: '来源资料', tabId: 'tab-sources' },
+      // 12-06 用户原话：这页没有任何需求、放在这儿没用。撤下入口，但页面与数据都留着：
+      // 演员订阅的检查频率与暂停/停止目前只有这页能改（后台那条一分钟闹钟别处关不掉），
+      // 新作品页与演员页的链接、以及 18 个真浏览器用例仍按 #tab-sources 直达。
+      { id: 'sources', label: '来源资料', tabId: 'tab-sources', hidden: true },
       { id: 'actors', label: '演员库', tabId: 'tab-actors' },
       { id: 'new-works', label: '新作品', tabId: 'tab-new-works' },
       { id: 'lists', label: '收藏中心', tabId: 'tab-lists' },
