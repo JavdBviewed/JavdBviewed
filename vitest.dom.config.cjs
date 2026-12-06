@@ -9,7 +9,13 @@ module.exports = defineConfig({
     clearMocks: true,
     environment: 'jsdom',
     testTimeout: 20000,
-    include: ['tests/dom/**/*.test.ts', 'tests/dom/**/*.test.tsx'],
+    include: [
+      'tests/dom/**/*.test.ts',
+      'tests/dom/**/*.test.tsx',
+      'apps/extension/src/ui/patterns/**/*.test.tsx',
+      'apps/extension/src/ui/primitives/{Button,Card,Checkbox,Input,MediaCover,Tabs,Toast,Toggle}/**/*.test.tsx',
+      'apps/extension/src/apps/dashboard/pages/settings/**/*.test.tsx',
+    ],
     setupFiles: ['tests/setup/proxy.ts', 'tests/setup/dom.ts'],
     coverage: {
       provider: 'v8',
