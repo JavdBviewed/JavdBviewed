@@ -24,7 +24,7 @@ async function run(info:{outputPath(name:string):string},body:(worker:Worker,pag
  const profile=info.outputPath('profile');const context=await launchExtensionContext(options(profile),{headless:true});
  try{
   await context.route(/^https?:\/\//,route=>route.abort());await suppressReleaseAnnouncementForTest(context);
-  const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();
+  const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-records');await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 });
   await put(page,legacy);expect((await send(page,{type:'DB:LISTS_PUT',payload:{record:{id:'local',name:'Synthetic list',type:'local',source:'local',createdAt:1,updatedAt:1}}})).success).toBe(true);
   const worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
   await worker.evaluate(code=>{(0,eval)(code);},bundle);await worker.evaluate(()=>AutomaticLegacyHarness.seed());

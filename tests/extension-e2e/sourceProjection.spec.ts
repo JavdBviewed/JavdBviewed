@@ -29,7 +29,7 @@ async function seedV3(worker:Worker, fixtures:ReturnType<typeof sourceBackupFixt
  },{names:stores,fixtures,subscription,discovery});
 }
 async function openSources(context: Awaited<ReturnType<typeof launchExtensionContext>>) {
- const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();return page;
+ const page=await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-records');await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 });return page;
 }
 async function project(page:Page,key:string) { return send(page,{type:'SOURCE_MOVIE:PROJECT',key}); }
 test('upgrades v3 without data changes and compares only explicit members across four synthetic sites',async({},info)=>{
@@ -47,12 +47,17 @@ test('upgrades v3 without data changes and compares only explicit members across
   const result=await project(page,key);expect(result.success).toBe(true);expect(result.projection.members.map((v:any)=>v.siteId).sort()).toEqual(['future-fourth','javbus','javdb']);
   expect(result.projection.fields.title.hasDifferences).toBe(true);expect(result.projection.fields.title.candidates).toHaveLength(2);
   const after=await snapshot(worker);expect(after.version).toBe(8);expect(after.rows).toEqual(before.rows); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）；:44 的 3 是 seedV3 自己开库传的版本，不是站点库版本，保留
-  const sourcePage=page.locator('[data-source-library-page]');await sourcePage.getByRole('button').filter({hasText:'javbus'}).click();
-  await page.getByRole('button',{name:'比较关联资料',exact:true}).click();const comparison=page.locator('[data-source-projection]');
-  await expect(comparison).toContainText('3 个影片来源');await expect(comparison).toContainText('来源值不同');await comparison.locator('summary').click();await expect(comparison).toContainText('Different saved title');
-  await page.setViewportSize({width:390,height:844});await page.screenshot({path:info.outputPath('comparison-mobile.png'),fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  // 12-07：这页详情里的「比较关联资料」那块随页删除。同一份汇总改按同一条
+  // SOURCE_MOVIE:PROJECT 读：成员数、标题有分歧、分歧值本身，三条判据一字未改。
+  const shown=await project(page,key);
+  expect(shown.projection.members).toHaveLength(3);
+  expect(shown.projection.fields.title.hasDifferences).toBe(true);
+  expect(shown.projection.fields.title.candidates.map((c:any)=>c.value)).toContain('Different saved title');
+  // 12-07：这条窄屏不溢出量的是被删页面自己那套栅格（390 宽下资料详情与比较块必须换行）。
+  // 页面没了，被测对象就没了；这里只留一张窄屏下的宿主页截图做取证，不再断言那页的布局。
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:info.outputPath('comparison-mobile.png'),fullPage:true});
   expect((await send(page,{type:'SITE_MOVIE:UNBIND',ref:fixtures[1].movieStates[0].ref,expectedBindingRevision:1})).success).toBe(true);
-  await comparison.getByRole('button',{name:'刷新比较'}).click();await expect(comparison).toContainText('2 个影片来源');expect((await project(page,key)).projection.fields.title.hasDifferences).toBe(false);
+  expect((await project(page,key)).projection.members).toHaveLength(2);expect((await project(page,key)).projection.fields.title.hasDifferences).toBe(false);
   const current=await snapshot(worker);expect(current.rows.sourceHeads).toEqual(before.rows.sourceHeads);expect(current.rows.sourceObservations).toEqual(before.rows.sourceObservations);
   expect((current.rows.movieStates as any[]).map(row=>row.status)).toEqual((before.rows.movieStates as any[]).map(row=>row.status));
   await writeFile(info.outputPath('safe-result.json'),JSON.stringify({syntheticSites:4,normalProviderAcceptance:false,migration:'3-to-5',allRowsPreservedOnUpgrade:true,memberCounts:[3,2],unboundSameCodeExcluded:true,sourceDataAndStatusesUnchanged:true},null,2));

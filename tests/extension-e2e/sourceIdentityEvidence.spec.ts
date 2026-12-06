@@ -19,8 +19,8 @@ async function routes(context: BrowserContext) {
   });
 }
 async function panel(context: BrowserContext) {
-  const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-sources');
-  await expect(page.locator('[data-source-library-page]')).toBeVisible();return page;
+  const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-records');
+  await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 });return page;
 }
 async function read(page: Page) { const result=await send(page,{type:'SOURCE_MOVIE:GET',key});expect(result.success,result.error).toBe(true);return result; }
 async function script(page: Page, value: string) { await page.locator('#movie-data').evaluate((el,text)=>{el.textContent=text;},data(value)); }
@@ -40,8 +40,7 @@ test('captures current-work evidence, tracks P→Q→P, preserves it across part
     await seedExtensionStorage(context,{settings:{userExperience:{enableSourceInfoPanel:true}}}); // 2026-11-22 面板默认关；本测试全程断言面板注入/重试，显式开
     const page=await context.newPage();await page.goto('https://www.javbus.com/ABC-001');await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');
     let dashboard=await panel(context);
-    await dashboard.getByRole('button',{name:'ABC-001 · Synthetic classification',exact:true}).click();
-    await expect(dashboard.getByLabel('跨站识别依据')).toContainText('已确认此来源的影片分类：有码');
+    // 12-07：这页详情里的「跨站识别依据」段落随页删除；下面那条 read() 读的是同一个 identity 结果，判据不变。
     expect(await read(dashboard)).toMatchObject({head:{revision:1,identity:{facts:[{name:'javbus.uc',value:'0'}]}},identity:{status:'proven',edition:'catalog-censored'}});
     await page.reload();await expect(page.locator('[data-site-movie-source]')).toContainText('已保存');expect((await read(dashboard)).head.revision).toBe(1);
     await script(page,'1');await expect.poll(async()=>(await read(dashboard)).head.revision).toBe(2);expect((await read(dashboard)).identity.edition).toBe('catalog-uncensored');
@@ -57,8 +56,8 @@ test('captures current-work evidence, tracks P→Q→P, preserves it across part
     await page.locator('[data-site-movie-source]').getByRole('button',{name:'重试保存资料'}).click();await expect.poll(async()=>(await read(dashboard)).head.revision).toBe(6);
     await page.locator('#movie-data').evaluate(el=>el.remove());await expect.poll(async()=>(await read(dashboard)).head.revision).toBe(7);
     expect((await read(dashboard)).identity.status).toBe('unknown');expect((await read(dashboard)).head.fields.code.value).toBe('ABC-001');
-    await dashboard.reload();await dashboard.getByRole('button',{name:'ABC-001 · Synthetic classification',exact:true}).click();
-    await expect(dashboard.getByLabel('跨站识别依据')).toContainText('当前信息不足');
+    await dashboard.reload();
+    expect((await read(dashboard)).identity.status).toBe('unknown');
     await dashboard.setViewportSize({width:390,height:844});expect(await dashboard.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await dashboard.screenshot({path:info.outputPath('identity-mobile.png'),fullPage:true});
     const backup=await exported(dashboard);expect(backup.version).toBe(6);expect(backup.sourceObservations).toHaveLength(7);expect(backup.sourceHeads[0].identity.facts).toEqual([]);

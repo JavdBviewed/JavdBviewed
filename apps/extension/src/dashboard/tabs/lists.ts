@@ -15,7 +15,7 @@ import {
 import { renderListSourceLinkButton } from './listsSourceLinks';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { clearTabWorkset } from './tabWorkset';
-// 「按站点看清单」这一段 12-06 从已撤下入口的「来源资料」页搬进收藏中心：
+// 「按站点看清单」这一段 12-06 从「来源资料」页搬进收藏中心，12-07 那页整页删除：
 // 原先这一页只有清单名字，看不出某份清单装着哪几站的片，也点不到逐条撤出。
 import {
     hideSiteListBrowser,

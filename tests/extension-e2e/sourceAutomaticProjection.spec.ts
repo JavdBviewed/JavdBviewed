@@ -48,8 +48,8 @@ test('v4 upgrades without row changes and automatic comparison respects independ
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     const rows = [pair(input('javbus', 'ABC-001')), pair(input('javbus', 'abc-001')), pair(input('future-fourth', 'ABC-001'))];
     await save(worker, rows, true); const before = await snapshot(worker); expect(before.version).toBe(4);
-    const page = await context.newPage(); await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources');
-    await expect(page.locator('[data-source-library-page]')).toBeVisible();
+    const page = await context.newPage(); await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-records');
+    await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 });
     const project = (key: string) => send(page, { type: 'SOURCE_MOVIE:PROJECT', key });
     for (const row of rows.slice(0, 2)) {
       const result = await project(row.head.key); expect(result.success, result.error).toBe(true);
@@ -58,11 +58,12 @@ test('v4 upgrades without row changes and automatic comparison respects independ
     }
     expect((await project(rows[2].head.key)).projection.members).toHaveLength(1);
     const after = await snapshot(worker); expect(after.version).toBe(8); expect(after.indexNames).toEqual(['by-identity-code', 'by-ref']); expect(after.rows).toEqual(before.rows); // 11-23 提交 7e25388dd 把站点新库升到 8，这里停在写它那天（之后一直恒红）；:50 的 4 是夹具自己开库传的版本，不是站点库版本，保留
-    await page.locator('[data-source-library-page]').getByRole('button').filter({ hasText: 'javbus' }).first().click();
-    await page.getByRole('button', { name: '比较关联资料', exact: true }).click();
-    const panel = page.locator('[data-source-projection]'); await expect(panel).toContainText('按来源身份依据自动识别'); await expect(panel).toContainText('2 个影片来源');
+    // 12-07：那段汇总视图随页删除；「按身份依据自动识别 + 两个成员」这两条改按同一条
+    // SOURCE_MOVIE:PROJECT 读（上一行的 basis 与 members 断言就是同一件事的消息版）。
+    const shown = await project(rows[0].head.key);
+    expect(shown.projection).toMatchObject({ basis: 'proven-identity', members: [{}, {}] });
+    // 12-07：同上，窄屏布局断言随被删页面一起去掉，只留宿主页窄屏截图取证。
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: info.outputPath('automatic-mobile.png'), fullPage: true });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // 另一语言的不同code不在最初索引命中内，也必须阻止该subject自动对应。
     await save(worker, [pair(input('javbus', 'abc-001', 'en', 'XYZ-002'))]);
     const counter = await snapshot(worker);
@@ -96,14 +97,13 @@ test('v4 upgrades without row changes and automatic comparison respects independ
     const editionCounter = await project(rows[0].head.key);
     expect(editionCounter.projection.members).toHaveLength(1);
     expect(editionCounter.projection.conflicts).toEqual([{ key: siteMovieKey(rows[1].head.ref), reason: 'edition' }]);
-    await panel.getByRole('button', { name: '刷新比较' }).click();
-    await expect(panel).toContainText('未自动对应');
+    // 12-07：那段汇总界面随页删除；"版本矛盾没被静默选一个"这条改按同一条 SOURCE_MOVIE:PROJECT 读。
+    expect((await project(rows[0].head.key)).projection.conflicts).toEqual([{ key: siteMovieKey(rows[1].head.ref), reason: 'edition' }]);
     await save(worker, [pair(input('javbus', 'abc-001', 'en'))]);
     expect((await project(rows[0].head.key)).projection.members).toHaveLength(2);
-    await panel.getByRole('button', { name: '刷新比较' }).click();
-    await expect(panel).not.toContainText('未自动对应');
+    expect((await project(rows[0].head.key)).projection.conflicts ?? []).toEqual([]);
     const unlink = await send(page, { type: 'SITE_MOVIE:UNBIND', ref: rows[1].head.ref, expectedBindingRevision: 0 }); expect(unlink.success, unlink.error).toBe(true);
-    await panel.getByRole('button', { name: '刷新比较' }).click(); await expect(panel).toContainText('1 个影片来源');
+    expect((await project(rows[0].head.key)).projection.members).toHaveLength(1);
     expect((await project(rows[1].head.key)).projection.members).toHaveLength(1);
     const final = await snapshot(worker); expect(final.rows.movieStates).toHaveLength(1);
     expect((final.rows.movieStates[0] as any).bindingRevision).toBe(1);

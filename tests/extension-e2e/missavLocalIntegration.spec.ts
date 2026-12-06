@@ -10,7 +10,7 @@ const ref = { siteId: 'missav', kind: 'movie', externalId: id };
 const detailUrl = `${origin}/dm75/cn/${id}`;
 const options = (profile: string) => resolveExtensionHarnessOptions({ ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' }, process.cwd());
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
-async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`); await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page; }
+async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-records`); await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 }); return page; }
 async function routes(context: BrowserContext, mutations: string[]) {
  await context.route(/^https?:\/\//, route => {
   const req = route.request(); const target = new URL(req.url());

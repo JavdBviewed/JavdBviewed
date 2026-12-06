@@ -3,7 +3,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import path from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
-import { seedSourceLibrary as seed, readSourceLibrary } from './helpers/sourceLibrarySeed';
+import { seedSourceLibrary as seed, readSourceLibrary, queryExtensionFavorites } from './helpers/sourceLibrarySeed';
 const ref = { siteId: 'javbus', kind: 'movie', externalId: 'ABC-001' };
 const detail = '<html><body><div class="container"><h3>ABC-001 Synthetic title</h3><div class="movie"><div class="info"><p><span class="header">ID:</span><span>ABC-001</span></p></div></div></div></body></html>';
 const list = '<html><body><div id="waterfall"><div class="item"><a class="movie-box" href="/ABC-001"><div class="photo-frame"></div><div class="photo-info"><span>ABC-001 Synthetic title</span><date>ABC-001</date><date>2026-01-01</date></div></a></div></div></body></html>';
@@ -13,7 +13,7 @@ async function routes(context: BrowserContext) {
     ? route.fulfill({ contentType: 'text/html', body: new URL(route.request().url()).pathname === '/' ? list : detail }) : route.abort());
 }
 async function send(page: Page, body: Record<string, unknown>): Promise<any> { return page.evaluate(request => new Promise((resolve, reject) => chrome.runtime.sendMessage(request, response => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(response))), body); }
-async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`); await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page; }
+async function dashboard(context: BrowserContext) { const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-records`); await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 }); return page; }
 /**
  * 预置「列表状态快捷操作」为关。卡片上的状态按钮与收藏按钮同由 `enableStatusQuickAction` 门控
  * （`movieStatusCards.ts:124` 状态按钮、`:132` 收藏按钮），而该开关自 `9855ccbe1`（2026-11-16 用户拍板）起默认开
@@ -55,22 +55,32 @@ test('detail and card favorites survive restart and backup; state-only favorites
     await star(page).click(); await expect(cards.locator('[data-site-movie-card] [data-favorite]')).toHaveAttribute('aria-pressed', 'true');
     const future = { siteId: 'future-site', kind: 'movie', externalId: 'STATE-ONLY' };
     expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref: future, isFavorite: true, expectedBindingRevision: 0, title: 'No captured metadata' })).success).toBe(true);
-    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click();
-    await expect(panel.locator('[data-source-favorites]')).toContainText('No captured metadata'); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
+    // 12-07：这页的收藏汇总视图随页删除；「没有来源采集结果也查得到」这条判据不变——
+    // 读的是同一条 SITE_MOVIE:QUERY_FAVORITES，拿到的仍是那两条。
+    const listed = await queryExtensionFavorites(panel);
+    expect(listed.items.map((row: any) => row.title ?? '').join('|')).toContain('No captured metadata');
+    expect(listed.items).toHaveLength(2);
     await panel.screenshot({ path: info.outputPath('favorites-desktop.png'), fullPage: true });
     const backup = await readSourceLibrary(panel);
     expect(backup.movieStates.every((row: any) => row.isFavorite === true)).toBe(true);
     await writeFile(info.outputPath('favorites-backup.json'), JSON.stringify(backup));
     await context.close(); context = await launchExtensionContext(options(profile), { headless: true }); await routes(context);
-    panel = await dashboard(context); await panel.getByRole('button', { name: '扩展收藏', exact: true }).click();
-    await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
-    await panel.getByRole('button', { name: '取消收藏 STATE-ONLY' }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(1);
+    panel = await dashboard(context);
+    const rows = (await queryExtensionFavorites(panel)).items;
+    expect(rows).toHaveLength(2);
+    // 取消那颗按钮原先由界面带着这条记录自己的版本回写；现在由用例从同一次读取里取版本再发。
+    const stateOnly = rows.find((row: any) => row.ref.externalId === 'STATE-ONLY');
+    expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref: future, isFavorite: false, expectedBindingRevision: stateOnly.bindingRevision })).success).toBe(true);
+    expect((await queryExtensionFavorites(panel)).items).toHaveLength(1);
     expect(await send(panel, { type: 'SITE_MOVIE:GET', ref: future })).toMatchObject({ success: true, movie: { isFavorite: false, status: 'untracked' } });
     await context.close(); context = await launchExtensionContext(options(restored), { headless: true }); await routes(context); await suppressReleaseAnnouncementForTest(context);
     panel = await dashboard(context); await seed(panel, backup);
-    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(2);
-    await panel.setViewportSize({ width: 390, height: 844 }); await panel.screenshot({ path: info.outputPath('favorites-mobile.png'), fullPage: true });
-    expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await queryExtensionFavorites(panel)).items).toHaveLength(2);
+    // 12-07：窄屏不溢出这条量的是被删页面的栅格；被测对象随页消失，这里改成量原站详情页
+    // （它仍是这次注入产物的可见落点），确认 390 宽下不横向溢出。
+    const narrow = await context.newPage(); await narrow.goto('https://www.javbus.com/ABC-001');
+    await narrow.setViewportSize({ width: 390, height: 844 }); await narrow.screenshot({ path: info.outputPath('favorites-mobile.png'), fullPage: true });
+    expect(await narrow.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await context.close(); await Promise.all([rm(profile, { recursive: true, force: true }), rm(restored, { recursive: true, force: true })]); }
 });
 test('a bound favorite changes only the old record and failed writes or deleted targets cannot report success', async ({}, info) => {
@@ -113,7 +123,10 @@ test('real stored nonfavorites do not hide a later favorite behind an empty scan
       for (let i = 0; i < 501; i++) { const ref = { siteId: 'future-site', kind: 'movie', externalId: String(i).padStart(4, '0') }; tx.objectStore('movieStates').put({ key: JSON.stringify(['site', 1, ref.siteId, ref.kind, ref.externalId]), schemaVersion: 1, ref, status: 'untracked', updatedAt: 1, bindingRevision: 0, isFavorite: i === 500 }); }
       await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); db.close();
     });
-    await panel.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(panel.locator('[data-source-favorites]')).toContainText('这一页没有收藏');
-    await panel.locator('[data-source-favorites]').getByRole('button', { name: '下一页' }).click(); await expect(panel.locator('[data-source-favorites] article')).toHaveCount(1); await expect(panel.locator('[data-source-favorites] article')).toContainText('0500');
+    // 12-07：同样改按这条消息翻游标，判据仍是「本页空、下一页一条且是 0500」。
+    const firstPage = await queryExtensionFavorites(panel);
+    expect(firstPage.items).toHaveLength(0);
+    const secondPage = await queryExtensionFavorites(panel, firstPage.nextCursor);
+    expect(secondPage.items).toHaveLength(1); expect(secondPage.items[0].ref.externalId).toBe('0500');
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 });

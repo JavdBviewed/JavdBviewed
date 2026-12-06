@@ -13,13 +13,36 @@ import {
 } from './navModel';
 
 describe('Dashboard 9C navigation model', () => {
-  it.each(['subscriptions', 'discoveries'])('preserves the source %s route', view => {
-    const hash = '#tab-sources/' + view;expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
+  // 12-07：「来源资料」页整页删除。原先这一组钉的是"旧地址原样往返"（页面还在，
+  // 地址就得留在自己身上）。页面没了，往返保持就不再是正确行为——这里改成钉"显式转发到新家"：
+  // 每条旧地址都必须解析到该功能实际搬去的页面，回写出来的地址是新家而不是旧地址，
+  // 且不许悄悄落回首页。范围是收紧不是放宽：旧地址一个都不许剩下。
+  it.each([
+    ['subscriptions', 'tab-actors'],
+    ['discoveries', 'tab-new-works'],
+    ['favorites', 'tab-records'],
+    ['backup', 'tab-backup'],
+  ])('旧地址 #tab-sources/%s 转发到 %s', (view, tabId) => {
+    const state = resolveDashboardNavState('#tab-sources/' + view);
+    expect(state.tabId).toBe(tabId);
+    expect(state.tabId).not.toBe('tab-home');
+    expect(buildDashboardNavHash(state)).toBe('#' + tabId);
   });
-  it('preserves exact local-list deep links and rejects malformed list identities', () => {
-    const hash = '#tab-sources/lists/' + encodeURIComponent('local/作品');
-    expect(buildDashboardNavHash(resolveDashboardNavState(hash))).toBe(hash);
-    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/%00'))).toBe('#tab-sources');
+  it('裸的 #tab-sources 也转发到番号库，不落回首页', () => {
+    const state = resolveDashboardNavState('#tab-sources');
+    expect(state.tabId).toBe('tab-records');
+    expect(buildDashboardNavHash(state)).toBe('#tab-records');
+  });
+  it('旧清单深链带着同一份清单标识转到收藏中心，坏标识只转到收藏中心本身', () => {
+    const encoded = encodeURIComponent('local/作品');
+    const state = resolveDashboardNavState('#tab-sources/lists/' + encoded);
+    expect(state.tabId).toBe('tab-lists');
+    expect(buildDashboardNavHash(state)).toBe('#tab-lists/sites/' + encoded);
+    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/%00'))).toBe('#tab-lists/sites');
+  });
+  it('没列进转发表的旧地址同样落到番号库，不静默回首页', () => {
+    const state = resolveDashboardNavState('#tab-sources/whatever');
+    expect(state.tabId).toBe('tab-records');
   });
   // 12-06：清单混看搬到收藏中心后，"看这一站的清单里有哪些片"的可恢复地址落在 #tab-lists/sites/<清单>。
   // 地址回写会把不带子路径的状态削成 #tab-lists，刷新就丢掉这一类——所以这里钉住往返。
@@ -59,7 +82,6 @@ describe('Dashboard 9C navigation model', () => {
     const library = DASHBOARD_NAV_GROUPS.find(group => group.id === 'library');
     expect(library?.items.map(item => item.label)).toEqual([
       '番号库',
-      '来源资料',
       '演员库',
       '新作品',
       '收藏中心',
@@ -144,29 +166,24 @@ it('preserves download service deep links while retaining the old bare task rout
   }
 });
 
-describe('来源资料页的入口撤下但路由仍可达', () => {
+describe('来源资料页已从导航与路由里删除', () => {
   const library = DASHBOARD_NAV_GROUPS.find(group => group.id === 'library');
-  const sources = library?.items.find(item => item.id === 'sources');
 
-  it('这一项标记为不在二级菜单出现', () => {
-    expect(sources?.hidden).toBe(true);
+  it('导航里不再有这样一项，也没有任何 hidden 占位', () => {
+    expect(library?.items.some(item => item.id === 'sources' || item.tabId === 'tab-sources')).toBe(false);
+    expect(library?.items.filter(item => item.hidden).length).toBe(0);
   });
 
-  it('默认落点不是它（撤下入口不等于把它变成默认）', () => {
-    expect(library?.defaultItemId).not.toBe('sources');
+  it('默认落点与任何分组的直达项都不是它', () => {
     expect(getDefaultNavState().tabId).not.toBe('tab-sources');
+    for (const group of DASHBOARD_NAV_GROUPS) {
+      expect(group.items.map(item => item.tabId)).not.toContain('tab-sources');
+    }
   });
 
-  it('直接写地址仍然进得去（新作品页与演员页的链接靠这条）', () => {
-    const state = resolveDashboardNavState('#tab-sources/subscriptions');
-    expect(state.tabId).toBe('tab-sources');
-    expect(state.groupId).toBe('library');
-    expect(buildDashboardNavHash(state)).toBe('#tab-sources/subscriptions');
-  });
-
-  it('清单与收藏那几段深链同样不受影响', () => {
-    for (const path of ['lists/local', 'favorites', 'backup']) {
-      expect(resolveDashboardNavState(`#tab-sources/${path}`).tabId).toBe('tab-sources');
+  it('旧地址解析结果是"新家"而不是原页（这族断言由往返保持改成转发，12-07）', () => {
+    for (const path of ['subscriptions', 'discoveries', 'lists/local', 'favorites', 'backup', '']) {
+      expect(resolveDashboardNavState(`#tab-sources/${path}`.replace(/\/$/, '')).tabId).not.toBe('tab-sources');
     }
   });
 });

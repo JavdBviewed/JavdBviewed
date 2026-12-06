@@ -3,7 +3,7 @@
 
 import { newWorksManager } from '../../features/newWorks';
 import { updateNewWorksCloudScanGuidance } from './newWorksCloudScanGuidanceRuntime';
-// 新站发现合并卡 12-06 从已撤下入口的「来源资料」页搬到本页下方。
+// 新站发现合并卡 12-06 从「来源资料」页搬到本页下方，12-07 那页整页删除。
 import {
     hideSourceDiscoveryBoard,
     mountSourceDiscoveryBoard,

@@ -170,3 +170,15 @@ export async function restoreSourceLibrary(page: Page, backup: unknown): Promise
     chrome.runtime.sendMessage(request, result => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(result));
   }), { type: 'restore-from-json', jsonData: JSON.stringify({ sourceLibrary: backup }), ...SOURCE_LIBRARY_ONLY });
 }
+
+/**
+ * 读扩展收藏清单。12-07「来源资料」页那段汇总视图随页删除后，
+ * 用例改按同一条 SITE_MOVIE:QUERY_FAVORITES 消息取数——消息与分页游标本身没动。
+ */
+export async function queryExtensionFavorites(page: Page, after?: string): Promise<any> {
+  const response = await page.evaluate(request => new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(request, result => chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(result));
+  }), { type: 'SITE_MOVIE:QUERY_FAVORITES', limit: 25, ...(after ? { after } : {}) });
+  expect(response?.success, `扩展收藏读取失败：${response?.error ?? '未知原因'}`).toBe(true);
+  return response.page;
+}

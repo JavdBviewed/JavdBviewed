@@ -107,9 +107,8 @@ describe('新站发现 · 挂载不再静默失效', () => {
   });
 
   it('这块只剩新作品一个落点：隐藏页没有发现段，新作品页也不留指向隐藏页的链接', () => {
-    const pageSource = readSource(SOURCES_PAGE);
-    expect(pageSource, '「来源资料」页的分段名单里不该再有 discoveries（新站发现已搬到新作品页）')
-      .not.toMatch(/'discoveries'/);
+    // 12-07：来源资料页整页删除；这条从"那页不许有发现段"改成"那页的文件不许存在"。
+    expect(fs.existsSync(path.resolve(root, SOURCES_PAGE)), '「来源资料」页已删除，不该再有这份文件').toBe(false);
     const template = readSource(NEW_WORKS_TEMPLATE);
     expect(template, '新作品页不该再往已撤下入口的页面指链接').not.toContain('#tab-sources');
     expect(template, '新作品页要把这段说清楚给用户看').toContain('新站发现');

@@ -33,7 +33,7 @@ describe('source library query', () => {
   });
 });
 describe('source library sender', () => {
-  const allowed = () => ({id:chrome.runtime.id,url:chrome.runtime.getURL('dashboard/dashboard.html')+'#tab-sources',frameId:0});
+  const allowed = () => ({id:chrome.runtime.id,url:chrome.runtime.getURL('dashboard/dashboard.html')+'#tab-records',frameId:0});
   it('allows only the owning dashboard top frame', () => {
     expect(isSourceLibrarySenderAllowed(allowed())).toBe(true);
     for (const patch of [{id:'other'}, {frameId:1}, {url:'https://www.javbus.com/ABC-001'}, {url:chrome.runtime.getURL('popup/popup.html')}, {url:chrome.runtime.getURL('dashboard/dashboard.html/extra')}, {origin:'https://evil.invalid'}]) {

@@ -4,7 +4,7 @@ import { handleSiteListMessage } from '../../apps/extension/src/apps/background/
 import { listsGetAll, listsGet, viewedPatchListIds, viewedQuery } from '../../apps/extension/src/platform/storage/indexedDb';
 vi.mock('../../apps/extension/src/platform/storage/indexedDb', () => ({ listsGetAll: vi.fn(), listsGet: vi.fn(), viewedPatchListIds: vi.fn(), viewedQuery: vi.fn() }));
 vi.mock('../../apps/extension/src/platform/storage/siteMovieStore', () => ({ scanSiteMovieRecords: vi.fn(async () => ({ records: [], hasMore: false })) }));
-const sender = () => ({ id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL('dashboard/dashboard.html#tab-sources') });
+const sender = () => ({ id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL('dashboard/dashboard.html#tab-records') });
 it('rejects page and child-frame reads', async () => {
  for (const change of [{ url: 'https://www.javbus.com/' }, { frameId: 1 }, { id: 'other' }]) expect((await handleSiteListMessage({ type: 'SITE_LIST:OPTIONS' }, { ...sender(), ...change })).success).toBe(false);
  expect(listsGetAll).not.toHaveBeenCalled();

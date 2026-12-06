@@ -21,7 +21,7 @@ async function withBrowser(info: { outputPath(name: string): string }, run: (pag
   const context = await launchExtensionContext(options(profile), { headless: true, extraArgs: [`--proxy-server=${proxy.proxy}`] });
   try {
     await context.route(/^https?:\/\//, route => route.abort());await suppressReleaseAnnouncementForTest(context);
-    const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources');await expect(page.locator('[data-source-library-page]')).toBeVisible();
+    const page = await context.newPage();await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-records');await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 });
     await seed(page, sourceBackup());
     expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id: 'local-exact', name: 'Synthetic list', type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
     await put(page, record);const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');await run(page, worker);
@@ -32,7 +32,6 @@ test('shares an exact registered page through extension state writes and keeps e
     const before = await get(page);expect(await view(page)).toMatchObject({ status: 'viewed', bindingRevision: 0, authority: { kind: 'legacy', via: 'same-source', legacyRecordId: record.id }, shared: { userNotes: record.userNotes } });
     expect((await exported(page)).movieStates).toEqual([]);expect(await get(page)).toEqual(before);
     expect((await send(page, { type: 'SITE_MOVIE:SET_STATUS', ref, status: 'want', expectedBindingRevision: 0 })).success).toBe(false);
-    await page.reload();await page.locator('[data-source-library-page]').getByRole('button').filter({ hasText: 'Synthetic source title' }).click();
     // 12-07：这页详情里的操作区（状态按钮／拓展收藏／本地清单／解除关联）随页删除，
     // 同一批写改由消息发出，落库结果逐条照旧断言。界面文案那两条（"已按原站页面对应"、
     // "这条来源使用独立的拓展状态"）只在被删的那段渲染，随界面删除；

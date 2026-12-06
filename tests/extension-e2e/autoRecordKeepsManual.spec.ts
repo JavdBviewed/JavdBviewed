@@ -44,8 +44,8 @@ test('auto-record on a sibling source keeps a manually marked member untouched',
     // 「进入详情页即录入已浏览」子开关一律不预置，保持默认开——那正是本用例要验的路径。
     await seedExtensionStorage(context, { settings: { userExperience: { enableSourceInfoPanel: true } } });
     const dashboard = await context.newPage();
-    await dashboard.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources');
-    await expect(dashboard.locator('[data-source-library-page]')).toBeVisible();
+    await dashboard.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-records');
+    await expect(dashboard.locator('.records-page')).toBeVisible({ timeout: 30_000 });
     await context.route('https://www.javbus.com/**', route => {
       const id = new URL(route.request().url()).pathname.slice(1);
       if (!['ABC-001', 'abc-001'].includes(id)) {

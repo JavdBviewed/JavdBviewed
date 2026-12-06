@@ -3,6 +3,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import path from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
 import { launchExtensionContext, resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
+import { queryExtensionFavorites } from './helpers/sourceLibrarySeed';
 const base = 'https://www.javbus.com';
 const url = (n = 1) => `${base}/member/&mdl=favor&mod=ce&sort=0${n === 1 ? '' : `&page=${n}`}`;
 const ref = (n: number) => ({ siteId: 'javbus', kind: 'movie', externalId: `ABC-${n}` });
@@ -16,8 +17,8 @@ async function send(page: Page, request: Record<string, unknown>): Promise<any> 
   return page.evaluate(body => new Promise((resolve, reject) => chrome.runtime.sendMessage(body, result => chrome.runtime.lastError ? reject(Error(chrome.runtime.lastError.message)) : resolve(result))), request);
 }
 async function dashboard(context: BrowserContext) {
-  const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-sources`);
-  await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page;
+  const page = await context.newPage(); await page.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-records`);
+  await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 }); return page;
 }
 test('multi-page preview is inert and frozen, confirmation persists exact favorites across browser restart', async ({}, info) => {
   test.setTimeout(120000);
@@ -44,15 +45,17 @@ test('multi-page preview is inert and frozen, confirmation persists exact favori
     await expect(panel(page)).toContainText('新增 3');
     expect((await send(dash, { type: 'SITE_MOVIE:GET', ref: ref(99) })).movie.isFavorite).toBe(false);
     expect((await send(dash, { type: 'SITE_MOVIE:GET', ref: ref(1) })).movie.status).toBe('untracked');
-    await dash.getByRole('button', { name: '扩展收藏', exact: true }).click(); await expect(dash.locator('[data-source-favorites] article')).toHaveCount(3);
+    // 12-07：这页的收藏汇总视图随页删除；条数改按同一条 SITE_MOVIE:QUERY_FAVORITES 读，判据一字未改。
+    expect((await queryExtensionFavorites(dash)).items).toHaveLength(3);
+    // 这条窄屏不溢出量的是原站收藏导入面板所在的站页面，与被删页面无关，原样保留。
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: info.outputPath('pagination-mobile.png'), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const pageRequests = requests.filter(r => r.url.startsWith(`${base}/member/`));
     expect(pageRequests).toEqual([1, 2, 3].map(n => ({ url: url(n), method: 'GET' })));
     expect(requests.filter(r => r.url.includes('collection-fixture.invalid') || r.url.includes('/ajax/addfavorite.php'))).toEqual([]);
     await context.close(); context = await launchExtensionContext(options(profile), { headless: true }); await installRoutes();
-    dash = await dashboard(context); await dash.getByRole('button', { name: '扩展收藏', exact: true }).click();
-    await expect(dash.locator('[data-source-favorites] article')).toHaveCount(3);
+    dash = await dashboard(context);
+    expect((await queryExtensionFavorites(dash)).items).toHaveLength(3);
     await writeFile(info.outputPath('result.json'), JSON.stringify({ syntheticPages: true, pages: 3, previewWrites: 0, frozenMembers: 3, lateCardImported: false, nativeWrites: 0, detachedResourceRequests: 0, restartFavorites: 3 }));
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 });

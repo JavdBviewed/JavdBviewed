@@ -6,7 +6,7 @@ import { options, send } from './helpers/sourceSubscriptionFixture';
 import { advanceSourceMovie } from '../../apps/extension/src/features/workMetadata/sourceMovieModel';
 import { siteMovieKey } from '../../apps/extension/src/shared/protocols/siteMovie';
 import type { SourceMovieInput } from '../../apps/extension/src/shared/protocols/sourceMovie';
-import { seedSourceLibrary as seedLibrary, readSourceLibrary } from './helpers/sourceLibrarySeed';
+import { seedSourceLibrary as seedLibrary, readSourceLibrary, queryExtensionFavorites } from './helpers/sourceLibrarySeed';
 import { routeSyntheticJavbus, prepareSitePanelHost, openSiteDetail, sitePanel, siteListPicker, siteStatusButton } from './helpers/siteDetailPanel';
 const ref = (externalId: string) => ({ siteId: 'javbus', kind: 'movie' as const, externalId });
 const refs = [ref('ABC-001'), ref('abc-001')];
@@ -22,8 +22,8 @@ function backup(ids = ['ABC-001', 'abc-001'], states = true) {
 }
 async function open(context: BrowserContext) {
   await context.route(/^https?:\/\//, route => route.abort()); await suppressReleaseAnnouncementForTest(context);
-  const page = await context.newPage(); await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-sources');
-  await expect(page.locator('[data-source-library-page]')).toBeVisible(); return page;
+  const page = await context.newPage(); await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-records');
+  await expect(page.locator('.records-page')).toBeVisible({ timeout: 30_000 }); return page;
 }
 async function seed(page: Page) {
   for (const id of ['one', 'two']) expect((await send(page, { type: 'DB:LISTS_PUT', payload: { record: { id, name: `Synthetic ${id}`, type: 'local', source: 'local', createdAt: 1, updatedAt: 1 } } })).success).toBe(true);
@@ -191,10 +191,13 @@ test('favorite and list catalogs show inherited choices before filtering and rem
  const profile=info.outputPath('profile-catalog');const context=await launchExtensionContext(options(profile),{headless:true});
  try{
   const page=await open(context);await seed(page);
-  await page.getByRole('button',{name:'扩展收藏',exact:true}).click();
-  const favorites=page.locator('[data-source-favorites]');await expect(favorites.locator('article')).toHaveCount(2);
-  await expect(favorites.locator('article').first()).toContainText('取消会应用到这组来源');
-  await favorites.getByRole('button',{name:'取消收藏 ABC-001',exact:true}).click();await expect(favorites.locator('article')).toHaveCount(0);
+  // 12-07：收藏汇总视图随页删除；这里改按同一条 SITE_MOVIE:QUERY_FAVORITES 读组内两条，
+  // 再用消息取消——「取消会应用到这组来源」这句话在被删的那段渲染，随界面消失，
+  // 组内一起取消这条判据由下面的第二条来源照旧验。
+  expect((await queryExtensionFavorites(page)).items).toHaveLength(2);
+  const firstRow=(await queryExtensionFavorites(page)).items[0];
+  expect((await send(page,{type:'SITE_MOVIE:SET_FAVORITE',ref:firstRow.ref,isFavorite:false,expectedGroupToken:firstRow.group?.token,expectedBindingRevision:firstRow.bindingRevision,...(firstRow.expectedSourceRecordId?{expectedSourceRecordId:firstRow.expectedSourceRecordId}:{})})).success).toBe(true);
+  expect((await queryExtensionFavorites(page)).items).toHaveLength(0);
   expect((await get(page,1)).isFavorite).toBe(false);expect((await get(page,1)).status).toBe('viewed');
   await page.goto(extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')+'#tab-lists/sites/one');
   const lists=page.locator('[data-source-lists]');await expect(lists.locator('article')).toHaveCount(2);

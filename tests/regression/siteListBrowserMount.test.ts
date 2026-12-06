@@ -101,9 +101,9 @@ describe('按站点看清单 · 挂载不再静默失效', () => {
   });
 
   it('这块只剩收藏中心一个落点：隐藏页没有清单段，本页入口也不再往那儿指', () => {
-    const pageSource = readSource(SOURCES_PAGE);
-    expect(pageSource, '「来源资料」页的分段名单里不该再有 lists（清单混看已搬到收藏中心）').not.toMatch(/'lists'/);
-    expect(pageSource, '「来源资料」页不该再引这份清单组件').not.toContain('SourceLists');
+    // 12-07：来源资料页整页删除。原来两条"那页不许有清单段/不许引这份组件"
+    // 换成"这页的文件不许存在"——文件回来就红，比读源码找字样更硬。
+    expect(fs.existsSync(path.resolve(root, SOURCES_PAGE)), '「来源资料」页已删除，不该再有这份文件').toBe(false);
     const entry = readSource(LISTS_ENTRY);
     expect(entry, '「查看全部影片」不该再往已撤下入口的那页指').not.toMatch(/sourceListHash\s*\(/);
     // 光拦工具函数不够：直接抄一串 '#tab-sources/...' 字面量同样是把人送回没人导航得到的页面。

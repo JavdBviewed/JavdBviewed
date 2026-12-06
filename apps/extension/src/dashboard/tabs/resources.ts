@@ -29,12 +29,6 @@ export const TAB_PARTIALS: Partial<Record<string, TabPartialResource>> = {
       './styles/05-pages/records.css',
     ],
   },
-  // 来源资料：React页自建DOM，数据只经后台消息读取
-  'tab-sources': {
-    name: 'tabs/sources.html',
-    skipPartial: true,
-    styles: [],
-  },
   // 清单
   'tab-lists': {
     name: 'tabs/lists.html',

@@ -1,4 +1,4 @@
-import { parseSiteListBrowserHash, parseSourceListHash, sourceListHash } from '../../shared/utils/siteListNavigation';
+import { parseSiteListBrowserHash } from '../../shared/utils/siteListNavigation';
 /**
  * @file navModel.ts
  * @description Dashboard 9C 导航分组模型与 hash 解析
@@ -34,6 +34,46 @@ export type DashboardNavHashTarget = {
   subPath?: string;
 };
 
+/**
+ * 旧「来源资料」页地址的显式转发表（12-07 该页整页删除）。
+ *
+ * 为什么不许静默落回首页：这页的入口 12-06 就已从二级菜单撤下，之后有一批
+ * 书签、别的页面上的链接和别人的笔记都直接写着 `#tab-sources/...`。若解析不到
+ * 就回落首页，用户点开只会看到一个跟自己意图无关的页面，且没人知道为什么。
+ * 这里按各段功能实际搬去的家逐条转，地址栏会改写成新家地址，刷新与收藏都留在新家。
+ *
+ * - `#tab-sources`／`#tab-sources/favorites` → 番号库：这页原来唯一还被人用的
+ *   "按站点看某一片记成什么"已经搬进番号库的站点字段对照；扩展收藏没有独立界面落点，
+ *   就近落在番号库（那里能按站点过滤并逐条收藏），差异见删除说明。
+ * - `#tab-sources/subscriptions` → 演员库：演员订阅的管理控件 12-06 已整段搬过去。
+ * - `#tab-sources/discoveries` → 新作品：新站发现合并卡 12-06 已整段搬过去。
+ * - `#tab-sources/lists/<清单>` → 收藏中心的「按站点看清单」，并带上同一份清单标识。
+ * - `#tab-sources/backup` → 备份与恢复：来源资料现在随完整数据备份一起走。
+ */
+const LEGACY_SOURCES_TAB_ID = 'tab-sources';
+const LEGACY_SOURCES_TARGETS: Readonly<Record<string, string>> = {
+  '': 'tab-records',
+  favorites: 'tab-records',
+  subscriptions: 'tab-actors',
+  discoveries: 'tab-new-works',
+  backup: 'tab-backup',
+};
+
+function resolveLegacySourcesNav(segments: string[]): DashboardNavState {
+  const head = segments[0] ?? '';
+  if (head === 'lists') {
+    // 旧地址的这一段是 #tab-sources/lists/<清单标识>；新家读的是 #tab-lists/sites/<清单标识>。
+    // 清单标识要过一遍新家的校验：坏标识不带过去，免得收藏中心拿到一个认不出的清单。
+    const listId = segments[1];
+    const subPath = listId ? `sites/${listId}` : 'sites';
+    const validated = parseSiteListBrowserHash(`#tab-lists/${subPath}`);
+    const target = findStateByTabId('tab-lists', validated ? subPath : 'sites');
+    if (target) return target;
+  }
+  const tabId = LEGACY_SOURCES_TARGETS[head] ?? 'tab-records';
+  return findStateByTabId(tabId) ?? getDefaultNavState();
+}
+
 export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
   {
     id: 'home',
@@ -49,14 +89,6 @@ export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
     defaultItemId: 'records',
     items: [
       { id: 'records', label: '番号库', tabId: 'tab-records' },
-      // 12-06 用户原话：这页没有任何需求、放在这儿没用。撤下入口，但页面与数据都留着：
-      // 已保存资料检索、扩展收藏与本地清单这三段只在这里，
-      // 18 个真浏览器用例仍按 #tab-sources 直达。
-      // 演员订阅的管理控件原先也只有这页能改（后台那条一分钟闹钟别处关不掉），
-      // 12-06 已搬到演员库页；新站发现合并卡同一天搬到新作品页（那里每天检订阅攒的新片得有地方读掉）。
-      // 这页的分段名单由 hiddenNavPagesAreFrozen 钉住；旧 #tab-sources/discoveries 直达仍解析到本页，
-      // 但那段界面已经不在这里了。
-      { id: 'sources', label: '来源资料', tabId: 'tab-sources', hidden: true },
       { id: 'actors', label: '演员库', tabId: 'tab-actors' },
       { id: 'new-works', label: '新作品', tabId: 'tab-new-works' },
       { id: 'lists', label: '收藏中心', tabId: 'tab-lists' },
@@ -193,10 +225,8 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
     return getDefaultNavState();
   }
 
-  if (tabId === 'tab-sources') {
-    const state = findStateByTabId(tabId) ?? getDefaultNavState();const route = parseSourceListHash('#' + normalized);
-    if (pathSegments.length === 1 && ['subscriptions', 'discoveries'].includes(pathSegments[0])) return { ...state, subPath: pathSegments[0] };
-    return route ? { ...state, subPath: sourceListHash(route.listId).slice('#tab-sources/'.length) } : state;
+  if (tabId === LEGACY_SOURCES_TAB_ID) {
+    return resolveLegacySourcesNav(pathSegments);
   }
 
   if (tabId === 'tab-media') {
@@ -208,7 +238,7 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
   }
 
   // 收藏中心的「按站点看清单」也带子路径（#tab-lists/sites/<清单标识>）：
-  // 这一段 12-06 从已撤下入口的「来源资料」页搬进收藏中心，刷新后要仍停在同一份清单上，
+  // 这一段 12-06 从「来源资料」页搬进收藏中心，12-07 那页整页删除，刷新后要仍停在同一份清单上，
   // 所以子路径得留在导航状态里，不然回写地址时会被削成 #tab-lists。
   if (tabId === 'tab-lists' && parseSiteListBrowserHash('#' + normalized)) {
     return findStateByTabId(tabId, pathSegments.join('/')) ?? getDefaultNavState();

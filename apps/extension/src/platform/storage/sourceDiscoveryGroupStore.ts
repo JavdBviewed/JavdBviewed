@@ -47,7 +47,7 @@ async function readGroup<Mode extends 'readonly' | 'readwrite'>(tx: GroupTransac
       provenRoots = resolved.roots.length;
     }
   }
-  if (states.length > SOURCE_DISCOVERY_GROUP_LIMIT) throw new SourceSubscriptionError('关联来源超过64个，请先在来源资料中调整关联');
+  if (states.length > SOURCE_DISCOVERY_GROUP_LIMIT) throw new SourceSubscriptionError('关联来源超过64个，请先在番号库页或原站详情页面板上解除部分关联');
   states.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   const rows = await Promise.all(states.map(member => tx.objectStore('sourceWorks').get(member.key)));
   const works = rows.filter((row): row is SourceDiscoveredWork => Boolean(row));
