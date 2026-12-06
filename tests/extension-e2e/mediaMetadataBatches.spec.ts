@@ -128,6 +128,17 @@ test('media scan creates one consent batch and enriches the same records without
     expect(single.success).toBe(true); expect(single.record.id).toBe(later.id); expect(single.record.status).toBe('viewed');
     await page.goto(extensionPageUrl(id, 'dashboard/dashboard.html#tab-sync'));
     await expect(page.locator('#media-metadata-sync-tasks')).toContainText('本批处理结束');
+    // 全局批次块只属于站点总览：点进任意一站后必须收起，回到总览再出现。
+    // 12-06 用户实测：进 StripChat 的画面里仍露着这块与这一站无关的本机任务。
+    // 卡片本身不是入口，卡上的「进入」按钮才是（data-sync-action="enter"）
+    const firstEnter = page.locator('#sync-site-overview [data-sync-action="enter"]').first();
+    await expect(firstEnter).toBeVisible();
+    await firstEnter.click();
+    await expect(page.locator('#sync-site-detail')).toBeVisible();
+    await expect(page.locator('#media-metadata-sync-tasks')).toBeHidden();
+    await page.locator('.sync-back').click();
+    await expect(page.locator('#sync-site-overview')).toBeVisible();
+    await expect(page.locator('#media-metadata-sync-tasks')).toBeVisible();
     await testInfo.attach('metadata-result.json', { body: JSON.stringify({ records: 4, firstBatchItems: 3, metadataSuccess: 2, unidentified: 1, sourceBeforeConsent: 0, onlyGet: true, metadataWriteFailureKeepsRecordAndRetry: true, realWatched: 1, inLibraryBeforeLater: 3, concurrentFieldsPreserved: true, singleRefreshSameId: true, laterBatchRequiresConsent: true, skippedBatchResumesAfterReload: true, completedItemsNotRepeated: true }), contentType: 'application/json' });
   } finally { await context?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

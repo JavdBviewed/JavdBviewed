@@ -148,3 +148,24 @@ describe('资料确认批次 · 标识不在源码里第二处抄写', () => {
     expect(hits.sort()).toEqual([SYNC_TEMPLATE, MOUNT_SOURCE].sort());
   });
 });
+
+describe('资料确认批次 · 只出现在站点总览，不混进单站画面', () => {
+  const viewSource = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
+
+  it('切换画面的那段同时管着这块的可见性（引用的是导出的标识，不是抄的字面量）', () => {
+    expect(viewSource).toContain('MEDIA_METADATA_SYNC_MOUNT_ID');
+    // 与两个站点画面同一处判断：进单站收起来、回总览再出现
+    expect(viewSource).toMatch(/globalTasks\.hidden = showDetail/);
+  });
+
+  it('这块不在两个站点画面内部，靠的是平级挂载 + 可见性一起切', () => {
+    const html = readSource('apps/extension/src/dashboard/partials/tabs/sync.html');
+    const mountIndex = html.indexOf('id="media-metadata-sync-tasks"');
+    const detailIndex = html.indexOf('id="sync-site-detail"');
+    expect(mountIndex).toBeGreaterThan(-1);
+    expect(detailIndex).toBeGreaterThan(-1);
+    // 挂载点在站点画面之后（平级），不在其内部
+    expect(mountIndex).toBeGreaterThan(detailIndex);
+    expect(html.slice(detailIndex, mountIndex)).toContain('</div>');
+  });
+});

@@ -8,6 +8,7 @@
 import type { SiteSyncCardModel, SiteSyncModelInput, TodayMetricModel } from './siteSyncModel';
 import type { SyncRunRecord } from '../../../../platform/storage/syncHistory';
 import { buildSyncHistoryRows } from './syncHistoryModel';
+import { MEDIA_METADATA_SYNC_MOUNT_ID } from '../../components/mountMediaMetadataBatches';
 import {
   buildLastSyncSummary,
   buildSiteCards,
@@ -145,6 +146,10 @@ export class SiteSyncView {
     const showDetail = this.activeSiteId !== null;
     overview.hidden = showDetail;
     detail.hidden = !showDetail;
+    // 媒体影片资料同步是全局任务，不属于任何一站：进单站画面时一起收起来，
+    // 否则站点视图里会冒出一块与这一站无关的内容；回总览再出现。
+    const globalTasks = document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID);
+    if (globalTasks) globalTasks.hidden = showDetail;
     if (showDetail) {
       detail.innerHTML = this.renderDetail(this.activeSiteId || '');
       return;
