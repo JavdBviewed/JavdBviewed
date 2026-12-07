@@ -227,7 +227,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       sourceResults.replaceChildren();
       const card = document.createElement('div'); card.className = 'candidate'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', '确认并到一起');
       const label = document.createElement('span'); label.textContent = sourceLabel(candidate);
-      const note = document.createElement('p'); note.textContent = '并好后这几站的这一片共用同一份状态；各站自己原来的选择都留着，分开后回到各自原来的状态。';
+      const note = document.createElement('p'); note.textContent = '确认后这几站的这一片就共用同一份状态了；各站原来的选择都留着。';
       const confirm = document.createElement('button'); confirm.type = 'button'; confirm.textContent = '确认并到一起';
       confirm.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND_SOURCE', ref, targetRef: candidate.ref, expectedTargetBindingRevision: candidate.bindingRevision, expectedBindingRevision: revision, ...sourceExpected }); });
       const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消选择';

@@ -134,7 +134,7 @@ describe('原站详情页面板 · 并到另一站的同一片', () => {
     expect(request.mock.calls.some(call => call[0].type === 'SITE_MOVIE:BIND_SOURCE')).toBe(false);
     const confirm = area.querySelector('[role="group"][aria-label="确认并到一起"]');
     if (!confirm) throw new Error('挑中之后没有出现确认区');
-    expect(confirm.textContent).toContain('各站自己原来的选择都留着');
+    expect(confirm.textContent).toContain('各站原来的选择都留着');
     currentView = { ...baseView, bindingRevision: 3, group: { token: groupToken, count: 2, basis: 'explicit-source', conflicts: { status: false, favorite: false, lists: [] } } };
     script.push({ type: 'SITE_MOVIE:BIND_SOURCE', value: { movie: currentView } });
     await click(buttonIn(confirm, '确认并到一起'));
