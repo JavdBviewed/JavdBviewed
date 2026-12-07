@@ -26,7 +26,7 @@ describe('来源资料页删除后的导航与外壳接线', () => {
 
   it.each([
     ['#tab-sources', 'tab-records'],
-    ['#tab-sources/favorites', 'tab-records'],
+    ['#tab-sources/favorites', 'tab-lists'],
     ['#tab-sources/backup', 'tab-backup'],
     ['#tab-sources/subscriptions', 'tab-actors'],
     ['#tab-sources/discoveries', 'tab-new-works'],
@@ -41,5 +41,13 @@ describe('来源资料页删除后的导航与外壳接线', () => {
     const encoded = encodeURIComponent('local/作品');
     expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/' + encoded)))
       .toBe('#tab-lists/sites/' + encoded);
+  });
+
+  // 12-07 同日补回各站的拓展收藏之后，旧收藏汇总地址的家从番号库改成收藏中心那一类。
+  // 这条是改准：删页时它没有落点才就近指番号库，现在有家了就该指到家，书签不再停在没清单的页面。
+  it('旧收藏汇总地址落到收藏中心的「各站收藏」', () => {
+    const state = resolveDashboardNavState('#tab-sources/favorites');
+    expect(state.tabId).toBe('tab-lists');
+    expect(buildDashboardNavHash(state)).toBe('#tab-lists/favorites');
   });
 });

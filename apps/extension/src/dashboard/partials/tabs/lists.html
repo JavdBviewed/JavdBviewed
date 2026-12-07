@@ -31,6 +31,11 @@
     <button class="category-tab lists-subtab" data-subtab="sites" title="按站点看某一份清单里有哪些影片">
       <i class="fas fa-globe"></i> 按站点
     </button>
+    <!-- 各站收藏：在各站页面上点过"收藏到拓展"的影片都汇总在这里，能看也能取消。
+         这一段原先长在「来源资料」页，12-07 那页整页删除后一度没有落点，同日补进收藏中心。 -->
+    <button class="category-tab lists-subtab" data-subtab="favorites" title="看各站收藏了哪些影片，并在这里取消">
+      <i class="fas fa-star"></i> 各站收藏
+    </button>
   </div>
 
   <div class="lists-toolbar">
@@ -133,6 +138,24 @@
       <div class="lists-section lists-section--full">
         <h5>按站点 <span id="listsSitesCount" class="badge-pill">0</span></h5>
         <div id="site-list-browser"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 各站收藏 panel：在站点详情页与列表卡片上点过"收藏到拓展"的影片都汇总到这一类里，
+       能翻着看也能逐条取消。这一段 12-07 从已删除的「来源资料」页补回收藏中心——
+       收藏按钮一直在各处能点，删页之后却没有任何地方看得到自己收藏了什么。
+       整块内容由 React 挂载，节点 id 来自 mountSiteFavorites 的 SITE_FAVORITES_MOUNT_ID；
+       两处对应关系由 tests/regression/siteFavoritesMount.test.ts 钉住（别再出现改版后整块静默消失）。 -->
+  <div id="lists-panel-favorites" class="lists-panel lists-panel--hidden">
+    <div class="lists-collection-notice">
+      <i class="fas fa-info-circle"></i>
+      这里收的是你在各站页面上点过"收藏到拓展"的影片。已并成同一部片的来源会一起处理：取消收藏会应用到这一组；各站自己页面上的收藏互不影响。
+    </div>
+    <div class="lists-sections lists-sections--2col">
+      <div class="lists-section lists-section--full">
+        <h5>各站的拓展收藏</h5>
+        <div id="site-favorites"></div>
       </div>
     </div>
   </div>

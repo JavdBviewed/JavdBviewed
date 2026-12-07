@@ -1,4 +1,4 @@
-import { parseSiteListBrowserHash } from '../../shared/utils/siteListNavigation';
+import { parseSiteFavoritesHash, parseSiteListBrowserHash, SITE_FAVORITES_SUB_PATH } from '../../shared/utils/siteListNavigation';
 /**
  * @file navModel.ts
  * @description Dashboard 9C 导航分组模型与 hash 解析
@@ -42,9 +42,10 @@ export type DashboardNavHashTarget = {
  * 就回落首页，用户点开只会看到一个跟自己意图无关的页面，且没人知道为什么。
  * 这里按各段功能实际搬去的家逐条转，地址栏会改写成新家地址，刷新与收藏都留在新家。
  *
- * - `#tab-sources`／`#tab-sources/favorites` → 番号库：这页原来唯一还被人用的
- *   "按站点看某一片记成什么"已经搬进番号库的站点字段对照；扩展收藏没有独立界面落点，
- *   就近落在番号库（那里能按站点过滤并逐条收藏），差异见删除说明。
+ * - `#tab-sources` → 番号库：这页原来唯一还被人用的
+ *   "按站点看某一片记成什么"已经搬进番号库的站点字段对照。
+ * - `#tab-sources/favorites` → 收藏中心的「各站的拓展收藏」：12-07 删页时这段没有界面落点，
+ *   才就近指到番号库；同日补回收藏中心之后，这里改指它真正的家，书签不再落在一个没有收藏清单的页面。
  * - `#tab-sources/subscriptions` → 演员库：演员订阅的管理控件 12-06 已整段搬过去。
  * - `#tab-sources/discoveries` → 新作品：新站发现合并卡 12-06 已整段搬过去。
  * - `#tab-sources/lists/<清单>` → 收藏中心的「按站点看清单」，并带上同一份清单标识。
@@ -53,7 +54,6 @@ export type DashboardNavHashTarget = {
 const LEGACY_SOURCES_TAB_ID = 'tab-sources';
 const LEGACY_SOURCES_TARGETS: Readonly<Record<string, string>> = {
   '': 'tab-records',
-  favorites: 'tab-records',
   subscriptions: 'tab-actors',
   discoveries: 'tab-new-works',
   backup: 'tab-backup',
@@ -68,6 +68,11 @@ function resolveLegacySourcesNav(segments: string[]): DashboardNavState {
     const subPath = listId ? `sites/${listId}` : 'sites';
     const validated = parseSiteListBrowserHash(`#tab-lists/${subPath}`);
     const target = findStateByTabId('tab-lists', validated ? subPath : 'sites');
+    if (target) return target;
+  }
+  if (head === 'favorites') {
+    // 收藏汇总的家是收藏中心里那一类，地址带过去才会直接落在这一类上，不落在清单默认分类。
+    const target = findStateByTabId('tab-lists', SITE_FAVORITES_SUB_PATH);
     if (target) return target;
   }
   const tabId = LEGACY_SOURCES_TARGETS[head] ?? 'tab-records';
@@ -237,10 +242,10 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
     return findStateByTabId(tabId, subPath) ?? getDefaultNavState();
   }
 
-  // 收藏中心的「按站点看清单」也带子路径（#tab-lists/sites/<清单标识>）：
-  // 这一段 12-06 从「来源资料」页搬进收藏中心，12-07 那页整页删除，刷新后要仍停在同一份清单上，
-  // 所以子路径得留在导航状态里，不然回写地址时会被削成 #tab-lists。
-  if (tabId === 'tab-lists' && parseSiteListBrowserHash('#' + normalized)) {
+  // 收藏中心的两类来源视图都带子路径（#tab-lists/sites/<清单标识> 与 #tab-lists/favorites）：
+  // 「按站点看清单」12-06 从「来源资料」页搬进来，「各站的拓展收藏」12-07 补回来，
+  // 刷新后要仍停在这一类上，所以子路径得留在导航状态里，不然回写地址时会被削成 #tab-lists。
+  if (tabId === 'tab-lists' && (parseSiteListBrowserHash('#' + normalized) || parseSiteFavoritesHash('#' + normalized))) {
     return findStateByTabId(tabId, pathSegments.join('/')) ?? getDefaultNavState();
   }
 

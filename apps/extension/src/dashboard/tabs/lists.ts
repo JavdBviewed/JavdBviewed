@@ -1,4 +1,4 @@
-import { parseSiteListBrowserHash, siteListBrowserHash } from '../../shared/utils/siteListNavigation';
+import { parseSiteFavoritesHash, parseSiteListBrowserHash, siteListBrowserHash, SITE_FAVORITES_SUB_PATH } from '../../shared/utils/siteListNavigation';
 import type { ListRecord } from '../../types';
 import { dbListsPut, dbListsDelete, dbListsGetAllNormalized } from '../dbClient';
 import { STATE } from '../state';
@@ -22,8 +22,18 @@ import {
     mountSiteListBrowser,
     unmountSiteListBrowser,
 } from '../../apps/dashboard/components/mountSiteListBrowser';
+// 「各站收藏」这一类 12-07 补回收藏中心：在各站页面上点过"收藏到拓展"的影片，
+// 此前只有随「来源资料」页删掉的那一处汇总能看见，删页后变成只写不读——点得动收藏，
+// 却没有任何地方看得到收藏了什么、也没法在那里取消。挂载手法与上面「按站点」同一族。
+import {
+    hideSiteFavorites,
+    mountSiteFavorites,
+    unmountSiteFavorites,
+} from '../../apps/dashboard/components/mountSiteFavorites';
 
-type SubTab = 'lists' | 'series' | 'labels' | 'makers' | 'directors' | 'sites';
+type SubTab = 'lists' | 'series' | 'labels' | 'makers' | 'directors' | 'sites' | 'favorites';
+/** 这一类页签的标识取自地址那侧的同一定义：改了一边，另一边编译期就红。 */
+const FAVORITES_SUB_TAB: SubTab = SITE_FAVORITES_SUB_PATH;
 
 export class ListsTab {
     public isInitialized: boolean = false;
@@ -70,6 +80,8 @@ export class ListsTab {
                 this.renderGeneration += 1;
                 // 切走收藏中心就收掉「按站点」这块：清单读取随组件卸载一起停，回到本页再读最新一份。
                 hideSiteListBrowser();
+                // 「各站收藏」同理：切走就停掉那次全库收藏扫描，回到本页再读最新一份。
+                hideSiteFavorites();
                 // 保留 DOM 不清空：二次激活时无需整片重绘，避免每次切回都触发一轮逐帧提交等待。
                 // 数据新鲜度由 onRestore -> loadAndRender 的签名比对保证。
             },
@@ -85,8 +97,9 @@ export class ListsTab {
                     '#listsMakersContainer',
                     '#listsDirectorsContainer',
                 ]);
-                // 「按站点」这块由 React 自己维护，不能跟着上面一起清空，否则挂载还留着但节点没了。
+                // 「按站点」与「各站收藏」都由 React 自己维护，不能跟着上面一起清空，否则挂载还留着但节点没了。
                 unmountSiteListBrowser();
+                unmountSiteFavorites();
                 if (this.siteListRouteHandler) {
                     window.removeEventListener('hashchange', this.siteListRouteHandler);
                     this.siteListRouteHandler = null;
@@ -272,8 +285,17 @@ export class ListsTab {
             this.switchSubTab('sites');
             return;
         }
+        // 旧收藏地址由导航模型改写成 #tab-lists/favorites 后落在这儿：
+        // 直接停在「各站收藏」这一类，而不是让人对着清单列表找收藏。
+        if (parseSiteFavoritesHash(location.hash)) {
+            this.switchSubTab(FAVORITES_SUB_TAB);
+            return;
+        }
         if (this.activeSubTab === 'sites') return;
+        if (this.activeSubTab === FAVORITES_SUB_TAB) return;
+        // 地址里既没有「按站点」也没有「各站收藏」：两块都收掉，谁都不在后台空转读取。
         hideSiteListBrowser();
+        hideSiteFavorites();
     }
 
     private handleSourceLinkClick(e: Event, target: HTMLElement | null): boolean {
@@ -310,6 +332,7 @@ export class ListsTab {
             makers: 'lists-panel-makers',
             directors: 'lists-panel-directors',
             sites: 'lists-panel-sites',
+            favorites: 'lists-panel-favorites',
         };
         Object.entries(panels).forEach(([key, id]) => {
             document.getElementById(id)?.classList.toggle('lists-panel--hidden', key !== tab);
@@ -329,15 +352,18 @@ export class ListsTab {
                 makers: '搜索片商名称…',
                 directors: '搜索導演名称…',
                 sites: '搜索清单名称 / ID…',
+                favorites: '搜索清单名称 / ID…',
             };
             searchInput.placeholder = placeholders[tab];
         }
-        // 「按站点」那块自己带清单选择器，顶部搜索框在这儿没有可搜的东西：收起来，别留一个不动的框。
+        // 「按站点」与「各站收藏」都不吃顶部搜索框（前者自己带清单选择器，后者是各站收藏的流水）：收起来，别留一个不动的框。
         const searchRow = searchInput?.closest('.lists-search-row') as HTMLElement | null;
-        if (searchRow) searchRow.style.display = tab === 'sites' ? 'none' : '';
+        if (searchRow) searchRow.style.display = tab === 'sites' || tab === FAVORITES_SUB_TAB ? 'none' : '';
 
         // 「按站点」那块由 React 挂载：进这一类才挂，离开就收掉，别在别的分类下面空占一次清单读取。
         if (tab === 'sites') mountSiteListBrowser(); else hideSiteListBrowser();
+        // 「各站收藏」同一处理：进这一类才读，离开就停，别在别的分类下面空扫一遍收藏。
+        if (tab === FAVORITES_SUB_TAB) mountSiteFavorites(); else hideSiteFavorites();
 
         this.render();
     }
@@ -406,7 +432,18 @@ export class ListsTab {
             case 'makers':  this.renderMakersPanel(); break;
             case 'directors': this.renderDirectorsPanel(); break;
             case 'sites':   this.renderSiteListPanel(); break;
+            case 'favorites': this.renderSiteFavoritesPanel(); break;
         }
+    }
+
+    /**
+     * 「各站收藏」这一类里没有任何脚本要写的东西：收藏列表与翻页都由
+     * apps/dashboard/components/SiteFavorites.tsx 自己读、自己画（同一条 SITE_MOVIE:QUERY_FAVORITES），
+     * 这里只把顶部那条"去同步"提示收掉，别让它在收藏列表上面说一堆不相干的话。
+     */
+    private renderSiteFavoritesPanel(): void {
+        const emptyTip = document.getElementById('listsEmptyTip') as HTMLElement | null;
+        if (emptyTip) emptyTip.style.display = 'none';
     }
 
     /**

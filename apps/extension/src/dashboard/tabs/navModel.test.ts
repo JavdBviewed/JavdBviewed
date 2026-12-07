@@ -20,13 +20,20 @@ describe('Dashboard 9C navigation model', () => {
   it.each([
     ['subscriptions', 'tab-actors'],
     ['discoveries', 'tab-new-works'],
-    ['favorites', 'tab-records'],
     ['backup', 'tab-backup'],
   ])('旧地址 #tab-sources/%s 转发到 %s', (view, tabId) => {
     const state = resolveDashboardNavState('#tab-sources/' + view);
     expect(state.tabId).toBe(tabId);
     expect(state.tabId).not.toBe('tab-home');
     expect(buildDashboardNavHash(state)).toBe('#' + tabId);
+  });
+  // 12-07 同日：各站的拓展收藏补回收藏中心之后，#tab-sources/favorites 的家不再是番号库。
+  // 这条是改准不是放宽：转发目标从"就近落在番号库"换成"落在真有收藏清单的那一类"。
+  it('旧收藏汇总地址落到收藏中心的「各站收藏」，不落番号库', () => {
+    const state = resolveDashboardNavState('#tab-sources/favorites');
+    expect(state.tabId).toBe('tab-lists');
+    expect(buildDashboardNavHash(state)).toBe('#tab-lists/favorites');
+    expect(buildDashboardNavHash(state)).not.toBe('#tab-records');
   });
   it('裸的 #tab-sources 也转发到番号库，不落回首页', () => {
     const state = resolveDashboardNavState('#tab-sources');
@@ -52,6 +59,9 @@ describe('Dashboard 9C navigation model', () => {
     expect(state.tabId).toBe('tab-lists');
     expect(state.subPath).toBe('sites/' + encodeURIComponent('local/作品'));
     expect(buildDashboardNavHash(state)).toBe(hash);
+    // 12-07 补回「各站收藏」：这一类的地址同样要能往返保持，刷新后仍停在收藏清单上。
+    expect(buildDashboardNavHash(resolveDashboardNavState('#tab-lists/favorites'))).toBe('#tab-lists/favorites');
+    expect(resolveDashboardNavState('#tab-lists/favorites').subPath).toBe('favorites');
     expect(buildDashboardNavHash(resolveDashboardNavState('#tab-lists'))).toBe('#tab-lists');
     // 其余分类不写地址（与搬到之前一致）：点了不改变可恢复位置，就不会出现"刷新回到按站点"的错觉。
     expect(resolveDashboardNavState('#tab-lists/series').subPath).toBeUndefined();

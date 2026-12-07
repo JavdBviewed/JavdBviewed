@@ -95,7 +95,9 @@ describe('按站点看清单 · 挂载不再静默失效', () => {
 
   it('进这一类仍然挂这块，切走仍然收起，释放仍然拆掉', () => {
     const entry = readSource(LISTS_ENTRY);
-    expect(entry, '进「按站点」时必须调用 mountSiteListBrowser()').toContain('mountSiteListBrowser();');
+    // (?<!un) 不可省：`unmountSiteListBrowser();` 里含 `mountSiteListBrowser();` 这段子串，
+    // 按字面 toContain 判会把"只拆不挂"当成通过（12-07 给「各站收藏」写同类锁时变异实测到的形态）。
+    expect(entry, '进「按站点」时必须调用 mountSiteListBrowser()').toMatch(/(?<!un)mountSiteListBrowser\(\);/);
     expect(entry, '切走收藏中心或换分类时必须收起这块，别在后台空占一次清单读取').toContain('hideSiteListBrowser();');
     expect(entry, '释放收藏中心时必须调用 unmountSiteListBrowser()').toContain('unmountSiteListBrowser();');
   });
