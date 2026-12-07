@@ -18,6 +18,9 @@ async function get(page:Page,index:number){const result=await send(page,{type:'S
 async function bind(page:Page,from:number,to:number){const current=await get(page,from),target=await get(page,to);const result=await send(page,{type:'SITE_MOVIE:BIND_SOURCE',ref:refs[from],targetRef:refs[to],expectedBindingRevision:current.bindingRevision,expectedTargetBindingRevision:target.bindingRevision,...sourceWriteExpectation(current)});expect(result.success,result.error).toBe(true);return result.movie;}
 async function projection(page:Page,index:number){const key=fixture().sourceHeads[index].key;const result=await send(page,{type:'SOURCE_MOVIE:PROJECT',key});expect(result.success,result.error).toBe(true);return result.projection;}
 test('binds a source through explicit UI, shares the target core, and restores original choices after unlink and restart',async({},info)=>{
+ // 12-07：这条改回在原站详情页上真点一遍并组（展开 → 查找 → 挑一条 → 确认），再加两次整浏览器重启。
+ // 90 秒默认预算是给只发消息那版留的；界面点这条链要重新进一次详情页，预算跟着放宽，断言一字未减。
+ test.setTimeout(240000);
  const profile=info.outputPath('profile');let context=await launchExtensionContext(options(profile),{headless:true});
  try{
   let page=await open(context);await seed(page, fixture());
@@ -30,12 +33,12 @@ test('binds a source through explicit UI, shares the target core, and restores o
   const site=await openSiteDetail(context,'XYZ-002');
   const picker=site.locator('[data-source-binding-picker]');
   await picker.locator('summary').click();
-  await picker.getByRole('textbox',{name:'查找另一站的同一部片'}).fill('ABC-001');
+  await picker.getByLabel('查找另一站的同一部片').fill('ABC-001'); // 输入框是 type=search（role=searchbox），按标签找，不假称 textbox
   await picker.getByRole('button',{name:'查找',exact:true}).click();
-  // 候选写的是站名 + 编号 + 片名：这里两条（同一番号的大小写两种写法）。
-  await expect(picker.locator('.candidate').filter({hasText:'JavBus · ABC-001 · Synthetic ABC-001'})).toHaveCount(1);
+  // 候选写的是站名 + 编号 + 片名（大小写敏感的号型写法各一条：hasText 用字符串会不分大小写，这里必须用正则）
+  await expect(picker.locator('.candidate').filter({hasText:/JavBus · ABC-001 · Synthetic ABC-001/})).toHaveCount(1);
   await expect(picker.getByRole('button',{name:'选这条',exact:true})).toHaveCount(2);
-  await picker.locator('.candidate').filter({hasText:'JavBus · ABC-001 · Synthetic ABC-001'}).first().getByRole('button',{name:'选这条',exact:true}).click();
+  await picker.locator('.candidate').filter({hasText:/JavBus · ABC-001 · Synthetic ABC-001/}).first().getByRole('button',{name:'选这条',exact:true}).click();
   expect((await get(page,2)).bindingRevision).toBe(0); // 只挑了一条，还没并
   await picker.getByRole('button',{name:'确认并到一起',exact:true}).click();
   // 组通知文案仍在：面板是它现在的界面落点，读的仍是同一句 automaticMovieStateNotice。

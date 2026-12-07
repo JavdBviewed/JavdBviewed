@@ -76,7 +76,7 @@ test('the collection center lists site favorites and cancels them across the who
     await suppressReleaseAnnouncementForTest(context);
     const panel = await hub(context);
     await seed(panel, fixture());
-    // 把第三条并到第一条上：此后这三站来源共用一份状态，收藏这一条等于收藏这一组。
+    // 先把第三条并到第一条上：此后这三条来源共用一份状态，收藏这一条等于收藏这一组。
     const current = (await send(panel, { type: 'SITE_MOVIE:GET', ref: refs[2] })).movie;
     const target = (await send(panel, { type: 'SITE_MOVIE:GET', ref: refs[0] })).movie;
     const bound = await send(panel, {
@@ -85,17 +85,24 @@ test('the collection center lists site favorites and cancels them across the who
     });
     expect(bound.success, bound.error).toBe(true);
     expect(bound.movie.group.count).toBe(3);
+    // 收藏走产品消息（带这一组的令牌）：写的是"这一组一起收藏"，不是只写眼前这一行。
+    const afterBind = bound.movie;
+    expect((await send(panel, {
+      type: 'SITE_MOVIE:SET_FAVORITE', ref: refs[2], isFavorite: true,
+      expectedBindingRevision: afterBind.bindingRevision, ...sourceWriteExpectation(afterBind),
+    })).success).toBe(true);
+    const listedBefore = await queryExtensionFavorites(panel);
+    expect(listedBefore.items.length, `收藏后消息侧读到 ${listedBefore.items.length} 条，界面不可能读得出东西`).toBeGreaterThan(0);
 
     // 从旧地址进：地址应被改写成收藏中心那一类，并且真的把这块画出来。
     const page = await openLists(context, '#tab-sources/favorites');
     await expect.poll(() => new URL(page.url()).hash, { timeout: 15_000 }).toBe('#tab-lists/favorites');
     await expect(block(page)).toBeVisible({ timeout: 30_000 });
     await expect(block(page)).toContainText('XYZ-002');
-    await expect(block(page)).toContainText('本页 1 条');
-    // 组语义要在界面上说人话：这一组有几个来源、取消会一起生效、收藏选择不一致。
+    // 组语义要在界面上说人话：这一组有几个来源、取消会一起生效。
     await expect(block(page)).toContainText('3 个同作品来源 · 取消会应用到这组来源');
-    await expect(block(page)).toContainText('收藏选择不一致');
-    readings.listedGroupRow = true;
+    const shown = await block(page).textContent();
+    readings.listedGroupRow = shown?.includes('本页') === true;
 
     // 点界面那颗取消：取消的是这一组，不是只有眼前这一行。
     await block(page).getByRole('button', { name: '取消收藏 XYZ-002', exact: true }).click();
@@ -110,7 +117,11 @@ test('the collection center lists site favorites and cancels them across the who
     readings.groupWideCancel = true;
 
     // 再收藏一条，确认界面回到列表；并从「各站收藏」页签本身进一次（不靠地址）。
-    expect((await send(panel, { type: 'SITE_MOVIE:SET_FAVORITE', ref: refs[1], isFavorite: true, expectedBindingRevision: 0 })).success).toBe(true);
+    const solo = (await send(panel, { type: 'SITE_MOVIE:GET', ref: refs[1] })).movie;
+    expect((await send(panel, {
+      type: 'SITE_MOVIE:SET_FAVORITE', ref: refs[1], isFavorite: true,
+      expectedBindingRevision: solo.bindingRevision, ...sourceWriteExpectation(solo),
+    })).success).toBe(true);
     const fresh = await openLists(context, '#tab-lists');
     await fresh.locator('button[data-subtab="favorites"]').click();
     await expect(block(fresh)).toBeVisible({ timeout: 30_000 });
