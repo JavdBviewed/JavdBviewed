@@ -23,12 +23,22 @@ test('binds a source through explicit UI, shares the target core, and restores o
   let page=await open(context);await seed(page, fixture());
   await routeSyntheticJavbus(context,refs.map(r=>r.externalId));await prepareSitePanelHost(context);
   const before=await exported(page);const stale=await get(page,0);
-  // 12-07：「关联到已保存的来源作品」那段选择器只在来源资料页详情里有，随页删除。
-  // 关联本身仍走同一条 SITE_MOVIE:BIND_SOURCE 消息，断言一字未改；这里只把"点哪几个按钮"换成"发这条消息"。
+  // 12-07 补回缺口一：「并到另一站的同一片」这段选择器接回原站详情页面板，用例重新按界面点。
+  // 交互与被删的那段一一对应：展开 → 填一句查询 → 查找 → 挑一条（此时不许写进记录）→ 确认并到一起。
+  // 消息仍是 SITE_MOVIE:SEARCH_SOURCES 与 SITE_MOVIE:BIND_SOURCE，判据一字未改。
   expect((await get(page,2)).bindingRevision).toBe(0);
-  await bind(page,2,0);
-  // 组通知文案仍在：原站详情页面板是它现在的界面落点，读的仍是同一句 automaticMovieStateNotice。
   const site=await openSiteDetail(context,'XYZ-002');
+  const picker=site.locator('[data-source-binding-picker]');
+  await picker.locator('summary').click();
+  await picker.getByRole('textbox',{name:'查找另一站的同一部片'}).fill('ABC-001');
+  await picker.getByRole('button',{name:'查找',exact:true}).click();
+  // 候选写的是站名 + 编号 + 片名：这里两条（同一番号的大小写两种写法）。
+  await expect(picker.locator('.candidate').filter({hasText:'JavBus · ABC-001 · Synthetic ABC-001'})).toHaveCount(1);
+  await expect(picker.getByRole('button',{name:'选这条',exact:true})).toHaveCount(2);
+  await picker.locator('.candidate').filter({hasText:'JavBus · ABC-001 · Synthetic ABC-001'}).first().getByRole('button',{name:'选这条',exact:true}).click();
+  expect((await get(page,2)).bindingRevision).toBe(0); // 只挑了一条，还没并
+  await picker.getByRole('button',{name:'确认并到一起',exact:true}).click();
+  // 组通知文案仍在：面板是它现在的界面落点，读的仍是同一句 automaticMovieStateNotice。
   await expect(sitePanel(site)).toContainText('已识别 3 个同作品来源');
   const attached=await get(page,2);expect(attached).toMatchObject({status:'untracked',isFavorite:false,bindingRevision:1,group:{count:3}});
   for(const index of [0,1,2])expect((await projection(page,index)).members.map((ref:SiteMovieRef)=>siteMovieKey(ref))).toEqual(refs.slice(0,3).map(siteMovieKey).sort());

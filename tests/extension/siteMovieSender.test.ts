@@ -31,3 +31,17 @@ it('refuses an obsolete query route even when its pathname is unchanged', () => 
   const cardUrl = 'https://www.javbus.com/member/?mdl=favor&mod=ce&sort=0';
   expect(isSiteMovieSenderAllowed({ ...sender(), url: cardUrl }, ref, DEFAULT_SETTINGS, cardUrl.replace('sort=0', 'sort=1'))).toBe(false);
 });
+// 12-07 补回缺口一：人工并组这段界面落在原站详情页面板（内容脚本侧）上，
+// 这里钉住"内容页能不能发这两条并组消息"的实际口径——门禁只看发送页与 ref 是否同站同片，
+// 目标那一站是别的站不影响放行。（各站收藏汇总仍只允许扩展自己的界面读，
+// 那条线由 siteFavoritesSender.test.ts 钉着，补回落点没有放宽它。）
+describe('并组写作的发送方口径', () => {
+  const otherSiteRef = { siteId: 'missav', kind: 'movie' as const, externalId: 'abc-001-variant' };
+  it('accepts a source binding requested from that source’s own detail page', () => {
+    // BIND_SOURCE 的 targetRef 指向另一站：这道校验只看 ref，所以这一路本来就通。
+    expect(isSiteMovieSenderAllowed(sender(), ref, DEFAULT_SETTINGS, url)).toBe(true);
+  });
+  it('refuses binding requested from a page that is not that source', () => {
+    expect(isSiteMovieSenderAllowed(sender(), otherSiteRef, DEFAULT_SETTINGS, url)).toBe(false);
+  });
+});

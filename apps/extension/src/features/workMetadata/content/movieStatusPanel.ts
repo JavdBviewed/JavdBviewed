@@ -2,7 +2,7 @@ import { automaticMovieStateNotice } from '../automaticMovieStateNotice';
 import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 /**
  * @file movieStatusPanel.ts
- * @description 正常详情页的拓展状态与明确记录关联，原站收藏不受影响
+ * @description 正常详情页的拓展状态、明确记录关联与把同一部片并到另一站，原站收藏不受影响
  * @module features/workMetadata/content
  */
 import { createMovieListPicker } from './movieListPicker';
@@ -10,8 +10,9 @@ import { createNativeFavoriteSection } from './nativeFavoriteSection';
 import { applyPanelLightTheme } from '../../siteSupport/lightPanelTheme';
 import { createSharedMovieInfo } from './sharedMovieInfo';
 import type { SitePage, MovieSnapshot } from '../../siteSupport';
-import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView } from '../../../shared/protocols/siteMovie';
+import type { SiteMovieRef, SiteMovieSingleRequest, SiteMovieView, SourceMovieCandidate } from '../../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../../shared/protocols/siteMovie';
+import { siteDisplayName } from '../../../shared/siteIdentity';
 import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieStatusPanel.css?inline';
 const labels = { untracked: '未标记', browsed: '已浏览', want: '想看', viewed: '已看' } as const;
@@ -60,8 +61,25 @@ export function createMovieStatusController(options: MovieStatusControllerOption
     const find = document.createElement('button'); find.type = 'submit'; find.textContent = '查找'; search.append(input, find); details.append(search);
     const results = document.createElement('div'); details.append(results);
     const unlink = document.createElement('button'); unlink.type = 'button'; unlink.textContent = '解除关联'; unlink.hidden = true;
-    section.append(feedback, retry, unlink, details); anchor.after(host);
+    // 「并到另一站的同一片」：把本站这一片与别的站上已保存的同一部片共用一份状态。
+    // 这段界面原先在「来源资料」页的详情里（pages/sources/SourceMovieActions.tsx），12-07 随整页删除；
+    // 现接回原站详情页面板，用的仍是同两条消息 SITE_MOVIE:SEARCH_SOURCES 与 SITE_MOVIE:BIND_SOURCE，
+    // 没有新增字段。落在这一站做，是因为"这条和那条是同一部片"只有用户站在页面上时才说得清：
+    // 站点身份不足（认不出、或认成几条冲突）、两站番号写法不同、那站没有可靠依据时，自动并组拿不到这条边。
+    const sourceDetails = document.createElement('details'); sourceDetails.dataset.sourceBindingPicker = '';
+    const sourceSummary = document.createElement('summary'); sourceSummary.textContent = '并到另一站的同一片'; sourceDetails.append(sourceSummary);
+    const sourceExplanation = document.createElement('p');
+    sourceExplanation.textContent = '并到一起后，这几站的同一部片共用同一份看过没有、收藏和清单；你已经在别处单独做过的选择都保留，分开后各站回到自己原来的状态。';
+    sourceDetails.append(sourceExplanation);
+    const sourceState = document.createElement('p'); sourceState.setAttribute('role', 'status'); sourceState.hidden = true; sourceDetails.append(sourceState);
+    const sourceSearch = document.createElement('form'); const sourceInput = document.createElement('input'); sourceInput.type = 'search'; sourceInput.maxLength = 256;
+    sourceInput.placeholder = '输入另一站的番号或片名'; sourceInput.setAttribute('aria-label', '查找另一站的同一部片'); sourceInput.value = movie.code?.normalized ?? '';
+    const sourceFind = document.createElement('button'); sourceFind.type = 'submit'; sourceFind.textContent = '查找'; sourceSearch.append(sourceInput, sourceFind); sourceDetails.append(sourceSearch);
+    const sourceResults = document.createElement('div'); sourceDetails.append(sourceResults);
+    section.append(feedback, retry, unlink, details, sourceDetails); anchor.after(host);
     let current: SiteMovieView | undefined; let busy = false; let reading = false; let readSerial = 0; let refreshPending = false; let autoCaptured = false;
+    // 已挑中的那一条：只有再点「确认并到一起」才真的发写消息，防止误并。
+    let sourceChosen: SourceMovieCandidate | undefined;
     // 一次性旗标：只豁免「本轮写操作自己触发的那次重读」，让它保留刚写出的结果文案。
     // 声明在本面板闭包里，随挂载创建、随卸载丢弃，不跨页、不落存储。
     let keepFeedbackOnNextLoad = false;
@@ -69,6 +87,8 @@ export function createMovieStatusController(options: MovieStatusControllerOption
     function setBusy(value: boolean): void {
       busy = value; listPicker.update(current, value);
       shadow.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = value; });
+      // 查库在途时连输入框一起锁住：候选列表对应的是刚发出去的那句查询，中途改文字会让人把上一条并进来。
+      sourceInput.disabled = value;
       if (!value && (!current || current.authority.kind === 'unavailable')) actions.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.disabled = true; });
       if (!value && refreshPending && valid()) { refreshPending = false; void load(); }
     }
@@ -85,6 +105,14 @@ export function createMovieStatusController(options: MovieStatusControllerOption
       if (view.group && view.authority.kind !== 'local') description.textContent += `。${automaticMovieStateNotice(view)}`;
       unlink.hidden = view.authority.kind === 'local' && !view.group;
       unlink.textContent = view.group ? '不再自动关联此来源' : '解除关联';
+      // 并组只对本机记录开放（与撤下入口的那段界面同一判据）：已共用旧库记录或那条记录没了的时候，
+      // 先把关联理清楚再谈并站，免得两种"共用"叠在一起说不清。
+      sourceDetails.hidden = view.authority.kind !== 'local';
+      sourceState.hidden = !view.group;
+      // 上面那段说明已经写了共用了几站；这里只指"要改该点哪颗"，别把同一句话说两遍。
+      if (view.group) sourceState.textContent = view.group.basis === 'explicit-source'
+        ? `这几站的这一片已经并好了；要分开就点「${unlink.textContent}」。`
+        : `这几站的这一片是自动认出来的；想自己挑一条并进去，先点「${unlink.textContent}」。`;
     }
     async function load(): Promise<void> {
       if (!valid() || busy) return;
@@ -119,7 +147,7 @@ export function createMovieStatusController(options: MovieStatusControllerOption
         const response = await requestLocalMovie(request);
         if (!valid()) return;
         if (!response.movie) throw new Error('未能确认保存结果，请重新读取');
-        render(response.movie); results.replaceChildren(); feedback.textContent = '已保存';
+        render(response.movie); results.replaceChildren(); sourceResults.replaceChildren(); sourceChosen = undefined; feedback.textContent = '已保存';
         if (response.statusUpdated) {
           // 写成功回包带的本页跟进信号会排上一次自触发重读；给这一次重读挂上"别擦掉刚写出的结果文案"豁免。
           keepFeedbackOnNextLoad = true;
@@ -188,6 +216,52 @@ export function createMovieStatusController(options: MovieStatusControllerOption
           bind.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND', ref, legacyRecordId: candidate.id, ...sourceExpected, expectedBindingRevision: revision }); });
           row.append(text, bind); results.append(row);
         }
+      }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })
+        .finally(() => { if (valid()) setBusy(false); });
+    });
+    /** 候选条目上的站名与编号：给用户认的是"哪一站的哪一片"，不是内部标识。 */
+    const sourceLabel = (candidate: SourceMovieCandidate): string => `${siteDisplayName(candidate.ref.siteId)} · ${candidate.ref.externalId} · ${candidate.title}`;
+    const sameSourceRef = (left: SiteMovieRef, right: SiteMovieRef): boolean => left.siteId === right.siteId && left.externalId === right.externalId;
+    /** 挑中一条后的确认区：把"并进去会发生什么"写在点下去之前。 */
+    function renderSourceConfirm(candidate: SourceMovieCandidate, revision: number, sourceExpected: { expectedSourceRecordId?: string; expectedGroupToken?: string }): void {
+      sourceResults.replaceChildren();
+      const card = document.createElement('div'); card.className = 'candidate'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', '确认并到一起');
+      const label = document.createElement('span'); label.textContent = sourceLabel(candidate);
+      const note = document.createElement('p'); note.textContent = '并好后这几站的这一片共用同一份状态；各站自己原来的选择都留着，分开后回到各自原来的状态。';
+      const confirm = document.createElement('button'); confirm.type = 'button'; confirm.textContent = '确认并到一起';
+      confirm.addEventListener('click', () => { void change({ type: 'SITE_MOVIE:BIND_SOURCE', ref, targetRef: candidate.ref, expectedTargetBindingRevision: candidate.bindingRevision, expectedBindingRevision: revision, ...sourceExpected }); });
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消选择';
+      cancel.addEventListener('click', () => { sourceChosen = undefined; renderSourceCandidates(); });
+      card.append(label, note, confirm, cancel); sourceResults.append(card);
+    }
+    const sourceCandidateRows: Array<{ candidate: SourceMovieCandidate; revision: number; expected: { expectedSourceRecordId?: string; expectedGroupToken?: string } }> = [];
+    function renderSourceCandidates(): void {
+      sourceResults.replaceChildren();
+      const chosen = sourceChosen;
+      if (chosen) {
+        const picked = sourceCandidateRows.find(row => sameSourceRef(row.candidate.ref, chosen.ref));
+        if (picked) { renderSourceConfirm(picked.candidate, picked.revision, picked.expected); return; }
+      }
+      for (const row of sourceCandidateRows) {
+        const item = document.createElement('div'); item.className = 'candidate';
+        const text = document.createElement('span'); text.textContent = sourceLabel(row.candidate);
+        const pick = document.createElement('button'); pick.type = 'button'; pick.textContent = '选这条';
+        pick.addEventListener('click', () => { sourceChosen = row.candidate; renderSourceCandidates(); });
+        item.append(text, pick); sourceResults.append(item);
+      }
+    }
+    sourceSearch.addEventListener('submit', event => {
+      event.preventDefault(); if (!valid() || busy || !current) return;
+      const query = sourceInput.value.trim(); if (!query) { feedback.textContent = '请输入另一站的番号或片名'; return; }
+      // 查找时就把本页的关联版本与派生目标一起记下：确认那一刻发的是"我看到的那一份"，不是此刻库里的最新值。
+      const revision = current.bindingRevision; const sourceExpected = sourceWriteExpectation(current);
+      readSerial += 1; setBusy(true); sourceChosen = undefined; sourceCandidateRows.length = 0; renderSourceCandidates(); feedback.textContent = '正在查找…';
+      void requestLocalMovie({ type: 'SITE_MOVIE:SEARCH_SOURCES', ref, query }).then(response => {
+        if (!valid()) return;
+        const candidates = response.sourceCandidates ?? [];
+        feedback.textContent = candidates.length ? '请选择要并进去的那一条' : '没找到可以并进来的记录';
+        for (const candidate of candidates) sourceCandidateRows.push({ candidate, revision, expected: sourceExpected });
+        renderSourceCandidates();
       }).catch(error => { if (valid()) feedback.textContent = error instanceof Error ? error.message : '查找失败，请重试'; })
         .finally(() => { if (valid()) setBusy(false); });
     });
