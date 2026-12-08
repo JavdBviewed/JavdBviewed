@@ -729,7 +729,7 @@ describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
     // 条目键行（两空格缩进 `'xxx': {`）计数，避开 fallback 对象与多行条目形态
     const entryCount = (sharedSource.match(/^  '[^']+': \{/gm) || []).length;
     const sitesCount = (sharedSource.match(/sites: '/g) || []).length;
-    expect(entryCount).toBe(47);
+    expect(entryCount).toBe(48);
     expect(sitesCount).toBe(entryCount);
   });
 

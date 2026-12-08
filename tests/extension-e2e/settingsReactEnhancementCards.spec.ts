@@ -49,8 +49,9 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
         waitUntil: 'domcontentloaded',
       });
       // 10-03 IA 线：display-settings 页退役，旧 hash 落到增强页列表组；
-      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点，且选中卡子设置常驻展开（不再靠 120ms 悬停定时器）
-      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-content-filter$/);
+      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点，且选中卡子设置常驻展开（不再靠 120ms 悬停定时器）。
+      // 12-08：列表组首卡换成「列表增强总闸」，锚点随之变成 en-list-enhancement-master。
+      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-list-enhancement-master$/);
       const filterCard = page.locator('[data-enhancement-feature="内容过滤"]');
       await selectEnhancementCard(page, 'content-filter');
       await expect(filterCard.locator('.enhancement-feature-card__details')).toBeVisible();
@@ -91,8 +92,8 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
       });
 
       // 10-03 IA 线：display-settings 页退役，旧 hash 落到增强页列表组；
-      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点 enh-content-filter
-      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-content-filter$/);
+      // 11-19 提交 9fdbd8798 起该 hash 当场规范成组内首卡锚点；12-08 起首卡是列表增强总闸
+      await expect(page).toHaveURL(/#tab-settings\/enhancement-settings\/enh-list-enhancement-master$/);
       await expect(page.locator('[data-enhancement-settings-react="1"]').last()).toBeVisible();
       // 负锁：退役的提示条与跳转按钮不得复活
       await expect(page.locator('#actorPenetrationHint')).toHaveCount(0);

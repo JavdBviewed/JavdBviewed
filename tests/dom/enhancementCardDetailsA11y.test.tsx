@@ -29,6 +29,10 @@ import {
   revealStoredSettingsSearchTarget,
   storeSettingsSearchTarget,
 } from '../../apps/extension/src/features/settingsSearch';
+import {
+  encodeFeatureHash,
+  toDashboardHash,
+} from '../../apps/extension/src/apps/dashboard/pages/settings/enhancement/enhancementFeatureTree';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -137,6 +141,10 @@ afterEach(() => {
 
 describe('功能增强卡子设置的无障碍可达性', () => {
   it('选中卡（未 hover、未聚焦）：子设置 aria-hidden=false，role=switch 按无障碍树口径查得到', async () => {
+    // 12-08：列表页第一张卡换成「列表增强总闸」，进页面默认上屏的卡也跟着换，
+    // 而总闸是单开关卡（没有子设置区）。本用例断的是「被选中卡的子设置可达」，
+    // 所以直接把地址栏指到内容过滤这张带子设置的卡上，不再依赖默认选中位。
+    window.location.hash = toDashboardHash(encodeFeatureHash('content-filter'));
     await mountPageLoaded();
     const stage = document.querySelector('section.enh-v4-stage-active');
     expect(stage?.getAttribute('data-enhancement-feature')).toBe('内容过滤');
@@ -154,9 +162,9 @@ describe('功能增强卡子设置的无障碍可达性', () => {
     await mountPageLoaded();
     const sections = Array.from(document.querySelectorAll('section[data-enhancement-feature]'));
     // 注册表与实际渲染的卡一一对应（数量漂移说明卡名册与页面已经不一致）
-    expect(sections.length).toBe(47);
+    expect(sections.length).toBe(48);
     const others = sections.filter((section) => !section.classList.contains('enh-v4-stage-active'));
-    expect(others.length).toBe(46);
+    expect(others.length).toBe(47);
 
     let checked = 0;
     for (const section of others) {

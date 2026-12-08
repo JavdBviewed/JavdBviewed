@@ -41,6 +41,14 @@ export const ACTOR_CATEGORY_DIMENSIONS: ActorCategoryDimension[] = (() => {
 })();
 
 export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = {
+  '列表增强总闸': {
+    icon: '🎚️',
+    status: '可用',
+    tone: 'available',
+    sites: 'JavDB',
+    effect: '列表页增强的总开关。关闭后这条管线根本不装：卡片状态与收藏快捷按钮、视频预览、演员水印、演员穿透、列表显示控制、滚动翻页、点击增强、隐藏类过滤，以及「其他」页里的排序增强与影片热度特效都停止生效。',
+    usage: '默认开启。子开关随总闸压制——总闸关掉后，子开关开着也不生效。重新打开即按各子开关原先的选择恢复。「内容过滤」是另一条链路，只跟自己的开关走，不受本开关压制。',
+  },
   '内容过滤': { icon: '🎯', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在列表页按关键词、状态与演员过滤/隐藏影片卡片：关键词规则可隐藏、高亮或标记匹配内容（隐藏可整体或按规则单独关闭）；状态行可隐藏已看过、已浏览、VR 或想看的影片；演员行可隐藏黑名单、未收藏或无法识别演员的作品；影片类别过滤可勾选要隐藏的影片类别（命中=隐藏，依赖演员穿透）。JavBus 列表页支持关键词规则（标题/番号字段），类别、演员、发行日期在 JavBus 列表卡无数据源、相应规则不生效。', usage: '各开关相互独立，互不影响。' },
   '点击增强': { icon: '🖱️', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '统一卡片和标题的点击行为，减少不必要的页面跳转。', usage: '适用于列表页和影片页相关作品区域。' },
   '视频预览': { icon: '🎬', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '悬停列表封面时播放预览片段。', usage: '需要所选预览源支持。' },

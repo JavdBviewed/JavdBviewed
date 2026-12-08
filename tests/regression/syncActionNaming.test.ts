@@ -24,6 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SyncManagerFactory } from '../../apps/extension/src/dashboard/dataSync/syncers';
 
 const root = process.cwd();
 const VIEW_SOURCE = 'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts';
@@ -102,11 +103,11 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
   it('账号拉取那一趟记进同步记录的名字不再是一个光秃秃的「全部」', () => {
     // 真浏览器 12-08 实测：同步记录里出现过一行 label 就是「全部」，
     // 与云端那一笔挨着，用户读不出哪条是拉账号、哪条是跟云端比。
-    const syncers = readSource('apps/extension/src/dashboard/dataSync/syncers/index.ts');
-    const allBranch = syncers.match(/case 'all':\s*\n(?:\s*\/\/[^\n]*\n)*\s*return '([^']+)';/);
-    expect(allBranch, "SyncManagerFactory 里 'all' 的显示名找不到").toBeTruthy();
-    expect(allBranch?.[1], "账号拉取那一笔的名字要说出它拉的是什么，不能只写「全部」").not.toBe('全部');
-    expect(allBranch?.[1]).toContain('已观看');
-    expect(allBranch?.[1]).toContain('想看');
+    // 12-08 第二笔：名字的出处收进 `syncConfig.ts` 的 SYNC_OPTIONS，这里不再抠 switch 源码，
+    // 直接问工厂要那一行会显示的名字——它和同步记录读的是同一个函数。
+    const allLabel = SyncManagerFactory.getSyncTypeDisplayName('all');
+    expect(allLabel, "账号拉取那一笔的名字要说出它拉的是什么，不能只写「全部」").not.toBe('全部');
+    expect(allLabel).toContain('已观看');
+    expect(allLabel).toContain('想看');
   });
 });

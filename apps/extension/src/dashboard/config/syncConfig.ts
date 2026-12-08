@@ -1,5 +1,11 @@
 /**
  * 数据同步配置模块
+ *
+ * 同步类型的中文名只有一个出处：本文件的 `SYNC_OPTIONS[].title`。
+ * 同步记录那一行（`dashboard/dataSync/index.ts` 的 makeRunRecorder → 记录行）、
+ * 日志、进行中提示、`SyncManagerFactory.getSyncTypeDisplayName` 全部读这一份，
+ * 执行点不许各自再写一张「类型 → 名字」表。防复发锁：
+ * `tests/regression/syncTypeNameSingleSource.test.ts`。
  */
 
 // 同步类型
@@ -18,14 +24,12 @@ export interface SyncModeOption {
 
 // 同步选项配置
 export interface SyncOption {
-    id: string;
     type: SyncType;
+    /**
+     * 界面显示名。这是同步类型中文名的唯一出处：
+     * 同步记录行、日志、提示都读它，不要再在别处按 type 写第二个 switch。
+     */
     title: string;
-    description: string;
-    icon: string;
-    color: string;
-    enabled: boolean;
-    comingSoon?: boolean;
 }
 
 // 同步配置
@@ -69,89 +73,28 @@ export const DEFAULT_SYNC_CONFIG: SyncConfig = {
     incrementalTolerance: 20
 };
 
-// 同步选项配置
+/**
+ * 同步类型词表 + 各自的中文名。全仓唯一一份：
+ * `SyncManagerFactory.getSyncTypeDisplayName` 与本文件的 `getSyncTypeDisplayName`
+ * 都从这里取，两者取值必须永远相等（锁在 syncTypeNameSingleSource.test.ts）。
+ * 顺序 = 同步记录/菜单里的既有顺序，改动等同改名，要一并改锁。
+ */
 export const SYNC_OPTIONS: SyncOption[] = [
     {
-        id: 'syncAllData',
         type: 'all',
-        title: '同步全部',
-        description: '已观看 + 想看',
-        icon: 'fas fa-sync-alt',
-        color: '#28a745',
-        enabled: true
+        // 12-08：这一项以前叫「同步全部」。同步记录里顶排还有一条云端那趟，
+        // 两个「全部」挨在一起，用户分不清哪一条是拉账号、哪一条是跟云端比——
+        // 这一趟做的是把账号里的已观看与想看取回来，名字就说这两份名单。
+        title: '已观看+想看'
     },
-    {
-        id: 'syncViewedData',
-        type: 'viewed',
-        title: '同步已观看',
-        description: '已观看视频',
-        icon: 'fas fa-check',
-        color: '#28a745',
-        enabled: true
-    },
-    {
-        id: 'syncWantData',
-        type: 'want',
-        title: '同步想看',
-        description: '想看视频',
-        icon: 'fas fa-star',
-        color: '#ffc107',
-        enabled: true
-    },
-    {
-        id: 'syncActorsData',
-        type: 'actors',
-        title: '同步演员',
-        description: '收藏演员',
-        icon: 'fas fa-users',
-        color: '#6f42c1',
-        enabled: true
-    },
-    {
-        id: 'syncListsData',
-        type: 'lists',
-        title: '同步清单',
-        description: '我的清单 + 收藏的清单',
-        icon: 'fas fa-list',
-        color: '#17a2b8',
-        enabled: true
-    },
-    {
-        id: 'syncSeriesData',
-        type: 'series',
-        title: '同步系列',
-        description: '收藏的系列',
-        icon: 'fas fa-film',
-        color: '#6610f2',
-        enabled: true
-    },
-    {
-        id: 'syncLabelsData',
-        type: 'labels',
-        title: '同步番号',
-        description: '收藏的番号前缀',
-        icon: 'fas fa-tag',
-        color: '#20c997',
-        enabled: true
-    },
-    {
-        id: 'syncMakersData',
-        type: 'makers',
-        title: '同步片商',
-        description: '收藏的片商',
-        icon: 'fas fa-building',
-        color: '#e83e8c',
-        enabled: true
-    },
-    {
-        id: 'syncDirectorsData',
-        type: 'directors',
-        title: '同步導演',
-        description: '收藏的導演',
-        icon: 'fas fa-user-tie',
-        color: '#fd7e14',
-        enabled: true
-    }
+    { type: 'viewed', title: '已观看' },
+    { type: 'want', title: '想看' },
+    { type: 'actors', title: '演员' },
+    { type: 'lists', title: '清单' },
+    { type: 'series', title: '系列' },
+    { type: 'labels', title: '番号' },
+    { type: 'makers', title: '片商' },
+    { type: 'directors', title: '導演' }
 ];
 
 // 同步模式选项配置
@@ -189,28 +132,18 @@ export function getSyncModeDisplayName(mode: SyncMode): string {
 }
 
 /**
- * 检查是否支持同步类型
+ * 检查是否支持同步类型。
+ * 判据只认词表：以前这里另抄了一份 switch，和 SYNC_OPTIONS 迟早对不上。
+ * 'actors-gender' 是历史遗留类型（没有管理器，工厂取到会抛），词表里没有它，单独放行。
  */
 export function isSyncTypeSupported(type: SyncType): boolean {
-    switch (type) {
-        case 'all':
-        case 'viewed':
-        case 'want':
-        case 'actors':
-        case 'actors-gender':
-        case 'lists':
-        case 'series':
-        case 'labels':
-        case 'makers':
-        case 'directors':
-            return true;
-        default:
-            return false;
-    }
+    return type === 'actors-gender' || SYNC_OPTIONS.some(opt => opt.type === type);
 }
 
 /**
- * 获取同步类型的显示名称
+ * 获取同步类型的显示名称。同步类型中文名的唯一取值函数
+ * （SyncManagerFactory.getSyncTypeDisplayName 是它的门面，不另存一份名字）。
+ * 词表里没有的类型（如 'actors-gender'）原样返回类型串，与历史行为一致。
  */
 export function getSyncTypeDisplayName(type: SyncType): string {
     const option = SYNC_OPTIONS.find(opt => opt.type === type);
@@ -218,22 +151,9 @@ export function getSyncTypeDisplayName(type: SyncType): string {
 }
 
 /**
- * 根据同步类型获取同步选项
- */
-export function getSyncOptionByType(type: SyncType): SyncOption | undefined {
-    return SYNC_OPTIONS.find(opt => opt.type === type);
-}
-
-/**
- * 获取启用的同步选项
- */
-export function getEnabledSyncOptions(): SyncOption[] {
-    return SYNC_OPTIONS.filter(opt => opt.enabled);
-}
-
-/**
- * 验证同步类型是否有效
+ * 验证同步类型是否有效（= 词表里有、且不等于遗留的 'actors-gender'）。
+ * 同样只认词表，不再抄第三份类型数组。
  */
 export function isValidSyncType(type: string): type is SyncType {
-    return ['all', 'viewed', 'want', 'actors', 'lists', 'series', 'labels', 'makers', 'directors'].includes(type);
+    return SYNC_OPTIONS.some(opt => opt.type === type);
 }

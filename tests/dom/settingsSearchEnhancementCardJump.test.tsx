@@ -151,8 +151,9 @@ afterEach(() => {
 describe('设置搜索命中嵌套设置 → 真正拥有它的功能卡上屏', () => {
   it('搜「预览延迟时间」命中视频预览卡的输入框：该卡上屏，命中的控件就在这张卡里', async () => {
     await mountPageLoaded();
-    // 起始态：默认落列表页分组第一卡（内容过滤）。此时那条设置虽在 DOM 里，却不在上屏的卡里。
-    expect(stageFeatureTitle()).toBe('内容过滤');
+    // 起始态：默认落列表页分组第一卡。此时那条设置虽在 DOM 里，却不在上屏的卡里。
+    // 12-08：列表页第一卡换成「列表增强总闸」，这里不写死卡名，跟功能树取组内第一卡。
+    expect(stageFeatureTitle()).toBe(ENHANCEMENT_FEATURE_TREE.find((node) => node.tabId === 'list')?.title);
     expect(document.querySelector('section[data-enhancement-feature="视频预览"]')?.classList.contains('enh-v4-stage-active')).toBe(false);
 
     const hit = firstSearchResult('预览延迟时间');
@@ -199,7 +200,7 @@ describe('旧页级口径向后兼容（只报分组仍落组内第一卡）', (
 
   it('切位事件只带分组（旧跨页跳转）→ 该组第一卡，不因带卡名的新口径而改变', async () => {
     await mountPageLoaded();
-    expect(stageFeatureTitle()).toBe('内容过滤');
+    expect(stageFeatureTitle()).toBe(ENHANCEMENT_FEATURE_TREE.find((node) => node.tabId === 'list')?.title);
 
     await act(async () => {
       window.dispatchEvent(new CustomEvent(ENHANCEMENT_ACTIVATE_SUBTAB_EVENT, { detail: { subtab: 'other' } }));
