@@ -44,7 +44,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
   test('keeps card and toggle hover feedback on the interaction-heavy settings pages', async ({}, testInfo) => {
     // 这条要过四个设置页、每页都要等 CSS 过渡走完再读一次样式；12-08 加了"先选中内容过滤卡"这一步后，
     // 慢机器上会顶到 90 秒默认上限——那是整条被掐断，不是断言失败。只放宽这条的超时，判据一字未改。
-    test.setTimeout(210_000);
+    test.setTimeout(300_000);
     const harnessOptions = resolveExtensionHarnessOptions({
       ...process.env,
       JAVDB_EXTENSION_USE_CHROME_DATA: '0',
