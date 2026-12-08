@@ -125,7 +125,10 @@ export class SyncManagerFactory {
             case 'actors':
                 return '演员';
             case 'all':
-                return '全部';
+                // 12-08：这一笔以前只写「全部」。同步记录里顶排还有一条云端那趟，
+                // 两个"全部"挨在一起，用户分不清哪一条是拉账号、哪一条是跟云端比——
+                // 这一趟做的是把账号里的已观看与想看取回来，名字就说这两份名单。
+                return '已观看+想看';
             case 'lists':
                 return '清单';
             case 'series':

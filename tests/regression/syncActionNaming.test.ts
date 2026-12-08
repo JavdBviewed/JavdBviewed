@@ -98,4 +98,15 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
     expect(tab, '记进同步记录的云端那一笔要有自己明确的名字').toContain("label: '云端同步'");
     expect(tab).not.toMatch(/label:\s*'同步全部'/);
   });
+
+  it('账号拉取那一趟记进同步记录的名字不再是一个光秃秃的「全部」', () => {
+    // 真浏览器 12-08 实测：同步记录里出现过一行 label 就是「全部」，
+    // 与云端那一笔挨着，用户读不出哪条是拉账号、哪条是跟云端比。
+    const syncers = readSource('apps/extension/src/dashboard/dataSync/syncers/index.ts');
+    const allBranch = syncers.match(/case 'all':\s*\n(?:\s*\/\/[^\n]*\n)*\s*return '([^']+)';/);
+    expect(allBranch, "SyncManagerFactory 里 'all' 的显示名找不到").toBeTruthy();
+    expect(allBranch?.[1], "账号拉取那一笔的名字要说出它拉的是什么，不能只写「全部」").not.toBe('全部');
+    expect(allBranch?.[1]).toContain('已观看');
+    expect(allBranch?.[1]).toContain('想看');
+  });
 });

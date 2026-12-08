@@ -1,12 +1,16 @@
 /**
  * @file mediaStateDiagPanel.spec.ts
- * @description 真浏览器：媒体库页上「这条为什么没算已看」点一次真的出结论、卡法不同文案不同、复制走的就是屏幕上那段
+ * @description 真浏览器：媒体库页与番号库页上「这条为什么没算已看」点一次真的出结论、卡法不同文案不同、两页说法同源
  * @module tests/extension-e2e
  *
  * 现场全用假数据：一台 .invalid 保留域的合成媒体服务器 + 本机资料库名单 + 一条番号库记录。
  * 取证入口只读，整场不发一个对外请求（路由一律掐掉）。断言只看文字与属性，不截图不读像素。
  *
  * 四种卡法共用一个页面：每次点击都是当场重读存储，所以换场景只改存储、不刷新页面。
+ *
+ * 第二条用例（12-08）验番号库页那一处：落点在番号库、结论文案与媒体库页逐字一致、
+ * 同一时刻只有一块面板（两页不撞节点标识）。12-08 用户是在番号库看见牌子才发现"这条没算已看"的，
+ * 所以那一页必须问得出来；两处画的是同一个组件，文案不同就是判定被抄了第二份。
  */
 import { expect, test } from '@playwright/test';
 import { extensionPageUrl, launchExtensionContext, readExtensionId, resolveExtensionHarnessOptions, seedExtensionStorage, suppressReleaseAnnouncementForTest } from '../../scripts/extensionHarness';
@@ -144,6 +148,61 @@ test('媒体库页的取证入口：点一次出结论、换一种卡法换一�
     await page.locator('#media-state-diag-code').fill('');
     await page.locator('#media-state-diag-run').click();
     await expect(page.locator('#media-state-diag-result')).toContainText('先填一个番号', { timeout: 20_000 });
+
+    await page.close();
+  } finally {
+    await context?.close();
+  }
+});
+
+/** 挂载层给节点加的容器 id（与 mountMediaStateDiag 的导出同源）。 */
+const RECORDS_MOUNT = 'media-state-diag-records';
+
+test('番号库页的取证入口：落点在番号库、结论与媒体库页逐字一致、同一时刻只有一块面板', async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const harness = resolveExtensionHarnessOptions(
+    { ...process.env, JAVDB_EXTENSION_USE_CHROME_DATA: '0', JAVDB_EXTENSION_PROFILE: testInfo.outputPath('profile-diag-records') } as never,
+    process.cwd(),
+  );
+  let context: Awaited<ReturnType<typeof launchExtensionContext>> | undefined;
+  try {
+    context = await launchExtensionContext(harness, { headless: false, channel: 'chromium', extraArgs: ['--no-proxy-server'] });
+    await context.route(/^https?:\/\//, (route) => (new URL(route.request().url()).origin === FAKE_URL ? route.continue() : route.abort()));
+    const extensionId = await readExtensionId(context);
+    await suppressReleaseAnnouncementForTest(context);
+
+    // 卡在第 6 环那份现场：两页读到的是同一份本机数据，所以结论应当逐字相同
+    await seedExtensionStorage(context, seeded({ played: false }));
+    const page = await context.newPage();
+
+    await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-records'), { waitUntil: 'domcontentloaded' });
+    await expect(page.locator(`#${RECORDS_MOUNT} #media-state-diag`)).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator(`#${RECORDS_MOUNT} #media-state-diag-copy`)).toBeDisabled();
+
+    const onRecords = await runDiag(page, 'ABC-123');
+    expect(onRecords).toContain('ABC-123');
+    expect(onRecords).toContain('第 6 环');
+    expect(onRecords).toContain('只播到 35%');
+    expect(onRecords).toContain('下一步：');
+    expect(onRecords).toContain('九环逐条：');
+    expect(onRecords).toContain('没有发任何请求');
+    for (const banned of ['判定链', '归一', '候选', '命中表', '两维', '兜底', '口径', FAKE_API_KEY, 'api_key=', FAKE_TITLE, FAKE_URL]) {
+      expect(onRecords, `番号库界面上出现了 ${banned}`).not.toContain(banned);
+    }
+
+    // 同一时刻只有一块面板：换到媒体库页后，番号库那页的节点不该留在 DOM 里
+    expect(await page.locator('#media-state-diag').count()).toBe(1);
+    await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-media'), { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#tab-media #media-state-diag')).toBeVisible({ timeout: 40_000 });
+    expect(await page.locator('#media-state-diag').count(), '两块面板同时在 DOM 里就会撞节点标识').toBe(1);
+
+    // 两处同源最硬的一条证据：同一个现场、同一个番号，两页给的那句话逐字一样
+    await page.locator('#media-state-diag-code').fill('ABC-123');
+    await page.locator('#media-state-diag-run').click();
+    await expect(page.locator('#media-state-diag-result')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+    const onMedia = (await page.locator('#media-state-diag-result').innerText()).replace(/\s+/g, ' ').trim();
+    const strip = (text: string): string => text.replace(/^查这条为什么没算已看\s*/, '');
+    expect(strip(onMedia), '两页的说法不一致：判定或文案被抄了第二份').toBe(strip(onRecords));
 
     await page.close();
   } finally {
