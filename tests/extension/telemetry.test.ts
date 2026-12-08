@@ -141,7 +141,6 @@ describe('telemetry payload', () => {
       'webdavEnabled',
       'drive115Enabled',
       'actorSyncEnabled',
-      'actorAutoSyncEnabled',
       'aiEnabled',
       'magnetSearchEnabled',
       'magnetAutoSearchEnabled',
@@ -222,7 +221,6 @@ describe('telemetry payload', () => {
         actorSync: {
           ...(DEFAULT_SETTINGS as any).actorSync,
           enabled: true,
-          autoSync: true,
         },
         ai: {
           ...(DEFAULT_SETTINGS as any).ai,
@@ -361,7 +359,6 @@ describe('telemetry payload', () => {
         webdavEnabled: true,
         drive115Enabled: true,
         actorSyncEnabled: true,
-        actorAutoSyncEnabled: true,
         aiEnabled: true,
         magnetSearchEnabled: true,
         magnetAutoSearchEnabled: true,

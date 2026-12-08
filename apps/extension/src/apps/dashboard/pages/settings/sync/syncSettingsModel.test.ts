@@ -14,7 +14,7 @@ import {
 describe('syncSettingsModel', () => {
   it('defaults match legacy SyncSettings', () => {
     expect(DEFAULT_SYNC_SETTINGS_FORM.requestInterval).toBe(3);
-    expect(DEFAULT_SYNC_SETTINGS_FORM.actorSyncInterval).toBe(1440);
+    expect(DEFAULT_SYNC_SETTINGS_FORM.actorRequestInterval).toBe(3);
     expect(DEFAULT_SYNC_SETTINGS_FORM.actorEnabled).toBe(false);
   });
 
@@ -27,7 +27,7 @@ describe('syncSettingsModel', () => {
     const bad = validateSyncForm({
       ...DEFAULT_SYNC_SETTINGS_FORM,
       requestInterval: 0,
-      actorBatchSize: 5,
+      actorRequestInterval: 1,
     });
     expect(bad.isValid).toBe(false);
     expect(bad.errors.length).toBeGreaterThanOrEqual(2);
@@ -41,5 +41,15 @@ describe('syncSettingsModel', () => {
     });
     expect(next.actorSync?.enabled).toBe(true);
     expect((next.dataSync as any)?.urls?.wantWatch).toBe('https://example.com/want');
+  });
+
+  it('does not write back the retired actor auto-sync fields', () => {
+    const next = applySyncFormToSettings({} as any, { ...DEFAULT_SYNC_SETTINGS_FORM });
+    const actorSync = next.actorSync || {};
+    expect(actorSync).not.toHaveProperty('autoSync');
+    expect(actorSync).not.toHaveProperty('syncInterval');
+    expect(actorSync).not.toHaveProperty('batchSize');
+    expect(actorSync).not.toHaveProperty('forceUpdate');
+    expect(actorSync.urls || {}).not.toHaveProperty('actorDetail');
   });
 });

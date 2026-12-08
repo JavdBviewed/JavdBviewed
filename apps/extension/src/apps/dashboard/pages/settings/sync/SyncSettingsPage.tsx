@@ -178,31 +178,6 @@ export function SyncSettingsPage() {
               checked={form.actorEnabled}
               onChange={(c) => update('actorEnabled', c)}
             />
-            <SettingToggleRow
-              id="actorAutoSync"
-              label="自动同步演员数据"
-              description="定期自动同步演员数据，避免手动操作。"
-              checked={form.actorAutoSync}
-              disabled={actorDisabled}
-              onChange={(c) => update('actorAutoSync', c)}
-            />
-            <SettingField
-              id="actorSyncInterval"
-              label="演员同步间隔 (分钟)"
-              description="自动同步演员数据的时间间隔，建议设置为24小时(1440分钟)或更长。"
-            >
-              <Input
-                id="actorSyncInterval"
-                type="number"
-                min={60}
-                max={10080}
-                disabled={actorDisabled}
-                value={String(form.actorSyncInterval)}
-                onChange={(e) =>
-                  update('actorSyncInterval', parseNum(e.currentTarget.value, form.actorSyncInterval))
-                }
-              />
-            </SettingField>
             <SettingField
               id="actorSyncCollectionUrl"
               label="收藏演员URL"
@@ -214,19 +189,6 @@ export function SyncSettingsPage() {
                 disabled={actorDisabled}
                 value={form.actorCollectionUrl}
                 onChange={(e) => update('actorCollectionUrl', e.currentTarget.value)}
-              />
-            </SettingField>
-            <SettingField
-              id="actorSyncDetailUrl"
-              label="演员详情URL模板"
-              description="演员详情页的URL模板，{{ACTOR_ID}}将被替换为实际的演员ID。"
-            >
-              <Input
-                id="actorSyncDetailUrl"
-                type="text"
-                disabled={actorDisabled}
-                value={form.actorDetailUrl}
-                onChange={(e) => update('actorDetailUrl', e.currentTarget.value)}
               />
             </SettingField>
           </SettingSection>
@@ -302,23 +264,6 @@ export function SyncSettingsPage() {
                       'actorRequestInterval',
                       parseNum(e.currentTarget.value, form.actorRequestInterval),
                     )
-                  }
-                />
-              </SettingField>
-              <SettingField
-                id="actorSyncBatchSize"
-                label="演员批量处理大小"
-                description="每批处理的演员数量，通常一页包含20个演员。"
-              >
-                <Input
-                  id="actorSyncBatchSize"
-                  type="number"
-                  min={10}
-                  max={50}
-                  disabled={actorDisabled}
-                  value={String(form.actorBatchSize)}
-                  onChange={(e) =>
-                    update('actorBatchSize', parseNum(e.currentTarget.value, form.actorBatchSize))
                   }
                 />
               </SettingField>

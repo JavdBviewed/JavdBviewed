@@ -36,28 +36,10 @@
                 <p class="input-description">开启后可以从JavDB同步收藏演员数据到本地。</p>
             </div>
 
-            <div class="form-group-checkbox" data-subtab="actor">
-                <input type="checkbox" id="actorAutoSync">
-                <label for="actorAutoSync">自动同步演员数据</label>
-                <p class="input-description">定期自动同步演员数据，避免手动操作。</p>
-            </div>
-
-            <div class="form-group">
-                <label for="actorSyncInterval">演员同步间隔 (分钟):</label>
-                <input type="number" id="actorSyncInterval" class="number-input" min="60" max="10080" value="1440">
-                <p class="input-description">自动同步演员数据的时间间隔，建议设置为24小时(1440分钟)或更长。</p>
-            </div>
-
             <div class="form-group">
                 <label for="actorSyncCollectionUrl">收藏演员URL:</label>
                 <input type="url" id="actorSyncCollectionUrl" class="text-input" placeholder="https://javdb.com/users/collection_actors">
                 <p class="input-description">收藏演员列表的URL地址，程序会自动添加页码参数。</p>
-            </div>
-
-            <div class="form-group">
-                <label for="actorSyncDetailUrl">演员详情URL模板:</label>
-                <input type="text" id="actorSyncDetailUrl" class="text-input" placeholder="https://javdb.com/actors/{{ACTOR_ID}}">
-                <p class="input-description">演员详情页的URL模板，{{ACTOR_ID}}将被替换为实际的演员ID。</p>
             </div>
         </div>
 
@@ -88,12 +70,6 @@
                 <label for="actorSyncRequestInterval">演员同步请求间隔 (秒):</label>
                 <input type="number" id="actorSyncRequestInterval" class="number-input" min="3" max="60" value="3">
                 <p class="input-description">演员详情页请求间隔，建议至少3秒以缓解服务器压力。</p>
-            </div>
-
-            <div class="form-group">
-                <label for="actorSyncBatchSize">演员批量处理大小:</label>
-                <input type="number" id="actorSyncBatchSize" class="number-input" min="10" max="50" value="20">
-                <p class="input-description">每批处理的演员数量，通常一页包含20个演员。</p>
             </div>
 
             <div class="form-group">

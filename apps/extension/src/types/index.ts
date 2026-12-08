@@ -121,16 +121,11 @@ export interface ActorPagedSearchResult {
 /** 演员同步配置 —— 控制从 JavDB 同步演员数据的行为 */
 export interface ActorSyncConfig {
   enabled?: boolean;
-  autoSync?: boolean;
-  syncInterval?: number;                              // 自动同步间隔（毫秒）
-  batchSize?: number;                                 // 每批处理演员数
   maxRetries?: number;
-  requestInterval?: number;                           // 请求间隔（毫秒），用于限速
+  requestInterval?: number;                           // 请求间隔（秒），用于限速
   urls?: {
     collectionActors?: string;                        // 演员收藏列表页 URL
-    actorDetail?: string;                             // 详情页模板，{id} 为占位符
   };
-  forceUpdate?: boolean;                              // 强制全量更新，忽略上次同步时间
   onProgress?: (progress: ActorSyncProgress) => void;
 }
 
