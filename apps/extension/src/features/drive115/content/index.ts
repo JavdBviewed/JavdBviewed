@@ -735,7 +735,11 @@ async function markJavDBAsWatched(stars: number = 4): Promise<void> {
                 throw new Error('未找到编辑表单或表单信息不完整（#edit_review）');
             }
 
-            const actionPath = formInfo.action.startsWith('http') ? formInfo.action : `https://javdb.com${formInfo.action}`;
+            // 12-09：不要写死 javdb.com。线路可能是 javdb580 / 570 这类镜像，登录态只存在于当前这一条域上；
+            // 写死主域会把请求发到另一条域，既带不上会话也是跨域请求，标记必然不生效。
+            const actionPath = formInfo.action.startsWith('http')
+                ? formInfo.action
+                : new URL(formInfo.action, window.location.origin).toString();
             const token = formInfo.token || extractCSRFToken();
             if (!token) {
                 throw new Error('无法获取CSRF token（编辑表单）');
@@ -782,7 +786,13 @@ async function markJavDBAsWatched(stars: number = 4): Promise<void> {
         }
         log(`提取到CSRF token: ${csrfToken.substring(0, 20)}...`);
 
-        const reviewsUrl = `https://javdb.com${videoPath}/reviews`;
+        // 12-09：优先用页面上 #new_review 自己的 action（站点给什么就用什么），
+        // 拿不到再拼当前域，最后才退回主域——绝不无条件写死 javdb.com。
+        const reviewForm = document.querySelector<HTMLFormElement>('form#new_review');
+        const formAction = reviewForm?.getAttribute('action') ?? '';
+        const reviewsUrl = formAction
+            ? new URL(formAction, window.location.origin).toString()
+            : new URL(`${videoPath}/reviews`, window.location.origin).toString();
         const formData = new URLSearchParams({
             'authenticity_token': csrfToken,
             'video_review[score]': String(stars),
