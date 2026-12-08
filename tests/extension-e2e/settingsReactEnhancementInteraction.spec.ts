@@ -111,7 +111,9 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
           const bodyBox = await bodyRow.boundingBox();
           expect(bodyBox, 'body 行应有可测盒子').not.toBeNull();
           expect(bodyBox!.width, 'body 行应为宽确定性目标').toBeGreaterThanOrEqual(100);
-          const cardHeader = section.locator('.enhancement-feature-card__header').first();
+          // 卡头必须从**当前在舞台上的那张卡**取：section 是进页面时的第一张（总闸卡），
+          // 选中内容过滤之后它已被舞台隐藏（display:none），再对它悬停一定超时。
+          const cardHeader = contentFilterCard.locator('.enhancement-feature-card__header').first();
           await cardHeader.hover({ timeout: 10_000 });
           const rowBackground = await bodyRow.evaluate((element) => getComputedStyle(element).backgroundColor);
           // 同上：行背景带 duration-200 过渡，断的是过渡走完后的颜色；重新悬停只为把指针按回行上
