@@ -44,6 +44,7 @@ import {
 import { MEDIA_METADATA_SYNC_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches';
 import { SITE_FAVORITES_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountSiteFavorites';
 import { SITE_FIELD_COMPARISON_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountSiteFieldComparison';
+import { MEDIA_STATE_DIAG_RECORDS_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountMediaStateDiag';
 
 const root = process.cwd();
 
@@ -90,6 +91,13 @@ const OWN_HOSTS: ReadonlyArray<{
     constant: 'SITE_FIELD_COMPARISON_MOUNT_ID',
     host: 'apps/extension/src/dashboard/partials/tabs/records.html',
   },
+  {
+    name: '这条为什么没算已看（番号库页那一处）',
+    id: MEDIA_STATE_DIAG_RECORDS_MOUNT_ID,
+    definer: 'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
+    constant: 'MEDIA_STATE_DIAG_RECORDS_MOUNT_ID',
+    host: 'apps/extension/src/dashboard/partials/tabs/records.html',
+  },
 ];
 
 /** 表 B：随改版删掉的宿主标识，谁再引用谁红。 */
@@ -109,6 +117,7 @@ const SCAN_TARGETS: string[] = [
   'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
   'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
   'apps/extension/src/apps/dashboard/components/mountSiteFieldComparison.tsx',
+  'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
 ];
 
 const TEMPLATES = 'apps/extension/src/dashboard/partials/tabs';
@@ -224,6 +233,7 @@ describe('宿主节点同源 · 通用扫描', () => {
       'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
       'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
       'apps/extension/src/apps/dashboard/components/mountSiteFieldComparison.tsx',
+      'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
     ];
     for (const file of mountFiles) {
       const source = readSource(file);
@@ -232,7 +242,11 @@ describe('宿主节点同源 · 通用扫描', () => {
       const body = missing?.[1] ?? '';
       expect(body, `${file} 缺节点时不许静默 return（12-01 就是这么做没的）`).not.toMatch(/^\s*return\s*;/);
       expect(body, `${file} 缺节点时要在控制台留一条话`).toContain('console.warn');
-      expect(body, `${file} 那条告警要指回模板文件`).toContain('.html');
+      // 告警要指回模板：写死路径，或引用一个值指向模板的常量，都算指到了
+      const fileSource = readSource(file);
+      const pointsToTemplate = body.includes('.html')
+        || (/_PATH|TEMPLATE/.test(body) && /['"][^'"]*\.html['"]/.test(fileSource));
+      expect(pointsToTemplate, `${file} 那条告警要指回模板文件（写死路径或指一个模板路径常量）`).toBe(true);
     }
   });
 });

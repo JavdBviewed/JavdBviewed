@@ -298,5 +298,17 @@
         <div id="site-field-comparison"></div>
     </div>
 
+    <!-- 这条为什么没算已看：填一个番号，问清它卡在第几步、那一步在问什么、下一步能做什么。
+         用户 12-08 说清发现的地方是这一页（看见那枚牌子的那一刻），所以入口跟着落在这里；
+         媒体库页那一处保留不动，两处画的是同一个组件、同一套判定与文案，没有第二份说法。
+         整块内容由 React 挂载：标题与说明都在组件里，模板这里只给一个空节点，
+         免得同一句话在两页各写一遍各改一遍。
+         节点 id 来自 mountMediaStateDiag 的 MEDIA_STATE_DIAG_RECORDS_MOUNT_ID；
+         两处对应关系由 tests/regression/mediaStateDiagRecordsMount.test.ts 钉住
+         （判例：12-01 改版删掉宿主节点，面板整块静默消失）。 -->
+    <div class="records-site-comparison-section">
+        <div id="media-state-diag-records"></div>
+    </div>
+
     <!-- 清单选择浮层：body 级动态 modal，由 listPickerRuntime 构建/挂载（10-24，勿在此加回静态节点，根因见 lists.css 注释） -->
 </div>
