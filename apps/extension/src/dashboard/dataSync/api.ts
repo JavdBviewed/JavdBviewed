@@ -53,6 +53,50 @@ interface ListPageItem {
     clickedCount?: number;
 }
 
+/** 收藏同步的四种页面模式，各自在真机上锁定的列表容器（2026-10-06，10-06-mk-dir-sync-pagination）。 */
+const COLLECTION_SECTION_IDS = {
+    series: '#series',
+    labels: '#codes',
+    makers: '#makers',
+    directors: '#directors',
+} as const;
+
+type CollectionPageMode = keyof typeof COLLECTION_SECTION_IDS;
+
+/**
+ * 空收藏页在容器里正面写的那句话。
+ *
+ * 真机看到的是繁体「暫無內容」（10-06 recon2），简体的写法一并认；
+ * 认不到这些字就当成"页面没告诉我们它是空的"，而不是"页面漏写了"——判不准时不清空。
+ */
+const COLLECTION_EMPTY_MARKERS = /暫無內容|暂无内容|還沒有收藏|还没有收藏|沒有收藏|没有收藏/;
+
+/** 这一型收藏对用户开口时叫什么（与同步卡片上的标题同词，不另起一套叫法）。 */
+const COLLECTION_TYPE_NAMES: Record<CollectionListType, string> = {
+    series: '系列',
+    label: '番号',
+    maker: '片商',
+    director: '導演',
+};
+
+/**
+ * 空结果保护拦下那一趟时对用户说的话。
+ *
+ * 写成一句不带内部叫法的话，并且先说结论：这一型一条都没读到 → 不能断定账号里真没有 → 本机已有的没动。
+ * 保持在 40 字以内，同步记录那一格装得下整句（超出会被裁进悬浮说明）。
+ */
+function collectionEmptyGuardText(type: CollectionListType): string {
+    const noun = COLLECTION_TYPE_NAMES[type];
+    return `一个${noun}收藏都没读到，又不能确定账号里真的没有，本机已有的收藏没有动`;
+}
+
+/** 整替这一型收藏的结果。applied=false 表示被空结果保护拦下，本机一条都没动。 */
+interface CollectionReplaceOutcome {
+    applied: boolean;
+    /** applied=false 时给用户看的那句话（人话）；applied=true 时是空字符串 */
+    guardText: string;
+}
+
 /**
  * API客户端类
  */
@@ -1840,6 +1884,9 @@ export class ApiClient {
 
         onProgress?.({ percentage: 0, message: '准备同步收藏系列...', stage: 'preparing' });
 
+        // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
+        let emptyConfirmed = false;
+
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
             const url = `${origin}/users/collection_series?page=${page}`;
@@ -1848,7 +1895,11 @@ export class ApiClient {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
             const items = this.parseCollectionItemsFromHTML(html, 'series');
-            if (items.length === 0) break;
+            if (items.length === 0) {
+                // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
+                if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'series');
+                break;
+            }
             for (const it of items) {
                 if (seen.has(it.id)) continue;
                 seen.add(it.id);
@@ -1867,7 +1918,12 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        await this.replaceCollectionListRecords('series', records);
+        const replaced = await this.replaceCollectionListRecords('series', records, emptyConfirmed);
+        if (!replaced.applied) {
+            // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
+            logAsync('WARN', `系列收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
+            return { success: false, syncedCount: 0, skippedCount: 0, errorCount: 0, newRecords: 0, updatedRecords: 0, message: replaced.guardText };
+        }
 
         onProgress?.({ percentage: 100, message: '系列同步完成', stage: 'complete' });
         logAsync('INFO', `系列收藏同步完成：${records.length} 个`, { user: userProfile.username });
@@ -1893,6 +1949,9 @@ export class ApiClient {
 
         onProgress?.({ percentage: 0, message: '准备同步收藏番号...', stage: 'preparing' });
 
+        // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
+        let emptyConfirmed = false;
+
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
             const url = `${origin}/users/collection_codes?page=${page}`;
@@ -1901,7 +1960,11 @@ export class ApiClient {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
             const items = this.parseCollectionItemsFromHTML(html, 'labels');
-            if (items.length === 0) break;
+            if (items.length === 0) {
+                // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
+                if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'labels');
+                break;
+            }
             for (const it of items) {
                 if (seen.has(it.id)) continue;
                 seen.add(it.id);
@@ -1920,7 +1983,12 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        await this.replaceCollectionListRecords('label', records);
+        const replaced = await this.replaceCollectionListRecords('label', records, emptyConfirmed);
+        if (!replaced.applied) {
+            // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
+            logAsync('WARN', `番号收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
+            return { success: false, syncedCount: 0, skippedCount: 0, errorCount: 0, newRecords: 0, updatedRecords: 0, message: replaced.guardText };
+        }
 
         onProgress?.({ percentage: 100, message: '番号同步完成', stage: 'complete' });
         logAsync('INFO', `番号收藏同步完成：${records.length} 个`, { user: userProfile.username });
@@ -1946,6 +2014,9 @@ export class ApiClient {
 
         onProgress?.({ percentage: 0, message: '准备同步收藏片商...', stage: 'preparing' });
 
+        // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
+        let emptyConfirmed = false;
+
         let lastPage: number | null = null;
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
@@ -1956,7 +2027,11 @@ export class ApiClient {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
             const items = this.parseCollectionItemsFromHTML(html, 'makers');
-            if (items.length === 0) break;
+            if (items.length === 0) {
+                // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
+                if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'makers');
+                break;
+            }
             const pageLast = this.parseCollectionContainerLastPage(html, 'makers');
             if (pageLast !== null) lastPage = pageLast;
             let added = 0;
@@ -1981,7 +2056,12 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        await this.replaceCollectionListRecords('maker', records);
+        const replaced = await this.replaceCollectionListRecords('maker', records, emptyConfirmed);
+        if (!replaced.applied) {
+            // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
+            logAsync('WARN', `片商收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
+            return { success: false, syncedCount: 0, skippedCount: 0, errorCount: 0, newRecords: 0, updatedRecords: 0, message: replaced.guardText };
+        }
 
         onProgress?.({ percentage: 100, message: '片商同步完成', stage: 'complete' });
         logAsync('INFO', `片商收藏同步完成：${records.length} 个`, { user: userProfile.username });
@@ -2007,6 +2087,9 @@ export class ApiClient {
 
         onProgress?.({ percentage: 0, message: '准备同步收藏導演...', stage: 'preparing' });
 
+        // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
+        let emptyConfirmed = false;
+
         let lastPage: number | null = null;
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
@@ -2017,7 +2100,11 @@ export class ApiClient {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
             const items = this.parseCollectionItemsFromHTML(html, 'directors');
-            if (items.length === 0) break;
+            if (items.length === 0) {
+                // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
+                if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'directors');
+                break;
+            }
             const pageLast = this.parseCollectionContainerLastPage(html, 'directors');
             if (pageLast !== null) lastPage = pageLast;
             let added = 0;
@@ -2042,17 +2129,44 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        await this.replaceCollectionListRecords('director', records);
+        const replaced = await this.replaceCollectionListRecords('director', records, emptyConfirmed);
+        if (!replaced.applied) {
+            // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
+            logAsync('WARN', `導演收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
+            return { success: false, syncedCount: 0, skippedCount: 0, errorCount: 0, newRecords: 0, updatedRecords: 0, message: replaced.guardText };
+        }
 
         onProgress?.({ percentage: 100, message: '導演同步完成', stage: 'complete' });
         logAsync('INFO', `導演收藏同步完成：${records.length} 个`, { user: userProfile.username });
         return { success: true, syncedCount: records.length, skippedCount: 0, errorCount: 0, newRecords: records.length, updatedRecords: 0, message: `導演同步完成：共 ${records.length} 个` };
     }
 
-    private async replaceCollectionListRecords(type: CollectionListType, records: ListRecord[]): Promise<void> {
+    /**
+     * 用这一趟读到的结果整替本机某一型收藏。
+     *
+     * 整替 = 新结果里没有的存量一律删掉，所以"读到 0 条"是最危险的一种结果：
+     * 它既可能是账号里真的空了，也可能是页面改版、被挡、登录掉了导致一条都没解析出来 ——
+     * 后者一旦当成前者，本机这一型收藏就被整型抹掉（10-06 真机事故：makers reqs=1 / 共 0 个 → 清零）。
+     * 因此 0 条必须有 `emptyConfirmed`（首页正面写着"这一型没有收藏"）才允许删；
+     * 拿不出证据就一条都不动，把"没跑成"与原因交回调用方说给用户听。
+     */
+    private async replaceCollectionListRecords(
+        type: CollectionListType,
+        records: ListRecord[],
+        emptyConfirmed: boolean
+    ): Promise<CollectionReplaceOutcome> {
         const normalizedRecords = records.map(record => normalizeCollectionRecord(record));
         const rawExisting = await this.sendDbMessage<{ success: true; records: ListRecord[] }>('DB:LISTS_GET_ALL', {});
         const existingRecords: ListRecord[] = ((rawExisting as any).records || []).filter((record: ListRecord) => record.type === type);
+
+        if (normalizedRecords.length === 0 && !emptyConfirmed) {
+            const guardText = collectionEmptyGuardText(type);
+            logAsync('WARN', '收藏整替遇空结果且没有空态证据，本机这一型收藏原样保留', {
+                type,
+                existingCount: existingRecords.length
+            });
+            return { applied: false, guardText };
+        }
 
         // 对账迁移：旧裸 ID 镜像按 externalId/url 匹配新前缀实体，字段并集合并后删旧；未命中保留并留痕
         const { finalRecords, deleteIds, keptBareMirrors } = reconcileCollectionListRecords(type, normalizedRecords, existingRecords);
@@ -2066,6 +2180,35 @@ export class ApiClient {
 
         if (finalRecords.length > 0) {
             await this.sendDbMessage('DB:LISTS_BULK_PUT', { records: finalRecords });
+        }
+        return { applied: true, guardText: '' };
+    }
+
+    /**
+     * 首页有没有正面写着"这一型收藏确实一份都没有"。
+     *
+     * 认的是真机锁定的空态形状（2026-10-06，10-06-mk-dir-sync-pagination 的 recon2-results.json：
+     * 空收藏账号四型页面的容器里都只有 1 枚 `.box`，盒里写着「暫無內容」），四条都要成立：
+     *  1. 不是人机验证页；
+     *  2. 这一型的容器在（`#series` / `#codes` / `#makers` / `#directors`）；
+     *  3. 容器里有 `.box`（容器在但空壳 = 结构漂移，不算）；
+     *  4. 容器里的字正面说了"没有内容"。
+     * 任一条不成立就回 false：容器整个不见了、被踢回登录页、链接换了写法、空态换了说法，
+     * 这些都只能说明"这一页我们读不懂"，不能当成"用户没有收藏"——判不准就不清空。
+     */
+    private isEmptyCollectionConfirmedByPage(html: string, mode: CollectionPageMode): boolean {
+        try {
+            if (!html || isCloudflareChallenge(html)) return false;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const section = doc.querySelector(COLLECTION_SECTION_IDS[mode]);
+            if (!section) return false;
+            if (section.querySelectorAll('.box').length === 0) return false;
+            if (!COLLECTION_EMPTY_MARKERS.test(String(section.textContent || ''))) return false;
+            // 走到这里页面自己写了"没有内容"；再确认一遍确实一条实体都读不出来
+            return this.parseCollectionItemsFromHTML(html, mode).length === 0;
+        } catch (e) {
+            logAsync('WARN', `isEmptyCollectionConfirmedByPage(${mode}) 判空态出错，按没有证据处理`, { error: String(e) });
+            return false;
         }
     }
 
@@ -2096,12 +2239,8 @@ export class ApiClient {
             // 容器 = div#makers / div#directors（.section-container），条目 = 容器内 .box（id=makers-*/directors-* 或盒内锚点 href）；
             // 空态 = 容器内仅一个无实体链接的 .box；容器外（顶部导航）恒有 /makers/uncensored 等带 ID 段骨架链接 →
             // makers/directors 永不整页回退（fail-closed），防骨架垃圾经 replaceCollectionListRecords 整替入 DB
-            const sectionSel =
-                mode === 'series' ? '#series'
-                : mode === 'labels' ? '#codes'
-                : mode === 'makers' ? '#makers'
-                : mode === 'directors' ? '#directors'
-                : '';
+            // 容器表与"确实为空"的判据同源（COLLECTION_SECTION_IDS），免得两边各认一套容器
+            const sectionSel = COLLECTION_SECTION_IDS[mode];
             const idPrefix =
                 mode === 'series' ? 'series-'
                 : mode === 'labels' ? 'code-'

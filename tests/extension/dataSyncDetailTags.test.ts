@@ -195,7 +195,11 @@ describe('data sync makers/directors collection parsing (10-06)', () => {
 type MkdLoopClient = {
   fetchWithRetry(url: string, init?: RequestInit): Promise<Response>;
   delay(ms: number): Promise<void>;
-  replaceCollectionListRecords(type: string, records: unknown[]): Promise<void>;
+  replaceCollectionListRecords(
+    type: string,
+    records: unknown[],
+    emptyConfirmed: boolean,
+  ): Promise<{ applied: boolean; guardText: string }>;
   syncUserMakers(userProfile: unknown, onProgress?: (p: unknown) => void, abortSignal?: AbortSignal): Promise<unknown>;
   syncUserDirectors(userProfile: unknown, onProgress?: (p: unknown) => void, abortSignal?: AbortSignal): Promise<unknown>;
 };
@@ -212,7 +216,9 @@ function runMakersLoop(pages: Record<number, string>) {
   client.delay = async () => {};
   const dbCalls: Array<{ type: string; count: number; ids: string[] }> = [];
   client.replaceCollectionListRecords = async (type: string, records: any[]) => {
+    // 替身只记调用，整替照常算动过手（这条链上的空结果保护另有用例专门钉）
     dbCalls.push({ type, count: records.length, ids: records.map((r) => String(r.id)) });
+    return { applied: true, guardText: '' };
   };
   return { client, fetched, dbCalls };
 }

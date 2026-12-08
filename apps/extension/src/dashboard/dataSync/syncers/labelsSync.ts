@@ -41,15 +41,24 @@ export class LabelsSyncManager {
                 this.abortController.signal
             );
 
+            // 番号这一趟可能自己报「没跑成」：读到 0 条又拿不出空态证据时，本机已有的收藏会被原样留着。
+            // 成没成照它说的算——不许在这里一律记成功，更不许没成的时候还喊「同步完成」。
+            const completed = syncResponse.success !== false;
             result = {
-                success: true,
-                message: syncResponse.message || `番号同步完成：${syncResponse.syncedCount} 个`,
+                success: completed,
+                message: syncResponse.message || (completed
+                    ? `番号同步完成：${syncResponse.syncedCount} 个`
+                    : `番号同步没有完成，本机已有的收藏没有改动`),
                 syncedCount: syncResponse.syncedCount,
                 skippedCount: syncResponse.skippedCount,
                 errorCount: syncResponse.errorCount,
             };
-            options.onProgress?.({ percentage: 100, message: '番号同步完成', stage: 'complete' });
-            logAsync('INFO', '番号同步完成', result);
+            options.onProgress?.({
+                percentage: 100,
+                message: completed ? `番号同步完成` : `番号同步没有完成`,
+                stage: completed ? 'complete' : 'error',
+            });
+            logAsync(completed ? 'INFO' : 'WARN', completed ? `番号同步完成` : `番号同步没跑成`, result);
             options.onComplete?.(result);
         } catch (error: any) {
             const msg = error instanceof Error ? error.message : '未知错误';
