@@ -228,6 +228,18 @@ describe('宿主节点同源 · 通用扫描', () => {
     expect(dangling, `这些按标识找宿主的查找在仓里找不到宿主节点（会被删掉的容器）：\n${dangling.join('\n')}`).toEqual([]);
   });
 
+  it('「已获取影片」的接线仍然绑着（这条是清死代码时顺带救回来的，别再做丢）', () => {
+    const ui = readSource('apps/extension/src/dashboard/dataSync/ui.ts');
+    // 发送方每取到一部影片就发一次；12-01 改版把唯一的监听处随死渲染一起删了，
+    // 此后这块列表一直是空的。接线现在在 bindFetchedVideosEvent 里，由 init 调用。
+    expect(ui, 'video-fetched 的监听又没人绑了').toContain("addEventListener('video-fetched'");
+    expect(ui, '监听应当在 init 里绑（绑在被删掉的渲染函数里就会再次静默失效）')
+      .toMatch(/init[\s\S]{0,900}this\.bindFetchedVideosEvent\(\)/);
+    const host = allTemplates();
+    expect(host).toContain('id="fetchedVideosList"');
+    expect(host).toContain('id="fetchedVideosContainer"');
+  });
+
   it('每个挂载函数缺节点时留下指回模板的告警，不许静默 return', () => {
     const mountFiles = [
       'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
