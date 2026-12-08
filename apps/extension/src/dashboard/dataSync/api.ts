@@ -1439,22 +1439,44 @@ export class ApiClient {
                 return items;
             }
 
-            const emptyHints = [
-                '.lists-empty-tip',
-                '.lists-empty',
-                '.empty',
-                '.empty-state',
-                '.section-container .message',
-                '.section-container .notification'
-            ];
-            const hasEmptyState = emptyHints.some((selector) => !!doc.querySelector(selector));
-            if (hasEmptyState) {
+            if (this.hasListsPageEmptyEvidenceIn(doc)) {
                 return [];
             }
         } catch {
             return items;
         }
         return items;
+    }
+
+    /**
+     * 清单页有没有正面写着"这一份里就是没有清单"。
+     *
+     * 这就是 `parseListsFromHTML` 原来内联着用的那组空态标记，一处定义两处用：
+     * 解析时靠它把空页读成 0 条，`syncUserLists` 删存量前靠它判"这 0 条是不是账号真没有"。
+     * 认不出来就算没有证据——与 `isEmptyCollectionConfirmedByPage` 同一口径：
+     * 读不懂页面只能说明我们不懂这一页，不能当成用户没有收藏。
+     */
+    private hasListsPageEmptyEvidenceIn(doc: Document): boolean {
+        const emptyHints = [
+            '.lists-empty-tip',
+            '.lists-empty',
+            '.empty',
+            '.empty-state',
+            '.section-container .message',
+            '.section-container .notification'
+        ];
+        return emptyHints.some((selector) => !!doc.querySelector(selector));
+    }
+
+    /** 清单页（`/users/lists`、`/users/favorite_lists`）正面写着没有清单吗。 */
+    private listsPageDeclaresEmpty(html: string): boolean {
+        try {
+            if (!html || isCloudflareChallenge(html)) return false;
+            return this.hasListsPageEmptyEvidenceIn(new DOMParser().parseFromString(html, 'text/html'));
+        } catch (e) {
+            logAsync('WARN', 'listsPageDeclaresEmpty 判空态出错，按没有证据处理', { error: String(e) });
+            return false;
+        }
     }
 
     private parseUrlVideoIdsFromListHTML(html: string): string[] {
@@ -1496,6 +1518,12 @@ export class ApiClient {
         const listRecords: ListRecord[] = [];
         const listIndex: Array<{ id: string; moviesCount?: number }> = [];
 
+        // 这一型首页有没有正面写着"就是没有清单"。默认没有证据——与收藏那四型的 emptyConfirmed 同一口径。
+        // 它是下面"接着上次跑"那一支敢不敢删存量的唯一依据（见 listsDeleteBlockers）。
+        const firstPageEmptyEvidence: Record<'mine' | 'favorite', boolean> = { mine: false, favorite: false };
+        // 这一型首页有没有真读到东西：读到了，"没出现的存量"才算被站点删掉了。
+        const firstPageReadItems: Record<'mine' | 'favorite', boolean> = { mine: false, favorite: false };
+
         const fetchListIndex = async (type: 'mine' | 'favorite', baseUrl: string): Promise<void> => {
             for (let page = 1; page <= 50; page++) {
                 if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
@@ -1509,9 +1537,13 @@ export class ApiClient {
                 const items = this.parseListsFromHTML(html);
                 if (items.length === 0) {
                     if (page === 1) {
-                        logAsync('INFO', '清单首页为空', { type, url });
+                        firstPageEmptyEvidence[type] = this.listsPageDeclaresEmpty(html);
+                        logAsync('INFO', '清单首页为空', { type, url, emptyConfirmed: firstPageEmptyEvidence[type] });
                     }
                     break;
+                }
+                if (page === 1) {
+                    firstPageReadItems[type] = true;
                 }
                 for (const it of items) {
                     if (seenListIds.has(it.id)) continue;
@@ -1584,6 +1616,25 @@ export class ApiClient {
             }
         }
 
+        // 要删的每一型先过一遍证据：这一型的首页要么真读到过清单（没出现的那才算被站点删掉了），
+        // 要么页面正面写着"就是没有清单"。两者都拿不出来 → 这一型的本机存量一条都不许动。
+        // 12-08 取证的洞就在下面那句 `!_config.resumeFromProgress`：接着上次跑的这一趟不弹确认框，
+        // 于是首页读到 0 条时，全部本机 JavDB 清单会不经任何人点头就被删掉、还级联清掉影片上的引用。
+        // 非"接着上次跑"的那一趟不用拦：用户会在确认框里逐条看过要删什么，点了确认就是证据。
+        const listsDeleteUnprovenTypes = (['mine', 'favorite'] as const)
+            .filter(listType => !firstPageReadItems[listType] && !firstPageEmptyEvidence[listType]);
+        const listsToDeleteGuarded = _config.resumeFromProgress
+            ? listsToDelete.filter(oldList => !listsDeleteUnprovenTypes.includes(oldList.type as 'mine' | 'favorite'))
+            : listsToDelete;
+        const listsDeleteSkippedCount = listsToDelete.length - listsToDeleteGuarded.length;
+        if (listsDeleteSkippedCount > 0) {
+            logAsync('WARN', '接着上次跑的这一趟拿不出删除依据，本机这些清单原样留着', {
+                blockedTypes: listsDeleteUnprovenTypes,
+                wouldDelete: listsToDelete.length,
+                kept: listsDeleteSkippedCount,
+            });
+        }
+
         // === 用户确认：显示变更详情 ===
         if (!_config.resumeFromProgress && (listsToAdd.length > 0 || listsToDelete.length > 0)) {
             const changeDetails = this.buildListChangeDetails(listsToAdd, listsToUpdate, listsToDelete);
@@ -1618,8 +1669,9 @@ export class ApiClient {
         // === 执行清单更新（增量 upsert，保留本地清单） ===
         try {
             // 只删除已从 JavDB 移除的清单（source === 'javdb'），本地清单不受影响
-            if (listsToDelete.length > 0) {
-                const javdbListsToDelete = listsToDelete.filter(l => !l.source || l.source === 'javdb');
+            // 走的是 listsToDeleteGuarded：没证据那一型已经在这里被摘掉，不是在这里少删几条
+            if (listsToDeleteGuarded.length > 0) {
+                const javdbListsToDelete = listsToDeleteGuarded.filter(l => !l.source || l.source === 'javdb');
                 logAsync('INFO', `准备删除 ${javdbListsToDelete.length} 个 JavDB 清单`, {
                     listIds: javdbListsToDelete.map(l => l.id)
                 });
@@ -1653,6 +1705,22 @@ export class ApiClient {
         }
 
         if (listIndex.length === 0) {
+            // 一条清单都没读到，又被拦下了删除：这一趟对本机什么都没做成，如实报没跑成。
+            // 12-08 之前这里恒报 success:true +「没有找到任何清单」，同步记录于是把这一趟写成跑完了。
+            if (listsDeleteSkippedCount > 0) {
+                logAsync('WARN', '清单同步没跑成：读到 0 条又拿不出空态证据，本机已有的清单原样留着', {
+                    kept: listsDeleteSkippedCount,
+                });
+                return {
+                    success: false,
+                    syncedCount: 0,
+                    skippedCount: 0,
+                    errorCount: 0,
+                    newRecords: 0,
+                    updatedRecords: 0,
+                    message: '清单一个都没读到，又不能确定账号里真的没有，本机已有的清单没有动'
+                };
+            }
             return {
                 success: true,
                 syncedCount: 0,
