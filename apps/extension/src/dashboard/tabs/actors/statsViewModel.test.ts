@@ -29,8 +29,12 @@ describe('actors stats view model', () => {
   it('每个来源站点一张卡、一个数', () => {
     const html = buildActorStatsHtml(stats({ total: 12, bySite: { javdb: 10, stripchat: 2 } }));
 
-    expect(html).toContain('JavDB 演员');
-    expect(html).toContain('StripChat 演员');
+    // 12-09 用户口径：卡片写的是两大类别（JP-AV / AV-LIVE），不是站点名；
+    // 站点名仍在悬停说明里（下面第 70 行那条断言）。
+    expect(html).toContain('JP-AV 演员');
+    expect(html).toContain('AV-LIVE 演员');
+    expect(html).not.toContain('JavDB 演员');
+    expect(html).not.toContain('StripChat 演员');
     expect(html).toContain('data-filter="stripchat"');
     // JavDB 在前
     expect(html.indexOf('data-filter="javdb"')).toBeLessThan(html.indexOf('data-filter="stripchat"'));

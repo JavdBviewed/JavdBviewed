@@ -21,7 +21,7 @@ export function buildActorStatsHtml(stats: ActorStatsSnapshot): string {
   const siteCards = orderActorSiteCounts(stats.bySite, stats.total ?? 0).map(({ site, count }) => `
                     <div class="stat-card new-works-stat clickable actor-site-stat-card" data-filter="${site}" title="${actorSourceLabel(site)} 有 ${count} 位；点下去看的是${actorSiteGroupLabel(actorSiteGroupOf(site))}这一档的全部演员">
                         <div class="stat-value">${count}</div>
-                        <div class="stat-label">${actorSourceLabel(site)} 演员</div>
+                        <div class="stat-label">${actorSiteGroupLabel(actorSiteGroupOf(site))} 演员</div>
                     </div>`).join('');
 
   return `${siteCards}

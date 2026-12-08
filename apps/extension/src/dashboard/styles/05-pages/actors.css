@@ -302,6 +302,9 @@
     font-size: 13px;
     font-weight: 800;
     letter-spacing: 0.02em;
+    /* 12-09：切换时背景/文字/阴影要有过渡。以前这条规则没有任何 transition，
+       点一下是硬切，用户看着像动画坏了。 */
+    transition: background-color 0.25s ease, color 0.2s ease, box-shadow 0.25s ease;
 }
 
 .actor-site-group-switch .batch-btn.actor-site-group-btn:hover:not(.actor-site-group-btn-active) {
