@@ -271,6 +271,11 @@ test.describe('列表隐藏开关（真实浏览器 E2E）', () => {
       // 「内容过滤」卡是卡内分段 tab（SettingTabs idPrefix="cf-"，默认活动 pane=「番号过滤」）：
       // 全部 pane 都渲染进 DOM，非活动 pane 带 hidden。交互/可见性断言前必须先落到
       // 「内容过滤规则」pane（与真人同路径），否则 #addFilterRule 永远不可见。
+      // 12-08：增强设置页是"单卡舞台"——只有被选中的那张卡在舞台上，其余卡 display:none。
+      // 以前靠"内容过滤恰好是树里第一张卡、默认选中"才点得到；总闸卡插到它前面之后这里就悬停不到。
+      // 改成先在左树里选中这张卡（与真人同路径），再悬停展开，不再依赖树里的顺序。
+      await page.locator('[data-enh-tree-slug="content-filter"]').click();
+      await page.waitForSelector('[data-enhancement-feature="内容过滤"].enh-v4-stage-active', { timeout: 15_000 });
       await page.hover('[data-enhancement-feature="内容过滤"]', { timeout: 15_000 });
       await page.waitForSelector('[data-enhancement-feature="内容过滤"][data-expanded="1"]', { timeout: 10_000 });
       await page.click('#cf-tab-rules', { timeout: 15_000 });

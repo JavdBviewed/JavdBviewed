@@ -85,11 +85,17 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
         }, { timeout: 5_000, intervals: [150] }).not.toBe(cardTransform);
 
         if (pageId === 'enhancement-settings') {
+          // 12-08：增强设置页是"单卡舞台"，只有选中的卡在舞台上，其余卡 display:none。
+          // 这段验的是"卡内 body 行也能拿到 hover 反馈"，所以先选中内容过滤那张卡（与真人同路径），
+          // 不再依赖"它恰好是树里第一张、默认选中"。断言目标与判据不变。
+          await selectEnhancementCard(page, 'content-filter');
           // 卡片页（10-03 IA 线）：主开关提升至卡头、卡细节默认折叠，旧口径的 (0,0) 离卡采样点
           // 与卡 120ms 展开 / 180-420ms 收起定时器竞态（01-ack L432 探针双证）。
           // 改用卡内 body 行（宽度 ≥100）做确定性 hover 目标，卡头做干净预 hover 点，
           // 全程鼠标不离卡。
-          await expect(section).toHaveAttribute('data-expanded', '1');
+          const contentFilterCard = page.locator('[data-enhancement-feature="内容过滤"]');
+          await contentFilterCard.hover();
+          await expect(contentFilterCard).toHaveAttribute('data-expanded', '1');
           const bodyRow = page.locator('[data-ui-pattern="setting-toggle-row"]', {
             has: page.locator('#hideViewed'),
           }).first();
