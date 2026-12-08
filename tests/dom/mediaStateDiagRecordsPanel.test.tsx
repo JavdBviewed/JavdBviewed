@@ -8,6 +8,23 @@
  * 判定与文案不许有第二份这件事由 `tests/regression/mediaStateDiagRecordsMount.test.ts` 从源码侧钉住。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * 等某个节点真的出现再继续。
+ * 立约原因（2026-12-08）：原写法是 `await new Promise(r => setTimeout(r, 0))` 然后立刻 querySelector，
+ * 本机快、一个 tick 就渲染完；CI 上慢半拍就取到 null，接着 `setValue.call(null)` 抛
+ * 「'set value' called on an object that is not a valid instance of HTMLInputElement」——
+ * 一条与本机行为无关、只红在 CI 的用例。渲染是异步的，就要等条件，不要数 tick。
+ */
+async function waitForNode<T extends Element>(select: () => T | null, timeoutMs = 3000): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const node = select();
+    if (node) return node;
+    if (Date.now() - start > timeoutMs) throw new Error('等待节点超时');
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -116,19 +133,26 @@ describe('番号库页 · 读数与媒体库页出自同一份拼装', () => {
     directRoot.render(createElement(MediaStateDiagPanel, {
       loadDiag: async () => async (code: string) => buildMediaStateDiag(code, emptyLibrarySnapshot()),
     }));
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    const input = host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.code}`) as HTMLInputElement;
+    const input = await waitForNode(
+      () => host.querySelector<HTMLInputElement>(`#${MEDIA_STATE_DIAG_CONTROL_IDS.code}`),
+    );
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setValue?.call(input, 'START-637');
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    (host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.run}`) as HTMLElement)
-      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    const runButton = await waitForNode(
+      () => host.querySelector<HTMLElement>(`#${MEDIA_STATE_DIAG_CONTROL_IDS.run}`),
+    );
+    runButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    const result = host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.result}`);
+    // 读数区在读取期间先显示「正在读…」，要等它换成结论再断言：
+    // 这里等的是"文案变成那句结论"，不是"节点出现"（节点一开始就在）。
+    const result = await waitForNode(
+      () => (host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.result}`)?.textContent ?? '').includes('查不到「START-637」')
+        ? host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.result}`)
+        : null,
+    );
     // 这句结论来自现成内核（与媒体库页同一出处），测试不自己重写判定措辞
-    expect(result?.textContent).toContain('查不到「START-637」');
+    expect(result.textContent).toContain('查不到「START-637」');
     expect(result?.textContent).toContain('下一步');
     // 界面上不该有实现词
     expect(result?.textContent).not.toContain('ring');
