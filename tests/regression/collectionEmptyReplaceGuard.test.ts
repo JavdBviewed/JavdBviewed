@@ -67,16 +67,25 @@ describe('收藏整替空结果保护 · 源码级回归锁', () => {
         expect(replaceBody).toContain('reconcileCollectionListRecords(');
     });
 
-    it('四个调用方都必须交证据，不许退回两参调用或写死常量', () => {
+    it('四个调用方都必须交两份证据，不许退回少参调用或写死常量', () => {
+        // 12-08 改前这一条只认三个参数（type, records, emptyConfirmed），正则写的是 `,\s*emptyConfirmed$`。
+        // 当天取证又挖出第二种谎：容器缺失时整页锚点回退会读来非 0 的骨架垃圾，条数不是 0，
+        // 原来那道 `length === 0 && !emptyConfirmed` 根本不会触发（合成漂移页实测：删 2 条真收藏、
+        // 写进 2 条骨架、还报「同步完成：共 2 个」）。所以每个调用方现在必须**同时**交出
+        // 空态证据与出处标记——判据比改前更严，不是更松。
         const calls = Array.from(api.matchAll(/this\.replaceCollectionListRecords\(([^)]*)\)/g), m => m[1].replace(/\s+/g, ' '));
         expect(calls.length, '调用点数量变了（应为系列 / 番号 / 片商 / 導演四处）').toBe(4);
         for (const call of calls) {
-            expect(call, `整替调用少了空态证据参数：${call}`).toMatch(/,\s*emptyConfirmed$/);
+            expect(call, `整替调用没把两份证据都交出来：${call}`).toMatch(/,\s*emptyConfirmed,\s*fallbackUsed$/);
         }
         // 证据只在首页解析为空时取，且必须来自页面判定，不许有人写死 true
         const evidenceAssigns = Array.from(api.matchAll(/emptyConfirmed = this\.isEmptyCollectionConfirmedByPage\(html, '(\w+)'\)/g), m => m[1]);
         expect(evidenceAssigns.sort()).toEqual(['directors', 'labels', 'makers', 'series']);
         expect(api.match(/emptyConfirmed\s*=\s*true/g), '不许把空态证据写死成 true').toBeNull();
+        // 出处标记同理：只能由解析器逐页给，调用方不许裸写 true 把它变成常量
+        expect(api.match(/^\s*fallbackUsed\s*=\s*true;\s*$/gm), '不许把回退标记裸写成 true（只能挂在解析器的判定下）').toBeNull();
+        expect(api.match(/if\s*\(read\.viaFallback\)\s*fallbackUsed = true;/g)?.length,
+            '出处标记必须逐页从解析器读出来（应为四处）').toBe(4);
     });
 
     it('判据只读页面：不许为它新增存储键、开关，也不许让它写任何东西', () => {

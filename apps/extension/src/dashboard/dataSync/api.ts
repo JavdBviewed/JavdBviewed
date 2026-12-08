@@ -90,6 +90,17 @@ function collectionEmptyGuardText(type: CollectionListType): string {
     return `一个${noun}收藏都没读到，又不能确定账号里真的没有，本机已有的收藏没有动`;
 }
 
+/**
+ * 条目是从整页锚点回退捡来、因而不能拿去整替时对用户说的话。
+ *
+ * 与 `collectionEmptyGuardText` 同一族（都是"这一趟不算证据，本机一条没动"），原因不同：
+ * 条数不是 0，读来的却是页面骨架里的链接，所以先把"读到了什么"说清楚，别让人以为账号真只剩这几个。
+ */
+function collectionFallbackGuardText(type: CollectionListType): string {
+    const noun = COLLECTION_TYPE_NAMES[type];
+    return `${noun}收藏这一页的容器没找到，读来的是页面骨架里的链接，不算数，本机已有的收藏没有动`;
+}
+
 /** 整替这一型收藏的结果。applied=false 表示被空结果保护拦下，本机一条都没动。 */
 interface CollectionReplaceOutcome {
     applied: boolean;
@@ -1886,6 +1897,8 @@ export class ApiClient {
 
         // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
         let emptyConfirmed = false;
+        // 第二个挡箭牌（12-08 取证）：这一趟的条目只要有一条来自整页锚点回退，整趟就不算整替的证据
+        let fallbackUsed = false;
 
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
@@ -1894,7 +1907,9 @@ export class ApiClient {
             const res = await this.fetchWithRetry(url, { method: 'GET', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
-            const items = this.parseCollectionItemsFromHTML(html, 'series');
+            const read = this.parseCollectionItemsWithProvenance(html, 'series');
+            const items = read.items;
+            if (read.viaFallback) fallbackUsed = true;
             if (items.length === 0) {
                 // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
                 if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'series');
@@ -1918,7 +1933,7 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        const replaced = await this.replaceCollectionListRecords('series', records, emptyConfirmed);
+        const replaced = await this.replaceCollectionListRecords('series', records, emptyConfirmed, fallbackUsed);
         if (!replaced.applied) {
             // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
             logAsync('WARN', `系列收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
@@ -1951,6 +1966,8 @@ export class ApiClient {
 
         // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
         let emptyConfirmed = false;
+        // 第二个挡箭牌（12-08 取证）：这一趟的条目只要有一条来自整页锚点回退，整趟就不算整替的证据
+        let fallbackUsed = false;
 
         for (let page = 1; page <= 50; page++) {
             if (abortSignal?.aborted) throw new SyncCancelledError('同步已取消');
@@ -1959,7 +1976,9 @@ export class ApiClient {
             const res = await this.fetchWithRetry(url, { method: 'GET', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
-            const items = this.parseCollectionItemsFromHTML(html, 'labels');
+            const read = this.parseCollectionItemsWithProvenance(html, 'labels');
+            const items = read.items;
+            if (read.viaFallback) fallbackUsed = true;
             if (items.length === 0) {
                 // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
                 if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'labels');
@@ -1983,7 +2002,7 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        const replaced = await this.replaceCollectionListRecords('label', records, emptyConfirmed);
+        const replaced = await this.replaceCollectionListRecords('label', records, emptyConfirmed, fallbackUsed);
         if (!replaced.applied) {
             // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
             logAsync('WARN', `番号收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
@@ -2016,6 +2035,8 @@ export class ApiClient {
 
         // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
         let emptyConfirmed = false;
+        // 第二个挡箭牌（12-08 取证）：这一趟的条目只要有一条来自整页锚点回退，整趟就不算整替的证据
+        let fallbackUsed = false;
 
         let lastPage: number | null = null;
         for (let page = 1; page <= 50; page++) {
@@ -2026,7 +2047,9 @@ export class ApiClient {
             const res = await this.fetchWithRetry(url, { method: 'GET', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
-            const items = this.parseCollectionItemsFromHTML(html, 'makers');
+            const read = this.parseCollectionItemsWithProvenance(html, 'makers');
+            const items = read.items;
+            if (read.viaFallback) fallbackUsed = true;
             if (items.length === 0) {
                 // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
                 if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'makers');
@@ -2056,7 +2079,7 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        const replaced = await this.replaceCollectionListRecords('maker', records, emptyConfirmed);
+        const replaced = await this.replaceCollectionListRecords('maker', records, emptyConfirmed, fallbackUsed);
         if (!replaced.applied) {
             // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
             logAsync('WARN', `片商收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
@@ -2089,6 +2112,8 @@ export class ApiClient {
 
         // 整替遇到空结果时唯一能用的挡箭牌：首页正面写着"这一型没有收藏"。默认没有证据。
         let emptyConfirmed = false;
+        // 第二个挡箭牌（12-08 取证）：这一趟的条目只要有一条来自整页锚点回退，整趟就不算整替的证据
+        let fallbackUsed = false;
 
         let lastPage: number | null = null;
         for (let page = 1; page <= 50; page++) {
@@ -2099,7 +2124,9 @@ export class ApiClient {
             const res = await this.fetchWithRetry(url, { method: 'GET', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const html = await res.text();
-            const items = this.parseCollectionItemsFromHTML(html, 'directors');
+            const read = this.parseCollectionItemsWithProvenance(html, 'directors');
+            const items = read.items;
+            if (read.viaFallback) fallbackUsed = true;
             if (items.length === 0) {
                 // 只有首页解析为空才需要判证据：第 2 页起为空只是"翻页翻到底了"，本机结果并不为空
                 if (page === 1) emptyConfirmed = this.isEmptyCollectionConfirmedByPage(html, 'directors');
@@ -2129,7 +2156,7 @@ export class ApiClient {
             if (page > 1) await this.delay(requestInterval);
         }
 
-        const replaced = await this.replaceCollectionListRecords('director', records, emptyConfirmed);
+        const replaced = await this.replaceCollectionListRecords('director', records, emptyConfirmed, fallbackUsed);
         if (!replaced.applied) {
             // 空结果保护挡下了这一趟：本机这一型收藏一条没动，如实报没跑成，不许记成跑完 0 个
             logAsync('WARN', `導演收藏同步没跑成：读到 0 条又拿不出空态证据，本机已有的收藏原样留着`, { user: userProfile.username });
@@ -2153,7 +2180,17 @@ export class ApiClient {
     private async replaceCollectionListRecords(
         type: CollectionListType,
         records: ListRecord[],
-        emptyConfirmed: boolean
+        emptyConfirmed: boolean,
+        /**
+         * 这一趟的条目里有没有出自整页锚点回退的（12-08 取证加的第二个条件）。
+         *
+         * 空结果保护原本只拦"读到 0 条"：非 0 一律放行整替。可容器缺失时那一整页锚点扫描
+         * 读回来的是导航骨架（`/series/uncensored` 这类），条数非 0、内容全是垃圾——
+         * 拿它整替，本机真收藏照样被抹光。所以**回退读来的不算证据**，非 0 也不许整替。
+         * 注意这里没有关掉回退本身：解析照旧、`parseCollectionItemsFromHTML` 的返回形状一字未动，
+         * 改的只是"这算不算能删存量的一次读"。
+         */
+        fallbackUsed = false
     ): Promise<CollectionReplaceOutcome> {
         const normalizedRecords = records.map(record => normalizeCollectionRecord(record));
         const rawExisting = await this.sendDbMessage<{ success: true; records: ListRecord[] }>('DB:LISTS_GET_ALL', {});
@@ -2163,6 +2200,16 @@ export class ApiClient {
             const guardText = collectionEmptyGuardText(type);
             logAsync('WARN', '收藏整替遇空结果且没有空态证据，本机这一型收藏原样保留', {
                 type,
+                existingCount: existingRecords.length
+            });
+            return { applied: false, guardText };
+        }
+
+        if (fallbackUsed) {
+            const guardText = collectionFallbackGuardText(type);
+            logAsync('WARN', '收藏整替的条目来自整页锚点回退（这一型的容器没给出来），不算证据，本机这一型收藏原样保留', {
+                type,
+                fallbackCount: normalizedRecords.length,
                 existingCount: existingRecords.length
             });
             return { applied: false, guardText };
@@ -2219,6 +2266,23 @@ export class ApiClient {
         html: string,
         mode: 'series' | 'labels' | 'makers' | 'directors'
     ): Array<{ id: string; name: string; moviesCount?: number }> {
+        return this.parseCollectionItemsWithProvenance(html, mode).items;
+    }
+
+    /**
+     * 与 `parseCollectionItemsFromHTML` 同一个解析器，只多带一个出处标记。
+     *
+     * `viaFallback=true` 的意思是：这一型锁定的容器（`COLLECTION_SECTION_IDS[mode]`）一条都没给出来，
+     * 读来的东西全部出自整页 `/series/`、`/video_codes/` 锚点扫描——那里面混着页面骨架
+     * （`/series/uncensored` 这类恒在的导航链接），条数非 0 却根本不是用户的收藏。
+     * 12-08 取证（合成漂移页）走的正是这条支路：删掉 2 条真收藏、写进 2 条骨架垃圾，
+     * 还报「系列同步完成：共 2 个」。调用方把它当作"这一趟不算证据"的第二个条件，
+     * 见 `replaceCollectionListRecords` 的 `fallbackUsed`。
+     */
+    private parseCollectionItemsWithProvenance(
+        html: string,
+        mode: 'series' | 'labels' | 'makers' | 'directors'
+    ): { items: Array<{ id: string; name: string; moviesCount?: number }>; viaFallback: boolean } {
         const items: Array<{ id: string; name: string; moviesCount?: number }> = [];
         try {
             const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -2268,15 +2332,18 @@ export class ApiClient {
                     }
                     // series/labels：primary 命中即返回（既有行为零改动）
                     // makers/directors：空态页容器内仅空态 box（无实体链接）→ items 空集，直接返回，不整页回退
-                    return items;
+                    // 容器给出来的东西才算证据，viaFallback=false
+                    return { items, viaFallback: false };
                 }
                 if (containerScoped) {
                     logAsync('WARN', `parseCollectionItemsFromHTML(${mode}) 容器 ${sectionSel} 无可解析 .box（结构漂移），fail-closed 返回空集，不整页回退`, {});
-                    return items;
+                    return { items, viaFallback: false };
                 }
             }
 
             // Fallback: traverse anchor hrefs
+            // 走到这里说明这一型的容器一条都没给出来：读到的条数非 0 也只是页面骨架里的链接，
+            // 标成 viaFallback 交调用方判，不许拿它整替本机收藏（12-08 取证的那条支路）
             const fallbackHref =
                 mode === 'series' ? '/series/' : mode === 'labels' ? '/video_codes/' : mode === 'makers' ? '/makers/' : '/directors/';
             const anchors = doc.querySelectorAll(`a[href*="${fallbackHref}"]`);
@@ -2288,10 +2355,11 @@ export class ApiClient {
                 const name = String(a.getAttribute('title') || a.textContent || id).trim();
                 if (id) items.push({ id, name });
             }
+            return { items, viaFallback: items.length > 0 };
         } catch (e) {
             logAsync('WARN', `parseCollectionItemsFromHTML(${mode}) 解析出错`, { error: String(e) });
         }
-        return items;
+        return { items, viaFallback: false };
     }
 
     /**
