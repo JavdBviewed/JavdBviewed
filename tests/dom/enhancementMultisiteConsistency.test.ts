@@ -34,6 +34,9 @@ function parseMetaSites(sites: string): Set<string> | null {
  * file 相对 apps/extension/src。混合站点卡的 JavDB 半边同样落在本账本。
  */
 const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: string }> = [
+    // 列表增强总闸（12-08）：声明 JavDB，锚点取内容脚本里实际读这个总闸的地方——
+    // 门关掉时整条 listEnhancement 管线连注册都不做（javdbContent.ts），这就是它的实现。
+    { feature: '列表增强总闸', file: 'apps/content/javdbContent.ts', anchor: 'enableListEnhancement !== false' },
     { feature: '点击增强', file: 'features/listEnhancement/listEnhancementManager.ts', anchor: 'ui/clickEnhancement' },
     { feature: '视频预览', file: 'features/listEnhancement/listEnhancementManager.ts', anchor: 'enableVideoPreview' },
     { feature: '演员水印', file: 'features/listEnhancement/listEnhancementManager.ts', anchor: 'application/actorWatermark' },

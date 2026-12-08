@@ -1,6 +1,6 @@
 /**
  * V4 功能树注册表与锚点工具单测（Batch A / P2，TDD 先红后绿）。
- * 覆盖：47 节点注册完整性（38 既有 + 内置升格 9 卡）、slug 唯一与格式、title 与 META 对账、
+ * 覆盖：48 节点注册完整性（含列表增强总闸）、slug 唯一与格式、title 与 META 对账、
  * #enh-<slug> / #orchestrator 锚点解析、优先级中文胶囊映射。
  */
 import { describe, expect, it } from 'vitest';
@@ -17,9 +17,9 @@ import {
 } from './enhancementFeatureTree';
 
 describe('enhancementFeatureTree 注册表', () => {
-  it('注册 47 张卡（含跨线路登录态与内置升格 9 卡），title 全表与现场卡一致', () => {
-    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(47);
-    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(47);
+  it('注册 48 张卡（含列表增强总闸、跨线路登录态与内置升格 9 卡），title 全表与现场卡一致', () => {
+    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(48);
+    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(48);
     const crossline = ENHANCEMENT_FEATURE_TREE.find((n) => n.title === '跨线路登录态');
     expect(crossline).toMatchObject({ tabId: 'other', switchMode: 'external', masterKey: null });
   });
