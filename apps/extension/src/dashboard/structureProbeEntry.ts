@@ -3,6 +3,10 @@
  * @description 结构探针的调用入口：在扩展自己的页面控制台里敲一行，拿当前标签页的结构
  * @module dashboard
  *
+ * **这是只读入口，可以直接用**：读的是标签页已经加载好的结构属性，不写存储、不发请求、
+ * 不改任何数据，敲错了最多是多跑一遍读数。同批里只有 stripchatFollowsEntry 会改数据（要显式传参）、
+ * profileDiagEntry 会发请求并写账号信息（也要显式传参）。
+ *
  * 用法（任一扩展页面，例如控制面板 dashboard）：
  *   1. 先把要看的那个站点页面开着并切到前台（探针跑在当前活动标签页上）
  *   2. 在 dashboard 的开发者控制台里执行：`await window.__JAVDB_STRUCTURE_PROBE__()`

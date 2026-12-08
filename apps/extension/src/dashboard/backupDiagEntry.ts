@@ -3,6 +3,8 @@
  * @description 资料备份诊断的调用入口：在扩展自己的页面控制台里敲一行，拿本机六张表的违规位点清单
  * @module dashboard
  *
+ * **这是只读入口，可以直接用**：只开只读事务读六张表，不写、不发请求、不改数据。
+ *
  * 用法（控制面板 dashboard 的开发者控制台）：
  *   1. `await window.__JAVDB_BACKUP_DIAG__()` —— 只读扫一遍本机六张表，返回逐段逐规则的计数清单；
  *   2. 要交给我们：`copy(JSON.stringify(await window.__JAVDB_BACKUP_DIAG__(), null, 2))`。
