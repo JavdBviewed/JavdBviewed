@@ -382,4 +382,97 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await context.close();
     }
   });
+
+  /**
+   * 2026-12-08：演员「自动同步」开关撤除后的现场读数。
+   * 断言只读 DOM 文本与元素计数，不截图：演员区块撤前有 5 个控件
+   *（启用开关、自动同步开关、同步间隔、收藏演员 URL、演员详情 URL 模板），
+   * 撤后只剩 2 个（启用开关、收藏演员 URL）；通用同步行为配置从 6 个输入变 5 个。
+   * 同时确认留下来的演员设置照常可改，不是被一起禁掉的死控件。
+   */
+  test('drops the actor auto-sync controls and keeps the remaining actor settings editable', async ({}, testInfo) => {
+    test.setTimeout(120_000);
+    const harnessOptions = resolveExtensionHarnessOptions({
+      ...process.env,
+      JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+      JAVDB_EXTENSION_PROFILE: testInfo.outputPath('actor-sync-retired-profile'),
+    }, process.cwd());
+    const context = await launchExtensionContext(harnessOptions, {
+      headless: process.env.JAVDB_EXTENSION_HEADLESS !== '0',
+      channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium',
+    });
+
+    try {
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      const page = await context.newPage();
+      await gotoExtensionPage(
+        page,
+        extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/sync-settings'),
+        page.locator('[data-sync-settings-react="1"]').last(),
+      );
+
+      const readings = await page.evaluate(() => {
+        const sections = Array.from(
+          document.querySelectorAll('[data-ui-pattern="setting-section"]'),
+        ) as HTMLElement[];
+        const sectionByTitle = (needle: string): HTMLElement | undefined =>
+          sections.find((section) => (section.querySelector('h3')?.textContent || '').includes(needle));
+        const controlIds = (root: HTMLElement | undefined): string[] =>
+          root
+            ? Array.from(root.querySelectorAll('input, select, textarea'))
+                .map((element) => (element as HTMLInputElement).id)
+                .filter((id) => id !== '')
+            : [];
+        const actorSection = sectionByTitle('演员数据同步配置');
+        const commonSection = sectionByTitle('通用同步行为配置');
+        return {
+          actorControlIds: controlIds(actorSection),
+          commonControlIds: controlIds(commonSection),
+          actorSectionText: (actorSection?.innerText || '').replace(/\s+/g, ' ').trim(),
+          retiredIdsOnPage: [
+            'actorAutoSync',
+            'actorSyncInterval',
+            'actorSyncBatchSize',
+            'actorSyncDetailUrl',
+          ].filter((id) => document.getElementById(id) !== null),
+        };
+      });
+
+      expect(readings.retiredIdsOnPage).toEqual([]);
+      expect(readings.actorControlIds).toEqual(['actorSyncEnabled', 'actorSyncCollectionUrl']);
+      expect(readings.commonControlIds).toEqual([
+        'dataSyncRequestInterval',
+        'dataSyncBatchSize',
+        'dataSyncMaxRetries',
+        'actorSyncRequestInterval',
+        'actorSyncMaxRetries',
+      ]);
+      expect(readings.actorSectionText).not.toContain('自动同步');
+      expect(readings.actorSectionText).not.toContain('演员详情');
+      // 读数进报告，失败时也能直接看到撤后这一段到底剩什么。
+      console.log(`READINGS ${JSON.stringify(readings)}`);
+
+      // 留下来的演员设置照常可改：URL、请求间隔、重试次数三项逐个写值，开关两次都生效。
+      await page.locator('#actorSyncCollectionUrl').fill('https://javdb.com/users/collection_actors');
+      await expect(page.locator('#actorSyncCollectionUrl')).toHaveValue(
+        'https://javdb.com/users/collection_actors',
+      );
+      await page.locator('#actorSyncRequestInterval').fill('5');
+      await expect(page.locator('#actorSyncRequestInterval')).toHaveValue('5');
+      await page.locator('#actorSyncMaxRetries').fill('4');
+      await expect(page.locator('#actorSyncMaxRetries')).toHaveValue('4');
+
+      // 开关的 input 是 h-0 w-0 opacity-0 的隐藏控件（视觉由同 label 的两个 span 画），
+      // 直接点 input 会因为不可见而一直等；点它的 label 才是用户路径。
+      await page.locator('label[for="actorSyncEnabled"]').click();
+      await expect(page.locator('#actorSyncEnabled')).not.toBeChecked();
+      await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
+      await page.locator('label[for="actorSyncEnabled"]').click();
+      await expect(page.locator('#actorSyncEnabled')).toBeChecked();
+      await expect(page.locator('#actorSyncRequestInterval')).toBeEnabled();
+    } finally {
+      await context.close();
+    }
+  });
 });

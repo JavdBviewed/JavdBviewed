@@ -66,13 +66,6 @@ export const TELEMETRY_FEATURE_CATALOG = [
     select: (settings) => settings?.actorSync?.enabled !== false,
   },
   {
-    key: 'actorAutoSyncEnabled',
-    label: '演员自动同步',
-    category: 'sync',
-    order: 40,
-    select: (settings) => settings?.actorSync?.enabled !== false && settings?.actorSync?.autoSync === true,
-  },
-  {
     key: 'aiEnabled',
     label: 'AI 功能',
     category: 'ai',

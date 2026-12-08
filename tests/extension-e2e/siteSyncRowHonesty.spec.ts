@@ -30,7 +30,7 @@ function seeded(): Record<string, unknown> {
       cloudSync: { enabled: false },
       newWorks: { enabled: false },
       // 演员同步这条链要能真跑起来，设置里的开关必须是开的（内核读同一份设置）
-      actorSync: { enabled: true, autoSync: false, syncInterval: 1440, requestInterval: 0, batchSize: 20, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors', actorDetail: 'https://javdb.test.invalid/actors/{{ACTOR_ID}}' } },
+      actorSync: { enabled: true, requestInterval: 0, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors' } },
       emby: { enabled: false, mediaServers: [] },
       display: {},
       libraryMatchStatus: {},

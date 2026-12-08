@@ -24,12 +24,8 @@ export class SyncSettings extends BaseSettingsPanel {
 
     // 演员数据同步元素
     private enabledCheckbox!: HTMLInputElement;
-    private autoSyncCheckbox!: HTMLInputElement;
-    private syncIntervalInput!: HTMLInputElement;
     private collectionUrlInput!: HTMLInputElement;
-    private detailUrlInput!: HTMLInputElement;
     private actorRequestIntervalInput!: HTMLInputElement;
-    private actorBatchSizeInput!: HTMLInputElement;
     private actorMaxRetriesInput!: HTMLInputElement;
 
     // 按钮元素
@@ -58,12 +54,8 @@ export class SyncSettings extends BaseSettingsPanel {
 
         // 演员数据同步元素
         this.enabledCheckbox = document.getElementById('actorSyncEnabled') as HTMLInputElement;
-        this.autoSyncCheckbox = document.getElementById('actorAutoSync') as HTMLInputElement;
-        this.syncIntervalInput = document.getElementById('actorSyncInterval') as HTMLInputElement;
         this.collectionUrlInput = document.getElementById('actorSyncCollectionUrl') as HTMLInputElement;
-        this.detailUrlInput = document.getElementById('actorSyncDetailUrl') as HTMLInputElement;
         this.actorRequestIntervalInput = document.getElementById('actorSyncRequestInterval') as HTMLInputElement;
-        this.actorBatchSizeInput = document.getElementById('actorSyncBatchSize') as HTMLInputElement;
         this.actorMaxRetriesInput = document.getElementById('actorSyncMaxRetries') as HTMLInputElement;
 
         // 按钮元素
@@ -93,12 +85,8 @@ export class SyncSettings extends BaseSettingsPanel {
             this.requestIntervalInput,
             this.batchSizeInput,
             this.maxRetriesInput,
-            this.autoSyncCheckbox,
-            this.syncIntervalInput,
             this.collectionUrlInput,
-            this.detailUrlInput,
             this.actorRequestIntervalInput,
-            this.actorBatchSizeInput,
             this.actorMaxRetriesInput
         ];
         
@@ -142,12 +130,8 @@ export class SyncSettings extends BaseSettingsPanel {
 
         // 演员数据同步设置
         if (this.enabledCheckbox) this.enabledCheckbox.checked = actorSync?.enabled || false;
-        if (this.autoSyncCheckbox) this.autoSyncCheckbox.checked = actorSync?.autoSync || false;
-        if (this.syncIntervalInput) this.syncIntervalInput.value = (actorSync?.syncInterval || 1440).toString();
         if (this.collectionUrlInput) this.collectionUrlInput.value = actorSync?.urls?.collectionActors || 'https://javdb.com/users/collection_actors';
-        if (this.detailUrlInput) this.detailUrlInput.value = actorSync?.urls?.actorDetail || 'https://javdb.com/actors/{{ACTOR_ID}}';
         if (this.actorRequestIntervalInput) this.actorRequestIntervalInput.value = (actorSync?.requestInterval || 3).toString();
-        if (this.actorBatchSizeInput) this.actorBatchSizeInput.value = (actorSync?.batchSize || 20).toString();
         if (this.actorMaxRetriesInput) this.actorMaxRetriesInput.value = (actorSync?.maxRetries || 3).toString();
 
         // 更新控件状态
@@ -165,9 +149,7 @@ export class SyncSettings extends BaseSettingsPanel {
             const requestInterval = parseInt(this.requestIntervalInput?.value || '3');
             const batchSize = parseInt(this.batchSizeInput?.value || '20');
             const maxRetries = parseInt(this.maxRetriesInput?.value || '3');
-            const syncInterval = parseInt(this.syncIntervalInput?.value || '1440');
             const actorRequestInterval = parseInt(this.actorRequestIntervalInput?.value || '3');
-            const actorBatchSize = parseInt(this.actorBatchSizeInput?.value || '20');
             const actorMaxRetries = parseInt(this.actorMaxRetriesInput?.value || '3');
 
             // 更新数据同步设置
@@ -185,14 +167,10 @@ export class SyncSettings extends BaseSettingsPanel {
             // 更新演员同步设置
             settings.actorSync = {
                 enabled: this.enabledCheckbox?.checked || false,
-                autoSync: this.autoSyncCheckbox?.checked || false,
-                syncInterval,
-                batchSize: actorBatchSize,
                 maxRetries: actorMaxRetries,
                 requestInterval: actorRequestInterval,
                 urls: {
                     collectionActors: this.collectionUrlInput?.value || 'https://javdb.com/users/collection_actors',
-                    actorDetail: this.detailUrlInput?.value || 'https://javdb.com/actors/{{ACTOR_ID}}',
                 },
             };
 
@@ -238,21 +216,11 @@ export class SyncSettings extends BaseSettingsPanel {
         }
 
         // 验证演员同步配置
-        const syncInterval = parseInt(this.syncIntervalInput?.value || '1440');
         const actorRequestInterval = parseInt(this.actorRequestIntervalInput?.value || '3');
-        const actorBatchSize = parseInt(this.actorBatchSizeInput?.value || '20');
         const actorMaxRetries = parseInt(this.actorMaxRetriesInput?.value || '3');
-
-        if (syncInterval < 60 || syncInterval > 10080) {
-            errors.push('演员同步间隔必须在60-10080分钟之间');
-        }
 
         if (actorRequestInterval < 3 || actorRequestInterval > 60) {
             errors.push('演员同步请求间隔必须在3-60秒之间');
-        }
-
-        if (actorBatchSize < 10 || actorBatchSize > 50) {
-            errors.push('演员同步批量处理大小必须在10-50之间');
         }
 
         if (actorMaxRetries < 1 || actorMaxRetries > 10) {
@@ -272,9 +240,7 @@ export class SyncSettings extends BaseSettingsPanel {
         const requestInterval = parseInt(this.requestIntervalInput?.value || '3');
         const batchSize = parseInt(this.batchSizeInput?.value || '20');
         const maxRetries = parseInt(this.maxRetriesInput?.value || '3');
-        const syncInterval = parseInt(this.syncIntervalInput?.value || '1440');
         const actorRequestInterval = parseInt(this.actorRequestIntervalInput?.value || '3');
-        const actorBatchSize = parseInt(this.actorBatchSizeInput?.value || '20');
         const actorMaxRetries = parseInt(this.actorMaxRetriesInput?.value || '3');
 
         return {
@@ -290,14 +256,10 @@ export class SyncSettings extends BaseSettingsPanel {
             },
             actorSync: {
                 enabled: this.enabledCheckbox?.checked || false,
-                autoSync: this.autoSyncCheckbox?.checked || false,
-                syncInterval,
-                batchSize: actorBatchSize,
                 maxRetries: actorMaxRetries,
                 requestInterval: actorRequestInterval,
                 urls: {
                     collectionActors: this.collectionUrlInput?.value || 'https://javdb.com/users/collection_actors',
-                    actorDetail: this.detailUrlInput?.value || 'https://javdb.com/actors/{{ACTOR_ID}}',
                 },
             }
         };
@@ -332,23 +294,11 @@ export class SyncSettings extends BaseSettingsPanel {
             if (actorSync.enabled !== undefined && this.enabledCheckbox) {
                 this.enabledCheckbox.checked = actorSync.enabled;
             }
-            if (actorSync.autoSync !== undefined && this.autoSyncCheckbox) {
-                this.autoSyncCheckbox.checked = actorSync.autoSync;
-            }
-            if (actorSync.syncInterval !== undefined && this.syncIntervalInput) {
-                this.syncIntervalInput.value = actorSync.syncInterval.toString();
-            }
             if (actorSync.urls?.collectionActors && this.collectionUrlInput) {
                 this.collectionUrlInput.value = actorSync.urls.collectionActors;
             }
-            if (actorSync.urls?.actorDetail && this.detailUrlInput) {
-                this.detailUrlInput.value = actorSync.urls.actorDetail;
-            }
             if (actorSync.requestInterval !== undefined && this.actorRequestIntervalInput) {
                 this.actorRequestIntervalInput.value = actorSync.requestInterval.toString();
-            }
-            if (actorSync.batchSize !== undefined && this.actorBatchSizeInput) {
-                this.actorBatchSizeInput.value = actorSync.batchSize.toString();
             }
             if (actorSync.maxRetries !== undefined && this.actorMaxRetriesInput) {
                 this.actorMaxRetriesInput.value = actorSync.maxRetries.toString();
@@ -375,12 +325,8 @@ export class SyncSettings extends BaseSettingsPanel {
 
         // 获取所有需要控制的元素
         const controlElements = [
-            'actorAutoSync',
-            'actorSyncInterval',
             'actorSyncCollectionUrl',
-            'actorSyncDetailUrl',
             'actorSyncRequestInterval',
-            'actorSyncBatchSize',
             'actorSyncMaxRetries',
             'testActorSyncConnection',
             'testActorSyncParsing'

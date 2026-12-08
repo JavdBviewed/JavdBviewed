@@ -12,12 +12,8 @@ export type SyncSettingsFormState = {
   batchSize: number;
   maxRetries: number;
   actorEnabled: boolean;
-  actorAutoSync: boolean;
-  actorSyncInterval: number;
   actorCollectionUrl: string;
-  actorDetailUrl: string;
   actorRequestInterval: number;
-  actorBatchSize: number;
   actorMaxRetries: number;
 };
 
@@ -28,12 +24,8 @@ export const DEFAULT_SYNC_SETTINGS_FORM: SyncSettingsFormState = {
   batchSize: 20,
   maxRetries: 3,
   actorEnabled: false,
-  actorAutoSync: false,
-  actorSyncInterval: 1440,
   actorCollectionUrl: 'https://javdb.com/users/collection_actors',
-  actorDetailUrl: 'https://javdb.com/actors/{{ACTOR_ID}}',
   actorRequestInterval: 3,
-  actorBatchSize: 20,
   actorMaxRetries: 3,
 };
 
@@ -55,13 +47,9 @@ export function mapSettingsToSyncForm(
     batchSize: n(dataSync?.batchSize, 20),
     maxRetries: n(dataSync?.maxRetries, 3),
     actorEnabled: !!actorSync?.enabled,
-    actorAutoSync: !!actorSync?.autoSync,
-    actorSyncInterval: n(actorSync?.syncInterval, 1440),
     actorCollectionUrl:
       actorSync?.urls?.collectionActors || DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl,
-    actorDetailUrl: actorSync?.urls?.actorDetail || DEFAULT_SYNC_SETTINGS_FORM.actorDetailUrl,
     actorRequestInterval: n(actorSync?.requestInterval, 3),
-    actorBatchSize: n(actorSync?.batchSize, 20),
     actorMaxRetries: n(actorSync?.maxRetries, 3),
   };
 }
@@ -87,15 +75,11 @@ export function applySyncFormToSettings(
     actorSync: {
       ...(current.actorSync || {}),
       enabled: form.actorEnabled,
-      autoSync: form.actorAutoSync,
-      syncInterval: form.actorSyncInterval,
-      batchSize: form.actorBatchSize,
       maxRetries: form.actorMaxRetries,
       requestInterval: form.actorRequestInterval,
       urls: {
         ...((current.actorSync as any)?.urls || {}),
         collectionActors: form.actorCollectionUrl,
-        actorDetail: form.actorDetailUrl,
       },
     },
   };
@@ -115,14 +99,8 @@ export function validateSyncForm(form: SyncSettingsFormState): {
   if (form.maxRetries < 1 || form.maxRetries > 10) {
     errors.push('视频同步最大重试次数必须在1-10之间');
   }
-  if (form.actorSyncInterval < 60 || form.actorSyncInterval > 10080) {
-    errors.push('演员同步间隔必须在60-10080分钟之间');
-  }
   if (form.actorRequestInterval < 3 || form.actorRequestInterval > 60) {
     errors.push('演员同步请求间隔必须在3-60秒之间');
-  }
-  if (form.actorBatchSize < 10 || form.actorBatchSize > 50) {
-    errors.push('演员同步批量处理大小必须在10-50之间');
   }
   if (form.actorMaxRetries < 1 || form.actorMaxRetries > 10) {
     errors.push('演员同步最大重试次数必须在1-10之间');

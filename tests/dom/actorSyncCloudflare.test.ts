@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file actorSyncCloudflare.test.ts
  * @description 演员同步 Cloudflare 拦截检测测试
  * @module tests/dom
@@ -52,10 +52,8 @@ function createMockConfig(): any {
     enabled: true,
     maxRetries: 3,
     requestInterval: 0,
-    batchSize: 100,
     urls: {
       collectionActors: 'https://javdb.com/actors/collection',
-      actorDetail: '',
     },
   };
 }

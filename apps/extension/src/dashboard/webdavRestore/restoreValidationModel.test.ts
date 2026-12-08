@@ -62,4 +62,25 @@ describe('WebDAV restore validation model', () => {
     expect(() => validateSettings(null)).toThrow('设置数据格式错误');
     expect(() => validateSettings({ display: {}, webdav: {}, dataSync: {} })).toThrow('设置缺少必要部分: actorSync');
   });
+
+  // 2026-12-08：演员自动同步开关撤除后，旧备份里的 actorSync 仍带着已撤字段。
+  // 还原门禁只认「段在不在」，不认段里有没有这些字段，所以旧备份照样能还原。
+  it('accepts legacy backups whose actorSync still carries the retired auto-sync fields', () => {
+    expect(() => validateSettings({
+      display: {},
+      webdav: {},
+      dataSync: {},
+      actorSync: {
+        enabled: true,
+        autoSync: true,
+        syncInterval: 1440,
+        batchSize: 20,
+        forceUpdate: false,
+        urls: {
+          collectionActors: 'https://javdb.com/users/collection_actors',
+          actorDetail: 'https://javdb.com/actors/{{ACTOR_ID}}',
+        },
+      },
+    })).not.toThrow();
+  });
 });

@@ -91,7 +91,6 @@ export interface TelemetryPayload {
     webdavEnabled: boolean;
     drive115Enabled: boolean;
     actorSyncEnabled: boolean;
-    actorAutoSyncEnabled: boolean;
     aiEnabled: boolean;
     magnetSearchEnabled: boolean;
     magnetAutoSearchEnabled: boolean;
