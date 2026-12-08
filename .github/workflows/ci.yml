@@ -3,9 +3,13 @@ name: CI
 on:
   pull_request:
   push:
+    # active lines: v3.0 是当前开发线、v2.1 是公开发布线。2026-12-08 之前这里只有 main/master，
+    # 于是推到 v3.0 根本不跑 CI —— 一套用例红了十几天没人看见就是这么来的。
     branches:
       - main
       - master
+      - v3.0
+      - v2.1
   workflow_dispatch:
 
 permissions:
@@ -59,6 +63,9 @@ jobs:
   e2e-synthetic:
     name: E2E synthetic layer
     needs: validate
+    # 只在 PR 与手动触发时跑：合成层实测 15–30 分钟，挂到每次 push 上会把反馈时间拖垮；
+    # 而 push 上的 validate 已经能拦住六套门禁的回归。要临时验一次就用 workflow_dispatch。
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
