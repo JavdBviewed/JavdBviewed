@@ -16,6 +16,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 「'set value' called on an object that is not a valid instance of HTMLInputElement」——
  * 一条与本机行为无关、只红在 CI 的用例。渲染是异步的，就要等条件，不要数 tick。
  */
+/**
+ * 等到条件成立。渲染 / 收起都是异步的，数 tick 在慢机器上一定不够：
+ * 2026-12-08 第一次让 CI 真跑 v3.0 时，这文件里三条用例同时红，全因为只等了一个空转 tick。
+ */
+async function waitFor(cond: () => boolean, what: string, timeoutMs = 3000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    if (cond()) return;
+    if (Date.now() - start > timeoutMs) throw new Error(`等待超时：${what}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 async function waitForNode<T extends Element>(select: () => T | null, timeoutMs = 3000): Promise<T> {
   const start = Date.now();
   for (;;) {
@@ -81,7 +94,7 @@ afterEach(() => {
 describe('番号库页 · 取证面板挂得上也收得起', () => {
   it('挂载后节点出现在页面上，带与媒体库页同一个面板标识', async () => {
     mountMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await waitFor(() => host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`) !== null, '番号库页出现这块面板');
     const panel = host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`);
     expect(panel, '番号库页没有出现这块面板').not.toBeNull();
     expect(host.querySelector(`#${MEDIA_STATE_DIAG_CONTROL_IDS.code}`)).toBeTruthy();
@@ -90,16 +103,13 @@ describe('番号库页 · 取证面板挂得上也收得起', () => {
 
   it('切走收起、切回再画、释放拆干净', async () => {
     mountMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`)).not.toBeNull();
+    await waitFor(() => host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`) !== null, '首次挂上');
 
     hideMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`), '切走之后这块还留在页面上').toBeNull();
+    await waitFor(() => host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`) === null, '切走之后收起');
 
     mountMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`), '切回来应当重新画出来').not.toBeNull();
+    await waitFor(() => host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`) !== null, '切回来重新画出来');
 
     unmountMediaStateDiag();
     expect(host.querySelector(`#${MEDIA_STATE_DIAG_PANEL_ID}`)).toBeNull();
@@ -118,12 +128,10 @@ describe('番号库页 · 取证面板挂得上也收得起', () => {
 
   it('同一时刻页面上只有一块面板（两页不会撞同一个节点标识）', async () => {
     mountMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(document.querySelectorAll(`#${MEDIA_STATE_DIAG_PANEL_ID}`)).toHaveLength(1);
+    await waitFor(() => document.querySelectorAll(`#${MEDIA_STATE_DIAG_PANEL_ID}`).length === 1, '页面上出现一块');
     hideMediaStateDiag();
-    await new Promise(resolve => setTimeout(resolve, 0));
     // 媒体库页那一处在切走时自己 return null，这里同步收起 → 全页零块
-    expect(document.querySelectorAll(`#${MEDIA_STATE_DIAG_PANEL_ID}`)).toHaveLength(0);
+    await waitFor(() => document.querySelectorAll(`#${MEDIA_STATE_DIAG_PANEL_ID}`).length === 0, '全页零块');
   });
 });
 
