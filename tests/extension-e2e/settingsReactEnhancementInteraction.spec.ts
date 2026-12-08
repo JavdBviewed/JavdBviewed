@@ -78,7 +78,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
         const section = page.locator('[data-ui-pattern="setting-section"]').first();
         await expect(section).toBeVisible();
         const cardTransform = await section.evaluate((element) => getComputedStyle(element).transform);
-        await section.hover();
+        await section.hover({ timeout: 10_000 });
         // 这里断的是 CSS 过渡走完之后的样式，不是"指针落下即生效"：卡片带 duration-200 的 transform 过渡，
         // 同文档 hash 导航后残留的平滑滚动又会在读数前把目标顶离指针位，固定 sleep + 一次性读数实测会假红。
         // 轮询里重新悬停只为把指针按回目标，判据一字未改（离开预悬停值）；上限 5s，不会拖成静默等待。
@@ -102,7 +102,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
           // 改用卡内 body 行（宽度 ≥100）做确定性 hover 目标，卡头做干净预 hover 点，
           // 全程鼠标不离卡。
           const contentFilterCard = page.locator('[data-enhancement-feature="内容过滤"]');
-          await contentFilterCard.hover();
+          await contentFilterCard.hover({ timeout: 10_000 });
           await expect(contentFilterCard).toHaveAttribute('data-expanded', '1');
           const bodyRow = page.locator('[data-ui-pattern="setting-toggle-row"]', {
             has: page.locator('#hideViewed'),
@@ -112,7 +112,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
           expect(bodyBox, 'body 行应有可测盒子').not.toBeNull();
           expect(bodyBox!.width, 'body 行应为宽确定性目标').toBeGreaterThanOrEqual(100);
           const cardHeader = section.locator('.enhancement-feature-card__header').first();
-          await cardHeader.hover();
+          await cardHeader.hover({ timeout: 10_000 });
           const rowBackground = await bodyRow.evaluate((element) => getComputedStyle(element).backgroundColor);
           // 同上：行背景带 duration-200 过渡，断的是过渡走完后的颜色；重新悬停只为把指针按回行上
           await expect.poll(async () => {
