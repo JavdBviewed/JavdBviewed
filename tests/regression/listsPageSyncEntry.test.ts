@@ -152,6 +152,13 @@ describe('收藏中心空态文案 · 不许再指向不存在的按钮', () => 
     }
     expect(listsTab.match(/请先到"数据同步"里执行/g) || [],
       '又有文案指向数据同步页里那枚不存在的按钮').toHaveLength(0);
+    // 主语要各屏各的：清单那一屏不能写成"收藏清单"，四份索引也不能只说"番号"
+    expect(listsPageEmptyTip('lists')).toContain('暂无清单数据');
+    expect(listsPageEmptyTip('lists')).not.toContain('暂无收藏清单');
+    expect(listsPageEmptyTip('series')).toContain('暂无收藏系列');
+    expect(listsPageEmptyTip('labels')).toContain('暂无收藏番号');
+    expect(listsPageEmptyTip('makers')).toContain('暂无收藏片商');
+    expect(listsPageEmptyTip('directors')).toContain('暂无收藏導演');
   });
 
   it('空态文案里出现的按钮名，必须是本屏真画出来的那枚', () => {

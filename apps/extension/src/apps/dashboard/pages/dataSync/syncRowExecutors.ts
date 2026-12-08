@@ -107,8 +107,10 @@ export interface ListsPageSyncExecutor {
   id: string;
   /** 这一枚挂在清单页哪个子面板；与 `lists.html` 的 `data-lists-sync-panel` 逐字一致 */
   panel: 'lists' | 'series' | 'labels' | 'makers' | 'directors';
-  /** 这一份收藏索引对用户开口时叫什么（空态文案与按钮文案共用同一个词） */
+  /** 这一份收藏索引对用户开口时叫什么（按钮文案与提示语共用同一个词） */
   noun: string;
+  /** 空着时那一屏怎么说的主语：清单那一份叫「清单数据」，四份索引叫「收藏系列」等 */
+  emptySubject: string;
   /** 按钮上那句人话；模板里写的文案必须与它逐字相同（锁在回归用例里） */
   label: string;
   /** 点了派发什么：沿用的既有同步类型，一个都不新增 */
@@ -120,11 +122,11 @@ export interface ListsPageSyncExecutor {
  * 五条都能对上 `SyncManagerFactory.getSyncManager` 的既有分支，对不上的面板不登记 = 界面不画按钮。
  */
 export const LISTS_PAGE_SYNC_EXECUTORS: readonly ListsPageSyncExecutor[] = [
-  { id: 'javdbListsSync', panel: 'lists', noun: '清单', label: '把这份清单重新拉一遍', syncType: 'lists' },
-  { id: 'javdbSeriesSync', panel: 'series', noun: '系列', label: '把收藏的系列重新拉一遍', syncType: 'series' },
-  { id: 'javdbLabelsSync', panel: 'labels', noun: '番号', label: '把收藏的番号重新拉一遍', syncType: 'labels' },
-  { id: 'javdbMakersSync', panel: 'makers', noun: '片商', label: '把收藏的片商重新拉一遍', syncType: 'makers' },
-  { id: 'javdbDirectorsSync', panel: 'directors', noun: '導演', label: '把收藏的導演重新拉一遍', syncType: 'directors' },
+  { id: 'javdbListsSync', panel: 'lists', noun: '清单', emptySubject: '清单数据', label: '把这份清单重新拉一遍', syncType: 'lists' },
+  { id: 'javdbSeriesSync', panel: 'series', noun: '系列', emptySubject: '收藏系列', label: '把收藏的系列重新拉一遍', syncType: 'series' },
+  { id: 'javdbLabelsSync', panel: 'labels', noun: '番号', emptySubject: '收藏番号', label: '把收藏的番号重新拉一遍', syncType: 'labels' },
+  { id: 'javdbMakersSync', panel: 'makers', noun: '片商', emptySubject: '收藏片商', label: '把收藏的片商重新拉一遍', syncType: 'makers' },
+  { id: 'javdbDirectorsSync', panel: 'directors', noun: '導演', emptySubject: '收藏導演', label: '把收藏的導演重新拉一遍', syncType: 'directors' },
 ];
 
 /** 某一屏的现成执行者；没登记就是这一屏不该有按钮。 */
@@ -141,5 +143,5 @@ export function listsPageSyncExecutorFor(
 export function listsPageEmptyTip(panel: string): string {
   const executor = listsPageSyncExecutorFor(panel);
   if (!executor) return '这一屏没有单独的一次可做';
-  return `暂无收藏${executor.noun}，点这页上的「${executor.label}」就能把它拉回来。`;
+  return `暂无${executor.emptySubject}，点这页上的「${executor.label}」就能把它拉回来。`;
 }
