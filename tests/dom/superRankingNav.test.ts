@@ -167,7 +167,13 @@ describe('super ranking navigation', () => {
     expect(isSuperRankingSupportedHost('www.javdb.com')).toBe(true);
     expect(isSuperRankingSupportedHost('javdb570.com')).toBe(true);
     expect(isSuperRankingSupportedHost('foo.javdb570.com')).toBe(true);
+    // 线路配成 javdb36（出厂备用线路之一）/ 任意编号镜像：以前逐条手抄三域时这里是 false
+    expect(isSuperRankingSupportedHost('javdb36.com')).toBe(true);
+    expect(isSuperRankingSupportedHost('javdb999.com')).toBe(true);
     expect(isSuperRankingSupportedHost('javbus.com')).toBe(false);
     expect(isSuperRankingSupportedHost('www.javbus.com')).toBe(false);
+    // 仿冒写法不认（`includes('javdb')` 那种写法会把它当成这一站）
+    expect(isSuperRankingSupportedHost('eviljavdb.com')).toBe(false);
+    expect(isSuperRankingSupportedHost('javdb.com.evil.com')).toBe(false);
   });
 });
