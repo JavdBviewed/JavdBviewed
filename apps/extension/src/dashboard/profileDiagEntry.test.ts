@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { __testing } from './profileDiagEntry';
 
-const { runProfileDiag, describeReading } = __testing;
+const { runProfileDiag, runProfileDiagEntry, describeProfileDiagPreview, buildProfileDiagNotice, describeReading } = __testing;
 
 const ROUTE = 'https://javdb570.com';
 
@@ -105,5 +105,63 @@ describe('账号信息实勘', () => {
   it('describeReading 对未知缘由老实交原文', () => {
     expect(describeReading({ ok: false, elapsedMs: 5, error: '账号页打开了，但没认出登录状态（页面结构可能变了）' }, ROUTE, []))
       .toContain('页面结构可能变了');
+  });
+});
+
+describe('默认只报数：不发请求、不写账号信息', () => {
+  it('不带参数时不发消息，只回会请求哪个地址、最多几次、会写哪张表', async () => {
+    const deps = makeDeps({});
+    const preview = await describeProfileDiagPreview(deps as never);
+    expect(deps.sendMessage).not.toHaveBeenCalled();
+    expect(preview.mode).toBe('preview');
+    expect(preview.origin).toBe(ROUTE);
+    expect(preview.requests).toHaveLength(1);
+    expect(preview.requests[0].url).toBe(`${ROUTE}/users/profile`);
+    expect(preview.requests[0].times).toContain('最多 3 次');
+    expect(preview.writes[0].table).toBe('账号信息');
+    expect(preview.writes[0].what).toContain('1 条');
+  });
+
+  it('入口默认走预演那条路，后台一条消息都收不到', async () => {
+    const deps = makeDeps({});
+    const lines: string[] = [];
+    const result = await runProfileDiagEntry({}, deps as never, (line: string) => lines.push(line));
+    expect(deps.sendMessage).not.toHaveBeenCalled();
+    expect(deps.readNames).not.toHaveBeenCalled();
+    expect(lines).toEqual([]);
+    expect('mode' in result && result.mode).toBe('preview');
+  });
+
+  it('显式给 apply: false 也不算同意', async () => {
+    const deps = makeDeps({});
+    const result = await runProfileDiagEntry({ apply: false }, deps as never, () => {});
+    expect(deps.sendMessage).not.toHaveBeenCalled();
+    expect('mode' in result && result.mode).toBe('preview');
+  });
+});
+
+describe('apply 才真发，发之前先出确认提示', () => {
+  it('传 apply 才发消息，且提示里写明地址、次数与要写的表，提示先于请求', async () => {
+    const deps = makeDeps({ response: { success: true } });
+    const lines: string[] = [];
+    const sendOrder: string[] = [];
+    deps.sendMessage = vi.fn((_m: unknown, cb: (res: unknown) => void) => {
+      sendOrder.push('send');
+      cb({ success: true });
+    }) as never;
+    const result = await runProfileDiagEntry({ apply: true }, deps as never, (line: string) => {
+      lines.push(line);
+      sendOrder.push('log');
+    });
+
+    expect(deps.sendMessage).toHaveBeenCalledTimes(1);
+    const notice = buildProfileDiagNotice(ROUTE);
+    expect(notice).toContain(`${ROUTE}/users/profile`);
+    expect(notice).toContain('最多 3 次');
+    expect(notice).toContain('账号信息');
+    expect(notice).toContain('1 条');
+    expect(lines).toEqual([notice]);
+    expect(sendOrder).toEqual(['log', 'send']);
+    expect('background' in result && result.background.ok).toBe(true);
   });
 });

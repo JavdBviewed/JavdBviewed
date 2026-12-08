@@ -3,6 +3,8 @@
  * @description 站点 cookie 名实勘入口：控制台一行拿到"这一站本机存着哪些名字"，值一律不出门
  * @module dashboard
  *
+ * **这是只读入口，可以直接用**：只读浏览器自己的 cookie 存储，不写任何存储、不发任何请求、不碰云端。
+ *
  * 用法（控制面板 dashboard 的开发者控制台，先在那一站保持登录）：
  *   1. `await window.__JAVDB_SITE_COOKIE_NAMES__('stripchat')` —— 只读查一遍本机；
  *   2. 要交给我们：`copy(JSON.stringify(await window.__JAVDB_SITE_COOKIE_NAMES__('stripchat'), null, 2))`。

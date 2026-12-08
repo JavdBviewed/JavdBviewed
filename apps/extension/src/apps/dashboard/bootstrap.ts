@@ -67,15 +67,17 @@ function loadHomeChartsModule(): Promise<typeof import('../../dashboard/home/cha
 
 initializeDashboardThemeEarly();
 installDashboardConsoleProxy();
-// 结构探针入口：只在扩展页面控制台可用，用于按真实 DOM 定解析层
+// 下面几行是控制台上的诊断/探针入口，只在扩展页面可用（网页里拿不到）。
+// 默认形态统一成「只报数不改数据」：只读的随便敲；会发请求或会写库的要显式传参才真动手。
+// 结构探针入口：只读，按真实 DOM 定解析层
 installStructureProbeConsoleEntry();
-// StripChat 关注页采集入口：控制台一行，先出计划再谈落笔（默认只读）
+// StripChat 关注页采集入口：默认只报数（不发请求、不写库），collect 才采、apply 才写进演员库
 installStripchatFollowConsoleEntry();
-// 资料备份诊断入口：控制台一行，只读列出本机六张表里卡住备份的段位/行/键/规则（不回显任何值）
+// 资料备份诊断入口：只读，列出本机六张表里卡住备份的段位/行/键/规则（不回显任何值）
 installBackupDiagConsoleEntry();
-// 站点 cookie 名实勘入口：控制台一行，只读列出某一站本机存着哪些名字（值一律不出门）
+// 站点 cookie 名实勘入口：只读，列出某一站本机存着哪些名字（值一律不出门）
 installSiteSessionNamesConsoleEntry();
-// 账号信息实勘入口：同步报取不到账号信息时，一行问清断在哪一环
+// 账号信息实勘入口：默认只报数；它背后会读账号页并把账号信息写回本机，所以 apply:true 才真发
 installProfileDiagConsoleEntry();
 // 资料库状态回写取证入口：真实已看没写回番号库时，一行问清断在九环里的第几环（只读，不回显凭据）。
 // 动态装载：这个入口要复用整条判定链（媒体状态模型 + 115 索引子树），静态引会把那棵子树拉进入口闭包，
