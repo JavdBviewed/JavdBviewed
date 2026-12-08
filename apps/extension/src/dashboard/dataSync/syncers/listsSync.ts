@@ -80,24 +80,31 @@ export class ListsSyncManager {
                 this.abortController.signal
             );
 
+            // 清单这一趟会自己报「没跑成」：用户在变更确认框里点取消时，内核返回的就是
+            // success:false +「用户取消了同步操作」（api.ts 清单变更确认那一支，1595 行起）。
+            // 成没成照它说的算——12-08 之前这里一律记 success:true，同步记录于是把"用户取消"写成"跑完了"。
+            // 口径与 seriesSync.ts 那四个收藏管理器逐字对齐。
+            const completed = syncResponse.success !== false;
             result = {
-                success: true,
-                message: syncResponse.message || `清单同步完成：同步 ${syncResponse.syncedCount} 个影片`,
+                success: completed,
+                message: syncResponse.message || (completed
+                    ? `清单同步完成：同步 ${syncResponse.syncedCount} 个影片`
+                    : `清单同步没有完成，本机已有的清单没有改动`),
                 syncedCount: syncResponse.syncedCount,
                 skippedCount: syncResponse.skippedCount,
                 errorCount: syncResponse.errorCount,
-                details: `新增: ${syncResponse.newRecords || 0}, 更新: ${syncResponse.updatedRecords || 0}`
+                details: completed ? `新增: ${syncResponse.newRecords || 0}, 更新: ${syncResponse.updatedRecords || 0}` : ''
             };
 
             options.onProgress?.({
                 percentage: 100,
-                message: '清单同步完成',
+                message: completed ? '清单同步完成' : '清单同步没有完成',
                 current: syncResponse.syncedCount,
                 total: syncResponse.syncedCount,
-                stage: 'complete'
+                stage: completed ? 'complete' : 'error'
             });
 
-            logAsync('INFO', '清单同步完成', result);
+            logAsync(completed ? 'INFO' : 'WARN', completed ? '清单同步完成' : '清单同步没跑成', result);
             options.onComplete?.(result);
         } catch (error: any) {
             const errorMessage = error instanceof Error ? error.message : '未知错误';

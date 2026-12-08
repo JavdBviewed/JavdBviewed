@@ -98,25 +98,31 @@ export class WantSyncManager {
                 this.abortController.signal
             );
 
-            // 完成
+            // 成没成照内核说的算，不在这里一律记成功（口径与 seriesSync.ts 那四个收藏管理器逐字对齐）。
+            // 注意：`syncUserVideos` 今天把"用户取消确认框"走的是 throw SyncCancelledError（api.ts 384/430），
+            // 不返回 success:false，所以这一处今天是「同形状的隐患」而不是在跑的谎：
+            // 内核哪一天改用返回值报没跑成，这里就不会再把没跑成写成跑完。
+            const completed = syncResponse.success !== false;
             result = {
-                success: true,
-                message: `想看同步完成：同步 ${syncResponse.syncedCount} 个视频`,
+                success: completed,
+                message: completed
+                    ? `想看同步完成：同步 ${syncResponse.syncedCount} 个视频`
+                    : (syncResponse.message || `想看同步没有完成，本机已有的记录没有改动`),
                 syncedCount: syncResponse.syncedCount,
                 skippedCount: syncResponse.skippedCount,
                 errorCount: syncResponse.errorCount,
-                details: `新增: ${syncResponse.newRecords || 0}, 更新: ${syncResponse.updatedRecords || 0}`
+                details: completed ? `新增: ${syncResponse.newRecords || 0}, 更新: ${syncResponse.updatedRecords || 0}` : ''
             };
 
             options.onProgress?.({
                 percentage: 100,
-                message: '想看同步完成',
+                message: completed ? '想看同步完成' : '想看同步没有完成',
                 current: syncResponse.syncedCount,
                 total: syncResponse.syncedCount,
-                stage: 'complete'
+                stage: completed ? 'complete' : 'error'
             });
 
-            logAsync('INFO', '想看同步完成', result);
+            logAsync(completed ? 'INFO' : 'WARN', completed ? '想看同步完成' : '想看同步没跑成', result);
             options.onComplete?.(result);
 
         } catch (error) {
