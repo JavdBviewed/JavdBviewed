@@ -4,8 +4,7 @@
 
 import { emit } from '../services/eventBus';
 import type { SyncType, SyncProgress, SyncResult } from './types';
-import type { SyncOption, SyncMode } from '../config/syncConfig';
-import { SYNC_OPTIONS } from '../config/syncConfig';
+import type { SyncMode } from '../config/syncConfig';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { JAVDB_ACTOR_SOURCE } from '../../shared/records/actorSource';
 
@@ -53,7 +52,15 @@ export class SyncUI {
             return; // 防止重复初始化
         }
 
-        this.renderSyncOptions();
+        // 这两块是同步页真正在用的节点：进度区的取消按钮与「已获取影片」列表。
+        // 12-08 之前 `init()` 先调 `renderSyncOptions()`，而它找的是
+        // `.sync-options-grid`——那个容器已被 `a70588390`（12-01）从模板删掉，
+        // 函数第一行就 return，连带把 `bindSyncEvents()` 里那条 `video-fetched` 监听
+        // 一起掐死：`api.ts:1815` 每次取到一部影片都在发这个事件，却已经没有任何人听，
+        // 进度区里那块「已获取影片」从 12-01 起就再也没填上过。死渲染删掉的同时，
+        // 这条还活着的接线搬到这里单独挂，宿主与查找键的同源关系由
+        // `tests/regression/syncHostNodesSingleSource.test.ts` 钉住。
+        this.bindFetchedVideosEvent();
         if (!this.eventsInitialized) {
             this.bindCancelSyncEvent();
             this.eventsInitialized = true;
@@ -63,279 +70,22 @@ export class SyncUI {
     }
 
     /**
-     * 渲染同步选项按钮
+     * 挂「已获取影片」那块的接线。
+     *
+     * 这是 12-08 从死的 `bindSyncEvents()` 里搬出来的唯一还活着的一条：
+     * 发送方 `api.ts` 每取到一部影片就发一次 `video-fetched`，接收方是本模块，
+     * 宿主节点 `#fetchedVideosList` / `#fetchedVideosContainer` 写在同步页模板里。
+     * 这三个名字的同源关系由 `tests/regression/syncHostNodesSingleSource.test.ts` 钉住——
+     * 改版把节点删掉、或把查找键改成第二处抄的字面量，那条锁当场红。
      */
-    private renderSyncOptions(): void {
-        const container = document.querySelector('.sync-options-grid');
-        if (!container) return;
-
-        // 清除旧的事件监听器（通过重新生成HTML）
-        container.innerHTML = SYNC_OPTIONS.map(option => this.createSyncOptionHTML(option)).join('');
-
-        // 只在首次初始化时绑定事件
-        if (!this.eventsInitialized) {
-            this.bindSyncEvents();
-            this.bindModeToggleEvents();
-        }
-    }
-
-    /**
-     * 创建同步选项的HTML
-     */
-    private createSyncOptionHTML(option: SyncOption): string {
-        const disabledAttr = option.enabled ? '' : 'disabled';
-        const comingSoonLabel = option.comingSoon ? '<span class="coming-soon-label">即将推出</span>' : '';
-
-        // 对于已观看、想看、全部同步，直接显示两个分支按钮
-        if (option.type === 'viewed' || option.type === 'want' || option.type === 'all') {
-            const typeName = option.type === 'viewed' ? '已观看' :
-                           option.type === 'want' ? '想看' : '全部';
-
-            return `
-                <div class="sync-option-card">
-                    <div class="sync-option-header">
-                        <i class="${option.icon} sync-option-icon"></i>
-                        <h5>${option.title}</h5>
-                    </div>
-                    <p class="sync-option-description">${option.description}</p>
-                    <div class="sync-option-actions">
-                        <div class="sync-button-group">
-                            <button class="sync-option-btn sync-btn sync-btn-primary sync-mode-btn" ${disabledAttr}
-                                    data-sync-type="${option.type}" data-sync-mode="full"
-                                    title="同步所有${typeName}视频">
-                                <i class="fas fa-sync-alt"></i>
-                                <span class="btn-text">全量同步</span>
-                                <small class="btn-desc">同步所有${typeName}</small>
-                            </button>
-                            <button class="sync-option-btn sync-btn sync-btn-secondary sync-mode-btn" ${disabledAttr}
-                                    data-sync-type="${option.type}" data-sync-mode="incremental"
-                                    title="只同步缺失的${typeName}视频">
-                                <i class="fas fa-plus-circle"></i>
-                                <span class="btn-text">同步缺失</span>
-                                <small class="btn-desc">只同步缺失的</small>
-                            </button>
-                        </div>
-                        ${comingSoonLabel}
-                    </div>
-                    <div class="sync-option-stats">
-                        <span class="stat-item">${option.description}</span>
-                    </div>
-                </div>
-            `;
-        }
-
-        // 演员同步特殊处理 - 双按钮布局，提供普通同步和强制更新选项
-        if (option.type === 'actors') {
-            return `
-                <div class="sync-option-card">
-                    <div class="sync-option-header">
-                        <i class="${option.icon} sync-option-icon"></i>
-                        <h5>${option.title}</h5>
-                    </div>
-                    <p class="sync-option-description">${option.description}</p>
-                    <div class="sync-option-actions">
-                        <div class="sync-button-group">
-                            <button id="${option.id}" class="sync-option-btn sync-btn sync-btn-primary sync-mode-btn" ${disabledAttr}
-                                    data-sync-type="${option.type}" data-sync-mode="normal"
-                                    title="同步演员信息（包含性别和分类）">
-                                <i class="fas fa-users"></i>
-                                <span class="btn-text">同步演员</span>
-                                <small class="btn-desc">包含性别和分类信息</small>
-                            </button>
-                            <button id="syncActorsForce" class="sync-option-btn sync-btn sync-btn-secondary sync-mode-btn" ${disabledAttr}
-                                    data-sync-type="${option.type}" data-sync-mode="force"
-                                    title="强制更新所有演员的性别和分类信息">
-                                <i class="fas fa-sync-alt"></i>
-                                <span class="btn-text">强制更新</span>
-                                <small class="btn-desc">更新现有演员的性别分类</small>
-                            </button>
-                        </div>
-                        ${comingSoonLabel}
-                    </div>
-                    <div class="sync-option-stats">
-                        <span class="stat-item">${option.description}</span>
-                    </div>
-                </div>
-            `;
-        }
-
-
-
-        // 系列 / 番号收藏同步 - 单按钮 + 跳转收藏中心
-        if (option.type === 'series' || option.type === 'labels' || option.type === 'makers' || option.type === 'directors') {
-            const navLabel =
-                option.type === 'series'
-                    ? '查看系列收藏 →'
-                    : option.type === 'labels'
-                        ? '查看番号收藏 →'
-                        : option.type === 'makers'
-                            ? '查看片商收藏 →'
-                            : '查看導演收藏 →';
-            return `
-                <div class="sync-option-card">
-                    <div class="sync-option-header">
-                        <i class="${option.icon} sync-option-icon"></i>
-                        <h5>${option.title}</h5>
-                    </div>
-                    <p class="sync-option-description">${option.description}，只同步收藏关系，不爬取视频</p>
-                    <div class="sync-option-actions">
-                        <button id="${option.id}" class="sync-option-btn sync-btn sync-btn-secondary" ${disabledAttr}
-                                title="${option.title}" data-sync-type="${option.type}">
-                            <i class="${option.icon}"></i>
-                            <span class="btn-text">${option.title}</span>
-                        </button>
-                        ${comingSoonLabel}
-                    </div>
-                    <div class="sync-option-stats">
-                        <span class="stat-item">${option.description}</span>
-                        <a class="stat-nav-link" href="#tab-lists">${navLabel}</a>
-                    </div>
-                </div>
-            `;
-        }
-
-        // 其他类型的同步选项，使用卡片样式
-        return `
-            <div class="sync-option-card">
-                <div class="sync-option-header">
-                    <i class="${option.icon} sync-option-icon"></i>
-                    <h5>${option.title}</h5>
-                </div>
-                <p class="sync-option-description">${option.description}</p>
-                <div class="sync-option-actions">
-                    <button id="${option.id}" class="sync-option-btn sync-btn sync-btn-secondary" ${disabledAttr}
-                            title="${option.title}" data-sync-type="${option.type}">
-                        <i class="${option.icon}"></i>
-                        ${option.title}
-                    </button>
-                    ${comingSoonLabel}
-                </div>
-                <div class="sync-option-stats">
-                    <span class="stat-item">${option.description}</span>
-                </div>
-            </div>
-        `;
-    }
-
-    /**
-     * 移除现有的悬浮事件监听器
-     */
-    private removeExistingHoverListeners(): void {
-        const syncGroups = document.querySelectorAll('.sync-option-group');
-
-        let cleanedCount = 0;
-        syncGroups.forEach((group, index) => {
-            const mainButton = group.querySelector('.main-sync-btn') as HTMLButtonElement;
-            const syncType = mainButton?.getAttribute('data-sync-type');
-
-            if ((group as any).__hoverCleanup) {
-                (group as any).__hoverCleanup();
-                delete (group as any).__hoverCleanup;
-                cleanedCount++;
-            }
-        });
-
-        // 清理全局悬浮管理器
-        if ((this as any).__globalHoverCleanup) {
-            (this as any).__globalHoverCleanup();
-            delete (this as any).__globalHoverCleanup;
-        }
-    }
-
-    /**
-     * 绑定同步按钮事件
-     */
-    private bindSyncEvents(): void {
-        // 移除所有现有的悬浮菜单事件监听器
-        this.removeExistingHoverListeners();
-
-        // 查找所有的sync-option-group元素
-        const allSyncGroups = document.querySelectorAll('.sync-option-group');
-
-        allSyncGroups.forEach((group, index) => {
-            const mainButton = group.querySelector('.main-sync-btn') as HTMLButtonElement;
-            const modeOptions = group.querySelector('.sync-mode-options') as HTMLElement;
-            const syncType = mainButton?.getAttribute('data-sync-type');
-        });
-
-        // 同步模式按钮事件
-        const modeButtons = document.querySelectorAll('.sync-mode-btn');
-        modeButtons.forEach(button => {
-            button.addEventListener('click', (event) => {
-                const target = event.currentTarget as HTMLButtonElement;
-                const syncType = target.getAttribute('data-sync-type') as SyncType;
-                const syncMode = target.getAttribute('data-sync-mode');
-
-                if (syncType && syncMode && !target.disabled) {
-                    // 添加点击动画效果
-                    this.addButtonClickEffect(target);
-
-                    // 标准的同步模式处理
-                    this.handleSyncClick(syncType, syncMode as SyncMode);
-                }
-            });
-        });
-
-        // 其他同步按钮（不需要模式选择的，排除已经绑定的模式按钮）
-        const otherButtons = document.querySelectorAll('.sync-btn:not(.sync-mode-btn)');
-        otherButtons.forEach(button => {
-            button.addEventListener('click', (event) => {
-                const target = event.currentTarget as HTMLButtonElement;
-                const syncType = target.getAttribute('data-sync-type') as SyncType;
-                if (syncType && !target.disabled) {
-                    // 添加点击动画效果
-                    this.addButtonClickEffect(target);
-                    this.handleSyncClick(syncType);
-                }
-            });
-        });
-        
-        // 监听影片获取事件
+    private bindFetchedVideosEvent(): void {
         document.addEventListener('video-fetched', ((event: CustomEvent) => {
             const { videoNumber, videoTitle, isSuccess } = event.detail;
             this.addFetchedVideo(videoNumber, videoTitle, isSuccess);
         }) as EventListener);
-
-        this.eventsInitialized = true;
     }
-
-    /**
-     * 添加按钮点击效果
-     */
-    private addButtonClickEffect(button: HTMLButtonElement): void {
-        button.style.transform = 'translateY(-1px) scale(0.98)';
-        setTimeout(() => {
-            button.style.transform = '';
-        }, 150);
-    }
-
-    /**
-     * 绑定模式切换事件
-     */
-    private bindModeToggleEvents(): void {
-        // 这个方法现在主要用于其他全局事件绑定
-        // 悬浮事件已经在 bindSyncEvents 中处理
-    }
-
-
-
-
 
     // 演员性别同步功能已移除，性别信息将从分类页面直接获取
-
-    /**
-     * 处理同步按钮点击
-     */
-    private async handleSyncClick(type: SyncType, mode?: SyncMode): Promise<void> {
-        // 保存当前同步模式
-        this.currentSyncMode = mode || 'full';
-
-        // 触发自定义事件，让核心模块处理同步逻辑
-        const event = new CustomEvent('sync-requested', {
-            detail: { type, mode }
-        });
-        document.dispatchEvent(event);
-    }
 
     /**
      * 绑定取消同步按钮事件
@@ -980,24 +730,6 @@ export class SyncUI {
     }
 
     /**
-     * 设置所有按钮的禁用状态
-     */
-    public setAllButtonsDisabled(disabled: boolean): void {
-        const buttons = document.querySelectorAll('.sync-option-btn');
-        buttons.forEach(button => {
-            const btn = button as HTMLButtonElement;
-            if (disabled) {
-                btn.disabled = true;
-            } else {
-                // 只有原本启用的按钮才重新启用
-                const syncType = btn.getAttribute('data-sync-type') as SyncType;
-                const option = SYNC_OPTIONS.find(opt => opt.type === syncType);
-                btn.disabled = !option?.enabled;
-            }
-        });
-    }
-
-    /**
      * 设置当前同步模式
      */
     public setSyncMode(mode: SyncMode): void {
@@ -1016,7 +748,6 @@ export class SyncUI {
      */
     public reset(): void {
         this.showSyncProgress(false);
-        this.setAllButtonsDisabled(false);
         this.currentSyncType = null;
 
         // 重置两个进度条

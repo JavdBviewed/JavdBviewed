@@ -209,7 +209,6 @@ async function handleSyncRequest(event: Event): Promise<void> {
             // 设置UI状态
             ui.setSyncMode(mode || 'full'); // 先设置同步模式
             ui.setButtonLoadingState(type, true);
-            ui.setAllButtonsDisabled(true);
             ui.showSyncProgress(true);
 
             // 特殊处理演员强制更新
@@ -306,7 +305,6 @@ async function handleSyncRequest(event: Event): Promise<void> {
         } finally {
             // 恢复UI状态
             ui.setButtonLoadingState(type, false);
-            ui.setAllButtonsDisabled(false);
         }
     }, { title: '需要密码验证', message: '执行数据同步前需要完成密码验证。' });
 }
@@ -568,7 +566,6 @@ async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined,
     // 设置UI状态
     ui.setSyncMode(mode || 'full');
     ui.setButtonLoadingState(type, true);
-    ui.setAllButtonsDisabled(true);
     ui.showSyncProgress(true);
 
     // 执行同步，传入 resumeFromProgress 标志
