@@ -8,6 +8,7 @@ import { emit, on } from '../services/eventBus';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
+import { resolveSyncRowExecutor } from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
 import { fetchEverySiteSession, fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
@@ -22,6 +23,17 @@ import type { ActorRecord } from '../../types';
 type SiteActionHandler = (siteId: string) => Promise<string>;
 
 /**
+ * 同步类型 → 派发起点：这一处是「点了到底跑什么」的唯一落点。
+ *
+ * 12-08 之前这里只有一个入口（站点级卡上那枚按钮写死派发 `'all'`），
+ * 于是 `syncContent` 无论哪一行都只能跟着派发 `'all'`，行名就成了纯装饰。
+ * 现在行按 `syncRowExecutors` 登记的类型走到这里，各派各的。
+ */
+function dispatchSyncType(type: 'actors' | 'all'): void {
+    document.dispatchEvent(new CustomEvent('sync-requested', { detail: { type } }));
+}
+
+/**
  * 单独动作的清单：只有下面这几条是仓里已经存在的真实流程。
  * 别的站点照样会自动出现一张卡，但按钮会置灰并说明"单独拉取还没有接上"——
  * 不拿一个点了没反应的按钮冒充能力。
@@ -29,7 +41,7 @@ type SiteActionHandler = (siteId: string) => Promise<string>;
 const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
   // JavDB 的记录拉取：沿用既有流程，拉「已观看 + 想看」
   javdb: async () => {
-    document.dispatchEvent(new CustomEvent('sync-requested', { detail: { type: 'all' } }));
+    dispatchSyncType('all');
     return '已开始拉取 JavDB 的记录，进度显示在页面下方';
   },
   // StripChat 的主播关注：后台自己找关注页标签，没有就开一个用完关掉，不上传登录态
@@ -164,7 +176,28 @@ export class SyncTab {
                 }
             },
             syncSite,
-            syncContent: async (siteId, rowName) => `${rowName}：${await syncSite(siteId)}`,
+            // 这一站的站点级那一趟会带回什么：照 SITE_ACTION_HANDLERS 真跑的流程逐站说，不写通用套话。
+            sitePullHint: siteId => {
+                if (siteId === STRIPCHAT_SITE_ID) {
+                    return '把这一站关注的主播取回来，存进演员库：只有点了才跑一次，不排定时。';
+                }
+                if (siteId === 'javdb') {
+                    return '把账号里的「已观看」和「想看」两份名单取回来，存进本机的番号记录：只有点了才跑一次。';
+                }
+                return '这一站还没有单独拉取现成流程：接上之后，这一枚会把账号里属于这一站的内容取回来。';
+            },
+            syncContent: async (siteId, rowName) => {
+                // 行名只在这里当"查表键"用：查到什么执行者就派发什么，查不到就不该有按钮。
+                // 之前这一行是 `${rowName}：${await syncSite(siteId)}`——名字进文案、动作一律走站点级，
+                // 点「演员库」跑的是已观看+想看。现在派发与行名由同一张表决定（见 syncRowExecutors.ts）。
+                const executor = resolveSyncRowExecutor(siteId, rowName);
+                if (!executor) {
+                    // 界面已经不给这一行画按钮；真走到这里说明有人绕过了界面，如实说不冒充。
+                    return `${rowName}：这一项没有单独的一次可做`;
+                }
+                dispatchSyncType(executor.syncType);
+                return `已开始拉取这一站的${rowName}，进度显示在页面下方`;
+            },
             fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents),
             fetchAllSessions: () => fetchEverySiteSession(this.cardSiteIds(), sessionFetchEvents),
             canSyncSite: siteId => Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId),

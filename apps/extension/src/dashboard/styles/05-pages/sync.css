@@ -2523,6 +2523,14 @@
     color: var(--text-secondary);
 }
 
+/* 这一项没有单独的一次可做时，行尾写的是「它在哪儿做」——占掉按钮的位置，
+   但不摆一枚点不动的按钮冒充能力（见 syncRowExecutors.ts）。 */
+.sync-row-handled {
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-align: right;
+}
+
 .sync-row .sync-btn {
     padding: 6px 10px;
     border-radius: 8px;

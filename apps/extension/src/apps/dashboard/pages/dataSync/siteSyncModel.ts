@@ -11,7 +11,11 @@
  * - 同步时刻来自同步结束回调记下的那一个键（`platform/storage/siteLastSync`）
  *
  * 界面上任何"没有来源"的话一律不说：不断言登录态有效与否，不摆没记过的数字。
+ *
+ * 每一行有没有「同步」按钮，不在这里判——它由 `syncRowExecutors.ts` 那一张表判，
+ * 因为「画不画按钮」和「点了派发什么」必须出自同一处（12-08 的教训见那个文件的头注释）。
  */
+import { canSyncRow, syncRowNote } from './syncRowExecutors';
 
 /** 站点在数据同步这件事上的三种来历，全部由登记表判定，不看站点名硬分支。 */
 export type SiteSyncChannel =
@@ -61,8 +65,10 @@ export interface SiteContentRowModel {
   description: string;
   /** 条数文案；没有可查的数就为 null */
   countText: string | null;
-  /** 这一行能不能点（点了有真实动作可做） */
-  actionable: boolean;
+  /** 这一行到底有没有「按这一站单独做一次」的现成流程；没有就不画按钮（见 `syncRowExecutors.ts`） */
+  hasOwnSync: boolean;
+  /** `hasOwnSync` 为 false 时补的那句人话：这一项在哪儿做；有按钮时为空串 */
+  handledElsewhere: string;
 }
 
 /** 顶部「今天」汇总条的一格。 */
@@ -316,44 +322,42 @@ export function buildTodayMetrics(input: SiteSyncModelInput): TodayMetricModel[]
   return [autoPlan, lastResult, sessionCount];
 }
 
-/** 单站视图：这个站点能同步什么。 */
+/**
+ * 单站视图：这个站点有什么内容、各自由谁去做。
+ *
+ * 每一行要不要按钮，**不由这里决定，由 `syncRowExecutors.ts` 那张表决定**——
+ * 因为「画按钮」与「点了派发什么」必须是同一个出处，否则就会回到 12-08 那个形状：
+ * 行名叫「演员库」，点了跑的是站点级的「已观看 + 想看」。
+ * 这里只负责把行拼出来，并把没有单独流程的行附上那句人话。
+ */
 export function buildSiteContentRows(entry: SiteSyncEntryInput, input: SiteSyncModelInput): SiteContentRowModel[] {
   const rows: SiteContentRowModel[] = [];
 
-  rows.push({
-    name: '演员库',
-    description: CONTENT_DESCRIPTIONS.actor || '',
-    countText: formatCountText(entry.actorCount),
-    actionable: true,
-  });
+  const push = (name: string, description: string, countText: string | null): void => {
+    const hasOwnSync = canSyncRow(entry.siteId, name);
+    rows.push({
+      name,
+      description,
+      countText,
+      hasOwnSync,
+      handledElsewhere: hasOwnSync ? '' : syncRowNote(name),
+    });
+  };
+
+  push('演员库', CONTENT_DESCRIPTIONS.actor || '', formatCountText(entry.actorCount));
 
   if (entry.dataKinds.includes('video')) {
-    rows.push({
-      name: '番号库',
-      description: CONTENT_DESCRIPTIONS.video || '',
-      countText: formatCountText(entry.movieCount),
-      actionable: true,
-    });
+    push('番号库', CONTENT_DESCRIPTIONS.video || '', formatCountText(entry.movieCount));
   }
 
   if (entry.dataKinds.includes('newWork')) {
-    rows.push({
-      name: '新作品队列',
-      description: CONTENT_DESCRIPTIONS.newWork || '',
-      // 队列是全站共用的（记录里没有站点这一项），所以这里不摆"这一站的条数"，
-      // 也不摆全站合计冒充分站数字
-      countText: '全站共用，不分站点',
-      actionable: true,
-    });
+    // 队列是全站共用的（记录里没有站点这一项），所以这里不摆"这一站的条数"，
+    // 也不摆全站合计冒充分站数字
+    push('新作品队列', CONTENT_DESCRIPTIONS.newWork || '', '全站共用，不分站点');
   }
 
   if (entry.dataKinds.includes('enhancedData')) {
-    rows.push({
-      name: '增强信息',
-      description: CONTENT_DESCRIPTIONS.enhancedData || '',
-      countText: '按需',
-      actionable: true,
-    });
+    push('增强信息', CONTENT_DESCRIPTIONS.enhancedData || '', '按需');
   }
 
   return rows;

@@ -77,6 +77,7 @@ function makeView(
     fetchSession: async siteId => { calls.fetchSession.push(siteId); return `${siteId}：已获取 3 项登录态，并传上云端`; },
     fetchAllSessions: async () => { calls.fetchAll += 1; return '1 站已获取并传上云端（共 3 项）'; },
     canSyncSite: siteId => siteId !== 'javbus',
+    sitePullHint: () => '把账号里的记录取回来',
     siteActionHint: siteId => (siteId === 'javbus' ? 'JavBus 还没有按站点单独拉取现成流程' : ''),
   };
   const notes: string[] = [];

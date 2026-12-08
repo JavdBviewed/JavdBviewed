@@ -23,6 +23,8 @@ export interface SiteSyncActions {
   syncAll: () => Promise<string> | string;
   /** 某一站的「立即同步」；返回一句要提示给用户的话 */
   syncSite: (siteId: string) => Promise<string> | string;
+  /** 这一站的站点级那一趟到底会带回什么：一句人话，摆在单站视图那一枚按钮上方 */
+  sitePullHint: (siteId: string) => string;
   /** 单站视图里某一行的「同步」 */
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
   /** 每张站点卡与单站视图的「获取登录态」：点一次就从本机浏览器取一次并传上云 */
@@ -271,9 +273,11 @@ export class SiteSyncView {
       `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
       `<span class="sync-row-desc">${escapeHtml(row.description)}</span>`,
       `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
-      row.actionable && canSync
+      row.hasOwnSync && canSync
         ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
-        : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(hint)}">同步</button>`,
+        // 没有「按这一站单独做这一项」的现成流程，就不画按钮：摆一枚灰按钮或一枚派发别件事的按钮，
+        // 都是让行名继续骗人。这里改把人话写在行尾（出处：syncRowExecutors.ts）。
+        : `<span class="sync-row-handled"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${escapeHtml(row.handledElsewhere)}</span>`,
       `</div>`,
     ].join('')).join('');
 
@@ -285,7 +289,16 @@ export class SiteSyncView {
       // 单站视图里也给这一站一个「获取登录态」：与卡片上那个按钮同一个动作
       `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       `</div>`,
-      `<div class="sync-panel"><h4 class="sync-panel-title">这个站点能同步什么</h4>${rowHtml}</div>`,
+      // 站点级那一趟在单站视图里也要点得到：行里那句「跟着上面那一次一起处理」指的就是这一枚。
+      // 卡片上那枚是同一个动作，不另开第二条流程。
+      `<div class="sync-panel sync-site-pull-panel">`,
+      `<h4 class="sync-panel-title">把这一站的账号记录拉回来</h4>`,
+      `<p class="sync-panel-note">${escapeHtml(this.deps.actions.sitePullHint(siteId))}</p>`,
+      canSync
+        ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">立即同步</button>`
+        : `<button type="button" class="sync-btn sync-btn-primary" disabled title="${escapeHtml(hint)}">立即同步</button>`,
+      `</div>`,
+      `<div class="sync-panel"><h4 class="sync-panel-title">这一站存着哪些内容</h4>${rowHtml}</div>`,
       summary ? [
         `<div class="sync-panel sync-last-sync-panel">`,
         `<h4 class="sync-panel-title">最近一次同步</h4>`,

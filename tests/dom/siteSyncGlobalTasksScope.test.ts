@@ -51,6 +51,7 @@ function stubActions(): SiteSyncActions {
     fetchSession: () => '',
     fetchAllSessions: () => '',
     canSyncSite: () => true,
+    sitePullHint: () => '',
     siteActionHint: () => '',
   };
 }
