@@ -3,8 +3,7 @@
  */
 
 import { emit } from '../services/eventBus';
-import type { SyncType, SyncProgress, SyncResult } from './types';
-import type { SyncMode } from '../config/syncConfig';
+import type { SyncProgress, SyncResult } from './types';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { JAVDB_ACTOR_SOURCE } from '../../shared/records/actorSource';
 
@@ -30,8 +29,6 @@ const SYNC_RESULT_TEMPLATE_PATH = 'apps/extension/src/dashboard/partials/tabs/sy
  */
 export class SyncUI {
     private static instance: SyncUI;
-    private currentSyncType: SyncType | null = null;
-    private currentSyncMode: SyncMode | null = null;
     private eventsInitialized = false; // 跟踪事件是否已初始化
     private static globalInitialized = false; // 全局初始化标志
 
@@ -699,56 +696,10 @@ export class SyncUI {
     }
 
     /**
-     * 设置按钮加载状态
-     */
-    public setButtonLoadingState(type: SyncType, loading: boolean): void {
-        // 根据同步类型和模式选择正确的按钮
-        let button: HTMLButtonElement | null = null;
-
-        if (this.currentSyncMode) {
-            // 如果有保存的同步模式，使用精确选择器
-            button = document.querySelector(`[data-sync-type="${type}"][data-sync-mode="${this.currentSyncMode}"]`) as HTMLButtonElement;
-        }
-
-        // 如果没找到或没有模式信息，回退到通用选择器
-        if (!button) {
-            button = document.querySelector(`[data-sync-type="${type}"]`) as HTMLButtonElement;
-        }
-
-        if (button) {
-            if (loading) {
-                button.classList.add('loading');
-                button.disabled = true;
-                this.currentSyncType = type;
-            } else {
-                button.classList.remove('loading');
-                button.disabled = false;
-                this.currentSyncType = null;
-                this.currentSyncMode = null; // 清除模式信息
-            }
-        }
-    }
-
-    /**
-     * 设置当前同步模式
-     */
-    public setSyncMode(mode: SyncMode): void {
-        this.currentSyncMode = mode;
-    }
-
-    /**
-     * 获取当前同步类型
-     */
-    public getCurrentSyncType(): SyncType | null {
-        return this.currentSyncType;
-    }
-
-    /**
      * 重置UI状态
      */
     public reset(): void {
         this.showSyncProgress(false);
-        this.currentSyncType = null;
 
         // 重置两个进度条
         this.resetProgressBars();

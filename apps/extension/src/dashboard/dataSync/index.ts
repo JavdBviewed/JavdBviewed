@@ -206,9 +206,10 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 }
             }
 
-            // 设置UI状态
-            ui.setSyncMode(mode || 'full'); // 先设置同步模式
-            ui.setButtonLoadingState(type, true);
+            // 跑起来的界面反馈只有这一处：进度条。
+            // 这里原先还去按同步类型禁用一枚按钮，可这一页 12-01 起改成按站点画卡之后，
+            // 界面上根本没有那种按钮，那次禁用从来没落到任何东西上（12-08 定案：连调用点一起清掉）。
+            // 重复点由上面的"正在进行中"拦截挡住，跑完的账落在结果条与同步记录，不靠按钮变灰。
             ui.showSyncProgress(true);
 
             // 特殊处理演员强制更新
@@ -302,9 +303,6 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 ui.showError(error.message);
                 showMessage(error.message, 'error');
             }
-        } finally {
-            // 恢复UI状态
-            ui.setButtonLoadingState(type, false);
         }
     }, { title: '需要密码验证', message: '执行数据同步前需要完成密码验证。' });
 }
@@ -563,9 +561,7 @@ function formatTimestamp(timestamp: number): string {
  * 执行带恢复的同步
  */
 async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined, savedProgress: any, ui: SyncUI): Promise<void> {
-    // 设置UI状态
-    ui.setSyncMode(mode || 'full');
-    ui.setButtonLoadingState(type, true);
+    // 设置UI状态：接着上次跑的这一趟同样只靠进度条说话（理由见 handleSyncRequest）
     ui.showSyncProgress(true);
 
     // 执行同步，传入 resumeFromProgress 标志
