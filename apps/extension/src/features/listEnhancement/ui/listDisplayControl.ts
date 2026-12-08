@@ -4,6 +4,7 @@
  * @module features/listEnhancement
  */
 import type { ListDisplayControlConfig } from '../domain/config';
+import { hostMatchesSite } from '../../siteSupport';
 import { buildListDisplayControlStyles } from './styles';
 
 export interface ApplyListDisplayControlOptions {
@@ -22,7 +23,6 @@ export interface ApplyListDisplayControlResult {
 }
 
 const STYLE_ID = 'x-list-display-control';
-const ALLOWED_DOMAINS = ['javdb.com', 'javdb570.com', 'javdb575.com'];
 
 export function applyListDisplayControl(options: ApplyListDisplayControlOptions): ApplyListDisplayControlResult {
   const { document: documentRef, window: windowRef, control } = options;
@@ -107,8 +107,16 @@ export function removeListDisplayControlStyle(documentRef: Document): void {
   documentRef.getElementById(STYLE_ID)?.remove();
 }
 
+/**
+ * 生效域判定：这一页算不算 JavDB。
+ *
+ * 以前这里自带一份 `['javdb.com','javdb570.com','javdb575.com']`，于是**线路是 javdb36 时
+ * 这里认不出这一站**，列表显示控制在那一站上静默不生效（用户看到的就是"设置开了但列表没变"）。
+ * 现在把"这个主机算哪一站"交给站点名册的唯一口径 `hostMatchesSite`：内置域、域族规则、
+ * 出厂线路与用户线路统一在 `shared/siteLines.ts` 的站点表里登记，这里不再写第二个域名清单。
+ */
 export function isListDisplayControlAllowedHost(hostname: string): boolean {
-  return ALLOWED_DOMAINS.some(domain => hostname === domain || hostname.endsWith(`.${domain}`));
+  return hostMatchesSite('javdb', hostname);
 }
 
 function removeColumnsClasses(container: HTMLElement): void {

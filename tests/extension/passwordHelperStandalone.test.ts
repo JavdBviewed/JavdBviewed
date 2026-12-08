@@ -76,6 +76,25 @@ describe('passwordHelper-standalone 按需化', () => {
     expect(chrome.storage.local.get).toHaveBeenCalledTimes(1);
   });
 
+  it('「主站已覆盖」的判定接站点名册：编号镜像跳过，仿冒写法不再被 includes 误判', async () => {
+    // 改前：javdb36 靠一行硬编码命中；`includes('javdb')` 会把 eviljavdb.com 也算成主站，
+    // 于是在那种域上既不注入主内容脚本也不起独立助手 —— 密码助手完全不工作。
+    const mod = await loadModuleWithSettings({
+      userExperience: { enablePasswordHelper: true },
+      passwordHelper: { showMethod: 0, waitTime: 300 },
+    });
+
+    // 出厂备用线路 javdb36 / 任意编号镜像：算 JavDB，交给主内容脚本，不读 storage
+    await mod.initialize('javdb36.com');
+    await mod.initialize('javdb999.com');
+    expect(chrome.storage.local.get, 'javdb 族上不该再起第二份助手').not.toHaveBeenCalled();
+    expect(onMessageHasListeners()).toBe(false);
+
+    // 仿冒写法：不是 JavDB，独立助手照常按开关工作（这里开关开着 → 读 1 次 storage）
+    await mod.initialize('eviljavdb.com');
+    expect(chrome.storage.local.get).toHaveBeenCalledTimes(1);
+  });
+
   it('外站启用态：注册双通道监听，延迟 1s 启动并挂接双击行为', async () => {
     const input = createPasswordInput();
     const mod = await loadModuleWithSettings({

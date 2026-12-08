@@ -10,6 +10,8 @@
  *   新打开/新导航的页面始终按最新配置即时生效。
  */
 
+import { hostMatchesSite } from '../features/siteSupport/domain/siteHosts';
+
 // 简单的日志函数（不依赖 state.ts）
 const log = (...args: any[]) => {
     console.log('[PasswordHelper]', ...args);
@@ -211,16 +213,17 @@ async function getSettings() {
     }
 }
 
-/** 主 content bootstrap 已覆盖的站点：避免与 passwordHelper:init 双份注入 */
+/**
+ * 主 content bootstrap 已覆盖的站点：避免与 passwordHelper:init 双份注入。
+ *
+ * 本站脚本在所有网站运行（manifest `<all_urls>`），因此这里只引站点名册的叶子判定，
+ * 不引 `features/siteSupport` 桶（那会把 javdb/javbus/missav 适配器拖进每个页面的首帧）。
+ * 判定口径本身仍是一处：`hostMatchesSite` = 站点表的内置域 + 域族规则 + 出厂线路。
+ * 以前这里是逐条手写域名（`javdb36.com` 单独一行 + `includes('javdb')` 兜底），
+ * 换号镜像换了号就漏，仿冒域 `myjavdb.xxx` 反而被 `includes` 认成本站。
+ */
 function isCoveredByMainContentScript(hostname: string): boolean {
-    const host = String(hostname || '').toLowerCase();
-    return (
-        host === 'javdb.com' ||
-        host.endsWith('.javdb.com') ||
-        host === 'javdb36.com' ||
-        host.endsWith('.javdb36.com') ||
-        host.includes('javdb')
-    );
+    return hostMatchesSite('javdb', String(hostname || ''));
 }
 
 type RuntimeMessageListener = (message: any, sender?: any, sendResponse?: (response?: any) => void) => void;

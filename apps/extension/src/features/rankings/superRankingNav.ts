@@ -6,6 +6,7 @@
 import { bgFetchJSON } from '../../platform/network/clientFetch';
 import { contentLog } from '../../platform/logging/verbosity';
 import { ReviewBreakerService } from '../reviewUnlock';
+import { hostMatchesSite } from '../siteSupport';
 
 type JavdbTheme = 'dark' | 'light';
 
@@ -85,14 +86,12 @@ function normalizeText(value: string | null | undefined): string {
   return String(value || '').replace(/\s+/g, '').trim();
 }
 
+/**
+ * 超排是 JavDB 的页面功能：主机算不算这一站交给站点名册的唯一口径，不再逐条抄镜像域名
+ * （此前这里手抄三域，线路换成 javdb36 就整块不生效，和列表显示控制是同一个病）。
+ */
 export function isSuperRankingSupportedHost(hostname = window.location.hostname): boolean {
-  const host = hostname.toLowerCase();
-  return host === 'javdb.com'
-    || host.endsWith('.javdb.com')
-    || host === 'javdb570.com'
-    || host.endsWith('.javdb570.com')
-    || host === 'javdb575.com'
-    || host.endsWith('.javdb575.com');
+  return hostMatchesSite('javdb', hostname);
 }
 
 function escapeHtml(value: unknown): string {

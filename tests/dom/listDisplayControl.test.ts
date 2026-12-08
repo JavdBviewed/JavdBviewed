@@ -68,6 +68,31 @@ describe('list display control UI helpers', () => {
     expect(style?.textContent).toContain('width: 120%');
   });
 
+  it('applies on the javdb36 route (改前这条线路被判 unsupported-host)', () => {
+    document.body.innerHTML = '<div class="movie-list h cols-4"></div>';
+
+    const result = applyListDisplayControl({
+      document,
+      window: createWindowLocation('javdb36.com'),
+      control: { enabled: true, columnCount: 5, containerWidth: 120, enableContainerExpansion: true },
+      logger: vi.fn(),
+    });
+
+    expect(result).toMatchObject({ applied: true, containersProcessed: 1 });
+    expect(document.querySelector('.movie-list.h')?.getAttribute('data-x-cols-override')).toBe('true');
+  });
+
+  it('still rejects a javdb-shaped impostor host', () => {
+    const result = applyListDisplayControl({
+      document,
+      window: createWindowLocation('javdb.com.evil.com'),
+      control: { enabled: true, columnCount: 5, containerWidth: 120, enableContainerExpansion: true },
+      logger: vi.fn(),
+    });
+
+    expect(result.reason).toBe('unsupported-host');
+  });
+
   it('cleans style and overrides when disabled', () => {
     const style = document.createElement('style');
     style.id = 'x-list-display-control';

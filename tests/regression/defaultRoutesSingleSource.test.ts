@@ -154,16 +154,11 @@ const BUILTIN_TABLE_RESIDUALS: readonly WhitelistEntry[] = [
 
 /**
  * 已知残留 B：拿域名字面量数组做「这个功能在哪些域生效」的开关。
- * 它们既不是出厂线路也不是站点身份基线，本轮按硬约束**不改判定行为**，所以只放行现有这一行：
- * 改派生会把域族规则（`javdb\\d+.com`）引进判定，等于凭空扩大生效面。
+ * 12-08 收口后**零条**：`listDisplayControl.ts` 的 `ALLOWED_DOMAINS` 已改为问站点名册
+ * （`hostMatchesSite('javdb', host)`），那条「认不出 javdb36 所以静默不生效」的缺陷随之消失。
+ * 这里保留空表：谁再长出第二份生效域清单，本锁就红。
  */
-const DOMAIN_ARRAY_RESIDUALS: readonly WhitelistEntry[] = [
-  {
-    file: 'apps/extension/src/features/listEnhancement/ui/listDisplayControl.ts',
-    reason: '列表显示控制的生效域清单（不是站点身份也不是线路）；改成按域族规则判定会扩大生效面，本轮禁改行为',
-    lines: ["const ALLOWED_DOMAINS = ['javdb.com', 'javdb570.com', 'javdb575.com']"],
-  },
-];
+const DOMAIN_ARRAY_RESIDUALS: readonly WhitelistEntry[] = [];
 
 /** 已知残留 C：默认主线路字面量抄本——**零条**，出厂值只许来自站点表。 */
 const DEFAULT_PRIMARY_RESIDUALS: readonly WhitelistEntry[] = [];
