@@ -73,6 +73,7 @@ import {
 import type { Media115ResolvedStream } from './Media115PlayPanel';
 import type { MediaItemDetailPanelProps } from './MediaItemDetailPanel';
 import { ProgressiveMediaGrid } from './ProgressiveMediaGrid';
+import { MediaStateDiagPanel } from './MediaStateDiagPanel';
 import {
   areMediaCardPropsEqual,
   areMediaHeroCardPropsEqual,
@@ -1841,6 +1842,12 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
           />
         )}
       </section>
+
+      {/* 「这条为什么没算已看」的取证入口：落在这页是因为判定吃的资料库名单就在这页管。
+          节点标识 MEDIA_STATE_DIAG_PANEL_ID 的唯一出处是 mediaStateDiagReadout.ts，
+          两边同源由 tests/regression/mediaStateDiagPanelMount.test.ts 钉住
+          （12-01 那次改版删掉宿主节点，面板整块静默消失——照 mountSiteFavorites 一族的口径补上这道闸）。 */}
+      <MediaStateDiagPanel isActive={isActive} />
 
       <div className="ml-note" role="note">
         {usingPreview

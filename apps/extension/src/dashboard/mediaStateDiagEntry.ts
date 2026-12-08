@@ -3,6 +3,10 @@
  * @description 资料库状态回写取证入口：控制台一行问清「真实已看没写回番号库，断在哪一环」
  * @module dashboard
  *
+ * 界面是主入口，控制台是兜底：这一套读数现在画在媒体库页的「这条为什么没算已看」上
+ * （apps/dashboard/pages/media/MediaStateDiagPanel.tsx，判定仍从这里取，不另写一份）；
+ * 下面这个 window 入口保留不动——现有用例与人工实勘都钉在它上面，删了会伤现有验证。
+ *
  * 用法（控制面板 dashboard 的开发者控制台）：
  *   1. `await window.__JAVDB_MEDIA_STATE_DIAG__()` —— 只读问一遍总体；
  *   2. 问某一条：`await window.__JAVDB_MEDIA_STATE_DIAG__('START-637')`（给番号库记录 id 也一样能用）；

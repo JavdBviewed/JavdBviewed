@@ -2874,6 +2874,82 @@ button.ml-resume-card {
 
 /* EmptyState 自带虚线框 / token 色；保留 class 名供 id 宿主与样式岛兼容 */
 
+.ml-state-diag {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border, var(--border-primary));
+  background: var(--color-surface, var(--surface-primary));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ml-state-diag-head h3 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+}
+
+.ml-state-diag-head p {
+  margin: 0;
+  color: var(--color-fg-muted, var(--text-secondary));
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.ml-state-diag-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ml-state-diag-input {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.ml-state-diag-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-surface-2, var(--surface-secondary));
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.ml-state-diag-result .ml-state-diag-headline {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ml-state-diag-result .ml-state-diag-lines {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ml-state-diag-result .ml-state-diag-hint,
+.ml-state-diag-result .ml-state-diag-error {
+  margin: 0;
+}
+
+.ml-state-diag-result .ml-state-diag-error {
+  color: var(--color-danger, #d33);
+}
+
+.ml-state-diag-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ml-state-diag-copystate {
+  color: var(--color-fg-muted, var(--text-secondary));
+  font-size: 12px;
+}
+
 .ml-note {
   padding: 12px 14px;
   border-radius: 12px;
