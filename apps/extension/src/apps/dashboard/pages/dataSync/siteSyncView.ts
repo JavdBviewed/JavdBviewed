@@ -19,9 +19,9 @@ import {
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
 export interface SiteSyncActions {
-  /** 顶部「全部立即同步」 */
+  /** 顶部「把全部数据与云端核对一遍」：走云端那一趟，不是按站点拉取 */
   syncAll: () => Promise<string> | string;
-  /** 某一站的「立即同步」；返回一句要提示给用户的话 */
+  /** 某一站的「拉回这一站的记录」；返回一句要提示给用户的话 */
   syncSite: (siteId: string) => Promise<string> | string;
   /** 这一站的站点级那一趟到底会带回什么：一句人话，摆在单站视图那一枚按钮上方 */
   sitePullHint: (siteId: string) => string;
@@ -171,8 +171,11 @@ export class SiteSyncView {
       `<p class="sync-desc">各站点的登录状态、可同步内容与最近一次同步集中在这里。新增站点适配器后会自动出现在下方，不需要改这个页面。</p>`,
       `</div>`,
       `<div class="sync-hero-actions">`,
-      `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">全部立即同步</button>`,
-      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-all">全部获取</button>`,
+      // 12-08：这一枚走的是云端那一趟（把本机的与云端的互相比一遍），
+      // 站点卡上那一枚走的是「把这一站账号里的记录拉回来」——两件事以前都叫「立即同步」，
+      // 现在两个名字各自说清做哪件事，不再共用一个「全部」。
+      `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">把全部数据与云端核对一遍</button>`,
+      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-all">逐站取登录态</button>`,
       `</div>`,
       `</div>`,
       `<div class="sync-section-label">站点（${this.cards.length}）</div>`,
@@ -213,9 +216,11 @@ export class SiteSyncView {
       ? card.kindChips.map(chip => `<span class="sync-chip">${escapeHtml(chip)}</span>`).join('')
       : `<span class="sync-chip sync-chip-muted">${escapeHtml(card.kindChipsNote)}</span>`;
     const canSync = this.deps.actions.canSyncSite(card.siteId);
+    // 卡片这一枚 = 站点级那一趟 = 把这一站账号里的记录拉回来，名字里带上"这一站"，
+    // 不再与顶部那一枚共用「立即同步」这个说法（12-08 重名不同事）。
     const syncButton = canSync
-      ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">立即同步</button>`
-      : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(this.deps.actions.siteActionHint(card.siteId))}">立即同步</button>`;
+      ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">拉回这一站的记录</button>`
+      : `<button type="button" class="sync-btn sync-btn-secondary" disabled title="${escapeHtml(this.deps.actions.siteActionHint(card.siteId))}">拉回这一站的记录</button>`;
     // 「获取登录态」不置灰：这一站到底登记没登记，点了要听得到回话（三种结果分开说）。
     // 摆一个灰按钮什么信息都不给，等于把"还没登记要取哪些登录态"糊成"不能点"。
     const fetchButton = `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(card.siteId)}">获取登录态</button>`;
@@ -295,8 +300,8 @@ export class SiteSyncView {
       `<h4 class="sync-panel-title">把这一站的账号记录拉回来</h4>`,
       `<p class="sync-panel-note">${escapeHtml(this.deps.actions.sitePullHint(siteId))}</p>`,
       canSync
-        ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">立即同步</button>`
-        : `<button type="button" class="sync-btn sync-btn-primary" disabled title="${escapeHtml(hint)}">立即同步</button>`,
+        ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">拉回这一站的记录</button>`
+        : `<button type="button" class="sync-btn sync-btn-primary" disabled title="${escapeHtml(hint)}">拉回这一站的记录</button>`,
       `</div>`,
       `<div class="sync-panel"><h4 class="sync-panel-title">这一站存着哪些内容</h4>${rowHtml}</div>`,
       summary ? [

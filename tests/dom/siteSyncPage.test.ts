@@ -280,14 +280,14 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     }
   });
 
-  it('只有点击「全部立即同步」才发起一次', async () => {
+  it('只有点击「把全部数据与云端核对一遍」才发起一次', async () => {
     const { calls } = makeView(THREE_SITES);
     (document.querySelector('[data-sync-action="sync-all"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.syncAll).toBe(1);
   });
 
-  it('点总览卡片上的「立即同步」会转给该站的单独动作，只此一次', async () => {
+  it('点总览卡片上的「拉回这一站的记录」会转给该站的单独动作，只此一次', async () => {
     const { calls } = makeView(THREE_SITES);
     (document.querySelector('[data-site-card="javdb"] [data-sync-action="sync-site"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -318,12 +318,12 @@ describe('数据同步页 · 获取登录态的三处入口', () => {
     }
   });
 
-  it('总览顶部「全部获取」摆在「全部立即同步」旁边', () => {
+  it('总览顶部「逐站取登录态」摆在「把全部数据与云端核对一遍」旁边', () => {
     makeView(THREE_SITES);
     const group = document.querySelector('.sync-hero-actions') as HTMLElement;
     expect(group).toBeTruthy();
     const labels = Array.from(group.querySelectorAll('button')).map(node => node.textContent);
-    expect(labels).toEqual(['全部立即同步', '全部获取']);
+    expect(labels).toEqual(['把全部数据与云端核对一遍', '逐站取登录态']);
   });
 
   it('单站视图里也有这一站的「获取登录态」', () => {
@@ -350,7 +350,7 @@ describe('数据同步页 · 获取登录态的三处入口', () => {
     ]);
   });
 
-  it('点「全部获取」只走一次全部动作，不顺手触发同步', async () => {
+  it('点「逐站取登录态」只走一次全部动作，不顺手触发同步', async () => {
     const { calls, notes } = makeView(THREE_SITES);
     (document.querySelector('[data-sync-action="fetch-all"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
