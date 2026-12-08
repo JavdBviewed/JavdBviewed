@@ -15,6 +15,7 @@ import { makersSyncManager } from './makersSync';
 import { directorsSyncManager } from './directorsSync';
 import type { SyncProgress, SyncResult } from '../types';
 import type { SyncType, SyncMode } from '../../config/syncConfig';
+import { getSyncTypeDisplayName as syncTypeDisplayName } from '../../config/syncConfig';
 
 export interface SyncOptions {
     mode?: SyncMode;
@@ -114,34 +115,13 @@ export class SyncManagerFactory {
     }
 
     /**
-     * 获取同步类型的显示名称
+     * 获取同步类型的显示名称。
+     * 名字的出处只有 `dashboard/config/syncConfig.ts` 的 SYNC_OPTIONS[].title，
+     * 这里只是门面：执行点与同步记录都调这一处，别在本文件按 type 再写一张中文名表
+     * （那份表以前就在这里，与配置模块各写一份名，'all' 这一项就分成了两个说法）。
      */
     public static getSyncTypeDisplayName(type: SyncType): string {
-        switch (type) {
-            case 'viewed':
-                return '已观看';
-            case 'want':
-                return '想看';
-            case 'actors':
-                return '演员';
-            case 'all':
-                // 12-08：这一笔以前只写「全部」。同步记录里顶排还有一条云端那趟，
-                // 两个"全部"挨在一起，用户分不清哪一条是拉账号、哪一条是跟云端比——
-                // 这一趟做的是把账号里的已观看与想看取回来，名字就说这两份名单。
-                return '已观看+想看';
-            case 'lists':
-                return '清单';
-            case 'series':
-                return '系列';
-            case 'labels':
-                return '番号';
-            case 'makers':
-                return '片商';
-            case 'directors':
-                return '導演';
-            default:
-                return type;
-        }
+        return syncTypeDisplayName(type);
     }
 
     /**

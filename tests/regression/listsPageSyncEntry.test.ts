@@ -28,13 +28,13 @@ import {
   listsPageEmptyTip,
   listsPageSyncExecutorFor,
 } from '../../apps/extension/src/apps/dashboard/pages/dataSync/syncRowExecutors';
+import { SYNC_OPTIONS } from '../../apps/extension/src/dashboard/config/syncConfig';
 
 const root = process.cwd();
 const read = (rel: string) => fs.readFileSync(path.resolve(root, rel), 'utf8');
 
 const TEMPLATE = 'apps/extension/src/dashboard/partials/tabs/lists.html';
 const LISTS_TAB = 'apps/extension/src/dashboard/tabs/lists.ts';
-const SYNC_CONFIG = 'apps/extension/src/dashboard/config/syncConfig.ts';
 const SYNCERS_INDEX = 'apps/extension/src/dashboard/dataSync/syncers/index.ts';
 
 const template = read(TEMPLATE);
@@ -67,9 +67,10 @@ describe('收藏中心同步入口 · 模板与执行者表同源', () => {
   });
 
   it('派发的是现成同步类型，且工厂里真有对应分支', () => {
-    const known = new Set(
-      Array.from(read(SYNC_CONFIG).matchAll(/^\s{8}type: '([\w-]+)',/gm), m => m[1]),
-    );
+    // 类型词表直接问 syncConfig 要（12-08 起那是唯一一份）；以前靠缩进正则抠源码，
+    // 表里加一行换个排版就会把这条锁悄悄变成空集合。
+    const known = new Set<string>(SYNC_OPTIONS.map(option => option.type));
+    expect(known.size, '现成同步类型词表解析成了空集合，这条锁已经不设防').toBeGreaterThan(0);
     const factory = read(SYNCERS_INDEX);
     const seen = new Set<string>();
     for (const executor of LISTS_PAGE_SYNC_EXECUTORS) {
