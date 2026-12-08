@@ -49,9 +49,6 @@ export const ENHANCEMENT_FEATURE_TABS: Array<{ tabId: EnhancementFeatureTabId; l
  */
 export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   // —— 列表页 ——
-  // 列表增强总闸（12-08）：列表页所有增强的总开关。以前模型里有这个字段、设置页一个控件都没有，
-  // 用户在旧设置页关掉之后，新页面把子开关全画成「可开」，点了都不生效——这里把它端上界面。
-  { slug: 'list-enhancement-master', title: '列表增强总闸', tabId: 'list', masterKey: 'enableListEnhancement', switchMode: 'toggle' },
   { slug: 'content-filter', title: '内容过滤', tabId: 'list', masterKey: 'enableContentFilter', switchMode: 'toggle' },
   { slug: 'click-enhancement', title: '点击增强', tabId: 'list', masterKey: 'enableClickEnhancement', switchMode: 'toggle' },
   { slug: 'video-preview', title: '视频预览', tabId: 'list', masterKey: 'enableVideoPreview', switchMode: 'toggle' },
@@ -64,6 +61,10 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   // 快捷操作卡无单一总开关（3 独立开关），行内开关代理为状态快捷标识键
   { slug: 'quick-actions', title: '快捷操作', tabId: 'list', masterKey: 'enableStatusQuickAction', switchMode: 'none' },
   { slug: 'resource-tags', title: '资源标签', tabId: 'list', masterKey: 'resourceTags', switchMode: 'toggle' },
+
+  // 用户在旧设置页关掉之后，新页面把子开关全画成「可开」，点了都不生效——这里把它端上界面。
+  // 列表增强总闸（12-08）：列表页所有增强的总开关。以前模型里有这个字段、设置页一个控件都没有，
+  { slug: 'list-enhancement-master', title: '列表增强总闸', tabId: 'list', masterKey: 'enableListEnhancement', switchMode: 'toggle' },
   // —— 影片页 ——
   { slug: 'detail-enhancement', title: '详情页增强', tabId: 'video', masterKey: 'enableVideoEnhancement', switchMode: 'toggle' },
   { slug: 'actor-name-enhancement', title: '演员名称增强', tabId: 'video', masterKey: 'veEnableActorNameMarks', switchMode: 'toggle' },

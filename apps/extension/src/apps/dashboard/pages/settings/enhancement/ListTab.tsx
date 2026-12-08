@@ -71,23 +71,6 @@ export function ListTab({
           userExperience.enableListEnhancement 与 listEnhancement.enabled，可是设置页从来
           没有对应控件——在旧设置页关过总闸的人，回来只看到一排能开的子开关，点了一点反应没有。
           总闸放在第一位：它就是这页的入口，藏起来等于让人对着无效开关自己猜。 */}
-      <SettingSection
-        title="列表增强总闸"
-        description="这一条关掉，本页其余开关与「其他」页的排序增强、影片热度特效都不再生效"
-      >
-        <SettingToggleRow
-          id="enableListEnhancement"
-          label="启用列表增强"
-          description="关闭后列表页不装任何列表增强；各子开关的取值保留，重新打开即按原先的选择恢复"
-          checked={form.enableListEnhancement}
-          onChange={(v) => setToggle('enableListEnhancement', v)}
-        />
-        {form.enableListEnhancement ? null : (
-          <AlertBox type="warn" icon={null}>
-            列表增强已关闭：下面各项虽然还开着，当前都不生效。
-          </AlertBox>
-        )}
-      </SettingSection>
 
       <SettingSection
         title="内容过滤"
@@ -626,6 +609,23 @@ export function ListTab({
           checked={form.resourceTags}
           onChange={(v) => setToggle('resourceTags', v)}
         />
+      </SettingSection>
+      <SettingSection
+        title="列表增强总闸"
+        description="这一条关掉，本页其余开关与「其他」页的排序增强、影片热度特效都不再生效"
+      >
+        <SettingToggleRow
+          id="enableListEnhancement"
+          label="启用列表增强"
+          description="关闭后列表页不装任何列表增强；各子开关的取值保留，重新打开即按原先的选择恢复"
+          checked={form.enableListEnhancement}
+          onChange={(v) => setToggle('enableListEnhancement', v)}
+        />
+        {form.enableListEnhancement ? null : (
+          <AlertBox type="warn" icon={null}>
+            列表增强已关闭：下面各项虽然还开着，当前都不生效。
+          </AlertBox>
+        )}
       </SettingSection>
 
     </div>
