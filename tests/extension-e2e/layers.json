@@ -1,0 +1,338 @@
+{
+  "version": 1,
+  "note": "真浏览器用例分层名单：synthetic=合成夹具层（CI 门禁，skip 视为失败）；live=真站/真容器验收层（手动跑）。本文件由 pnpm run test:e2e:layers -- --write 生成，改分层规则请改 scripts/e2eLayers.ts 的规则表并重新生成。",
+  "gateRules": [
+    {
+      "id": "cloud-e2e",
+      "pattern": "CLOUD_E2E_",
+      "why": "Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD）"
+    },
+    {
+      "id": "emby-e2e",
+      "pattern": "EMBY_E2E_(URL|USERNAME|PASSWORD)",
+      "why": "真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD）"
+    },
+    {
+      "id": "release-baseline",
+      "pattern": "JAVDB_EXTENSION_BASELINE_ZIP",
+      "why": "2.1.5 已发布产物 ZIP"
+    },
+    {
+      "id": "real-media",
+      "pattern": "JAVDB_EXTENSION_REAL_MEDIA_E2E",
+      "why": "真实 Chrome 数据与 Emby-134 网络验收"
+    },
+    {
+      "id": "javdb-live-fetch",
+      "pattern": "siteFetchText\\(",
+      "why": "javdb 真站抓取（node 侧预检）"
+    },
+    {
+      "id": "javdb-live-host",
+      "pattern": "JAVDB_E2E_HOST",
+      "why": "javdb 真站页面（浏览器侧）"
+    },
+    {
+      "id": "javdb-live-proxy",
+      "pattern": "JAVDB_E2E_PROXY",
+      "why": "javdb 真站代理链路"
+    }
+  ],
+  "files": {
+    "actorSubscriptionManagement.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "autoRecordKeepsManual.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "automaticLegacyBridge.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "automaticMovieState.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "automaticSourceDiscoveries.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "cloud-selfhost-sync.spec.ts": {
+      "layer": "live",
+      "why": "cloud-e2e（Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD））"
+    },
+    "collectionMirrorEmptyGuard.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "contentMainChain.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-fetch（javdb 真站抓取（node 侧预检））；javdb-live-host（javdb 真站页面（浏览器侧））；javdb-live-proxy（javdb 真站代理链路）"
+    },
+    "crosslineLoginPrompt.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "crosslineSessionSettings.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "downloadTasks.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "drive115AuthRecovery.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "emby-tombstone-propagation.spec.ts": {
+      "layer": "live",
+      "why": "cloud-e2e（Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD））；emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
+    },
+    "embyCardEnhancement.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "embyIndexDiagnostics.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "embyServerDialog.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "enhancementItemAudit-actor.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-fetch（javdb 真站抓取（node 侧预检））；javdb-live-host（javdb 真站页面（浏览器侧））；javdb-live-proxy（javdb 真站代理链路）"
+    },
+    "enhancementItemAudit-detail.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-fetch（javdb 真站抓取（node 侧预检））；javdb-live-host（javdb 真站页面（浏览器侧））；javdb-live-proxy（javdb 真站代理链路）"
+    },
+    "enhancementItemAudit-list.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-fetch（javdb 真站抓取（node 侧预检））；javdb-live-host（javdb 真站页面（浏览器侧））；javdb-live-proxy（javdb 真站代理链路）"
+    },
+    "exactSourceLegacy.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "extension-smoke.spec.ts": {
+      "layer": "synthetic",
+      "why": "混层：整文件由本机合成驱动，命中前置门 real-media 的那条 test 已拆到真站层"
+    },
+    "javbusPanelVisualAudit.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "legacySourcesNavForwarding.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "listEnhancement-switches.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "listHiding-switches.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "listsPageSyncEntry.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "listsSyncCancelRecord.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "mediaCleanupConvergeReal.spec.ts": {
+      "layer": "live",
+      "why": "emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
+    },
+    "mediaCleanupDeleteRepro.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成；含 1 条已登记 fixme（永久禁用）"
+    },
+    "mediaCleanupEmbyPermissionReal.spec.ts": {
+      "layer": "live",
+      "why": "emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
+    },
+    "mediaCleanupEmbyReal.spec.ts": {
+      "layer": "live",
+      "why": "emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
+    },
+    "mediaMetadataBatches.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "mediaScanHistory.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "mediaStateDiagPanel.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "missavLocalIntegration.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "multisiteVersionRollback.spec.ts": {
+      "layer": "live",
+      "why": "release-baseline（2.1.5 已发布产物 ZIP）"
+    },
+    "newWorksDirectPersist.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-host（javdb 真站页面（浏览器侧））"
+    },
+    "openListPush.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "previewVolumeLive.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "privacyRecovery.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "relatedLists.spec.ts": {
+      "layer": "live",
+      "why": "javdb-live-host（javdb 真站页面（浏览器侧））"
+    },
+    "settingsReactEnhancementCards.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "settingsReactEnhancementInteraction.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "settingsReactShell.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "settingsReactStorageSearch.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteCollectionImport.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteCollectionPagination.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteDataBackfillReal.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteDataFetchReceiverProbe.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteDataSyncSmoke.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteFavoritesCenter.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteFieldComparisonRecords.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteMovieFavorites.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteMovieFiltering.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteMovieLists.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteMovieLocalState.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteNativeMagnets.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "siteSyncRowHonesty.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceAutomaticProjection.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceBindings.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceDiscoveryFixedTarget.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceDiscoveryGroups.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceFullBackup.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceIdentityEvidence.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceMovieCapture.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceProjection.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceSubscriptionScheduling.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceSubscriptions.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "sourceWatchedSync.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "x2-emby-sync-model.spec.ts": {
+      "layer": "live",
+      "why": "cloud-e2e（Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD））；emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
+    }
+  },
+  "overrides": [
+    {
+      "file": "extension-smoke.spec.ts",
+      "test": "syncs Emby-134 watched state into media filtering and watched organizer",
+      "layer": "live",
+      "why": "同文件其余 10 条全用合成页面；这条显式要求 JAVDB_EXTENSION_REAL_MEDIA_E2E=1 与 Emby-134 网络"
+    }
+  ],
+  "knownDisabled": [
+    {
+      "file": "mediaCleanupDeleteRepro.spec.ts",
+      "test": "mixed batch: 115 ok + Emby failed → 失败原因可见且持久化",
+      "why": "需要 Windows 真实 Chrome 用户数据基线（%LOCALAPPDATA%），Linux 主机无法提供，产品侧长期 fixme；失败态 UI 契约由同文件另外两条用例与单测覆盖"
+    }
+  ]
+}

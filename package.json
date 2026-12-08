@@ -31,6 +31,9 @@
     "version:patch": "pnpm tsx scripts/version.ts patch",
     "version:build": "pnpm tsx scripts/version.ts",
     "test:extension:e2e": "pnpm run build:extension && playwright test --config playwright.extension.config.ts",
+    "test:e2e:layers": "node --import tsx scripts/e2eLayers.ts",
+    "test:e2e:gate": "node --import tsx scripts/runE2eLayer.ts gate",
+    "test:e2e:live": "node --import tsx scripts/runE2eLayer.ts live",
     "test:extension:open": "pnpm run build:extension && tsx scripts/openExtensionBrowser.ts",
     "perf:remote": "tsx scripts/remoteCdpPerformanceProbe.ts"
   },

@@ -1,0 +1,67 @@
+name: E2E live layer (manual)
+
+# 真站 / 真容器验收层：**只手动触发，不进 PR 与 push 流程**。
+# 理由：这层依赖 javdb 真站（还要代理）、真 Emby 容器、Cloud 自部署实例、2.1.5 已发布 ZIP，
+# 这些前置在本机以外随时会变；放进常规 CI 只会得到两种坏结果——全跳过（假绿）或外部抖动（假红）。
+# 日常跑这层用本机 `bash scripts/e2e-layer-run.sh live`；这里的 workflow_dispatch 是为了留一个
+# 记录在案的手动入口：secret 配齐、runner 能连到夹具时才会真的验收，否则输出会明确写 NO-RUN。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e-live:
+    name: E2E live layer
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      CLOUD_E2E_BASE_URL: ${{ secrets.CLOUD_E2E_BASE_URL }}
+      CLOUD_E2E_PASSWORD: ${{ secrets.CLOUD_E2E_PASSWORD }}
+      EMBY_E2E_URL: ${{ secrets.EMBY_E2E_URL }}
+      EMBY_E2E_USERNAME: ${{ secrets.EMBY_E2E_USERNAME }}
+      EMBY_E2E_PASSWORD: ${{ secrets.EMBY_E2E_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Build extension artifact
+        run: JAVDB_BUILD_SKIP_VERSION_BUMP=1 pnpm run build:extension
+
+      # 输出分三类计数：通过 / 跳过（未执行）/ 失败；跳过不会算进通过。
+      - name: Run live-layer browser tests
+        run: xvfb-run -a pnpm run test:e2e:live
+
+      - name: Upload playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-live-failures
+          path: |
+            test-results/
+            /tmp/e2e-layer-*/report.json
+          retention-days: 7

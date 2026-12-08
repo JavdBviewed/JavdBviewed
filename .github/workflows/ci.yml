@@ -52,3 +52,51 @@ jobs:
 
       - name: Build extension
         run: pnpm run build
+
+  # 合成夹具层的真浏览器门禁：只跑本机合成站点/夹具的用例，跳过视为失败。
+  # 真站/真容器验收层（test:e2e:live）故意不进这里——它依赖 javdb 真站、真 Emby 容器、
+  # Cloud 自部署与 2.1.5 发布件，放在常规 CI 里只会得到一堆跳过或者外部抖动造成的假红。
+  e2e-synthetic:
+    name: E2E synthetic layer
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # 产物必须是当前提交打的（distFreshnessGuard 会拦旧产物），且不能带版本号改动。
+      - name: Build extension artifact
+        run: JAVDB_BUILD_SKIP_VERSION_BUMP=1 pnpm run build:extension
+
+      # 不带 xvfb-run 会整批红：套件里多数用例是 headed 启动。
+      - name: Run synthetic-layer browser tests
+        run: xvfb-run -a pnpm run test:e2e:gate
+
+      - name: Upload playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-synthetic-failures
+          path: |
+            test-results/
+            /tmp/e2e-layer-*/report.json
+          retention-days: 7
