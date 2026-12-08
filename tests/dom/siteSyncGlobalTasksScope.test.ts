@@ -52,6 +52,8 @@ function stubActions(): SiteSyncActions {
     fetchAllSessions: () => '',
     canSyncSite: () => true,
     sitePullHint: () => '',
+
+    sitePullActionLabel: () => '同步',
     siteActionHint: () => '',
   };
 }

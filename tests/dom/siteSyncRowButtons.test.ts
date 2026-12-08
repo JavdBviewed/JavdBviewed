@@ -36,6 +36,8 @@ function makeView(sites: readonly SiteSyncEntryInput[]) {
     fetchAllSessions: async () => '',
     canSyncSite: siteId => siteId === 'javdb' || siteId === 'stripchat',
     sitePullHint: () => '把这一站账号里的记录取回来',
+
+    sitePullActionLabel: () => '同步',
     siteActionHint: () => '',
   };
   const model: SiteSyncModelInput = {

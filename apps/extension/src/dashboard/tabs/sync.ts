@@ -177,6 +177,13 @@ export class SyncTab {
             },
             syncSite,
             // 这一站的站点级那一趟会带回什么：照 SITE_ACTION_HANDLERS 真跑的流程逐站说，不写通用套话。
+            // 按钮上的字按"这一趟真会带回什么"给：StripChat 带回来的是关注的主播，
+            // JavDB 是已观看+想看；一句「拉回这一站的记录」对哪一个都不准确。
+            sitePullActionLabel: siteId => {
+                if (siteId === STRIPCHAT_SITE_ID) return '同步关注的主播';
+                if (siteId === 'javdb') return '同步已观看与想看';
+                return '这一站还没有单独拉取';
+            },
             sitePullHint: siteId => {
                 if (siteId === STRIPCHAT_SITE_ID) {
                     return '把这一站关注的主播取回来，存进演员库：只有点了才跑一次，不排定时。';

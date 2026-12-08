@@ -13,7 +13,8 @@
  *
  * 本文件锁五件事：
  * 1. 两个动作各有自己的按钮文案，且互不为子串（拦：任一枚退回「立即同步」这个共用说法）；
- * 2. 顶部那枚点明"与云端"，站点那枚点明"这一站"（拦：改回只说"全部"不说跟谁做）；
+ * 2. 顶部那枚点明"与云端"；站点那枚的名字**按站点给**（StripChat 是关注的主播、JavDB 是已观看+想看），
+ *    并且视图侧两处都必须取自 `sitePullActionLabel`（拦：改回一句通用话，或某一处写死）；
  * 3. 按钮文案不含 `user-status-reports.md` 第 5 节禁用的实现词（拦：把内部说法写给用户看）；
  * 4. 单站视图里「跟着上面那一次一起处理」那句指得到一枚真按钮（拦：只留一句指空处的人话）；
  * 5. 云端那一趟记进同步记录的名字不叫「同步全部」（拦：记录与按钮各叫一个"全部"）。
@@ -62,13 +63,22 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
     expect(siteLabel.includes(cloudLabel)).toBe(false);
   });
 
-  it('站点那一枚在卡片与单站视图里是同一个说法（同一动作不许两个名字）', () => {
-    for (const label of siteLabels) expect(label).toBe(siteLabel);
+  it('站点那一枚在卡片与单站视图里取同一个来源（同一动作不许两个名字）', () => {
+    // 12-09：文案改成按站点给了，不再是字面量；两处必须都走 sitePullActionLabel，谁写死一处就红
+    const view = readSource(VIEW_SOURCE);
+    const hits = view.match(/sitePullActionLabel\(/g) ?? [];
+    expect(hits.length, '卡片与单站视图两处都要取 sitePullActionLabel').toBeGreaterThanOrEqual(2);
+    for (const label of siteLabels) expect(label).toContain('sitePullActionLabel');
   });
 
-  it('顶部那句点明是跟云端比，站点那句点明是这一站', () => {
+  it('顶部那句点明是跟云端比，站点那几个名字各自说清会带回什么', () => {
     expect(cloudLabel, '顶部那枚做的是云端互相比对，文案要带上云端').toContain('云端');
-    expect(siteLabel, '站点那枚做的是一站，文案要带上这一站').toContain('这一站');
+    // 站点那枚的名字在接线侧按站点给：StripChat / JavDB 各一句，且都不是那句通用的"拉回这一站的记录"
+    const tab = readSource(TAB_SOURCE);
+    expect(tab).toContain("'同步关注的主播'");
+    expect(tab).toContain("'同步已观看与想看'");
+    expect(tab).not.toContain("'拉回这一站的记录'");
+    expect(tab).toContain('sitePullActionLabel');
   });
 
   it('三枚按钮的文案都不含实现术语', () => {

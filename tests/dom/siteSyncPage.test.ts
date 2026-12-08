@@ -78,6 +78,8 @@ function makeView(
     fetchAllSessions: async () => { calls.fetchAll += 1; return '1 站已获取并传上云端（共 3 项）'; },
     canSyncSite: siteId => siteId !== 'javbus',
     sitePullHint: () => '把账号里的记录取回来',
+
+    sitePullActionLabel: () => '同步',
     siteActionHint: siteId => (siteId === 'javbus' ? 'JavBus 还没有按站点单独拉取现成流程' : ''),
   };
   const notes: string[] = [];
@@ -287,12 +289,22 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     expect(calls.syncAll).toBe(1);
   });
 
-  it('点总览卡片上的「拉回这一站的记录」会转给该站的单独动作，只此一次', async () => {
+  it('点总览卡片上那一枚会转给该站的单独动作，只此一次', async () => {
     const { calls } = makeView(THREE_SITES);
     (document.querySelector('[data-site-card="javdb"] [data-sync-action="sync-site"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.syncSite).toEqual(['javdb']);
     expect(calls.syncAll).toBe(0);
+  });
+
+  it('站点卡片按钮上的字按这一趟真会带回什么给，不是一句通用话', () => {
+    makeView(THREE_SITES);
+    // 替身固定返回「同步」，只证明文案取自 sitePullActionLabel（真实文案在 dashboard/tabs/sync.ts）
+    expect(document.querySelector('[data-site-card="javdb"] [data-sync-action="sync-site"]')?.textContent).toBe('同步');
+    expect(document.querySelector('[data-site-card="stripchat"] [data-sync-action="sync-site"]')?.textContent).toBe('同步');
+    // 替身里 javbus 被设成不可同步：不画可点按钮，改画置灰那枚并写明「还没有单独拉取」
+    const javbusCard = document.querySelector('[data-site-card="javbus"]');
+    expect(javbusCard?.textContent).toContain('还没有单独拉取');
   });
 
   it('置灰的按钮点了不发起任何动作', async () => {
