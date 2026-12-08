@@ -46,7 +46,10 @@
     <div class="lists-actions">
       <button id="listsCreateBtn" class="button-like" title="新建本地清单"><i class="fas fa-plus"></i> 新建清单</button>
       <button id="listsRefreshBtn" class="button-like secondary" title="刷新"><i class="fas fa-sync-alt"></i> 刷新</button>
-      <button id="listsGoSyncBtn" class="button-like" title="前往数据同步"><i class="fas fa-cloud-download-alt"></i> 去同步</button>
+      <!-- 这一枚 12-08 之前是个传送门（只把 hash 指到 #tab-sync），而那一页早已没有对应按钮。
+           现在它是真按钮：派发清单本身那一份。文案与派发内容同源登记在 syncRowExecutors.ts，
+           模板这里的按钮文案必须与表里逐字一致（锁在 tests/regression/listsPageSyncEntry.test.ts）。 -->
+      <button id="listsGoSyncBtn" class="button-like" type="button" data-lists-sync-panel="lists" title="把 JavDB 账号里的清单重新拉一遍"><i class="fas fa-cloud-download-alt"></i> 把这份清单重新拉一遍</button>
     </div>
   </div>
 
@@ -73,6 +76,8 @@
     <div class="lists-collection-notice">
       <i class="fas fa-info-circle"></i>
       仅保留收藏关系，不同步全量数据。点击系列可在番号库中查看已入库的匹配影片。
+      本机这一份还空着时，点这里就能把它拉回来（进度与取消在数据同步页）。
+      <button class="lists-collection-sync-btn" type="button" data-lists-sync-panel="series">把收藏的系列重新拉一遍</button>
     </div>
     <div class="lists-sections lists-sections--2col">
       <div class="lists-section lists-section--full">
@@ -87,6 +92,8 @@
     <div class="lists-collection-notice">
       <i class="fas fa-info-circle"></i>
       仅保留收藏关系，不同步全量数据。点击番号前缀可在番号库中查看已入库的匹配影片。
+      本机这一份还空着时，点这里就能把它拉回来（进度与取消在数据同步页）。
+      <button class="lists-collection-sync-btn" type="button" data-lists-sync-panel="labels">把收藏的番号重新拉一遍</button>
     </div>
     <div class="lists-sections lists-sections--2col">
       <div class="lists-section lists-section--full">
@@ -101,6 +108,8 @@
     <div class="lists-collection-notice">
       <i class="fas fa-info-circle"></i>
       仅保留收藏关系，不同步全量数据。点击片商可在番号库中查看已入库的匹配影片。
+      本机这一份还空着时，点这里就能把它拉回来（进度与取消在数据同步页）。
+      <button class="lists-collection-sync-btn" type="button" data-lists-sync-panel="makers">把收藏的片商重新拉一遍</button>
     </div>
     <div class="lists-sections lists-sections--2col">
       <div class="lists-section lists-section--full">
@@ -115,6 +124,8 @@
     <div class="lists-collection-notice">
       <i class="fas fa-info-circle"></i>
       仅保留收藏关系，不同步全量数据。点击導演可在番号库中查看已入库的匹配影片。
+      本机这一份还空着时，点这里就能把它拉回来（进度与取消在数据同步页）。
+      <button class="lists-collection-sync-btn" type="button" data-lists-sync-panel="directors">把收藏的導演重新拉一遍</button>
     </div>
     <div class="lists-sections lists-sections--2col">
       <div class="lists-section lists-section--full">

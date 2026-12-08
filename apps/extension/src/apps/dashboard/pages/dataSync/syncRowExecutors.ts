@@ -81,3 +81,65 @@ export function canSyncRow(siteId: string, rowName: string): boolean {
 export function syncRowNote(rowName: string): string {
   return SYNC_ROW_NO_BUTTON_NOTE[rowName] || '这一项没有单独的一次可做';
 }
+
+/**
+ * 收藏中心（清单页）那几枚按钮的现成执行者：与上面同一张文件、同一口径——
+ * 「这一屏画不画按钮」与「这枚按钮派发什么」都只从这里出，界面与用例读同一份。
+ *
+ * 立约原因（12-08 第一件）：公开发布线 v2.1 的同步页有九项可点（`sync-options-grid` + 五枚静态按钮，
+ * `dataSync/ui.ts` 的 `renderSyncOptions()` 渲染 9 项并逐枚绑 `handleSyncClick`）；
+ * 12-01 那次改版（`a70588390`）把选项格删了：v3.0 里那个容器名与那批按钮上的类型标记都已归零
+ * 唯一的派发点只剩 `dashboard/tabs/sync.ts` 的 `'all'` 与 `'actors'`。
+ * 可清单页那四句空态还在说「请先到"数据同步"里执行"同步系列/番号/片商/導演"」——
+ * 那一页早晚会没有那枚按钮，等于把人送进一间空屋；`lists.html` 的「去同步」也只把 hash 指到 #tab-sync。
+ * 而 `syncers/{lists,series,labels,makers,directors}Sync.ts` 五条流程一直活着、
+ * `SyncManagerFactory.getSyncManager` 五个 case 全在，只差一个能点的地方。
+ *
+ * 为什么是"每一屏一枚"而不是一枚管四份：进度条只有一根（`sync.html` 的 `#syncProgress`），
+ * 仓里也没有"一次跑完这四型"的现成执行者（`allSync.ts` 只串已观看+想看），
+ * 四份一起派发会把同一根进度条来回覆盖成谁最后说话——那又是一处"界面说的和跑的不是一件事"。
+ * 所以这里一份登记一条，各自派发各自那一份；四个子面板互斥显示，用户每一次看到的还是一枚按钮。
+ */
+
+/** 收藏中心某一屏的现成执行者。 */
+export interface ListsPageSyncExecutor {
+  /** 稳定标识（只给用例与日志看，不进界面文案） */
+  id: string;
+  /** 这一枚挂在清单页哪个子面板；与 `lists.html` 的 `data-lists-sync-panel` 逐字一致 */
+  panel: 'lists' | 'series' | 'labels' | 'makers' | 'directors';
+  /** 这一份收藏索引对用户开口时叫什么（空态文案与按钮文案共用同一个词） */
+  noun: string;
+  /** 按钮上那句人话；模板里写的文案必须与它逐字相同（锁在回归用例里） */
+  label: string;
+  /** 点了派发什么：沿用的既有同步类型，一个都不新增 */
+  syncType: 'lists' | 'series' | 'labels' | 'makers' | 'directors';
+}
+
+/**
+ * 子面板 → 现成执行者。
+ * 五条都能对上 `SyncManagerFactory.getSyncManager` 的既有分支，对不上的面板不登记 = 界面不画按钮。
+ */
+export const LISTS_PAGE_SYNC_EXECUTORS: readonly ListsPageSyncExecutor[] = [
+  { id: 'javdbListsSync', panel: 'lists', noun: '清单', label: '把这份清单重新拉一遍', syncType: 'lists' },
+  { id: 'javdbSeriesSync', panel: 'series', noun: '系列', label: '把收藏的系列重新拉一遍', syncType: 'series' },
+  { id: 'javdbLabelsSync', panel: 'labels', noun: '番号', label: '把收藏的番号重新拉一遍', syncType: 'labels' },
+  { id: 'javdbMakersSync', panel: 'makers', noun: '片商', label: '把收藏的片商重新拉一遍', syncType: 'makers' },
+  { id: 'javdbDirectorsSync', panel: 'directors', noun: '導演', label: '把收藏的導演重新拉一遍', syncType: 'directors' },
+];
+
+/** 某一屏的现成执行者；没登记就是这一屏不该有按钮。 */
+export function listsPageSyncExecutorFor(
+  panel: string,
+): ListsPageSyncExecutor | null {
+  return LISTS_PAGE_SYNC_EXECUTORS.find(executor => executor.panel === panel) || null;
+}
+
+/**
+ * 这一屏空着的时候那句话：只指本屏真有的那枚按钮，不再指向一个不存在的入口。
+ * 文案与按钮同源（同一个 noun / label），所以改了按钮不会漏改文案。
+ */
+export function listsPageEmptyTip(panel: string): string {
+  const executor = listsPageSyncExecutorFor(panel);
+  if (!executor) return '这一屏没有单独的一次可做';
+  return `暂无收藏${executor.noun}，点这页上的「${executor.label}」就能把它拉回来。`;
+}

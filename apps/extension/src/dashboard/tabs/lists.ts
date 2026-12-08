@@ -13,6 +13,12 @@ import {
     matchesSeriesRecord,
 } from '../../shared/utils/listRecordHelpers';
 import { renderListSourceLinkButton } from './listsSourceLinks';
+// 清单页这几枚按钮"画不画 / 点了派发什么 / 空着时怎么说"都只读这一张表（与数据同步页同源）
+import {
+    LISTS_PAGE_SYNC_EXECUTORS,
+    listsPageEmptyTip,
+    listsPageSyncExecutorFor,
+} from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { clearTabWorkset } from './tabWorkset';
 // 「按站点看清单」这一段 12-06 从「来源资料」页搬进收藏中心，12-07 那页整页删除：
@@ -110,14 +116,75 @@ export class ListsTab {
         });
     }
 
+    /**
+     * 把清单页每一屏那枚「重新拉一遍」接到现成的派发通道上。
+     *
+     * 只走 `sync-requested{type}` 这一条既有通道，不新增消息类型；派发什么由
+     * `syncRowExecutors.ts` 那张表判（查不到执行者就不该有这枚按钮，这里也不绑）。
+     */
+    private bindSyncEntryButtons(): void {
+        for (const executor of LISTS_PAGE_SYNC_EXECUTORS) {
+            const btn = document.querySelector(
+                `[data-lists-sync-panel="${executor.panel}"]`,
+            ) as HTMLButtonElement | null;
+            if (!btn) continue;
+            btn.addEventListener('click', () => { void this.dispatchCollectionSync(executor.panel); });
+        }
+    }
+
+    /** 派发某一屏那一份收藏索引的重新拉取。 */
+    private async dispatchCollectionSync(panel: string): Promise<void> {
+        const executor = listsPageSyncExecutorFor(panel);
+        if (!executor) {
+            // 表里没登记 = 这一屏没有现成的一次可做，界面本就不该画这枚按钮
+            showMessage('这一份还没有单独重拉的现成流程', 'warn');
+            return;
+        }
+        if (!(await this.ensureSyncReceiverReady())) {
+            showMessage('数据同步那一页暂时接不上，稍后再试一次', 'error');
+            return;
+        }
+        document.dispatchEvent(new CustomEvent('sync-requested', { detail: { type: executor.syncType } }));
+        // 进度条、结果条与取消按钮都长在数据同步页那一侧，跨页看不见（12-08 真浏览器实测），
+        // 所以这里不装成本页能显示进度：说清去哪儿看，并且直接把人带过去。
+        showMessage(`已把「${executor.noun}」交给数据同步重拉，进度与取消都在那一页`, 'info');
+        location.hash = '#tab-sync';
+    }
+
+    /**
+     * 让 `sync-requested` 有人听、让进度条有地方画：按需把数据同步页接上。
+     *
+     * 立约原因（12-08 实测）：`bindSyncEvents()` 只在 `initDataSyncSection()` 里绑，
+     * 而它只被 `SyncTab.initSyncTab()` 调；用户从没进过数据同步页时，
+     * 在清单页派发 `sync-requested` 一个人都叫不到——页面零反应，连一句提示都没有。
+     * 进度节点 `#syncProgress` / 取消按钮 `#cancelSyncBtn` 同样在 sync.html 里，没挂就没有。
+     * 这里用的还是那两个现成入口（`mountTabIfNeeded` 与 `initDataSyncSection`），都幂等；
+     * 顺序必须是先挂节点再 init，否则 `SyncUI` 的一次性绑定时机会错过。
+     */
+    private async ensureSyncReceiverReady(): Promise<boolean> {
+        try {
+            const [{ mountTabIfNeeded }, dataSync] = await Promise.all([
+                import('./mount'),
+                import('../dataSync'),
+            ]);
+            await mountTabIfNeeded('tab-sync');
+            await dataSync.initDataSyncSection();
+            return true;
+        } catch (e) {
+            console.warn('[ListsTab] 接数据同步接收端失败', e);
+            return false;
+        }
+    }
+
     private bindEvents(): void {
         const refreshBtn = document.getElementById('listsRefreshBtn') as HTMLButtonElement | null;
-        const goSyncBtn = document.getElementById('listsGoSyncBtn') as HTMLButtonElement | null;
         const searchInput = document.getElementById('listsSearchInput') as HTMLInputElement | null;
         const createBtn = document.getElementById('listsCreateBtn') as HTMLButtonElement | null;
 
         refreshBtn?.addEventListener('click', async () => { await this.loadAndRender(); });
-        goSyncBtn?.addEventListener('click', () => { location.hash = '#tab-sync'; });
+        // 12-08 之前这里只把 hash 指到 #tab-sync——那一页早已没有对应按钮，等于把人送进空屋。
+        // 现在这一枚与四个说明条里那几枚走同一个出口：按面板查表，查到才派发。
+        this.bindSyncEntryButtons();
         searchInput?.addEventListener('input', () => { this.render(); });
 
         // 新建清单：展开内嵌输入行
@@ -497,7 +564,7 @@ export class ListsTab {
         if (emptyTip) {
             emptyTip.style.display = listTotal === 0 && !this.isCreating ? '' : 'none';
             if (listTotal === 0 && !this.isCreating)
-                emptyTip.textContent = '暂无清单数据，请先到"数据同步"里执行"同步清单"。';
+                emptyTip.textContent = listsPageEmptyTip('lists');
         }
     }
 
@@ -517,7 +584,7 @@ export class ListsTab {
             .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
         el.innerHTML = items.map(l => this.renderCollectionItem(l, 'series', this.computeSeriesLocalCount(l))).join('') ||
-            '<div class="lists-empty">暂无收藏系列，请先到"数据同步"里执行"同步系列"。</div>';
+            '<div class="lists-empty">' + listsPageEmptyTip('series') + '</div>';
         if (countEl) countEl.textContent = String(items.length);
         if (emptyTip) emptyTip.style.display = 'none';
     }
@@ -538,7 +605,7 @@ export class ListsTab {
             .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
         el.innerHTML = items.map(l => this.renderCollectionItem(l, 'label', this.computeLabelLocalCount(l))).join('') ||
-            '<div class="lists-empty">暂无收藏番号，请先到"数据同步"里执行"同步番号"。</div>';
+            '<div class="lists-empty">' + listsPageEmptyTip('labels') + '</div>';
         if (countEl) countEl.textContent = String(items.length);
         if (emptyTip) emptyTip.style.display = 'none';
     }
@@ -559,7 +626,7 @@ export class ListsTab {
             .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
         el.innerHTML = items.map(l => this.renderCollectionItem(l, 'maker', this.computeMakerLocalCount(l))).join('') ||
-            '<div class="lists-empty">暂无收藏片商，请先到"数据同步"里执行"同步片商"。</div>';
+            '<div class="lists-empty">' + listsPageEmptyTip('makers') + '</div>';
         if (countEl) countEl.textContent = String(items.length);
         if (emptyTip) emptyTip.style.display = 'none';
     }
@@ -580,7 +647,7 @@ export class ListsTab {
             .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
         el.innerHTML = items.map(l => this.renderCollectionItem(l, 'director', this.computeDirectorLocalCount(l))).join('') ||
-            '<div class="lists-empty">暂无收藏導演，请先到"数据同步"里执行"同步導演"。</div>';
+            '<div class="lists-empty">' + listsPageEmptyTip('directors') + '</div>';
         if (countEl) countEl.textContent = String(items.length);
         if (emptyTip) emptyTip.style.display = 'none';
     }

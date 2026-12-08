@@ -996,3 +996,22 @@
     color: var(--color-info, #0d6efd);
     opacity: 0.75;
 }
+
+/* 四个说明条里那枚「重新拉一遍」：跟着说明文字走，不抢版面。
+   颜色一律走 token，不写死（见 spec/frontend/css-design.md 与 CSS 隔离扫描）。 */
+.lists-collection-sync-btn {
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--border, #d9d9d9);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary, #1677ff);
+  font-size: 12px;
+  line-height: 1.8;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lists-collection-sync-btn:hover {
+  border-color: var(--primary, #1677ff);
+}
