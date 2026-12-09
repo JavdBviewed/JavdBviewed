@@ -1,4 +1,5 @@
 import type { VideoStatus } from '../../types';
+import { matchStatusTagText } from './statusTagText';
 
 const STATUS_CONTROLS = '.review-buttons, .review-title, #edit_review';
 
@@ -15,9 +16,9 @@ export function detectPageUserStatus(doc: Document = document): VideoStatus | nu
     }
   }
   for (const tag of panel.querySelectorAll('.review-title span.tag, .review-buttons span.tag')) {
-    const text = (tag.textContent || '').replace(/\s/g, '');
-    if (/^我看[過过][這这]部(?:影片|電影|电影)$/.test(text)) return 'viewed';
-    if (/^我想看[這这]部(?:影片|電影|电影)$/.test(text)) return 'want';
+    // issue #60：不再按整串正则/繁体字面量认，改走简繁共用的"意思判定"
+    const status = matchStatusTagText(tag.textContent || '');
+    if (status) return status;
   }
   return null;
 }

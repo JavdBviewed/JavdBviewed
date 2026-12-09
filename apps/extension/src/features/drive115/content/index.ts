@@ -2,6 +2,7 @@
  * 115网盘内容脚本集成
  */
 
+import { isViewedStatusText, isWantStatusText } from '../../videoDetail/statusTagText';
 import { isDrive115Enabled, addTaskUrlsV2, downloadOffline as routerDownloadOffline } from '../router';
 import { addLogV2 } from '../v2/logs';
 // getDrive115V2Service 已移除，配额功能已迁移至dashboard
@@ -876,7 +877,8 @@ function detectPageUserStatusFor115(): 'VIEWED' | 'WANT' | null {
         if (watchedAnchor) {
             const text = watchedAnchor.textContent?.trim() || '';
             const tagText = watchedAnchor.querySelector('span.tag')?.textContent?.trim() || '';
-            if (text.includes('我看過這部影片') || tagText.includes('我看過這部影片')) {
+            // issue #60：简体下是「我看过这部电影」，按字面量比必然不命中
+            if (isViewedStatusText(text) || isViewedStatusText(tagText)) {
                 return 'VIEWED';
             }
         }
@@ -887,17 +889,17 @@ function detectPageUserStatusFor115(): 'VIEWED' | 'WANT' | null {
         if (wantAnchor) {
             const text = wantAnchor.textContent?.trim() || '';
             const tagText = wantAnchor.querySelector('span.tag')?.textContent?.trim() || '';
-            if (text.includes('我想看這部影片') || tagText.includes('我想看這部影片')) {
+            if (isWantStatusText(text) || isWantStatusText(tagText)) {
                 return 'WANT';
             }
         }
 
         // 方案2：全局兜底搜索
         const tagSpans = Array.from(document.querySelectorAll<HTMLSpanElement>('span.tag'));
-        if (tagSpans.some(s => (s.textContent || '').includes('我看過這部影片'))) {
+        if (tagSpans.some(s => isViewedStatusText(s.textContent || ''))) {
             return 'VIEWED';
         }
-        if (tagSpans.some(s => (s.textContent || '').includes('我想看這部影片'))) {
+        if (tagSpans.some(s => isWantStatusText(s.textContent || ''))) {
             return 'WANT';
         }
     } catch {
