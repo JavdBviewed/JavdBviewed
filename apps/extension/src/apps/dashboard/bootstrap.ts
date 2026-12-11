@@ -51,6 +51,7 @@ import {
     mountDashboardThemeSwitcher,
 } from './themeBootstrap';
 import { mountDashboardShell } from './shell/mountDashboardShell';
+import { installModalScrollGuard } from '../../dashboard/ui/modalScrollGuard';
 
 // 首页图表模块懒加载（S1-C 架构级入口拆分）：charts.ts 依赖子树（overview/renderScheduler/snapshot 等，~84KB 源码）
 // 不再进 dashboard 入口闭包，由 home:init-required / tab:show 事件触发时动态加载。
@@ -67,6 +68,9 @@ function loadHomeChartsModule(): Promise<typeof import('../../dashboard/home/cha
 
 initializeDashboardThemeEarly();
 installDashboardConsoleProxy();
+// 弹窗滚动守卫：弹窗开着的时候背景不许滚（html/body 锁住 + 遮罩上滚轮/触摸不穿透），
+// 关干净后还原。装在最前面，保证第一个弹窗打开时就已在看。
+installModalScrollGuard();
 // 下面几行是控制台上的诊断/探针入口，只在扩展页面可用（网页里拿不到）。
 // 默认形态统一成「只报数不改数据」：只读的随便敲；会发请求或会写库的要显式传参才真动手。
 // 结构探针入口：只读，按真实 DOM 定解析层
