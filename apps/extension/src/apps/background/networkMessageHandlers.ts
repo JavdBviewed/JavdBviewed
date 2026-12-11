@@ -5,6 +5,8 @@
  */
 import { fetchJavbusAjaxViaTab } from '../../platform/browser/javbusTabFetch';
 import { readBodyPrefix } from '../../platform/network/bodyPrefix';
+import { isCloudflareChallengeResponse } from '../../platform/network/cloudflareChallenge';
+import { retryOnCloudflareChallenge, type CloudflareAttempt, type CloudflareAttemptContext, type CloudflareGuardDeps } from '../../platform/network/cloudflareGuard';
 import { requestScheduler as defaultRequestScheduler } from '../../platform/network/requestScheduler';
 
 type SendResponse = (response: any) => void;  // chrome.runtime 消息回调类型
@@ -59,12 +61,22 @@ function logExternalFetchError(host: string, error: unknown): void {
  * 支持 text/json/blob 三种响应类型，自动 abort 超时
  * S1 B2 (cycle-14)：可选 firstByteTimeoutMs 首字节快速失败；失败响应附 cooldownMs 供调用方对齐重试；
  * 错误日志按 host 限速（5s 首条带栈 / 30s 至多一条汇总）
+ * 12-11 CF 泛化：正文判定为 Cloudflare 挑战时静默过验（后台开窗 + 轮询）并原样重发一次；
+ * 未命中挑战或过验不成时，返回内容与改造前完全一致
  */
+
+/** 一次抓取的结果 —— 与 sendResponse 的 data/status/headers 字段一一对应 */
+interface ExternalDataFetchValue {
+  data: unknown;
+  status: number;
+  headers: Record<string, string>;
+}
 
 export async function handleExternalDataFetch(
   message: any,
   sendResponse: SendResponse,
   requestScheduler: RequestSchedulerLike = defaultRequestScheduler,
+  cloudflareDeps: CloudflareGuardDeps = {},
 ): Promise<void> {
   // url 提升到 try 外：catch 里的日志限速分组与冷却查询也要用它
   const url = message?.url;
@@ -75,40 +87,78 @@ export async function handleExternalDataFetch(
       return;
     }
     const responseType = options.responseType || 'text';
+    const maxBodyBytes = typeof options.maxBodyBytes === 'number' ? Math.floor(options.maxBodyBytes) : 0;
 
-    const controller = new AbortController();
-    const timeoutMs = typeof options.timeout === 'number' ? options.timeout : 10000;
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    // S1 B2 (cycle-14): 首字节快速失败——响应头到达前超时即 abort，不再空挂全程超时（轻量探测判败提速）
-    const firstByteTimeoutMs = typeof options.firstByteTimeoutMs === 'number' ? options.firstByteTimeoutMs : 0;
-    let firstByteTimer: ReturnType<typeof setTimeout> | null = null;
-    if (firstByteTimeoutMs > 0) {
-      firstByteTimer = setTimeout(() => controller.abort('no-first-byte'), firstByteTimeoutMs);
-    }
+    // 单次尝试：超时与首字节计时器每次重发都重建，过验后的重发不会被上一次的 abort 带死；
+    // 过验后的重发补带该 host 的 cookie——cf_clearance 不在请求里，过验也不会生效
+    const attempt = async ({ retry }: CloudflareAttemptContext): Promise<CloudflareAttempt<ExternalDataFetchValue>> => {
+      const controller = new AbortController();
+      const timeoutMs = typeof options.timeout === 'number' ? options.timeout : 10000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      // S1 B2 (cycle-14): 首字节快速失败——响应头到达前超时即 abort，不再空挂全程超时（轻量探测判败提速）
+      const firstByteTimeoutMs = typeof options.firstByteTimeoutMs === 'number' ? options.firstByteTimeoutMs : 0;
+      let firstByteTimer: ReturnType<typeof setTimeout> | null = null;
+      if (firstByteTimeoutMs > 0) {
+        firstByteTimer = setTimeout(() => controller.abort('no-first-byte'), firstByteTimeoutMs);
+      }
 
-    const reqInit: RequestInit = {
-      method: options.method || 'GET',
-      headers: options.headers || {},
-      body: options.body,
-      signal: controller.signal,
-      ...(typeof options.referrer === 'string' ? { referrer: options.referrer } : {}),
+      const reqInit: RequestInit = {
+        method: options.method || 'GET',
+        headers: options.headers || {},
+        body: options.body,
+        signal: controller.signal,
+        ...(typeof options.referrer === 'string' ? { referrer: options.referrer } : {}),
+        ...(retry ? { credentials: 'include' as RequestCredentials } : {}),
+      };
+
+      const response = await requestScheduler.enqueue(url, reqInit);
+      if (firstByteTimer) {
+        clearTimeout(firstByteTimer);
+        firstByteTimer = null;
+      }
+      let data: unknown;
+      let challengeText: string | null = null;
+      if (responseType === 'json') {
+        // 先落文本再解析：挑战页是 HTML，只有拿到原文才能判定；解析失败仍返回 null（与原行为一致）
+        challengeText = await response.text();
+        try {
+          data = challengeText ? JSON.parse(challengeText) : null;
+        } catch {
+          data = null;
+        }
+      }
+      else if (responseType === 'blob') data = await response.blob();
+      else if (maxBodyBytes > 0) {
+        challengeText = await readBodyPrefix(response, maxBodyBytes);
+        data = challengeText;
+      }
+      else {
+        challengeText = await response.text();
+        data = challengeText;
+      }
+      const headersObj: Record<string, string> = {};
+      try { response.headers.forEach((v, k) => { headersObj[k] = v; }); } catch {}
+      clearTimeout(timer);
+      // blob 是二进制，不做正文嗅探
+      const challenge = responseType !== 'blob' && isCloudflareChallengeResponse({
+        status: response.status,
+        text: challengeText,
+        contentType: headersObj['content-type'],
+      });
+      return { value: { data, status: response.status, headers: headersObj }, challenge };
     };
 
-    const response = await requestScheduler.enqueue(url, reqInit);
-    if (firstByteTimer) {
-      clearTimeout(firstByteTimer);
-      firstByteTimer = null;
-    }
-    const maxBodyBytes = typeof options.maxBodyBytes === 'number' ? Math.floor(options.maxBodyBytes) : 0;
-    let data: any;
-    if (responseType === 'json') data = await response.json().catch(() => null);
-    else if (responseType === 'blob') data = await response.blob();
-    else if (maxBodyBytes > 0) data = await readBodyPrefix(response, maxBodyBytes);
-    else data = await response.text();
-    const headersObj: Record<string, string> = {};
-    try { response.headers.forEach((v, k) => { headersObj[k] = v; }); } catch {}
-    clearTimeout(timer);
-    sendResponse({ success: true, data, status: response.status, headers: headersObj });
+    const outcome = await retryOnCloudflareChallenge(attempt, {
+      url,
+      enabled: options.cloudflareAutoVerify !== false,
+      deps: cloudflareDeps,
+    });
+    sendResponse({
+      success: true,
+      data: outcome.value.data,
+      status: outcome.value.status,
+      headers: outcome.value.headers,
+    });
   } catch (error: any) {
     // S1 B2 (cycle-14): 日志限速（同 host 5s 仅首条带栈，30s 至多一条汇总）
     logExternalFetchError(fetchHostOf(url), error);

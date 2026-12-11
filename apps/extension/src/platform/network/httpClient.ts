@@ -11,6 +11,12 @@
 import { FetchOptions, NetworkError } from './types';
 import { DOCUMENT_ONLY_ACCEPT } from './documentRequestHeaders';
 import { readBodyPrefix } from './bodyPrefix';
+import {
+  CF_CHALLENGE_SNIFF_BYTES,
+  isCloudflareChallengeResponse,
+  isCloudflareChallengeStatus,
+} from './cloudflareChallenge';
+import { ensureCloudflarePassed } from './cloudflareAutoVerify';
 
 export { NetworkError } from './types';
 export type { FetchOptions } from './types';
@@ -117,7 +123,7 @@ export class HttpClient {
     };
   }
 
-  private async executeRequest<T>(url: string, config: RequestConfig): Promise<T> {
+  private async executeRequest<T>(url: string, config: RequestConfig, cfDepth = 0): Promise<T> {
     const {
       method = 'GET',
       headers = {},
@@ -169,12 +175,23 @@ export class HttpClient {
 
         clearTimeout(timeoutId);
 
+        // 12-11 CF 泛化：挑战页（403/429/503 或 200 的 HTML 挑战页）先静默过验再重发一次；
+        // 过验不成时走原有分支，抛什么错、重试几次都与改造前一致
         if (!response.ok) {
+          if (cfDepth === 0 && isCloudflareChallengeStatus(response.status)
+            && await this.passCloudflareChallenge(response, url)) {
+            return await this.executeRequest<T>(url, config, 1);
+          }
           throw new NetworkError(
             `HTTP ${response.status}: ${response.statusText}`,
             url,
             response.status,
           );
+        }
+
+        if (cfDepth === 0 && responseType !== 'json' && responseType !== 'blob'
+          && await this.passCloudflareChallenge(response, url)) {
+          return await this.executeRequest<T>(url, config, 1);
         }
 
         return await this.parseResponse<T>(response, responseType, maxBodyBytes);
@@ -196,6 +213,32 @@ export class HttpClient {
     }
 
     throw lastError;
+  }
+
+  /**
+   * 挑战嗅探 + 静默过验。
+   * 返回 true 表示「确实是 CF 挑战，且已过验」，调用方应立即重发一次。
+   * 只在 HTML 类响应上嗅探（挑战页一定是 HTML），读前 N 字节即取消，不下载整页。
+   */
+  private async passCloudflareChallenge(response: Response, url: string): Promise<boolean> {
+    const contentType = response.headers.get('content-type');
+    if (contentType && !/text\/html|application\/xhtml/i.test(contentType)) {
+      return false;
+    }
+    let text: string | null = null;
+    try {
+      text = await readBodyPrefix(response.clone(), CF_CHALLENGE_SNIFF_BYTES);
+    } catch {
+      return false;
+    }
+    if (!isCloudflareChallengeResponse({ status: response.status, text, contentType })) {
+      return false;
+    }
+    try {
+      return await ensureCloudflarePassed(url);
+    } catch {
+      return false;
+    }
   }
 
   private async parseResponse<T>(response: Response, responseType: string, maxBodyBytes = 0): Promise<T> {

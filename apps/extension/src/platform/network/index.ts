@@ -34,6 +34,21 @@ export {
 } from './requestScheduler';
 export { registerNetProxyRouter } from './backgroundFetchRouter';
 export { readBodyPrefix } from './bodyPrefix';
+export {
+  CF_CHALLENGE_SNIFF_BYTES,
+  CF_CHALLENGE_STATUSES,
+  isCloudflareChallengeResponse,
+  isCloudflareChallengeStatus,
+  isCloudflareChallengeText,
+} from './cloudflareChallenge';
+export {
+  autoVerifyCloudflare,
+  cloudflareOriginOf,
+  ensureCloudflarePassed,
+  requestCloudflareAutoVerify,
+  type CloudflareAutoVerifyOutcome,
+} from './cloudflareAutoVerify';
+export { retryOnCloudflareChallenge, type CloudflareAttempt, type CloudflareGuardOutcome } from './cloudflareGuard';
 export { bgFetchJSON, bgFetchText } from './clientFetch';
 export { lookupIpOrDomain } from './ipLookup';
 export { NetworkError } from './types';
