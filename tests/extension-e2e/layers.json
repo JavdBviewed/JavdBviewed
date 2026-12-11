@@ -207,6 +207,10 @@
       "layer": "live",
       "why": "javdb-live-host（javdb 真站页面（浏览器侧））"
     },
+    "scoutDomainAdapt.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
     "settingsReactEnhancementCards.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"

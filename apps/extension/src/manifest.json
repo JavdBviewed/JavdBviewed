@@ -121,6 +121,17 @@
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content/scout.ts"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
     }
   ],
   "action": {

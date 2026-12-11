@@ -75,6 +75,7 @@ import { displayServerUrl, entryCopyId } from '../../features/embyLibrary/domain
 import { syncVideoRecordSourceForCode } from '../../features/media/videoRecordSource';
 import { handleCrosslineSessionMessage } from './crosslineSessionMessageHandler';
 import { handleCrosslinePromptMessage } from './crosslinePromptMessageHandler';
+import { handleScoutDomains, handleScoutInject } from './scoutDomainRegister';
 
 export { registerEmbyDynamicScripts };
 
@@ -115,6 +116,13 @@ export function registerMiscRouter(): void {
         case 'JAVDB_CROSSLINE:SET_ENABLED': {
           void handleCrosslineSessionMessage(message, sender).then(sendResponse);
           return true;
+        }
+        // 全站侦察器：新域名零发版适配（scout → 后台注入/持久注册）
+        case 'JAVDB_SCOUT:INJECT': {
+          return handleScoutInject(message, sender, sendResponse);
+        }
+        case 'JAVDB_SCOUT:DOMAINS': {
+          return handleScoutDomains(message, sendResponse);
         }
         case 'ping':
         case 'ping-background':

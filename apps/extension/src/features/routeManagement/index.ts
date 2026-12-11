@@ -9,7 +9,7 @@ import type { ExtensionSettings } from '../../types';
 import { buildServerApiUrl, verifyJsonChecksum } from '../../platform/network/serverEndpointResolver';
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { reconcileBackgroundJavdbRoute } from '../../shared/javdbRouteSync';
-import { SITE_LINE_TYPES, SITE_LINE_TYPE_META, type SiteLineType, type SiteRouteBlock } from '../../shared/siteLines';
+import { SITE_LINE_TYPES, SITE_LINE_TYPE_META, originOf, type SiteLineType, type SiteRouteBlock } from '../../shared/siteLines';
 import type { RouteSettings } from './defaultRoutes';
 
 /** 线路服务类型 = 站点类型（shared/siteLines 单一事实源，可扩展） */
@@ -300,6 +300,49 @@ export class RouteManager {
             console.error('[RouteManager] 替换 URL 域名失败:', error);
             return url;
         }
+    }
+
+    /**
+     * 追加一条「自动发现」的线路（scout 零发版域名适配用）。
+     *
+     * 规矩：
+     * - 只能从这里进——settings.routes 的唯一写入口是本类的串行写链（写前重读 + 字段级落盘），
+     *   外面再开一条整块写会把别的 feature 在中间完成的写抹掉；
+     * - **追加在末尾、不改 primary、不动用户既有线路的顺序**；也不改 preferredUrl；
+     * - 已经是线路（主线路或任意备用线路）或写法非法时原样返回 false，不制造重复项。
+     *
+     * @returns 是否真的追加了一条（false = 已存在/非法，调用方按「无需处理」继续）
+     */
+    async appendDiscoveredLine(
+        service: ServiceType,
+        line: { url: string; description?: string },
+    ): Promise<boolean> {
+        const origin = originOf(line?.url);
+        if (!origin) return false;
+        let appended = false;
+        await this.mutateRoutes((currentRoutes) => {
+            const block = currentRouteBlock(currentRoutes, service);
+            const alreadyListed = originOf(block.primary) === origin
+                || block.alternatives.some((alt) => originOf(alt?.url) === origin);
+            if (alreadyListed) return currentRoutes;
+            appended = true;
+            const nextBlock: RouteBlock = {
+                ...block,
+                alternatives: [
+                    ...block.alternatives,
+                    {
+                        url: origin,
+                        enabled: true,
+                        adapted: true,
+                        description: line?.description || '自动发现线路',
+                        addedAt: Date.now(),
+                    },
+                ],
+            };
+            return { ...currentRoutes, [service]: nextBlock } as RouteSettings;
+        });
+        if (appended) this.clearCache(service);
+        return appended;
     }
 
     /**
