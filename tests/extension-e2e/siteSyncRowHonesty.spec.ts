@@ -83,7 +83,10 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     const cardButton = javdbCard.locator('[data-sync-action="sync-site"]');
     const cardLabel = (await cardButton.innerText()).trim();
     readings.cardLabel = cardLabel;
-    expect(cardLabel).toContain('这一站');
+    // 12-09（35192a05a）起 JavDB 卡按钮改成写清"这一趟带回什么"：「同步已观看与想看」。
+    // 断言钉语义（已观看 + 想看两样都点到），不再钉某句旧文案的前缀，免得文案一改测试就红。
+    expect(cardLabel).toContain('已观看');
+    expect(cardLabel).toContain('想看');
     expect(cardLabel).not.toBe(cloudLabel);
     expect(cardLabel.includes('立即同步')).toBe(false);
     // 两个名字互不为子串：摆在一起时不会读成"同一件事的全部版与单站版"

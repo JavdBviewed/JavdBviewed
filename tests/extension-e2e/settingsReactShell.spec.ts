@@ -166,8 +166,11 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       );
       // 11-19 提交 9fdbd8798：V4 无页签，旧子页签 hash 向后兼容为"落组内首卡"，
       // 落页后当场把 hash 规范成该卡的 #enh-<slug> 锚点；退役重定向的落点语义不变。
-      // 12-08：列表组首卡换成「列表增强总闸」，首卡锚点随之改名。
-      await expect.poll(() => new URL(page.url()).hash).toBe('#tab-settings/enhancement-settings/enh-list-enhancement-master');
+      // 12-11 提交 a115ca865 把「列表增强总闸」挪回列表组末，首卡回到「内容过滤」；
+      // 首卡是谁按功能树现场顺序取，不写死 slug（写死会让卡序一调、这条就陈旧）。
+      const firstTreeSlug = await page.locator('[data-enh-tree-slug]').first().getAttribute('data-enh-tree-slug');
+      await expect.poll(() => new URL(page.url()).hash)
+        .toBe(`#tab-settings/enhancement-settings/enh-${firstTreeSlug}`);
       await expect(page.locator('[data-display-settings-react="1"]')).toHaveCount(0);
       await expect(page.locator('[id="display-settings"]')).toHaveCount(0);
     } finally {
