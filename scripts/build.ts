@@ -12,6 +12,7 @@ import { execSync } from 'child_process';
 import { formatArtifactVersion } from './versioning';
 import { assertManifestKeyGate, loadFixedExtensionIdentity } from './extensionIdentity';
 import { assertSwStaticImportGate } from './swStaticImportGate';
+import { hasDevReloadContentScript } from './devReloadManifest';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -107,6 +108,12 @@ async function main() {
             }
         } else {
             console.warn('[build] dist/manifest.json missing; skipped extension identity gate');
+        }
+
+        // 开发期远程重载通道属于本地调试件：产物里出现它就必须把「不得发布」喊出来，
+        // 否则一次手滑的本地构建会被当成正式件上传。
+        if (await fs.pathExists(distManifestPath) && hasDevReloadContentScript(await fs.readJson(distManifestPath))) {
+            console.warn('[build] ⚠️ 产物含开发期远程重载通道（VITE_JAVDB_DEV_RELOAD=1）：仅限本地调试，禁止发布。');
         }
 
         // Keep runtime-loaded Font Awesome assets at stable extension URLs.

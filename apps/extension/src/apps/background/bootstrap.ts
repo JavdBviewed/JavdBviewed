@@ -47,6 +47,8 @@ import { registerBackgroundErrorHandlers } from './errorHandlers';
 import { registerReleaseAnnouncementEvents } from './releaseAnnouncementEvents';
 import { initializeRouteAutoUpdate } from './routeAutoUpdate';
 import { initializeTelemetryAfterClientIdentity } from './telemetryStartup';
+import { registerDevReloadChannel } from '../../features/devReload/background/devReloadHandler';
+import { readDevReloadBuildConfig } from '../../shared/utils/devReloadBuildConfig';
 import {
   parseBackgroundBootstrapSkipProfile,
   shouldRunBackgroundBootstrapStep,
@@ -145,6 +147,22 @@ if (shouldRunBootstrapStep('ad-domain-dnr')) installAdBlockDnr();
 if (shouldRunBootstrapStep('drive115-alarm')) syncDrive115DailyAlarmFromSettings().catch(() => {});
 if (shouldRunBootstrapStep('alarm-wiring')) initializeBackgroundAlarmWiring();
 if (shouldRunBootstrapStep('error-handlers')) registerBackgroundErrorHandlers();
+
+// 开发期远程重载通道：只在带 VITE_JAVDB_DEV_RELOAD=1 的构建里注册监听器。
+// 判断写成「把 import.meta.env 的单个键直接和字面量比」而不是把整个 env 对象交给解析函数：
+// 前者能在打包时折成 false，整段（连同 handler 模块）被摇掉，正式产物里连死代码都不留；
+// 后者会把 env 对象原样留到运行时，等于把这条通道的代码和默认 token 一起发出去。
+const devReloadFlag = import.meta.env.VITE_JAVDB_DEV_RELOAD;
+if (shouldRunBootstrapStep('dev-reload') && devReloadFlag === '1') {
+  const devReloadConfig = readDevReloadBuildConfig({
+    VITE_JAVDB_DEV_RELOAD: devReloadFlag,
+    VITE_JAVDB_DEV_RELOAD_TOKEN: import.meta.env.VITE_JAVDB_DEV_RELOAD_TOKEN,
+  });
+  registerDevReloadChannel({ token: devReloadConfig.token });
+  console.info('[DevReload] 远程重载通道已开启', {
+    usingDefaultToken: devReloadConfig.usingDefaultToken,
+  });
+}
 
 try {
   console.info('[Background] Service Worker ready', { ts: new Date().toISOString() });

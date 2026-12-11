@@ -7,6 +7,8 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { formatManifestVersion } from '../../scripts/versioning';
 import { applyFixedExtensionIdentity } from '../../scripts/extensionIdentity';
+import { applyDevReloadContentScript } from '../../scripts/devReloadManifest';
+import { readDevReloadBuildConfig } from './src/shared/utils/devReloadBuildConfig';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -31,7 +33,15 @@ function getUpdatedManifest() {
     console.warn('⚠️  Could not sync manifest version from version.json:', message);
   }
 
-  const withIdentity = applyFixedExtensionIdentity(manifestCopy as { version?: string; key?: string }, {
+  // 开发期远程重载通道：只有 VITE_JAVDB_DEV_RELOAD=1 时才把内容脚本塞进 manifest。
+  // 关掉时 applyDevReloadContentScript 原样返回，产物里不会出现这条 <all_urls> 注入。
+  const devReload = readDevReloadBuildConfig(process.env);
+  if (devReload.enabled) {
+    console.log(`🧪 Dev reload channel enabled (token: ${devReload.usingDefaultToken ? 'built-in default' : 'from env'}) — 仅本地调试用，勿发布`);
+  }
+  const withDevChannel = applyDevReloadContentScript(manifestCopy, { enabled: devReload.enabled });
+
+  const withIdentity = applyFixedExtensionIdentity(withDevChannel as { version?: string; key?: string }, {
     identityPath: path.resolve(repoRoot, 'scripts/extension-identity.json'),
     keyPemPath: path.resolve(repoRoot, 'key.pem'),
   });

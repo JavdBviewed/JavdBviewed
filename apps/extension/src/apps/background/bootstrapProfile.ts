@@ -19,6 +19,8 @@ export const BACKGROUND_BOOTSTRAP_STEPS = [
   'drive115-alarm',
   'alarm-wiring',
   'error-handlers',
+  // 开发期远程重载通道（仅 VITE_JAVDB_DEV_RELOAD=1 的构建里真正注册）
+  'dev-reload',
 ] as const;
 
 export type BackgroundBootstrapStep = typeof BACKGROUND_BOOTSTRAP_STEPS[number];
