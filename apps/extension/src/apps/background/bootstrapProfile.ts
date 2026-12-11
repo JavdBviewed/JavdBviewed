@@ -6,6 +6,7 @@ export const BACKGROUND_BOOTSTRAP_STEPS = [
   'telemetry',
   'task-center-restore',
   'dynamic-content-scripts',
+  'scout-domains',
   'emby-content-scripts',
   'route-auto-update',
   'webdav-router',

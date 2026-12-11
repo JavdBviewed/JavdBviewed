@@ -52,6 +52,10 @@ let tabsMessages: Array<{ tabId: number; message: ChromeMessage }> = [];
 let createdTabs: chrome.tabs.CreateProperties[] = [];
 let runtimeMessageHandler: RuntimeMessageHandler = () => ({ ok: true, success: true });
 
+// 动态内容脚本注册表（chrome.scripting.registerContentScripts 的家）：scout 等后台模块会在
+// 运行时注册持久内容脚本，测试要能读到注册结果与重复注册行为。默认空表。
+let registeredContentScripts: chrome.scripting.RegisteredContentScript[] = [];
+
 const storageChangedEvent = createEvent<(changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => void>();
 const runtimeMessageEvent = createEvent<(message: any, sender: chrome.runtime.MessageSender, sendResponse: (response?: any) => void) => boolean | void>();
 const runtimeConnectEvent = createEvent<(port: chrome.runtime.Port) => void>();
@@ -215,6 +219,32 @@ function createChromeMock(): typeof chrome {
     scripting: {
       executeScript: vi.fn(() => Promise.resolve([])),
       insertCSS: vi.fn(() => Promise.resolve()),
+      registerContentScripts: vi.fn((scripts: chrome.scripting.RegisteredContentScript[]) => {
+        const ids = new Set(scripts.map((script) => script.id));
+        if (registeredContentScripts.some((script) => ids.has(script.id))) {
+          return Promise.reject(new Error('Duplicate script ID'));
+        }
+        registeredContentScripts = [...registeredContentScripts, ...clone(scripts)];
+        return Promise.resolve();
+      }),
+      updateContentScripts: vi.fn((scripts: chrome.scripting.RegisteredContentScript[]) => {
+        for (const script of clone(scripts)) {
+          const index = registeredContentScripts.findIndex((entry) => entry.id === script.id);
+          if (index >= 0) registeredContentScripts[index] = script;
+          else registeredContentScripts.push(script);
+        }
+        return Promise.resolve();
+      }),
+      getRegisteredContentScripts: vi.fn(() => Promise.resolve(clone(registeredContentScripts))),
+      unregisterContentScripts: vi.fn((filter?: chrome.scripting.ContentScriptFilter) => {
+        if (!filter?.ids?.length) {
+          registeredContentScripts = [];
+          return Promise.resolve();
+        }
+        const ids = new Set(filter.ids);
+        registeredContentScripts = registeredContentScripts.filter((script) => !ids.has(script.id));
+        return Promise.resolve();
+      }),
     },
   } as unknown as typeof chrome;
 
@@ -227,6 +257,7 @@ export function resetChromeMock(): void {
   tabsMessages = [];
   createdTabs = [];
   runtimeMessageHandler = () => ({ ok: true, success: true });
+  registeredContentScripts = [];
 
   storageChangedEvent.clear();
   runtimeMessageEvent.clear();

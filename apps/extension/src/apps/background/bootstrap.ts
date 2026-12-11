@@ -40,6 +40,7 @@ import {
   registerDynamicContentScripts,
   registerEmbyDynamicContentScriptsOnStartup,
 } from './dynamicContentScripts';
+import { registerScoutDomainsOnStartup } from './scoutDomainRegister';
 import { syncDrive115DailyAlarmFromSettings } from './drive115UserRefresh';
 import { installCoversRefererDNR } from './dnrRules';
 import { installAdBlockDnr } from './adDomainDnr';
@@ -125,6 +126,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 if (shouldRunBootstrapStep('dynamic-content-scripts')) registerDynamicContentScripts();
+if (shouldRunBootstrapStep('scout-domains')) registerScoutDomainsOnStartup().catch(() => {});
 if (shouldRunBootstrapStep('emby-content-scripts')) registerEmbyDynamicContentScriptsOnStartup();
 if (shouldRunBootstrapStep('route-auto-update')) initializeRouteAutoUpdate();
 
