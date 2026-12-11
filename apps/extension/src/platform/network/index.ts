@@ -37,6 +37,9 @@ export { readBodyPrefix } from './bodyPrefix';
 export {
   CF_CHALLENGE_SNIFF_BYTES,
   CF_CHALLENGE_STATUSES,
+  CF_GENERIC_NORMAL_CONTENT_MARKERS,
+  CF_NORMAL_CONTENT_MARKERS,
+  CF_NORMAL_CONTENT_MARKERS_BY_SITE,
   isCloudflareChallengeResponse,
   isCloudflareChallengeStatus,
   isCloudflareChallengeText,

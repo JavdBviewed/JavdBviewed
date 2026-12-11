@@ -6,10 +6,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CF_CHALLENGE_STATUSES,
+  CF_NORMAL_CONTENT_MARKERS_BY_SITE,
   isCloudflareChallengeResponse,
   isCloudflareChallengeStatus,
   isCloudflareChallengeText,
 } from './cloudflareChallenge';
+import { SITE_LINE_TYPES } from '../../shared/siteLines';
 import { retryOnCloudflareChallenge } from './cloudflareGuard';
 
 describe('Cloudflare 挑战识别', () => {
@@ -39,6 +41,38 @@ describe('Cloudflare 挑战识别', () => {
     const html = '<html><body><div class="movie-list"><div class="panel-block">正常内容</div></div></body></html>';
     expect(isCloudflareChallengeText(html, 200)).toBe(false);
     expect(isCloudflareChallengeText(html, 403)).toBe(false);
+  });
+
+  it('MissAV 正常页（自带 turnstile 组件）不误判：骨架命中即否决', () => {
+    const listPage = '<html><body><div class="thumbnail"><a class="text-secondary" href="/cn/abp-123">标题</a></div>'
+      + '<form class="cf-turnstile" data-sitekey="x"></form></body></html>';
+    const detailPage = '<html><head><link rel="canonical" href="/cn/abp-123"></head><body><h1 class="text-nord6">标题</h1>'
+      + '<p>Just a moment of your time</p></body></html>';
+
+    expect(isCloudflareChallengeText(listPage, 200)).toBe(false);
+    expect(isCloudflareChallengeText(detailPage, 200)).toBe(false);
+    // 挑战常见状态码下弱标记仍按挑战处理（状态码优先于骨架）
+    expect(isCloudflareChallengeText(listPage, 403)).toBe(true);
+  });
+
+  it('JavBus 正常页（自带 turnstile 组件）不误判：骨架命中即否决', () => {
+    const listPage = '<html><body><div id="waterfall"><div class="item"><a class="movie-box" href="/abp-123">标题</a>'
+      + '<div class="photo-frame"></div></div></div><div class="cf-turnstile"></div></body></html>';
+    const detailPage = '<html><body><div class="movie"><a class="bigImage" href="/abp-123"><img src="cover.jpg"></a>'
+      + '<div class="info"><p>识别码: ABP-123</p></div></div>'
+      + '<p>Checking your browser is not needed here</p></body></html>';
+
+    expect(isCloudflareChallengeText(listPage, 200)).toBe(false);
+    expect(isCloudflareChallengeText(detailPage, 200)).toBe(false);
+  });
+
+  it('骨架按站登记，任一已知站命中即算正常页（标记是 HTML 字面量，不是选择器）', () => {
+    // 骨架表的键必须与线路名册逐一相等：名册加一站却忘了补骨架，这条先红
+    expect(Object.keys(CF_NORMAL_CONTENT_MARKERS_BY_SITE).sort()).toEqual([...SITE_LINE_TYPES].sort());
+    expect(CF_NORMAL_CONTENT_MARKERS_BY_SITE.missav).toContain('thumbnail');
+    expect(CF_NORMAL_CONTENT_MARKERS_BY_SITE.javbus).toContain('waterfall');
+    expect(CF_NORMAL_CONTENT_MARKERS_BY_SITE.javdb).toContain('video-meta');
+    expect(CF_NORMAL_CONTENT_MARKERS_BY_SITE.missav).not.toContain('.thumbnail');
   });
 
   it('空正文与非 HTML 响应不判挑战', () => {

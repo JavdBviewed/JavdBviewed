@@ -9,6 +9,8 @@
  * 页面里正常引用「Just a moment」之类文案、或表单自带的 cf-turnstile 组件，不该被当成挑战。
  */
 
+import type { SiteLineType } from '../../shared/siteLines';
+
 /** 只有挑战页才会出现的强标记（小写比较） */
 export const CF_STRONG_CHALLENGE_MARKERS: readonly string[] = [
   '_cf_chl_opt',
@@ -32,21 +34,35 @@ export const CF_WEAK_CHALLENGE_MARKERS: readonly string[] = [
   '验证您是真人',
 ];
 
-/** 正常页面骨架：命中即认为不是挑战页（弱标记的否决证据） */
+/** 通用骨架兜底：任何站点的正常页通常都有，不按站登记 */
+export const CF_GENERIC_NORMAL_CONTENT_MARKERS: readonly string[] = ['<article', '<main'];
+
+/**
+ * 各站正常页骨架：按站各认各的，命中任意一站骨架即认为不是挑战页（弱标记的否决证据）。
+ * 键从 `SITE_LINE_TYPES` 派生（名册加一站，这张表就编译不过，必须补该站骨架），
+ * 值一律写成原站 HTML 里的字面量（小写），**不是 CSS 选择器**——判定是在正文前缀里做子串匹配
+ */
+export const CF_NORMAL_CONTENT_MARKERS_BY_SITE: Readonly<Record<SiteLineType, readonly string[]>> = {
+  // 详情/列表/面板骨架（沿用记录刷新链路的已实勘标记）
+  javdb: ['video-meta', 'video-detail', 'movie-list', 'panel-block'],
+  // 卡片 class="thumbnail"、详情 h1.text-nord6、播放器 video[data-poster]、canonical 链接
+  missav: ['thumbnail', 'text-nord6', 'data-poster', 'rel="canonical"'],
+  // 列表瀑布 #waterfall、影片卡片 movie-box / photo-frame、详情大图 bigImage 与 star-box
+  javbus: ['waterfall', 'movie-box', 'photo-frame', 'bigimage', 'star-box'],
+};
+
+/** 正常页面骨架：任一已知站命中即算正常页，末尾是通用兜底 */
 export const CF_NORMAL_CONTENT_MARKERS: readonly string[] = [
-  'video-meta',
-  'video-detail',
-  'movie-list',
-  'panel-block',
-  '<article',
-  '<main',
+  ...Object.values(CF_NORMAL_CONTENT_MARKERS_BY_SITE).flat(),
+  ...CF_GENERIC_NORMAL_CONTENT_MARKERS,
 ];
 
 /** 挑战常见状态码 */
 export const CF_CHALLENGE_STATUSES: readonly number[] = [403, 429, 503];
 
-/** 响应体嗅探上限：挑战页远小于此，读前缀足够判定，不下载整页 */
-export const CF_CHALLENGE_SNIFF_BYTES = 8192;
+/** 响应体嗅探上限：挑战页远小于此，读前缀足够判定，不下载整页；
+ *  取 16KB 是为了让列表页骨架（`.thumbnail`/`#waterfall` 等）也能落进前缀，弱标记才有否决证据 */
+export const CF_CHALLENGE_SNIFF_BYTES = 16384;
 
 /** 挑战响应嗅探入参 */
 export interface CloudflareChallengeInput {

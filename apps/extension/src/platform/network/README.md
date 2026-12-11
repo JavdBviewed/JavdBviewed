@@ -11,6 +11,8 @@ Business-specific parsers belong in feature adapters.
 
 - `cloudflareChallenge.ts`：纯检测，无浏览器 API。强标记命中即挑战；弱标记需状态码在
   403/429/503 或看不到正常页面骨架才判挑战——正常文案、表单自带 turnstile 不该误伤。
+  骨架按站登记（`CF_NORMAL_CONTENT_MARKERS_BY_SITE`：javdb / missav / javbus），命中任一站
+  骨架即算正常页；标记是原站 HTML 字面量而非 CSS 选择器。
 - `cloudflareAutoVerify.ts`：静默过验。后台开目标站点根地址的标签页（不激活）→ 每秒带
   cookie 探测目标 URL → 正文不再是挑战页即通过 → 关标签页。同 host 通过后 10 分钟豁免、
   失败后 3 分钟冷却，且全局串行只开一个验证标签页。
@@ -20,7 +22,7 @@ Business-specific parsers belong in feature adapters.
 
 接入点（改这三处之外不需要再挂钩子）：
 
-- `httpClient.ts` 直连路径：403/429/503 与 200 的 HTML 挑战页各嗅探一次（只读前 8KB）。
+- `httpClient.ts` 直连路径：403/429/503 与 200 的 HTML 挑战页各嗅探一次（只读前 16KB）。
 - `handleExternalDataFetch`（`fetch-external-data`）：`httpClient` 的跨域主路径。
 - `registerNetProxyRouter`（`NET:fetchText`/`NET:fetchJSON`）：`clientFetch` 路径；同时提供
   `CF:autoVerify` 消息，供 content script 等没有 tabs 权限的上下文请求过验。
