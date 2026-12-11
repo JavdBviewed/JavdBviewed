@@ -4,6 +4,7 @@
  * @module platform/browser
  */
 
+import { readThemeAttribute, type Theme } from '../../shared/theme';
 import { contentLog } from '../logging/verbosity';
 export function setFavicon(url: string): void {
     // 移除所有现有的favicon链接
@@ -125,10 +126,11 @@ export async function waitForElement(
     return null;
 }
 
-export type JavdbTheme = 'dark' | 'light';
+export type JavdbTheme = Theme;
 
+/** 站点当前主题：判据在 shared/theme，内容脚本各处不再各写一套字符串比较。 */
 export function getJavdbTheme(): JavdbTheme {
-    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    return readThemeAttribute(document.documentElement);
 }
 
 export function isDarkTheme(): boolean {

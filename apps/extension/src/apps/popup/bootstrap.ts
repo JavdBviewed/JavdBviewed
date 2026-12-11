@@ -3,6 +3,7 @@
  * @description bootstrap
  * @module apps/popup
  */
+import { THEME_ATTRIBUTE, THEME_STORAGE_KEY, isTheme, normalizeTheme, type Theme } from '../../shared/theme';
 import { getSettings, saveSettings } from '../../utils/storage';
 import { DEFAULT_SETTINGS } from '../../utils/config';
 import type { ExtensionSettings } from '../../types';
@@ -32,14 +33,10 @@ async function getSettingsSafely(maxRetries = 3): Promise<ExtensionSettings | nu
 }
 
 // 获取主题
-async function getTheme(): Promise<'light' | 'dark'> {
+async function getTheme(): Promise<Theme> {
     try {
-        const result = await chrome.storage.local.get('theme_preference');
-        const theme = result.theme_preference;
-        if (theme === 'light' || theme === 'dark') {
-            return theme;
-        }
-        return 'light';
+        const result = await chrome.storage.local.get(THEME_STORAGE_KEY);
+        return normalizeTheme(result.theme_preference);
     } catch (error) {
         console.error('[Popup] Failed to get theme:', error);
         return 'light';
@@ -47,9 +44,9 @@ async function getTheme(): Promise<'light' | 'dark'> {
 }
 
 // 保存主题
-async function saveTheme(theme: 'light' | 'dark'): Promise<void> {
+async function saveTheme(theme: Theme): Promise<void> {
     try {
-        await chrome.storage.local.set({ theme_preference: theme });
+        await chrome.storage.local.set({ [THEME_STORAGE_KEY]: theme });
         console.log('[Popup] Theme saved:', theme);
     } catch (error) {
         console.error('[Popup] Failed to save theme:', error);
@@ -62,8 +59,8 @@ async function initTheme() {
     try {
         const theme = await getTheme();
         console.log('[Popup] Theme loaded:', theme);
-        document.documentElement.setAttribute('data-theme', theme);
-        console.log('[Popup] data-theme attribute set to:', document.documentElement.getAttribute('data-theme'));
+        document.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
+        console.log('[Popup] data-theme attribute set to:', document.documentElement.getAttribute(THEME_ATTRIBUTE));
         
         // 更新主题切换按钮图标
         updateThemeSwitcherIcon(theme);
@@ -71,7 +68,7 @@ async function initTheme() {
         updateTitleLogo(theme);
     } catch (error) {
         console.error('[Popup] Failed to init theme:', error);
-        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.setAttribute(THEME_ATTRIBUTE, 'light');
         updateThemeSwitcherIcon('light');
         updateTitleLogo('light');
     }
@@ -80,11 +77,11 @@ async function initTheme() {
 // 监听storage变化，实现跨页面主题同步
 function setupThemeSync() {
     chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && changes.theme_preference) {
-            const newTheme = changes.theme_preference.newValue;
-            if (newTheme === 'light' || newTheme === 'dark') {
+        if (areaName === 'local' && changes[THEME_STORAGE_KEY]) {
+            const newTheme: unknown = changes[THEME_STORAGE_KEY].newValue;
+            if (isTheme(newTheme)) {
                 console.log('[Popup] Theme changed from storage:', newTheme);
-                document.documentElement.setAttribute('data-theme', newTheme);
+                document.documentElement.setAttribute(THEME_ATTRIBUTE, newTheme);
                 updateThemeSwitcherIcon(newTheme);
                 updateTitleLogo(newTheme);
             }
@@ -93,7 +90,7 @@ function setupThemeSync() {
 }
 
 // 更新主题切换按钮图标
-function updateThemeSwitcherIcon(theme: 'light' | 'dark') {
+function updateThemeSwitcherIcon(theme: Theme) {
     const themeSwitcherBtn = document.getElementById('theme-switcher-btn');
     const icon = themeSwitcherBtn?.querySelector('.theme-icon');
     
@@ -119,13 +116,13 @@ async function toggleTheme() {
         
         // 获取当前主题
         const currentTheme = await getTheme();
-        const newTheme: 'light' | 'dark' = currentTheme === 'light' ? 'dark' : 'light';
+        const newTheme: Theme = currentTheme === 'light' ? 'dark' : 'light';
         
         // 保存新主题
         await saveTheme(newTheme);
         
         // 应用新主题
-        document.documentElement.setAttribute('data-theme', newTheme);
+        document.documentElement.setAttribute(THEME_ATTRIBUTE, newTheme);
         updateThemeSwitcherIcon(newTheme);
         updateTitleLogo(newTheme);
         
@@ -158,7 +155,7 @@ function initVersionInfo() {
     }
 }
 
-function updateTitleLogo(theme: 'light' | 'dark') {
+function updateTitleLogo(theme: Theme) {
     const img = document.getElementById('titleLogo') as HTMLImageElement | null;
     if (img) {
         const faviconPath = theme === 'dark'

@@ -11,6 +11,7 @@ import archiver from 'archiver';
 import { execSync } from 'child_process';
 import { formatArtifactVersion } from './versioning';
 import { assertManifestKeyGate, loadFixedExtensionIdentity } from './extensionIdentity';
+import { EARLY_THEME_BOOT_FILE, EARLY_THEME_BOOT_SOURCE, withEarlyThemeBootEntry } from './earlyThemeBootManifest';
 import { assertSwStaticImportGate } from './swStaticImportGate';
 import { hasDevReloadContentScript } from './devReloadManifest';
 
@@ -95,10 +96,24 @@ async function main() {
         // MV3 service worker 不支持运行时 import()：图外懒加载 chunk 在 SW 里会静默失效，构建期直接拦掉。
         assertSwStaticImportGate(distDir);
 
+        // 早期主题预涂：裸静态脚本逐字节进 dist（crxjs 会把 manifest 里的脚本包成异步 loader，
+        // document_start 的同步上装只能在打包器之外交付），条目按主内容脚本的站点段派生。
+        const earlyThemeBootSource = resolve(root, EARLY_THEME_BOOT_SOURCE);
+        if (!fs.existsSync(earlyThemeBootSource)) {
+            throw new Error(`[build] 早期主题预涂脚本缺失: ${earlyThemeBootSource}`);
+        }
+        await fs.ensureDir(resolve(distDir, 'assets'));
+        await fs.copy(earlyThemeBootSource, resolve(distDir, EARLY_THEME_BOOT_FILE));
+
         // Gate: 1.x must not ship manifest.key; 2.0.0+ must ship the locked fixed ID key
         const distManifestPath = resolve(distDir, 'manifest.json');
         if (await fs.pathExists(distManifestPath)) {
-            const distManifest = await fs.readJson(distManifestPath);
+            const distManifest = withEarlyThemeBootEntry(await fs.readJson(distManifestPath));
+            await fs.writeJson(distManifestPath, distManifest, { spaces: 2 });
+            const earlyEntry = (distManifest.content_scripts ?? []).find(
+                (entry: { js?: string[] }) => Array.isArray(entry.js) && entry.js.includes(EARLY_THEME_BOOT_FILE),
+            );
+            console.log(`[build] Early theme boot wired: ${earlyEntry?.matches?.length ?? 0} site patterns, run_at=${earlyEntry?.run_at}`);
             const identity = loadFixedExtensionIdentity(identityPath);
             assertManifestKeyGate(distManifest, { identity });
             if (distManifest.key) {
