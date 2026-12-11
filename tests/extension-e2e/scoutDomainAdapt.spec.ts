@@ -1,10 +1,9 @@
 /**
  * @file scoutDomainAdapt.spec.ts
  * @description 零发版域名适配（scout）真浏览器用例：
- *   T1 javdb 镜像发现：清单里没有 javdb588.com，scout 在全站 document_start 认出规则 A，
- *      请求后台给当前标签注入主链并持久注册；页面出现主链注入标记，后台注册表与存储都落下该域。
- *      「线路监听器会不会也注入」这个混淆因子被消掉：线路 tab 监听器只在启动时按当时的线路装，
- *      本用例是启动后才把线路写进 storage 的，所以这次注入只可能来自 scout。
+ *   T1 javdb 镜像发现（零配置）：清单里没有 javdb588.com，用户也没有配过这条线路。
+ *      scout 在全站 document_start 认出规则 A，后台把它追加成一条线路、给当前标签注入主链并持久注册；
+ *      刷新一次页面功能即到位（站点身份按 origin 判定，线路与主链缺一不可）。
  *   T2 横幅发现：javbus.hair 顶部横幅里出现 newbus.casa，scout 按规则收下并交给后台
  *      registerContentScripts 持久注册（零发版就能认新防屏蔽地址）。
  * @module tests/extension-e2e
@@ -59,30 +58,22 @@ async function serviceWorker(context: BrowserContext) {
     ?? await context.waitForEvent('serviceworker');
 }
 
-test('scout 认出清单外的 javdb 镜像：注入主链并持久注册', async ({}, testInfo) => {
+test('scout 认出清单外的 javdb 镜像：自动加线路、注入主链并持久注册', async ({}, testInfo) => {
   const context = await launchExtensionContext(options(testInfo.outputPath('profile')), { headless: true });
   try {
     await suppressReleaseAnnouncementForTest(context);
     const worker = await serviceWorker(context);
 
-    // 把镜像登记成一条用户线路（等于用户手里已有这条线）：站点身份按精确 origin 判定，
-    // 缺这一条即使主链注进去也认不出站点。启动早已过，线路 tab 监听器不会为它重装。
-    await worker.evaluate(async (origin) => {
-      const { settings = {} } = await chrome.storage.local.get('settings');
-      const routes = { ...(settings.routes ?? {}) };
-      const javdb = { ...(routes.javdb ?? {}) };
-      const alternatives = Array.isArray(javdb.alternatives) ? javdb.alternatives : [];
-      javdb.alternatives = [...alternatives, { url: origin, enabled: true }];
-      routes.javdb = javdb;
-      await chrome.storage.local.set({ settings: { ...settings, routes } });
-    }, `http://${JAVDB_MIRROR}`);
-
     await routeOnly(context, `http://${JAVDB_MIRROR}`, JAVDB_LIST_HTML);
     const page = await context.newPage();
     await page.goto(`http://${JAVDB_MIRROR}/`);
 
-    // 主链真的在这个域名上跑起来了（只有 scout 请求后台注入这条路能到这里）
-    await expect(page.locator('html')).toHaveAttribute('data-javdb-extension-injected', '1', { timeout: 30_000 });
+    // 零配置：用户没配过这条线路，scout 发现后自动追加（追加在末尾，既有线路顺序不动）
+    await expect.poll(async () => worker.evaluate(async (origin) => {
+      const { settings } = await chrome.storage.local.get('settings');
+      const lines = settings?.routes?.javdb?.alternatives ?? [];
+      return lines.map((line: { url?: string }) => line.url).filter((url: string | undefined) => url === origin).length;
+    }, `http://${JAVDB_MIRROR}`), { timeout: 30_000 }).toBe(1);
 
     await expect.poll(async () => worker.evaluate(async () => (
       (await chrome.scripting.getRegisteredContentScripts()).map((script) => script.id)
@@ -105,6 +96,10 @@ test('scout 认出清单外的 javdb 镜像：注入主链并持久注册', asyn
       `*://${JAVDB_MIRROR}/*`,
     ].sort());
     expect(script).toMatchObject({ persistAcrossSessions: true, runAt: 'document_end' });
+
+    // 主链在这个域名上真的跑起来了：刷新后页面出现注入标记（线路 + 主链都已就位）
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-javdb-extension-injected', '1', { timeout: 30_000 });
   } finally {
     await context.close();
   }
@@ -124,6 +119,13 @@ test('scout 从 BUS 站横幅发现新防屏蔽地址并注册', async ({}, test
     await expect.poll(async () => worker.evaluate(async () => (
       (await chrome.scripting.getRegisteredContentScripts()).map((script) => script.id)
     )), { timeout: 30_000 }).toEqual([`scout-domain-${BUS_BANNER_TARGET}`]);
+
+    // 横幅给的地址同样自动追加成 javbus 的一条线路
+    await expect.poll(async () => worker.evaluate(async (origin) => {
+      const { settings } = await chrome.storage.local.get('settings');
+      const lines = settings?.routes?.javbus?.alternatives ?? [];
+      return lines.some((line: { url?: string }) => line.url === origin);
+    }, `https://${BUS_BANNER_TARGET}`), { timeout: 20_000 }).toBe(true);
 
     const stored = await worker.evaluate(async () => {
       const { scout_registered_domains: state } = await chrome.storage.local.get('scout_registered_domains');

@@ -21,6 +21,7 @@ import {
   staticScoutHosts,
   type ScoutManifestLike,
 } from '../../utils/scoutRules';
+import { RouteManager, type ServiceType } from '../../features/routeManagement';
 import { getValue, setValue } from '../../utils/storage';
 
 /** 已注册域名清单的存储键（启动时据此重注册） */
@@ -47,6 +48,8 @@ export interface ScoutInjectResponse {
   domain?: string;
   /** 已持久注册（false 表示静态清单已覆盖，无需动态注册） */
   registered?: boolean;
+  /** 已追加成一条线路（false = 已经是线路 / 追加失败） */
+  lineAdded?: boolean;
   skipped?: 'static-manifest' | 'not-scout-host' | 'no-tab';
   error?: string;
 }
@@ -55,6 +58,8 @@ export interface ScoutDomainsResponse {
   success: boolean;
   registered: string[];
   skipped: string[];
+  /** 本次新追加成线路的站点域（已是线路/静态覆盖的不在其中） */
+  lineAdded?: string[];
   error?: string;
 }
 
@@ -190,6 +195,38 @@ async function registerAndPersist(domains: string[]): Promise<string[]> {
   });
 }
 
+/** 域名归属的站点类型：javdb 规律镜像归 javdb，bus·dmm 系（含新后缀）归 javbus */
+function siteTypeForDomain(domain: string): ServiceType | null {
+  if (isJavdbMirror(domain)) return 'javdb';
+  if (isBusFamily(domain) || isBusFamilyAnyTld(domain)) return 'javbus';
+  return null;
+}
+
+/**
+ * 把发现的域名追加成一条线路（RouteManager 是 settings.routes 的唯一写入口，
+ * 这里不开第二条写路）。附不上去不影响注入本身：页面功能先跑，线路下一轮再补。
+ * 已是线路、或静态清单已覆盖的域名由 RouteManager / 调用方各自跳过。
+ */
+async function appendScoutLine(siteType: ServiceType | null, origin: string): Promise<boolean> {
+  if (!siteType) return false;
+  try {
+    return await RouteManager.getInstance().appendDiscoveredLine(siteType, { url: origin });
+  } catch (error) {
+    console.warn('[Background] scout 线路追加失败（注入不受影响）:', errorText(error));
+    return false;
+  }
+}
+
+/** 来源页面的 http(s) origin（仅在页面本身真是 http/https 时给值） */
+function senderOriginOf(sender: chrome.runtime.MessageSender | undefined): string {
+  try {
+    const url = new URL(sender?.tab?.url ?? '');
+    return /^https?:$/.test(url.protocol) ? url.origin : '';
+  } catch {
+    return '';
+  }
+}
+
 /** 消息来源页面的主机名（优先信 sender，消息自报的 host 只作兜底） */
 function senderHostOf(sender: chrome.runtime.MessageSender | undefined, fallback: unknown): string {
   try {
@@ -233,10 +270,16 @@ export function handleScoutInject(
       }
       const files = mainChainScriptFiles();
       if (files.length === 0) throw new Error('未找到主链 content script 文件');
+      // 顺序：先把它登记成一条线路，再注入——主链一进去就要按线路认站点，
+      // 反过来先注入会让这一页读到「未注册 origin」而什么都不做。
+      const origin = senderOriginOf(sender) || `https://${base}`;
+      const lineAdded = await appendScoutLine(siteTypeForDomain(base), origin);
       await chrome.scripting.executeScript({ target: { tabId }, files });
       const registered = await registerAndPersist([base]);
-      console.info('[Background] scout 新域名已适配', { domain: base, tabId, registered: registered.length > 0 });
-      sendResponse({ success: true, domain: base, registered: registered.length > 0 });
+      console.info('[Background] scout 新域名已适配', {
+        domain: base, tabId, lineAdded, registered: registered.length > 0,
+      });
+      sendResponse({ success: true, domain: base, registered: registered.length > 0, lineAdded });
     } catch (error) {
       sendResponse({ success: false, error: errorText(error) });
     }
@@ -257,8 +300,13 @@ export function handleScoutDomains(
         return;
       }
       const registered = await registerAndPersist(domains);
-      console.info('[Background] scout 横幅域名已注册', { registered, skipped });
-      sendResponse({ success: true, registered, skipped });
+      const lineAdded: string[] = [];
+      for (const domain of registered) {
+        // 横幅只给域名、不给协议：按站点惯例先登记 https 线路（静态注入面本身两种协议都覆盖）
+        if (await appendScoutLine(siteTypeForDomain(domain), `https://${domain}`)) lineAdded.push(domain);
+      }
+      console.info('[Background] scout 横幅域名已注册', { registered, lineAdded, skipped });
+      sendResponse({ success: true, registered, skipped, lineAdded });
     } catch (error) {
       sendResponse({ success: false, registered: [], skipped: [], error: errorText(error) });
     }

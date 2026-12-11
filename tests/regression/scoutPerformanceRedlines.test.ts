@@ -97,6 +97,14 @@ describe('scout 接线', () => {
     expect(router).toContain('handleScoutDomains(message, sendResponse)');
   });
 
+  it('线路只经 RouteManager 的写入口追加，不在 scout 里另开 settings 整块写', () => {
+    const scoutBackground = codeOnly('apps/extension/src/apps/background/scoutDomainRegister.ts');
+    expect(scoutBackground).toContain('RouteManager.getInstance().appendDiscoveredLine');
+    expect(scoutBackground).not.toContain('chrome.storage.local.set({ settings');
+    const routeManager = codeOnly('apps/extension/src/features/routeManagement/index.ts');
+    expect(routeManager).toContain('async appendDiscoveredLine(');
+  });
+
   it('启动处重注册已持久化域名（可被诊断档位跳过）', () => {
     const bootstrap = codeOnly('apps/extension/src/apps/background/bootstrap.ts');
     expect(bootstrap).toContain('registerScoutDomainsOnStartup');
