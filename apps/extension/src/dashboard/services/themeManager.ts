@@ -3,7 +3,8 @@
  * 负责主题的初始化、切换和应用
  */
 
-import { Theme, ThemeStorage } from './themeStorage';
+import { THEME_ATTRIBUTE, THEME_STORAGE_KEY, isTheme, type Theme } from '../../shared/theme';
+import { ThemeStorage } from './themeStorage';
 
 type ThemeChangeCallback = (theme: Theme) => void;
 
@@ -64,9 +65,9 @@ export class ThemeManager {
     }
 
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName === 'local' && changes.theme_preference) {
-        const newTheme = changes.theme_preference.newValue as Theme;
-        if (newTheme && (newTheme === 'light' || newTheme === 'dark')) {
+      if (areaName === 'local' && changes[THEME_STORAGE_KEY]) {
+        const newTheme: unknown = changes[THEME_STORAGE_KEY].newValue;
+        if (isTheme(newTheme)) {
           // 只有当主题真的变化时才更新
           if (newTheme !== this.currentTheme) {
             console.log(`[ThemeManager] 检测到外部主题变更: ${this.currentTheme} -> ${newTheme}`);
@@ -137,7 +138,7 @@ export class ThemeManager {
    */
   private applyTheme(theme: Theme): void {
     // 更新根元素的 data-theme 属性
-    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute(THEME_ATTRIBUTE, theme);
   }
 
   /**

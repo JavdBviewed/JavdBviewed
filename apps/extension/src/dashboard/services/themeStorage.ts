@@ -1,11 +1,11 @@
 /**
  * 主题存储服务 - Theme Storage Service
- * 负责主题偏好的持久化存储
+ * 负责主题偏好的持久化存储（取值与校验口径见 shared/theme）
  */
 
-export type Theme = 'light' | 'dark';
+import { THEME_STORAGE_KEY, isTheme, type Theme } from '../../shared/theme';
 
-const THEME_STORAGE_KEY = 'theme_preference';
+export type { Theme };
 
 /**
  * 主题存储服务
@@ -19,12 +19,12 @@ export const ThemeStorage = {
     try {
       const result = await chrome.storage.local.get(THEME_STORAGE_KEY);
       const theme = result[THEME_STORAGE_KEY];
-      
+
       // 验证主题值是否有效
-      if (theme === 'light' || theme === 'dark') {
+      if (isTheme(theme)) {
         return theme;
       }
-      
+
       return null;
     } catch (error) {
       console.error('[ThemeStorage] 读取主题失败:', error);
@@ -44,5 +44,5 @@ export const ThemeStorage = {
       console.error('[ThemeStorage] 保存主题失败:', error);
       throw error;
     }
-  }
+  },
 };
