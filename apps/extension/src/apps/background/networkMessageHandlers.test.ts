@@ -194,3 +194,144 @@ describe('handleExternalDataFetch S1 B2 (cycle-14)', () => {
     expect(errorSpy).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * 12-11 CF 泛化：外部抓取命中 Cloudflare 挑战时静默过验并原样重发一次。
+ * 未命中挑战、或过验不成时，返回内容与改造前逐字段一致（不回归）。
+ */
+describe('handleExternalDataFetch 挑战过验（12-11 CF 泛化）', () => {
+  const CHALLENGE_HTML = '<html><head><title>Just a moment...</title></head><body><div class="cf-turnstile"></div></body></html>';
+  const REAL_HTML = '<html><body><div class="video-meta">番号 SSIS-001</div></body></html>';
+
+  function makeHtmlResponse(body: string, status = 200): Response {
+    return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+
+  function sendOnce(
+    message: any,
+    scheduler: RequestSchedulerLike & { calls: EnqueueCall[] },
+    ensurePassed?: (url: string) => Promise<boolean>,
+  ): Promise<any> {
+    return new Promise((resolve) => {
+      handleExternalDataFetch(message, resolve, scheduler, ensurePassed ? { ensurePassed } : {});
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
+
+  it('403 挑战页：过验成功后重发一次，返回真实内容', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      const index = scheduler.calls.length - 1;
+      ctx.resolve(index === 0 ? makeHtmlResponse(CHALLENGE_HTML, 403) : makeHtmlResponse(REAL_HTML, 200));
+    });
+    const ensurePassed = vi.fn(async () => true);
+
+    const response = await sendOnce({ url: 'https://cf.example.com/v/abc', options: {} }, scheduler, ensurePassed);
+
+    expect(ensurePassed).toHaveBeenCalledWith('https://cf.example.com/v/abc');
+    expect(scheduler.calls).toHaveLength(2);
+    expect(response).toMatchObject({ success: true, status: 200, data: REAL_HTML });
+  });
+
+  it('过验成功后的重发补带 cookie（否则 cf_clearance 不随请求发出）', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      const index = scheduler.calls.length - 1;
+      ctx.resolve(index === 0 ? makeHtmlResponse(CHALLENGE_HTML, 403) : makeHtmlResponse(REAL_HTML, 200));
+    });
+
+    await sendOnce({ url: 'https://cf-cookie.example.com/v/abc', options: {} }, scheduler, async () => true);
+
+    expect(scheduler.calls[0].init.credentials).toBeUndefined();
+    expect(scheduler.calls[1].init.credentials).toBe('include');
+  });
+
+  it('200 的挑战页（弱标记且无正常骨架）同样过验重发', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      const index = scheduler.calls.length - 1;
+      ctx.resolve(index === 0 ? makeHtmlResponse(CHALLENGE_HTML, 200) : makeHtmlResponse(REAL_HTML, 200));
+    });
+
+    const response = await sendOnce({ url: 'https://cf-200.example.com/v/abc', options: {} }, scheduler, async () => true);
+
+    expect(scheduler.calls).toHaveLength(2);
+    expect(response).toMatchObject({ success: true, data: REAL_HTML });
+  });
+
+  it('过验不成：只发一次，挑战页原样返回（与改造前一致）', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      ctx.resolve(makeHtmlResponse(CHALLENGE_HTML, 403));
+    });
+
+    const response = await sendOnce({ url: 'https://cf-fail.example.com/v/abc', options: {} }, scheduler, async () => false);
+
+    expect(scheduler.calls).toHaveLength(1);
+    expect(response).toMatchObject({ success: true, status: 403, data: CHALLENGE_HTML });
+  });
+
+  it('正常页面不触发过验，请求次数不变', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      ctx.resolve(makeHtmlResponse(REAL_HTML, 200));
+    });
+    const ensurePassed = vi.fn(async () => true);
+
+    const response = await sendOnce({ url: 'https://normal.example.com/v/abc', options: {} }, scheduler, ensurePassed);
+
+    expect(ensurePassed).not.toHaveBeenCalled();
+    expect(scheduler.calls).toHaveLength(1);
+    expect(response).toMatchObject({ success: true, status: 200, data: REAL_HTML });
+  });
+
+  it('JSON 响应正文里出现 Just a moment 文案不误判挑战', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      ctx.resolve(new Response(JSON.stringify({ note: 'Just a moment please' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }));
+    });
+    const ensurePassed = vi.fn(async () => true);
+
+    const response = await sendOnce(
+      { url: 'https://api.example.com/data', options: { responseType: 'json' } },
+      scheduler,
+      ensurePassed,
+    );
+
+    expect(ensurePassed).not.toHaveBeenCalled();
+    expect(scheduler.calls).toHaveLength(1);
+    expect(response).toMatchObject({ success: true, data: { note: 'Just a moment please' } });
+  });
+
+  it('调用方显式关闭时不过验（探测类请求不愿等）', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      ctx.resolve(makeHtmlResponse(CHALLENGE_HTML, 403));
+    });
+    const ensurePassed = vi.fn(async () => true);
+
+    const response = await sendOnce(
+      { url: 'https://cf-off.example.com/v/abc', options: { cloudflareAutoVerify: false } },
+      scheduler,
+      ensurePassed,
+    );
+
+    expect(ensurePassed).not.toHaveBeenCalled();
+    expect(scheduler.calls).toHaveLength(1);
+    expect(response).toMatchObject({ status: 403, data: CHALLENGE_HTML });
+  });
+
+  it('JSON 空正文仍按解析失败返回 null（行为不变）', async () => {
+    const scheduler = makeScheduler((ctx) => {
+      ctx.resolve(new Response('', { status: 200, headers: { 'content-type': 'application/json' } }));
+    });
+
+    const response = await sendOnce({ url: 'https://api.example.com/empty', options: { responseType: 'json' } }, scheduler);
+
+    expect(response).toMatchObject({ success: true, data: null });
+  });
+});

@@ -123,3 +123,109 @@ describe('HttpClient S1 B2 (cycle-14)', () => {
     expect(msg.options).not.toHaveProperty('firstByteTimeoutMs');
   });
 });
+
+/**
+ * 12-11 CF 泛化：直连路径（同源 fetch）命中挑战页时先静默过验再重发一次。
+ * 过验不成时抛错形态与改造前一致（NetworkError + 状态码），重试预算不变。
+ */
+describe('HttpClient 挑战过验（12-11 CF 泛化）', () => {
+  const CHALLENGE_HTML = '<html><head><title>Just a moment...</title></head><body><div class="cf-turnstile"></div></body></html>';
+  const REAL_HTML = '<html><body><div class="video-meta">真实内容</div></body></html>';
+
+  function htmlResponse(body: string, status = 200): Response {
+    return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+
+  function stubChromeWithCf(verified: boolean) {
+    const sendMessage = vi.fn((msg: any, cb: (r: any) => void) => {
+      if (msg.type === 'CF:autoVerify') {
+        cb({ success: verified, verified, reason: verified ? 'verified' : 'timeout' });
+        return;
+      }
+      cb({ success: false, error: 'unexpected message' });
+    });
+    vi.stubGlobal('chrome', { runtime: { lastError: null, sendMessage } });
+    return sendMessage;
+  }
+
+  beforeEach(() => {
+    // 同源：httpClient 走直连 fetch 路径（background 代理路径由 networkMessageHandlers 覆盖）
+    vi.stubGlobal('window', { location: { origin: 'https://same-origin.example.com' } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('403 挑战页：过验成功后重发，返回真实内容', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(htmlResponse(CHALLENGE_HTML, 403))
+      .mockResolvedValueOnce(htmlResponse(REAL_HTML, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    const sendMessage = stubChromeWithCf(true);
+
+    const client = new HttpClient();
+    const html = await client.get<string>('https://same-origin.example.com/v/abc', { retries: 0, responseType: 'text' });
+
+    expect(html).toBe(REAL_HTML);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((sendMessage.mock.calls[0][0] as any).type).toBe('CF:autoVerify');
+  });
+
+  it('200 的 HTML 挑战页同样过验重发', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(htmlResponse(CHALLENGE_HTML, 200))
+      .mockResolvedValueOnce(htmlResponse(REAL_HTML, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    stubChromeWithCf(true);
+
+    const client = new HttpClient();
+    const html = await client.get<string>('https://same-origin.example.com/v/abc', { retries: 0, responseType: 'text' });
+
+    expect(html).toBe(REAL_HTML);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('过验不成：只发一次，仍按原样抛 NetworkError(403)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(htmlResponse(CHALLENGE_HTML, 403));
+    vi.stubGlobal('fetch', fetchMock);
+    stubChromeWithCf(false);
+
+    const client = new HttpClient();
+    const error = await client.get('https://same-origin.example.com/v/abc', { retries: 0, responseType: 'text' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).statusCode).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('正常页面不触发过验', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(htmlResponse(REAL_HTML, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    const sendMessage = stubChromeWithCf(true);
+
+    const client = new HttpClient();
+    await client.get<string>('https://same-origin.example.com/v/abc', { retries: 0, responseType: 'text' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('JSON 响应即使正文含提示词也不嗅探（不误伤接口）', async () => {
+    const body = JSON.stringify({ note: 'Just a moment later' });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const sendMessage = stubChromeWithCf(true);
+
+    const client = new HttpClient();
+    const data = await client.getJson<{ note: string }>('https://same-origin.example.com/api/x', { retries: 0 });
+
+    expect(data.note).toBe('Just a moment later');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
