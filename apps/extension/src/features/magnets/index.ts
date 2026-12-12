@@ -47,6 +47,7 @@ export {
   extractHashFromMagnet,
   getVideoIdMatchCandidates,
   isCrackedVersion,
+  isLtxEnhanced,
   isValidMagnetResultName,
   normalizeMagnetDate,
   parseRelativeMagnetDate,

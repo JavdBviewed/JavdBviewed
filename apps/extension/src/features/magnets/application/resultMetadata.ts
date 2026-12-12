@@ -50,6 +50,31 @@ export function isCrackedVersion(name: string): boolean {
   return crackKeywords.some(keyword => normalizedName.includes(keyword.toLowerCase()));
 }
 
+/**
+ * LTX 标识正则：独立词元 `LTX`，大小写不敏感。
+ *
+ * 边界判据是前后都不能紧贴 ASCII 字母或数字：
+ * - 命中：`[LTX]`、`LTX-增强`、`xxx.LTX.mkv`、`ltx`（小写）、`LTX 增强`
+ * - 不命中：`LTX2`（二代写法）、`ALTSX`（与前面的字母粘连）、`LTXX`（延伸成别的词）
+ *
+ * 不用 `includes('ltx')` 的原因：三个字母太常见，粘连写法（`ALTSX`）会被误判成
+ * 「经过 LTX 模型处理」，从而给无关资源加分。
+ */
+const LTX_TOKEN_REGEX = /(?<![A-Za-z0-9])LTX(?![A-Za-z0-9])/i;
+
+/**
+ * 判断文件名/标题里是否带 LTX 处理标识
+ *
+ * LTX 是模型处理过的版本，用户更偏好，质量评分会据此加权（见 qualityScore.ts）。
+ *
+ * @param name - 磁力文件名或标题；空串返回 false
+ * @returns 出现独立 `LTX` 词元时为 true
+ */
+export function isLtxEnhanced(name: string): boolean {
+  if (!name) return false;
+  return LTX_TOKEN_REGEX.test(name);
+}
+
 export function parseRelativeMagnetDate(relativeStr: string, baseDate = new Date()): string {
   const date = new Date(baseDate.getTime());
   const lowerStr = relativeStr.toLowerCase();

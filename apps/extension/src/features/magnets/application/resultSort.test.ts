@@ -65,4 +65,10 @@ describe('magnet sort', () => {
     const strong = makeResult({ name: '强片', seeders: 200, sizeBytes: 4 * GB, hasSubtitle: true, quality: '1080p' });
     expect(names(sortMagnetResultsByMode([weak, strong], 'quality'))).toEqual(['强片', '弱片']);
   });
+
+  it('ranks LTX-enhanced results ahead of identical non-LTX ones in quality mode', () => {
+    const plain = makeResult({ name: 'ABCD-123 测试', quality: '1080p' });
+    const ltx = makeResult({ name: 'ABCD-123 测试 [LTX]', quality: '1080p' });
+    expect(names(sortMagnetResultsByMode([plain, ltx], 'quality'))).toEqual([ltx.name, plain.name]);
+  });
 });
