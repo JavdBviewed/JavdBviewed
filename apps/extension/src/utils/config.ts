@@ -16,7 +16,8 @@ import { createDefaultRouteSettings } from '../features/routeManagement/defaultR
 // 内容页截图模糊的逐站默认开关表：站点集合按名册生成，这里不再写死是哪几站
 import { createDefaultContentPagesSites } from '../features/privacy/domain/contentPageProfiles';
 // 出厂搜索源里名册站点的显示名/图标/站点主页：一律读站点身份唯一出口，不再第二处抄
-import { siteDisplayName, siteHomeOrigin, siteIcon } from '../shared/siteIdentity';
+// 出厂搜索引擎表唯一落位 features/externalSearch/domain/searchEngines.ts
+import { createDefaultSearchEngines } from '../features/externalSearch/domain/searchEngines';
 
 export const SERVER_API_BASE_URL = DEFAULT_SERVER_API_BASE_URL;
 export const TELEMETRY_REPORT_ENDPOINT = `${SERVER_API_BASE_URL}/v1/telemetry/report`;
@@ -351,123 +352,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
             collectionActors: 'https://javdb.com/users/collection_actors', // 收藏演员列表URL
         },
     },
-    searchEngines: [
-        {
-            // 名册站点的显示名/图标/站点主页从站点身份唯一出口派生；搜索路径与类别是外部搜索的功能项，保留
-            id: 'javdb',
-            icon: siteIcon('javdb'),
-            name: siteDisplayName('javdb'),
-            urlTemplate: `${siteHomeOrigin('javdb')}/search?q={{ID}}&f=all`,
-            category: 'search'
-        },
-        {
-            id: 'javbus',
-            icon: siteIcon('javbus'),
-            name: siteDisplayName('javbus'),
-            urlTemplate: `${siteHomeOrigin('javbus')}/search/{{ID}}&type=&parent=ce`,
-            category: 'search'
-        },
-        {
-            id: 'sehuatang',
-            icon: 'assets/sehuatang.ico',
-            name: '98堂',
-            urlTemplate: 'https://sehuatang.net/search.php?mod=forum&srchtxt={{ID}}',
-            category: 'search'
-        },
-        {
-            id: 'btsow',
-            icon: 'assets/btsow.png',
-            name: 'BTSOW',
-            urlTemplate: 'https://btsow.com/search/{{ID}}',
-            category: 'search'
-        },
-        {
-            id: 'javlib',
-            icon: 'assets/javlibrary.ico',
-            name: 'JAVLib',
-            urlTemplate: 'https://www.javlibrary.com/cn/vl_searchbyid.php?keyword={{ID}}',
-            category: 'search'
-        },
-        {
-            id: 'jable',
-            icon: 'assets/jable.ico',
-            name: 'Jable',
-            urlTemplate: 'https://jable.tv/search/{{ID}}/',
-            category: 'resource'
-        },
-        {
-            id: 'missav',
-            icon: siteIcon('missav'),
-            name: siteDisplayName('missav'),
-            // 正站模板固定 .ws（2026-11-20 实勘定罪）；仿冒 farm=com/.asia/.com.tw/missav123.com，三分法全表见 shared/siteLines.ts
-            urlTemplate: `${siteHomeOrigin('missav')}/search/{{ID}}`,
-            category: 'resource'
-        },
-        {
-            id: '123av',
-            icon: 'assets/123av.png',
-            name: '123AV',
-            urlTemplate: 'https://123av.com/zh/search?keyword={{ID}}',
-            category: 'resource'
-        },
-        {
-            id: 'google',
-            icon: 'assets/google.ico',
-            name: 'Google',
-            urlTemplate: 'https://www.google.com/search?q={{ID}}',
-            category: 'search'
-        },
-        {
-            id: 'dmm',
-            icon: 'assets/dmm.ico',
-            name: 'FANZA/DMM',
-            urlTemplate: 'https://www.dmm.co.jp/search/=/searchstr={{ID}}',
-            category: 'resource',
-            contexts: ['detail']
-        },
-        {
-            id: 'sukebei',
-            icon: 'assets/sukebei.png',
-            name: 'Sukebei',
-            urlTemplate: 'https://sukebei.nyaa.si/?f=0&c=0_0&q={{ID}}',
-            category: 'resource',
-            contexts: ['detail']
-        },
-        {
-            id: 'subtitlecat',
-            icon: 'assets/subtitlecat.ico',
-            name: 'SubTitleCat',
-            urlTemplate: 'https://subtitlecat.com/index.php?search={{ID}}',
-            category: 'subtitle',
-            contexts: ['detail']
-        },
-        {
-            id: 'xunlei-subtitle',
-            icon: 'assets/xunlei.png',
-            name: '迅雷字幕',
-            urlTemplate: 'https://api-shoulei-ssl.xunlei.com/oracle/subtitle?gcid=&cid=&name={{ID}}',
-            category: 'subtitle',
-            contexts: ['detail']
-        },
-        {
-            id: 'fc2ppvdb',
-            icon: 'assets/fc2ppvdb.ico',
-            name: 'FC2PPVDB',
-            urlTemplate: 'https://fc2ppvdb.com/articles/{{FC2_ID}}',
-            category: 'resource',
-            match: 'fc2',
-            contexts: ['detail']
-        },
-        {
-            id: 'fc2db',
-            icon: 'assets/fc2db.png',
-            name: 'FC2DB',
-            urlTemplate: 'https://fc2db.net/work/{{FC2_ID}}/',
-            category: 'resource',
-            match: 'fc2',
-            contexts: ['detail']
-        }
-    ],
+    searchEngines: createDefaultSearchEngines(),
     logging: {
         maxLogEntries: 5000,
         maxMagnetPushEntries: 10000,

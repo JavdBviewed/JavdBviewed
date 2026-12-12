@@ -3,7 +3,7 @@
  * @description searchEngines
  * @module features/externalSearch
  */
-import { siteIcon } from '../../../shared/siteIdentity';
+import { siteDisplayName, siteHomeOrigin, siteIcon } from '../../../shared/siteIdentity';
 
 export interface SearchEngineTemplate {
   id?: string;
@@ -36,44 +36,193 @@ export interface DedupeSearchEnginesResult {
 
 const FALLBACK_SEARCH_ENGINE_ICON = 'assets/alternate-search.png';
 
-const DEFAULT_SEARCH_ENGINE_ICONS: Record<string, string> = {
-  // 名册站点图标走站点身份唯一出口；其余外部引擎图标是引擎自己的功能命名，保留
-  javdb: siteIcon('javdb'),
-  javbus: siteIcon('javbus'),
-  sehuatang: 'assets/sehuatang.ico',
-  btsow: 'assets/btsow.png',
-  javlib: 'assets/javlibrary.ico',
-  jable: 'assets/jable.ico',
-  missav: siteIcon('missav'),
-  '123av': 'assets/123av.png',
-  google: 'assets/google.ico',
-  dmm: 'assets/dmm.ico',
-  sukebei: 'assets/sukebei.png',
-  subtitlecat: 'assets/subtitlecat.ico',
-  'xunlei-subtitle': 'assets/xunlei.png',
-  fc2ppvdb: 'assets/fc2ppvdb.ico',
-  fc2db: 'assets/fc2db.png',
-};
+/**
+ * 出厂搜索引擎表：出厂设置、内置判定、图标/分类兜底、设置页「已改」比对与「恢复系统默认」
+ * 全部读这一处，任何地方都不许再抄第二份。
+ *
+ * 名册站点（javdb / javbus / missav）的显示名、图标、站点主页从站点身份唯一出口派生；
+ * 搜索路径、分类、contexts、match 是外部搜索自己的功能项，留在这里。
+ */
+export const DEFAULT_SEARCH_ENGINES: readonly SearchEngineTemplate[] = [
+  {
+    id: 'javdb',
+    icon: siteIcon('javdb'),
+    name: siteDisplayName('javdb'),
+    urlTemplate: `${siteHomeOrigin('javdb')}/search?q={{ID}}&f=all`,
+    category: 'search',
+  },
+  {
+    id: 'javbus',
+    icon: siteIcon('javbus'),
+    name: siteDisplayName('javbus'),
+    urlTemplate: `${siteHomeOrigin('javbus')}/search/{{ID}}&type=&parent=ce`,
+    category: 'search',
+  },
+  {
+    id: 'sehuatang',
+    icon: 'assets/sehuatang.ico',
+    name: '98堂',
+    urlTemplate: 'https://sehuatang.net/search.php?mod=forum&srchtxt={{ID}}',
+    category: 'search',
+  },
+  {
+    id: 'btsow',
+    icon: 'assets/btsow.png',
+    name: 'BTSOW',
+    urlTemplate: 'https://btsow.com/search/{{ID}}',
+    category: 'search',
+  },
+  {
+    id: 'javlib',
+    icon: 'assets/javlibrary.ico',
+    name: 'JAVLib',
+    urlTemplate: 'https://www.javlibrary.com/cn/vl_searchbyid.php?keyword={{ID}}',
+    category: 'search',
+  },
+  {
+    id: 'jable',
+    icon: 'assets/jable.ico',
+    name: 'Jable',
+    urlTemplate: 'https://jable.tv/search/{{ID}}/',
+    category: 'resource',
+  },
+  {
+    id: 'missav',
+    icon: siteIcon('missav'),
+    name: siteDisplayName('missav'),
+    // 正站模板固定 .ws（2026-11-20 实勘定罪）；仿冒 farm=com/.asia/.com.tw/missav123.com，三分法全表见 shared/siteLines.ts
+    urlTemplate: `${siteHomeOrigin('missav')}/search/{{ID}}`,
+    category: 'resource',
+  },
+  {
+    id: '123av',
+    icon: 'assets/123av.png',
+    name: '123AV',
+    urlTemplate: 'https://123av.com/zh/search?keyword={{ID}}',
+    category: 'resource',
+  },
+  {
+    id: 'google',
+    icon: 'assets/google.ico',
+    name: 'Google',
+    urlTemplate: 'https://www.google.com/search?q={{ID}}',
+    category: 'search',
+  },
+  {
+    id: 'dmm',
+    icon: 'assets/dmm.ico',
+    name: 'FANZA/DMM',
+    urlTemplate: 'https://www.dmm.co.jp/search/=/searchstr={{ID}}',
+    category: 'resource',
+    contexts: ['detail'],
+  },
+  {
+    id: 'sukebei',
+    icon: 'assets/sukebei.png',
+    name: 'Sukebei',
+    urlTemplate: 'https://sukebei.nyaa.si/?f=0&c=0_0&q={{ID}}',
+    category: 'resource',
+    contexts: ['detail'],
+  },
+  {
+    id: 'subtitlecat',
+    icon: 'assets/subtitlecat.ico',
+    name: 'SubTitleCat',
+    urlTemplate: 'https://subtitlecat.com/index.php?search={{ID}}',
+    category: 'subtitle',
+    contexts: ['detail'],
+  },
+  {
+    id: 'xunlei-subtitle',
+    icon: 'assets/xunlei.png',
+    name: '迅雷字幕',
+    urlTemplate: 'https://api-shoulei-ssl.xunlei.com/oracle/subtitle?gcid=&cid=&name={{ID}}',
+    category: 'subtitle',
+    contexts: ['detail'],
+  },
+  {
+    id: 'fc2ppvdb',
+    icon: 'assets/fc2ppvdb.ico',
+    name: 'FC2PPVDB',
+    urlTemplate: 'https://fc2ppvdb.com/articles/{{FC2_ID}}',
+    category: 'resource',
+    match: 'fc2',
+    contexts: ['detail'],
+  },
+  {
+    id: 'fc2db',
+    icon: 'assets/fc2db.png',
+    name: 'FC2DB',
+    urlTemplate: 'https://fc2db.net/work/{{FC2_ID}}/',
+    category: 'resource',
+    match: 'fc2',
+    contexts: ['detail'],
+  },
+];
 
-const BUNDLED_SEARCH_ENGINE_IDS = new Set(Object.keys(DEFAULT_SEARCH_ENGINE_ICONS));
+/** 出厂引擎的 id 归一化（判内置、比对默认值都用它） */
+function normalizeSearchEngineId(engineOrId: SearchEngineTemplate | string | undefined | null): string {
+  const id = typeof engineOrId === 'string' ? engineOrId : engineOrId?.id;
+  return String(id || '').trim().toLowerCase();
+}
 
-const DEFAULT_SEARCH_ENGINE_CATEGORIES: Record<string, SearchEngineCategory> = {
-  javdb: 'search',
-  javbus: 'search',
-  sehuatang: 'search',
-  btsow: 'search',
-  javlib: 'search',
-  google: 'search',
-  jable: 'resource',
-  missav: 'resource',
-  '123av': 'resource',
-  dmm: 'resource',
-  sukebei: 'resource',
-  fc2ppvdb: 'resource',
-  fc2db: 'resource',
-  subtitlecat: 'subtitle',
-  'xunlei-subtitle': 'subtitle',
-};
+/** 内置引擎图标兜底表：由出厂表派生，不另抄 */
+const DEFAULT_SEARCH_ENGINE_ICONS: Record<string, string> = Object.fromEntries(
+  DEFAULT_SEARCH_ENGINES
+    .map((engine): [string, string] => [normalizeSearchEngineId(engine), String(engine.icon || '')])
+    .filter(([, icon]) => !!icon),
+);
+
+/** 内置引擎 id 集合：由出厂表派生 */
+const BUNDLED_SEARCH_ENGINE_IDS = new Set(DEFAULT_SEARCH_ENGINES.map(engine => normalizeSearchEngineId(engine)));
+
+/** 分类值归一化：认三种已知分类，其余一律视为「没写」 */
+function normalizeSearchEngineCategoryValue(rawCategory: unknown): SearchEngineCategory | '' {
+  const normalized = String(rawCategory || '').trim().toLowerCase();
+  if (normalized === 'resource' || normalized === 'subtitle' || normalized === 'search') {
+    return normalized;
+  }
+  return '';
+}
+
+/** 内置引擎分类兜底表：由出厂表派生，不另抄 */
+const DEFAULT_SEARCH_ENGINE_CATEGORIES: Record<string, SearchEngineCategory> = Object.fromEntries(
+  DEFAULT_SEARCH_ENGINES.map((engine): [string, SearchEngineCategory] => [
+    normalizeSearchEngineId(engine),
+    normalizeSearchEngineCategoryValue(engine.category) || 'search',
+  ]),
+);
+
+/** 复制一条出厂引擎（contexts 是数组，必须深一层；没有就不写这个键） */
+function cloneDefaultSearchEngine(engine: SearchEngineTemplate): SearchEngineTemplate {
+  const clone: SearchEngineTemplate = { ...engine };
+  if (Array.isArray(engine.contexts)) {
+    clone.contexts = [...engine.contexts];
+  } else {
+    delete clone.contexts;
+  }
+  return clone;
+}
+
+/**
+ * 派生一份可直接落库/可改动的出厂引擎列表（调用方拿到的是副本，改它不会污染事实源）
+ */
+export function createDefaultSearchEngines(): SearchEngineTemplate[] {
+  return DEFAULT_SEARCH_ENGINES.map(cloneDefaultSearchEngine);
+}
+
+/**
+ * 按 id 取出厂引擎定义（非内置项返回 undefined）；返回的是副本
+ */
+export function findDefaultSearchEngine(
+  engineOrId: SearchEngineTemplate | string | undefined | null,
+): SearchEngineTemplate | undefined {
+  const id = normalizeSearchEngineId(engineOrId);
+  if (!id) return undefined;
+  const preset = DEFAULT_SEARCH_ENGINES.find(engine => normalizeSearchEngineId(engine) === id);
+  if (!preset) return undefined;
+  return cloneDefaultSearchEngine(preset);
+}
 
 export const SEARCH_ENGINE_CATEGORY_OPTIONS: Array<{ value: SearchEngineCategory; label: string }> = [
   { value: 'search', label: '搜索' },
@@ -82,19 +231,16 @@ export const SEARCH_ENGINE_CATEGORY_OPTIONS: Array<{ value: SearchEngineCategory
 ];
 
 export function isBundledSearchEngine(engineOrId: SearchEngineTemplate | string | undefined | null): boolean {
-  const id = typeof engineOrId === 'string'
-    ? engineOrId
-    : engineOrId?.id;
-  return BUNDLED_SEARCH_ENGINE_IDS.has(String(id || '').trim().toLowerCase());
+  return BUNDLED_SEARCH_ENGINE_IDS.has(normalizeSearchEngineId(engineOrId));
 }
 
 function getDefaultSearchEngineIcon(engine: SearchEngineTemplate | undefined | null): string {
-  const id = String(engine?.id || '').trim().toLowerCase();
+  const id = normalizeSearchEngineId(engine);
   return id ? DEFAULT_SEARCH_ENGINE_ICONS[id] || '' : '';
 }
 
 function getDefaultSearchEngineCategory(engine: SearchEngineTemplate | undefined | null): SearchEngineCategory | '' {
-  const id = String(engine?.id || '').trim().toLowerCase();
+  const id = normalizeSearchEngineId(engine);
   return id ? DEFAULT_SEARCH_ENGINE_CATEGORIES[id] || '' : '';
 }
 
@@ -137,11 +283,8 @@ export function isFc2VideoId(videoId: string): boolean {
 }
 
 export function getSearchEngineCategory(engine: SearchEngineTemplate | undefined | null): SearchEngineCategory {
-  const rawCategory = String(engine?.category || '').trim().toLowerCase();
-  if (rawCategory === 'resource' || rawCategory === 'subtitle' || rawCategory === 'search') {
-    return rawCategory;
-  }
-  return getDefaultSearchEngineCategory(engine) || 'search';
+  const explicitCategory = normalizeSearchEngineCategoryValue(engine?.category);
+  return explicitCategory || getDefaultSearchEngineCategory(engine) || 'search';
 }
 
 export function getSearchEngineCategoryLabel(category: SearchEngineCategoryFilter): string {

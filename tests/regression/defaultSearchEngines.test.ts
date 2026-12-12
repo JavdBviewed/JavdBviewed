@@ -65,7 +65,7 @@ describe('default search engine templates', () => {
     expect(byId.get('fc2db')?.icon).toBe('assets/fc2db.png');
   });
 
-  it('adds missing default templates while preserving custom user engines', () => {
+  it('adds missing default templates while keeping the user edits on bundled engines', () => {
     const merged = mergeSearchEngineTemplates([
       {
         id: 'javdb',
@@ -82,8 +82,9 @@ describe('default search engine templates', () => {
     ]);
 
     const byId = new Map(merged.map((engine: any) => [engine.id, engine]));
-    expect(byId.get('javdb')?.name).toBe('JavDB');
-    expect(byId.get('javdb')?.urlTemplate).toBe('https://javdb.com/search?q={{ID}}&f=all');
+    // 内置项已可编辑：用户存下的名字与 URL 保留，只补上出厂表里缺的条目
+    expect(byId.get('javdb')?.name).toBe('JavDB Custom');
+    expect(byId.get('javdb')?.urlTemplate).toBe('https://javdb.com/search?q={{ID}}');
     expect(byId.get('private-site')?.urlTemplate).toContain('private.example');
     expect(byId.get('sehuatang')?.name).toBe('98堂');
     expect(byId.get('123av')?.name).toBe('123AV');
@@ -108,7 +109,7 @@ describe('default search engine templates', () => {
     expect(javbusLike[0].name).toBe('JavBus');
   });
 
-  it('preserves bundled search engine visibility overrides during default template merge', () => {
+  it('keeps bundled engine edits and the enabled switch during the default template merge', () => {
     const merged = mergeSearchEngineTemplates([
       {
         id: 'javdb',
@@ -122,10 +123,29 @@ describe('default search engine templates', () => {
     const javdb = merged.find((engine: any) => engine.id === 'javdb');
     expect(javdb).toEqual(expect.objectContaining({
       id: 'javdb',
-      name: 'JavDB',
-      urlTemplate: 'https://javdb.com/search?q={{ID}}&f=all',
+      name: 'Renamed JavDB',
+      urlTemplate: 'https://custom.invalid/search?q={{ID}}',
       enabled: false,
     }));
+  });
+
+  it('does not bring back a bundled engine the user deleted', () => {
+    const merged = mergeSearchEngineTemplates(
+      [
+        { id: 'google', icon: 'assets/google.ico', name: 'Google', urlTemplate: 'https://www.google.com/search?q={{ID}}' },
+      ],
+      ['javdb'],
+    );
+
+    expect(merged.some((engine: any) => engine.id === 'javdb')).toBe(false);
+    expect(merged.some((engine: any) => engine.id === 'google')).toBe(true);
+  });
+
+  it('ignores removed bundled ids that are not bundled', () => {
+    const merged = mergeSearchEngineTemplates(undefined, ['private-site', '']);
+    expect(merged.map((engine: any) => engine.id)).toEqual(
+      DEFAULT_SETTINGS.searchEngines?.map((engine: any) => engine.id),
+    );
   });
 
   it('upgrades old fallback icons for bundled search engines', () => {

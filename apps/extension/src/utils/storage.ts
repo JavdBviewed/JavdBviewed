@@ -4,7 +4,13 @@
 import { STORAGE_KEYS, DEFAULT_SETTINGS } from './config';
 import type { ExtensionSettings } from '../types';
 import { log } from './logController';
-import { dedupeSearchEngines, migrateSearchEngineTemplateIcon } from './searchEngines';
+import {
+  createDefaultSearchEngines,
+  dedupeSearchEngines,
+  isBundledSearchEngine,
+  migrateSearchEngineTemplateIcon,
+  normalizeSearchEngineUrlTemplate,
+} from './searchEngines';
 import { applyEmbyDeletedServerTombstones } from '../shared/embyDeletedServers';
 import { stampEmbyMediaServerUpdateTimes } from '../shared/embyMediaServerSync';
 import { backfillSiteAdRemovalSettings } from '../features/siteAdRemoval';
@@ -130,33 +136,51 @@ function mergeTelemetrySettings(storedTelemetry: any): Record<string, any> {
   return merged;
 }
 
-export function mergeSearchEngineTemplates(searchEngines: any[] | undefined | null): any[] {
-  const defaultEngines = Array.isArray((DEFAULT_SETTINGS as any).searchEngines)
-    ? (DEFAULT_SETTINGS as any).searchEngines
+/**
+ * 合并搜索引擎配置：出厂表给出顺序与补缺，用户存下的同名条目（含对内置项的改名/改 URL/改分类/改图标）
+ * 一律以用户的为准；被用户删掉的内置项（记在 searchEnginesRemovedBundledIds）不再补回。
+ *
+ * 判定「这条内置项用户没动过」只看 URL 模板：旧版存下来的内置项图标可能是通用占位图，
+ * 需要升级成出厂图标；用户改过 URL 就认为这条是他自己的，图标不再替他改。
+ */
+export function mergeSearchEngineTemplates(
+  searchEngines: any[] | undefined | null,
+  removedBundledIds: readonly string[] | null | undefined = [],
+): any[] {
+  const defaultEngines: any[] = createDefaultSearchEngines();
+  const userEngines: any[] = Array.isArray(searchEngines)
+    ? searchEngines.filter((engine): engine is Record<string, any> => !!engine && typeof engine === 'object')
     : [];
-  const userEngines = Array.isArray(searchEngines) ? searchEngines : [];
+  const removedIds = new Set(
+    (Array.isArray(removedBundledIds) ? removedBundledIds : [])
+      .map(id => String(id || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const savedById = new Map<string, Record<string, any>>();
+  userEngines.forEach((engine) => {
+    const id = String(engine.id || '').trim().toLowerCase();
+    if (!id || savedById.has(id)) return;
+    savedById.set(id, engine);
+  });
+
   const merged: any[] = [];
-  const bundledOverrides = new Map<string, { enabled?: boolean }>();
-
-  userEngines.forEach((engine) => {
-    if (!engine || typeof engine !== 'object') return;
-    const id = String(engine.id || '').trim().toLowerCase();
-    if (!id || typeof engine.enabled !== 'boolean') return;
-    if (defaultEngines.some((defaultEngine: any) => String(defaultEngine.id || '').trim().toLowerCase() === id)) {
-      bundledOverrides.set(id, { enabled: engine.enabled });
+  defaultEngines.forEach((defaultEngine: any) => {
+    const id = String(defaultEngine.id || '').trim().toLowerCase();
+    if (removedIds.has(id)) return;
+    const saved = savedById.get(id);
+    if (!saved) {
+      merged.push({ ...defaultEngine });
+      return;
     }
-  });
-
-  defaultEngines.forEach((engine: any) => {
-    const id = String(engine.id || '').trim().toLowerCase();
-    merged.push(migrateSearchEngineTemplateIcon({
-      ...engine,
-      ...bundledOverrides.get(id),
-    }));
+    const patched = { ...defaultEngine, ...saved, id: defaultEngine.id };
+    const userKeptDefaultUrl =
+      normalizeSearchEngineUrlTemplate(saved.urlTemplate)
+      === normalizeSearchEngineUrlTemplate(defaultEngine.urlTemplate);
+    merged.push(userKeptDefaultUrl ? migrateSearchEngineTemplateIcon(patched) : patched);
   });
 
   userEngines.forEach((engine) => {
-    if (!engine || typeof engine !== 'object') return;
+    if (isBundledSearchEngine(engine)) return;
     merged.push(migrateSearchEngineTemplateIcon(engine));
   });
 
@@ -363,7 +387,10 @@ export async function getSettings(): Promise<ExtensionSettings> {
     }
   }
 
-  mergedSettings.searchEngines = mergeSearchEngineTemplates((storedSettings as any).searchEngines);
+  mergedSettings.searchEngines = mergeSearchEngineTemplates(
+    (storedSettings as any).searchEngines,
+    (storedSettings as any).searchEnginesRemovedBundledIds,
+  );
 
   log.storage('Merged settings privacy config', mergedSettings.privacy);
   return mergedSettings;

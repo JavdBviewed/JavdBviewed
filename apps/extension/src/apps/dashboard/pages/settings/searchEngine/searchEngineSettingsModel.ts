@@ -1,13 +1,16 @@
 /**
  * @file searchEngineSettingsModel.ts
- * @description 搜索引擎设置纯数据模型：过滤、校验、增删改、去重
+ * @description 搜索引擎设置纯数据模型：过滤、校验、增删改、去重、出厂默认比对与还原
  * @module apps/dashboard/pages/settings/searchEngine
  */
 import {
+  createDefaultSearchEngines,
   dedupeSearchEngines,
+  findDefaultSearchEngine,
   filterSearchEnginesByCategory,
   getSearchEngineCategory,
   isBundledSearchEngine,
+  normalizeSearchEngineUrlTemplate,
   resolveSearchEngineIcon,
   SEARCH_ENGINE_CATEGORY_OPTIONS,
   type SearchEngineCategory,
@@ -27,12 +30,21 @@ export type SearchEngineRow = SearchEngineTemplate & {
 export type SearchEngineFormState = {
   engines: SearchEngineRow[];
   categoryFilter: string;
+  /**
+   * 被用户删掉的内置引擎 id：读设置时据此不再把出厂条目补回来。
+   * 「恢复系统默认」会清空它，自定义项则不受影响。
+   */
+  removedBundledIds: string[];
 };
 
 export const DEFAULT_SEARCH_ENGINE_FORM: SearchEngineFormState = {
   engines: [],
   categoryFilter: 'all',
+  removedBundledIds: [],
 };
+
+/** 设置里记录「被删掉的内置引擎 id」的字段名 */
+export const SEARCH_ENGINES_REMOVED_BUNDLED_IDS_FIELD = 'searchEnginesRemovedBundledIds';
 
 export const SEARCH_ENGINE_FILTER_OPTIONS = [
   { value: 'all', label: '全部' },
@@ -42,6 +54,22 @@ export const SEARCH_ENGINE_FILTER_OPTIONS = [
 export { SEARCH_ENGINE_CATEGORY_OPTIONS, isBundledSearchEngine, resolveSearchEngineIcon, getSearchEngineCategory };
 
 const URL_PLACEHOLDER_RE = /\{\{\s*(?:id|fc2_id)\s*\}\}/i;
+
+/**
+ * 归一化「被删掉的内置引擎 id」列表
+ */
+export function normalizeRemovedBundledIds(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  list.forEach((item) => {
+    const id = String(item || '').trim().toLowerCase();
+    if (!id || !isBundledSearchEngine(id) || seen.has(id)) return;
+    seen.add(id);
+    result.push(id);
+  });
+  return result;
+}
 
 /**
  * 规范化引擎列表
@@ -76,6 +104,9 @@ export function mapSettingsToSearchEngineForm(
   return {
     engines: normalizeEngines((settings as any)?.searchEngines),
     categoryFilter,
+    removedBundledIds: normalizeRemovedBundledIds(
+      (settings as any)?.[SEARCH_ENGINES_REMOVED_BUNDLED_IDS_FIELD],
+    ),
   };
 }
 
@@ -90,7 +121,37 @@ export function applySearchEngineFormToSettings(
   return {
     ...current,
     searchEngines: engines,
+    [SEARCH_ENGINES_REMOVED_BUNDLED_IDS_FIELD]: normalizeRemovedBundledIds(form.removedBundledIds),
   };
+}
+
+/**
+ * 出厂默认表单：引擎列表就是代码里的出厂表（条数/名称/URL/图标/分类/启用/顺序全一致）
+ */
+export function buildDefaultSearchEngineForm(categoryFilter = 'all'): SearchEngineFormState {
+  return {
+    engines: normalizeEngines(createDefaultSearchEngines()),
+    categoryFilter,
+    removedBundledIds: [],
+  };
+}
+
+/**
+ * 这条内置项相对出厂默认被改过没有（名称 / URL 模板 / 分类 / 图标任一不同即算改过）
+ *
+ * 只看这四项：启用开关是日常操作，改了不算「这条被改坏」。
+ * 非内置项恒为 false——它本来就没有出厂值可比。
+ */
+export function isEngineCustomized(engine: SearchEngineRow | SearchEngineTemplate): boolean {
+  const preset = findDefaultSearchEngine(engine);
+  if (!preset) return false;
+  const nameChanged = String(engine.name || '').trim() !== String(preset.name || '').trim();
+  const urlChanged =
+    normalizeSearchEngineUrlTemplate(engine.urlTemplate)
+    !== normalizeSearchEngineUrlTemplate(preset.urlTemplate);
+  const categoryChanged = getSearchEngineCategory(engine) !== getSearchEngineCategory(preset);
+  const iconChanged = String(engine.icon || '').trim() !== String(preset.icon || '').trim();
+  return nameChanged || urlChanged || categoryChanged || iconChanged;
 }
 
 /**
@@ -143,7 +204,7 @@ export function validateNewSearchEngine(input: {
 }
 
 /**
- * 更新某一引擎字段（内置引擎仅允许改 enabled）
+ * 更新某一引擎字段（内置项与自定义项同一套规则：id 不动，其余字段都能改）
  */
 export function updateEngineAt(
   engines: SearchEngineRow[],
@@ -153,18 +214,12 @@ export function updateEngineAt(
   if (index < 0 || index >= engines.length) return engines;
   const current = engines[index];
   const next = [...engines];
-  if (isBundledSearchEngine(current)) {
-    next[index] = {
-      ...current,
-      enabled: patch.enabled !== undefined ? patch.enabled !== false : current.enabled,
-    };
-    return next;
-  }
   next[index] = {
     ...current,
     ...patch,
     id: current.id,
-    category: patch.category
+    enabled: patch.enabled !== undefined ? patch.enabled !== false : current.enabled,
+    category: patch.category !== undefined
       ? getSearchEngineCategory({ ...current, category: patch.category })
       : current.category,
   };
@@ -172,19 +227,70 @@ export function updateEngineAt(
 }
 
 /**
- * 删除引擎（内置不可删）
+ * 删除引擎：内置项与自定义项都能删
+ *
+ * 被删的是内置项时，同时回报它的 id——调用方把它记进 removedBundledIds，
+ * 否则读设置时出厂表会把这条补回来。
  */
 export function removeEngineAt(
   engines: SearchEngineRow[],
   index: number,
-): { engines: SearchEngineRow[]; blocked: boolean } {
-  if (index < 0 || index >= engines.length) return { engines, blocked: false };
-  if (isBundledSearchEngine(engines[index])) {
-    return { engines, blocked: true };
-  }
+): { engines: SearchEngineRow[]; removedBundledId: string | null } {
+  if (index < 0 || index >= engines.length) return { engines, removedBundledId: null };
+  const removed = engines[index];
   const next = [...engines];
   next.splice(index, 1);
-  return { engines: next, blocked: false };
+  return {
+    engines: next,
+    removedBundledId: isBundledSearchEngine(removed) ? String(removed.id || '').trim().toLowerCase() : null,
+  };
+}
+
+/**
+ * 表单级删除：列表去掉该条，内置项同时登记进 removedBundledIds
+ */
+export function removeEngineFromForm(
+  form: SearchEngineFormState,
+  index: number,
+): SearchEngineFormState {
+  const result = removeEngineAt(form.engines, index);
+  if (!result.removedBundledId) {
+    return { ...form, engines: result.engines };
+  }
+  return {
+    ...form,
+    engines: result.engines,
+    removedBundledIds: normalizeRemovedBundledIds([
+      ...form.removedBundledIds,
+      result.removedBundledId,
+    ]),
+  };
+}
+
+/**
+ * 单条还原：把该条恢复成出厂定义，位置不变，其余条目与删除记录不动
+ *
+ * 启用开关不跟着回到默认：它是日常开关，「已改」本来就不看它，还原也不该顺手替用户打开。
+ */
+export function restoreEngineInForm(
+  form: SearchEngineFormState,
+  index: number,
+): SearchEngineFormState {
+  if (index < 0 || index >= form.engines.length) return form;
+  const current = form.engines[index];
+  const preset = findDefaultSearchEngine(current);
+  if (!preset) return form;
+  const restored = normalizeEngines([preset])[0];
+  if (!restored) return form;
+  const engines = [...form.engines];
+  engines[index] = { ...restored, enabled: current.enabled !== false };
+  return {
+    ...form,
+    engines,
+    removedBundledIds: form.removedBundledIds.filter(
+      id => id !== String(current.id || '').trim().toLowerCase(),
+    ),
+  };
 }
 
 /**

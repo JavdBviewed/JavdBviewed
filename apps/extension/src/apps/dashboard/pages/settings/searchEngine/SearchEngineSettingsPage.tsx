@@ -21,12 +21,15 @@ import {
 import {
   addSearchEngine,
   applySearchEngineFormToSettings,
+  buildDefaultSearchEngineForm,
   DEFAULT_SEARCH_ENGINE_FORM,
   dedupeEngineList,
   getVisibleEngines,
+  isEngineCustomized,
   isBundledSearchEngine,
   mapSettingsToSearchEngineForm,
-  removeEngineAt,
+  removeEngineFromForm,
+  restoreEngineInForm,
   resolveSearchEngineIcon,
   SEARCH_ENGINE_CATEGORY_OPTIONS,
   SEARCH_ENGINE_FILTER_OPTIONS,
@@ -76,6 +79,7 @@ export function SearchEngineSettingsPage() {
   formRef.current = form;
   const [modalOpen, setModalOpen] = useState(false);
   const [addForm, setAddForm] = useState<AddForm>(EMPTY_ADD);
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   const persist = useCallback(async (nextForm: SearchEngineFormState) => {
     const validation = validateSearchEngines(nextForm.engines);
@@ -146,6 +150,17 @@ export function SearchEngineSettingsPage() {
     [flush, scheduleSave],
   );
 
+  /** 表单级变更（列表 + 删除记录一起换），用于删除内置项 / 单条还原 / 恢复默认 */
+  const patchForm = useCallback(
+    (next: SearchEngineFormState, immediate = false) => {
+      formRef.current = next;
+      setForm(next);
+      if (immediate) void flush(next);
+      else scheduleSave(next);
+    },
+    [flush, scheduleSave],
+  );
+
   const onCategoryFilter = (value: string) => {
     const next = { ...formRef.current, categoryFilter: value };
     formRef.current = next;
@@ -160,12 +175,19 @@ export function SearchEngineSettingsPage() {
   };
 
   const onDelete = (index: number) => {
-    const result = removeEngineAt(form.engines, index);
-    if (result.blocked) {
-      void toast('内置搜索引擎暂不支持删除', 'warning');
-      return;
-    }
-    patchEngines(result.engines, true);
+    patchForm(removeEngineFromForm(formRef.current, index), true);
+  };
+
+  /** 单条还原：只把这条恢复成出厂定义，其余条目与顺序不动 */
+  const onRestoreEngine = (index: number) => {
+    patchForm(restoreEngineInForm(formRef.current, index), true);
+  };
+
+  /** 恢复系统默认：整页引擎配置回到代码里的出厂表，删除记录一并清空 */
+  const onConfirmRestoreDefaults = () => {
+    setRestoreOpen(false);
+    patchForm(buildDefaultSearchEngineForm(formRef.current.categoryFilter), true);
+    void toast('搜索引擎已恢复为系统默认', 'success');
   };
 
   const openAddModal = () => {
@@ -201,7 +223,10 @@ export function SearchEngineSettingsPage() {
         <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">加载中…</p>
       ) : (
         <div className="flex flex-col gap-4" id="search-engine-settings">
-          <SettingSection title="搜索引擎列表" description="启用开关控制详情页/番号库显示；内置引擎名称与 URL 只读。">
+          <SettingSection
+            title="搜索引擎列表"
+            description="启用开关控制详情页/番号库显示；内置引擎也能改名、改 URL、改分类、换图标或删除，改过的会标出「已改」，可单条还原或整体恢复系统默认。"
+          >
             <div className="flex flex-wrap items-end justify-between gap-3 px-2 py-2">
               <SettingField id="search-engine-category-filter" label="分类">
                 <SettingSelect
@@ -211,9 +236,18 @@ export function SearchEngineSettingsPage() {
                   onChange={onCategoryFilter}
                 />
               </SettingField>
-              <Button id="add-search-engine" variant="primary" onClick={openAddModal}>
-                <i className="fas fa-plus" aria-hidden="true" /> 添加新的搜索引擎
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  id="restore-search-engine-defaults"
+                  variant="secondary"
+                  onClick={() => setRestoreOpen(true)}
+                >
+                  <i className="fas fa-rotate-left" aria-hidden="true" /> 恢复系统默认
+                </Button>
+                <Button id="add-search-engine" variant="primary" onClick={openAddModal}>
+                  <i className="fas fa-plus" aria-hidden="true" /> 添加新的搜索引擎
+                </Button>
+              </div>
             </div>
 
             <div
@@ -248,6 +282,7 @@ export function SearchEngineSettingsPage() {
                 visible.map((engine) => {
                   const index = form.engines.indexOf(engine);
                   const bundled = isBundledSearchEngine(engine);
+                  const customized = bundled && isEngineCustomized(engine);
                   const iconSrc = resolveSearchEngineIcon(engine);
                   const searchTarget = String(engine.id || '').trim().toLowerCase();
                   return (
@@ -256,6 +291,8 @@ export function SearchEngineSettingsPage() {
                       className="grid gap-2 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 transition-[background-color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--color-primary)] hover:bg-[var(--color-surface)] hover:shadow-[var(--shadow-1)] md:grid-cols-[40px_auto_1fr_120px_1.4fr_1fr_auto] md:items-center"
                       data-engine-id={engine.id}
                       data-index={String(index)}
+                      data-engine-bundled={bundled ? '1' : '0'}
+                      data-engine-customized={customized ? '1' : '0'}
                       data-settings-search-target={
                         searchTarget ? `search-engine:${searchTarget}` : undefined
                       }
@@ -287,21 +324,25 @@ export function SearchEngineSettingsPage() {
                         <Input
                           className="name-input"
                           value={engine.name}
-                          disabled={bundled}
                           placeholder="名称"
                           onChange={(e) => onFieldChange(index, { name: e.currentTarget.value })}
                         />
-                        {bundled ? (
-                          <span className="mt-1 inline-block text-[11px] text-[var(--color-fg-muted)]">
-                            内置
-                          </span>
-                        ) : null}
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-fg-muted)]">
+                          {bundled ? <span className="engine-bundled-badge">内置</span> : null}
+                          {customized ? (
+                            <span
+                              className="engine-customized-badge inline-flex items-center gap-1 rounded-[var(--radius-pill)] bg-[var(--color-warning,#d68910)]/12 px-1.5 py-0.5 font-semibold text-[var(--color-warning,#b9770e)]"
+                              title="这条内置项的名称/URL/分类/图标和系统默认不一样"
+                            >
+                              <i className="fas fa-circle-exclamation" aria-hidden="true" /> 已改
+                            </span>
+                          ) : null}
+                        </span>
                       </div>
 
                       <SettingSelect
                         className="category-select"
                         value={String(engine.category || 'search')}
-                        disabled={bundled}
                         options={[...SEARCH_ENGINE_CATEGORY_OPTIONS]}
                         onChange={(v) => onFieldChange(index, { category: v })}
                       />
@@ -309,7 +350,6 @@ export function SearchEngineSettingsPage() {
                       <Input
                         className="url-template-input"
                         value={engine.urlTemplate}
-                        disabled={bundled}
                         placeholder="URL 模板"
                         onChange={(e) =>
                           onFieldChange(index, { urlTemplate: e.currentTarget.value })
@@ -319,21 +359,32 @@ export function SearchEngineSettingsPage() {
                       <Input
                         className="icon-url-input"
                         value={engine.icon}
-                        disabled={bundled}
                         placeholder="Icon URL"
                         onChange={(e) => onFieldChange(index, { icon: e.currentTarget.value })}
                       />
 
-                      <Button
-                        className="delete-engine"
-                        variant="danger"
-                        size="sm"
-                        disabled={bundled}
-                        title={bundled ? '内置搜索引擎暂不支持删除' : '删除'}
-                        onClick={() => onDelete(index)}
-                      >
-                        <i className="fas fa-trash" aria-hidden="true" /> 删除
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        {customized ? (
+                          <Button
+                            className="restore-engine-default"
+                            variant="ghost"
+                            size="sm"
+                            title="把这一条恢复成系统默认"
+                            onClick={() => onRestoreEngine(index)}
+                          >
+                            <i className="fas fa-rotate-left" aria-hidden="true" /> 还原此项
+                          </Button>
+                        ) : null}
+                        <Button
+                          className="delete-engine"
+                          variant="danger"
+                          size="sm"
+                          title="删除"
+                          onClick={() => onDelete(index)}
+                        >
+                          <i className="fas fa-trash" aria-hidden="true" /> 删除
+                        </Button>
+                      </div>
                     </div>
                   );
                 })
@@ -409,6 +460,37 @@ export function SearchEngineSettingsPage() {
               }}
             />
           </SettingField>
+        </div>
+      </Modal>
+
+      <Modal
+        open={restoreOpen}
+        dialogId="restore-search-engine-defaults-modal"
+        title="恢复系统默认"
+        onClose={() => setRestoreOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRestoreOpen(false)}>
+              <i className="fas fa-times" aria-hidden="true" /> 取消
+            </Button>
+            <Button
+              id="confirm-restore-search-engine-defaults"
+              variant="danger"
+              onClick={onConfirmRestoreDefaults}
+            >
+              <i className="fas fa-rotate-left" aria-hidden="true" /> 确认恢复
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-2 text-[var(--color-fg)]">
+          <p className="m-0 text-[12.5px] leading-relaxed">
+            会把本页所有搜索引擎配置恢复为系统内置默认，此操作不可撤销。
+          </p>
+          <ul className="m-0 list-disc pl-5 text-[12.5px] leading-relaxed text-[var(--color-fg-muted)]">
+            <li>被删掉的内置引擎会重新出现，被改过的会回到默认名称、URL、分类与图标。</li>
+            <li>你自己添加的搜索引擎会一并移除，启用状态与排序也回到默认。</li>
+          </ul>
         </div>
       </Modal>
     </SettingsPageFrame>
