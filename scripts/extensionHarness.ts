@@ -88,6 +88,15 @@ export interface LaunchExtensionContextOptions {
   slowMo?: number;
   /** 追加的 Chromium 启动参数（如 --no-proxy-server，用于代理不可达目标站点的真机 E2E） */
   extraArgs?: string[];
+  /**
+   * 追加的上下文选项（视口、出图倍率等）。不传时行为与以前完全一致。
+   * 出图倍率必须走这里：`--force-device-scale-factor` 启动参数会被 Playwright 的
+   * 截图路径忽略（实测仍是 1 倍），只有上下文自己的 deviceScaleFactor 才决定出图像素。
+   */
+  contextOptions?: {
+    viewport?: { width: number; height: number };
+    deviceScaleFactor?: number;
+  };
 }
 
 export interface PrepareChromeTestProfileOptions {
@@ -604,6 +613,7 @@ export async function launchExtensionContext(
     channel: launchOptions.channel ?? 'chromium',
     headless: launchOptions.headless ?? false,
     slowMo: launchOptions.slowMo,
+    ...(launchOptions.contextOptions ?? {}),
     args,
   });
 
