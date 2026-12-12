@@ -1,4 +1,5 @@
 import { parseSiteFavoritesHash, parseSiteListBrowserHash, siteListBrowserHash, SITE_FAVORITES_SUB_PATH } from '../../shared/utils/siteListNavigation';
+import { buildDashboardNavHash } from './navModel';
 import type { ListRecord } from '../../types';
 import { dbListsPut, dbListsDelete, dbListsGetAllNormalized } from '../dbClient';
 import { STATE } from '../state';
@@ -148,7 +149,7 @@ export class ListsTab {
         // 进度条、结果条与取消按钮都长在数据同步页那一侧，跨页看不见（12-08 真浏览器实测），
         // 所以这里不装成本页能显示进度：说清去哪儿看，并且直接把人带过去。
         showMessage(`已把「${executor.noun}」交给数据同步重拉，进度与取消都在那一页`, 'info');
-        location.hash = '#tab-sync';
+        location.hash = buildDashboardNavHash({ tabId: 'tab-sync' });
     }
 
     /**
@@ -848,7 +849,7 @@ export class ListsTab {
     }
 
     private async navigateToRecordsWithFilter(filterString: string): Promise<void> {
-        location.hash = '#tab-records';
+        location.hash = buildDashboardNavHash({ tabId: 'tab-records' });
         for (let i = 0; i < 40; i++) {
             await new Promise((r) => setTimeout(r, 80));
             const tab   = document.getElementById('tab-records') as HTMLElement | null;

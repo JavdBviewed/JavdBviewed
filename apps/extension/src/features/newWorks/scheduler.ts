@@ -8,6 +8,7 @@
 import type { NewWorksManager } from './manager';
 import type { NewWorksCollector } from './collector';
 import { log } from '../../utils/logController';
+import { toTabSlug } from '../../shared/utils/tabUrlSlugs';
 
 /** 新作品周期检查 alarm 名称 */
 export const NEW_WORKS_CHECK_ALARM = 'newWorks.periodic_check';
@@ -207,7 +208,7 @@ export class NewWorksScheduler {
       const onClicked = (clickedNotificationId: string) => {
         if (clickedNotificationId === notificationId) {
           chrome.tabs.create({
-            url: chrome.runtime.getURL('dashboard/dashboard.html#tab-new-works'),
+            url: chrome.runtime.getURL(`dashboard/dashboard.html#${toTabSlug('tab-new-works')}`),
           });
           chrome.notifications.clear(notificationId);
           chrome.notifications.onClicked.removeListener(onClicked);

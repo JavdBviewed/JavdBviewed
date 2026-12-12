@@ -3,6 +3,7 @@ import { sourceWriteExpectation } from '../../../shared/protocols/siteMovie';
 import { siteMovieKey, type SiteMovieRef, type SiteMovieSingleRequest, type SiteMovieView } from '../../../shared/protocols/siteMovie';
 import { requestLocalMovie } from '../localMovieClient';
 import styles from './movieListPicker.css?inline';
+import { toTabSlug } from '../../../shared/utils/tabUrlSlugs';
 export function createMovieListPicker(options: { ref: SiteMovieRef; title?: string; onSaved(view: SiteMovieView): void }) {
  const host = document.createElement('div'); host.dataset.siteMovieLists = ''; host.dataset.javdbExtensionOwned = '';
  const shadow = host.attachShadow({ mode: 'open' }); const style = document.createElement('style'); style.textContent = styles;
@@ -10,7 +11,7 @@ export function createMovieListPicker(options: { ref: SiteMovieRef; title?: stri
  const body = document.createElement('section'); body.hidden = true; body.setAttribute('aria-label', '选择本地清单');
  const feedback = document.createElement('p'); feedback.setAttribute('role', 'status');
  const entries = document.createElement('div'); const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取清单';retry.hidden = true;
- const manage = document.createElement('a'); manage.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-lists'); manage.target = '_blank'; manage.rel = 'noopener noreferrer';manage.textContent = '打开收藏中心管理清单';
+ const manage = document.createElement('a'); manage.href = chrome.runtime.getURL(`dashboard/dashboard.html#${toTabSlug('tab-lists')}`); manage.target = '_blank'; manage.rel = 'noopener noreferrer';manage.textContent = '打开收藏中心管理清单';
  body.append(feedback, entries, retry, manage);shadow.append(style, toggle, body);
  let view: SiteMovieView | undefined;let lists: Array<{ id: string; name: string }> = [];
  let busy = false;let blocked = false;let needsRead = false;let generation = 0;let disposed = false;let error = '';

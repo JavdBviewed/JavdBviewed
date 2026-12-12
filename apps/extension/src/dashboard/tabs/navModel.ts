@@ -5,6 +5,7 @@ import { parseSiteFavoritesHash, parseSiteListBrowserHash, SITE_FAVORITES_SUB_PA
  * @module dashboard/tabs
  */
 import { normalizeSettingsSubPath } from '../../apps/dashboard/pages/settings/shared/settingsRouteAliases';
+import { canonicalTabHash, fromTabSlug, toTabSlug } from '../../shared/utils/tabUrlSlugs';
 
 export type DashboardNavItem = {
   id: string;
@@ -66,7 +67,7 @@ function resolveLegacySourcesNav(segments: string[]): DashboardNavState {
     // 清单标识要过一遍新家的校验：坏标识不带过去，免得收藏中心拿到一个认不出的清单。
     const listId = segments[1];
     const subPath = listId ? `sites/${listId}` : 'sites';
-    const validated = parseSiteListBrowserHash(`#tab-lists/${subPath}`);
+    const validated = parseSiteListBrowserHash(`#${toTabSlug('tab-lists')}/${subPath}`);
     const target = findStateByTabId('tab-lists', validated ? subPath : 'sites');
     if (target) return target;
   }
@@ -222,11 +223,15 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
     return getDefaultNavState();
   }
 
-  const [tabId = '', ...pathSegments] = normalized.split('/');
+  // 地址栏给的是锚点 slug，内部一律折回 tabId：旧锚点（= 改造前的 tabId）经别名表折到新锚点。
+  const [rawTabHead = '', ...pathSegments] = normalized.split('/');
+  const tabId = fromTabSlug(rawTabHead);
+  // 子路径的几个判定函数读的是整段 canonical hash，这里先按新锚点拼好，别让旧锚点漏过判定。
+  const canonicalHash = canonicalTabHash(`#${normalized}`);
   const subPath = tabId === 'tab-settings' && pathSegments.length > 0
     ? normalizeSettingsSubPath(pathSegments.join('/'))
     : pathSegments[0];
-  if (!tabId) {
+  if (!rawTabHead) {
     return getDefaultNavState();
   }
 
@@ -245,7 +250,7 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
   // 收藏中心的两类来源视图都带子路径（#tab-lists/sites/<清单标识> 与 #tab-lists/favorites）：
   // 「按站点看清单」12-06 从「来源资料」页搬进来，「各站的拓展收藏」12-07 补回来，
   // 刷新后要仍停在这一类上，所以子路径得留在导航状态里，不然回写地址时会被削成 #tab-lists。
-  if (tabId === 'tab-lists' && (parseSiteListBrowserHash('#' + normalized) || parseSiteFavoritesHash('#' + normalized))) {
+  if (tabId === 'tab-lists' && (parseSiteListBrowserHash(canonicalHash) || parseSiteFavoritesHash(canonicalHash))) {
     return findStateByTabId(tabId, pathSegments.join('/')) ?? getDefaultNavState();
   }
 
@@ -253,9 +258,11 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
 }
 
 export function buildDashboardNavHash(target: DashboardNavHashTarget): string {
+  // 写地址栏一律用新锚点；内部 tabId 不进 URL。
+  const slug = toTabSlug(target.tabId);
   if (target.subPath) {
-    return `#${target.tabId}/${target.subPath}`;
+    return `#${slug}/${target.subPath}`;
   }
 
-  return `#${target.tabId}`;
+  return `#${slug}`;
 }

@@ -4,6 +4,7 @@ import { applyPanelLightTheme } from '../siteSupport/lightPanelTheme';
 import { sendRuntimeMessage } from '../../platform/browser/runtimeMessages';
 import { actorKey, type ActorRef, type SourceSubscription, type SourceSubscriptionResponse } from '../../shared/protocols/sourceSubscription';
 import styles from './content.css?inline';
+import { toTabSlug } from '../../shared/utils/tabUrlSlugs';
 export function createActorSubscriptionController() {
   let root: HTMLElement | undefined;
   // context 只服务面板自身的主题装配，不属于订阅协议的字段，任何出站消息都不得带上它。
@@ -26,7 +27,7 @@ export function createActorSubscriptionController() {
     }
     // 12-06：订阅管理整段搬到演员库页（信息库 → 演员库）；「来源资料」页里已经没有这一段了，
     // 这条链接再指过去只会落到一个没有管理控件的画面。
-    const link = document.createElement('a'); link.href = chrome.runtime.getURL('dashboard/dashboard.html#tab-actors'); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '管理这一站的演员订阅'; actions.append(link);
+    const link = document.createElement('a'); link.href = chrome.runtime.getURL(`dashboard/dashboard.html#${toTabSlug('tab-actors')}`); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '管理这一站的演员订阅'; actions.append(link);
   }
   async function refresh() {
     if (!current || busy) return; const ticket = generation; busy = true; render('正在读取订阅…');

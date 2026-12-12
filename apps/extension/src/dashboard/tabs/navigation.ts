@@ -16,6 +16,7 @@ import { createLatestActivationScheduler } from './activationScheduler';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { recordTabActivationPhase } from './tabActivationPerformance';
 import { shouldRebuildNavigation } from './navigationRenderPolicy';
+import { canonicalTabHash } from '../../shared/utils/tabUrlSlugs';
 
 type NavigationRuntime = {
   mainTabsRoot: HTMLElement;
@@ -241,6 +242,22 @@ function updateHash(state: DashboardNavState): void {
   window.location.hash = nextHash;
 }
 
+/**
+ * 旧锚点就地改写（如 `#tab-sync` → `#tab-tasks-sync`）。
+ *
+ * 用 replaceState 而不是 pushState：同一页只换了地址写法，不该让「后退」多走一步；
+ * replaceState 也不触发 hashchange，不会引起二次激活。书签、别处贴来的链接、
+ * 老笔记里的 `#tab-sync` 打开后地址栏直接显示新锚点，收藏下来就是新地址。
+ */
+function rewriteLegacyTabSlugInAddressBar(): void {
+  const current = window.location.hash;
+  const canonical = canonicalTabHash(current);
+  if (!canonical || canonical === current) {
+    return;
+  }
+  history.replaceState(null, '', canonical);
+}
+
 function dispatchTabEvent(name: 'tab:hide' | 'tab:show', tabId: string): void {
   dashboardTabLifecycle.notify(name === 'tab:hide' ? 'hidden' : 'active', tabId);
   window.dispatchEvent(new CustomEvent(name, { detail: { tabId } }));
@@ -399,6 +416,9 @@ async function initializeTabsOnce(): Promise<void> {
       return;
     }
 
+    // 先把地址栏的旧锚点改写成本次规范写法，再解析：解析层只认一套 canonical 锚点，
+    // 否则首帧会按旧写法算出一份状态、随后又被回写成新写法，白跑一次激活。
+    rewriteLegacyTabSlugInAddressBar();
     const initialState = resolveDashboardNavState(window.location.hash);
 
     const onPageHide = (event: PageTransitionEvent): void => {
@@ -407,6 +427,7 @@ async function initializeTabsOnce(): Promise<void> {
       }
     };
     const onHashChange = (): void => {
+      rewriteLegacyTabSlugInAddressBar();
       const nextState = resolveDashboardNavState(window.location.hash);
       void scheduleActivation(nextState, { updateHash: false });
     };
