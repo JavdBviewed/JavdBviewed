@@ -253,7 +253,8 @@ describe('localListInSourceModal', () => {
     expect(section?.textContent).toContain('还没有本地清单');
     const link = section?.querySelector<HTMLAnchorElement>('.jdb-ext-local-lists__link');
     expect(link).toBeTruthy();
-    expect(link?.href).toContain('dashboard/dashboard.html#tab-lists');
+    // 12-13 锚点改名：收藏中心的地址是 #tab-info-lists
+    expect(link?.href).toContain('dashboard/dashboard.html#tab-info-lists');
     expect(link?.target).toBe('_blank');
   });
 

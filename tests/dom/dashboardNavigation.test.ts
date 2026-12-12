@@ -174,7 +174,7 @@ describe('Dashboard 9C navigation runtime', () => {
     document.querySelector<HTMLButtonElement>('.dashboard-main-tab[data-nav-group-id="sync"]')?.click();
     await flushNavigationTasks();
 
-    expect(window.location.hash).toBe('#tab-sync');
+    expect(window.location.hash).toBe('#tab-tasks-sync');
     expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('任务与备份');
     expect(readButtonLabels('.dashboard-sub-tab')).toEqual(['数据同步', '下载任务', '备份与恢复']);
     expect(document.querySelector('.dashboard-sub-tab.active')?.textContent).toBe('数据同步');
@@ -286,7 +286,7 @@ describe('Dashboard 9C navigation runtime', () => {
     document.querySelector<HTMLButtonElement>('.dashboard-main-tab[data-nav-group-id="media"]')?.click();
     await flushNavigationTasks();
 
-    expect(window.location.hash).toBe('#tab-media');
+    expect(window.location.hash).toBe('#tab-media-library');
     expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('媒体库');
     expect(readButtonLabels('.dashboard-sub-tab')).toEqual([]);
     expect(document.getElementById('dashboard-section-nav')?.hidden).toBe(true);
@@ -302,7 +302,8 @@ describe('Dashboard 9C navigation runtime', () => {
     await initTabs();
     await flushNavigationTasks();
 
-    expect(window.location.hash).toBe('#tab-media/emby');
+    // 12-13 锚点改名：旧子路径原样保留，只把第一节换成新锚点
+    expect(window.location.hash).toBe('#tab-media-library/emby');
     expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('媒体库');
     expect(readButtonLabels('.dashboard-sub-tab')).toEqual([]);
     expect(document.getElementById('dashboard-section-nav')?.hidden).toBe(true);
@@ -323,6 +324,78 @@ describe('Dashboard 9C navigation runtime', () => {
     expect(document.getElementById('tab-settings')?.classList.contains('active')).toBe(true);
     expect(navigationMocks.mountTabIfNeeded).toHaveBeenCalledWith('tab-settings');
     expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-settings');
+  });
+});
+
+// 12-13 锚点改名：地址栏用「分区前缀 + 一眼看懂」的锚点，旧锚点（= 改造前的 tabId）打开后
+// 就地改写，页面不换、不多一条历史。这一组就是用户点名的那条要求的落地证据。
+describe('Dashboard 锚点 slug 与旧深链兼容', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    navigationMocks.prefetchedTabs.clear();
+    setupDashboardShell();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    window.history.replaceState({}, '', '/dashboard/dashboard.html');
+  });
+
+  it('打开 #tab-sync 落在「任务与备份 · 数据同步」，地址栏改成 #tab-tasks-sync', async () => {
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-sync');
+
+    const { initTabs } = await import('../../apps/extension/src/dashboard/tabs/navigation');
+    await initTabs();
+    await flushNavigationTasks();
+
+    expect(window.location.hash).toBe('#tab-tasks-sync');
+    expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('任务与备份');
+    expect(document.querySelector('.dashboard-sub-tab.active')?.textContent).toBe('数据同步');
+    expect(document.getElementById('tab-sync')?.classList.contains('active')).toBe(true);
+    expect(navigationMocks.mountTabIfNeeded).toHaveBeenCalledWith('tab-sync');
+    expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-sync');
+  });
+
+  it('页面已开着时改 hash 到旧锚点，同样就地改写并落同一页', async () => {
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-home');
+
+    const { initTabs } = await import('../../apps/extension/src/dashboard/tabs/navigation');
+    await initTabs();
+    await flushNavigationTasks();
+
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-sync');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await flushNavigationTasks();
+
+    expect(window.location.hash).toBe('#tab-tasks-sync');
+    expect(document.getElementById('tab-sync')?.classList.contains('active')).toBe(true);
+  });
+
+  it('打开 #tab-tasks-115 落在下载任务，分类子路径原样保留', async () => {
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-115/openlist');
+
+    const { initTabs } = await import('../../apps/extension/src/dashboard/tabs/navigation');
+    await initTabs();
+    await flushNavigationTasks();
+
+    expect(window.location.hash).toBe('#tab-tasks-115/openlist');
+    expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('任务与备份');
+    expect(document.querySelector('.dashboard-sub-tab.active')?.textContent).toBe('下载任务');
+    expect(document.getElementById('tab-drive115-tasks')?.classList.contains('active')).toBe(true);
+    expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-drive115-tasks');
+  });
+
+  it('打开 #tab-tasks-backup 落在备份与恢复', async () => {
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-backup');
+
+    const { initTabs } = await import('../../apps/extension/src/dashboard/tabs/navigation');
+    await initTabs();
+    await flushNavigationTasks();
+
+    expect(window.location.hash).toBe('#tab-tasks-backup');
+    expect(document.querySelector('.dashboard-sub-tab.active')?.textContent).toBe('备份与恢复');
+    expect(document.getElementById('tab-backup')?.classList.contains('active')).toBe(true);
+    expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-backup');
   });
 });
 

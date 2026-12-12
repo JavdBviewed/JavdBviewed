@@ -20,7 +20,8 @@ describe('actor subscription controls', () => {
     expect(send.mock.calls[1][0]).toMatchObject({ type: 'SOURCE_SUBSCRIPTION:SET', ref: { externalId: 'a', kind: 'actor' }, expectedRevision: 0 });
     expect(panel().textContent).toContain('暂停订阅');
     // 演员订阅的管理控件 12-06 搬到演员库页，这条「管理这一站的演员订阅」跟着改落点。
-    expect(panel().querySelector('a')?.href).toContain('#tab-actors');
+    // 12-13 锚点改名：地址栏写 canonical 的 tab-info-actors，旧地址 #tab-actors 仍会落到同一页。
+    expect(panel().querySelector('a')?.href).toContain('#tab-info-actors');
     controller.dispose();expect(document.querySelector('[data-source-subscription]')).toBeNull();
   });
   it('ignores a stale read after the actor page changes and provides a retry on failure', async () => {

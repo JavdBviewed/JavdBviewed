@@ -5,6 +5,7 @@ import type { LogEntry as CoreLogEntry, LogLevel } from '../../types';
 import { dbLogsQuery, dbLogsClear, dbLogsExport, dbLogsRedactHistory, dbLogsRedactStatus, dbMagnetPushLogsQuery, dbMagnetPushLogsClear, dbMagnetPushLogsExport, type LogsQueryParams } from '../dbClient';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { clearTabWorkset } from './tabWorkset';
+import { fromTabSlug } from '../../shared/utils/tabUrlSlugs';
 import {
     LOGS_REDACTION_CONFIRM_TEXT,
     describeLogsRedactionResult,
@@ -965,7 +966,8 @@ try {
     const initIfLogsTab = () => {
         try {
             const hash = window.location.hash.substring(1) || '';
-            const mainTab = hash.split('/')[0];
+            // 地址栏给的是锚点（tab-reports-logs），折回内部 tabId 再比，旧锚点同样认。
+            const mainTab = fromTabSlug(hash.split('/')[0] ?? '');
             if (mainTab === 'tab-logs' && !logsTab.isInitialized) {
                 logsTab.initialize().catch((e) => console.error('[LogsTab] 初始化失败:', e));
             }

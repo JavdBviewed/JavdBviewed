@@ -10,6 +10,7 @@ import { extractVideoIdFromPage } from '../../platform/browser';
 import { sendRuntimeMessage } from '../../platform/browser/runtimeMessages';
 import { showToast } from '../../platform/browser/toast';
 import type { ListRecord, VideoRecord } from '../../types';
+import { toTabSlug } from '../../shared/utils/tabUrlSlugs';
 
 const SECTION_ID = 'jdb-ext-local-lists';
 const MODAL_SELECTOR = '#modal-save-list';
@@ -189,12 +190,12 @@ export class LocalListInSourceModalEnhancer {
   private resolveDashboardListsUrl(): string {
     try {
       if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
-        return chrome.runtime.getURL('dashboard/dashboard.html#tab-lists');
+        return chrome.runtime.getURL(`dashboard/dashboard.html#${toTabSlug('tab-lists')}`);
       }
     } catch {
       // ignore
     }
-    return 'dashboard/dashboard.html#tab-lists';
+    return `dashboard/dashboard.html#${toTabSlug('tab-lists')}`;
   }
 
   private getModalBody(): HTMLElement | null {

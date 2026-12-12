@@ -7,6 +7,8 @@
 // 出处：.trellis/tasks/09-20-nonperf-pending-investigation/research/nonperf1-race-forensics.md
 // 说明：用真定时器而非 fake timers —— vitest fake timers 会接管
 // queueMicrotask/nextTick，卡住 vitest 动态 import 解析，与本竞态无关。
+// 12-13：about-settings 已归一到 update-settings（那个是 React 全页，走不到 partial 分支），
+// 所以这里用一个合成子页 id 直接钉 partial 分支本身，不改竞态断言。
 import { act, createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,8 +21,17 @@ import { useDebouncedSettingsSave } from '../../apps/dashboard/pages/settings/sh
 
 vi.mock('../loaders/partialsLoader', () => ({
   ensureMounted: vi.fn(async () => undefined),
-  loadPartial: vi.fn(async () => '<div id="about-settings">about-panel</div>'),
+  loadPartial: vi.fn(async () => '<div id="legacy-race-panel">partial-panel</div>'),
   injectPartial: vi.fn(async () => true),
+}));
+
+// 真站里现存的设置子页都已进 React 全页名单，partial 分支只剩合成 id 能走到；
+// 这里把 partial 配置表换成这一条，其余（样式加载等）仍用真实现。
+vi.mock('./resources', () => ({
+  TAB_PARTIALS: {
+    'tab-settings': { name: 'settings' },
+    'tab-settings-legacy-race': { name: 'legacy-race' },
+  },
 }));
 
 vi.mock('../loaders/stylesLoader', () => ({
@@ -71,7 +82,7 @@ describe('mountTabIfNeeded 设置子页 partial 分支竞态', () => {
           resolveSave = resolve;
         }),
     );
-    window.location.hash = '#tab-settings/about-settings';
+    window.location.hash = '#tab-settings/legacy-race';
     document.body.innerHTML = '<div id="tab-settings"></div>';
   });
 
@@ -116,8 +127,8 @@ describe('mountTabIfNeeded 设置子页 partial 分支竞态', () => {
     expect(mountSettingsSubpageShell).toHaveBeenCalledTimes(1);
     expect(mountSettingsSubpageShell).toHaveBeenCalledWith(
       expect.objectContaining({
-        panelHtml: '<div id="about-settings">about-panel</div>',
-        panelRootId: 'about-settings',
+        panelHtml: '<div id="legacy-race-panel">partial-panel</div>',
+        panelRootId: 'legacy-race',
       }),
     );
   });

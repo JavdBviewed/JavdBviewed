@@ -4,6 +4,7 @@ import '../../ui/styles/globals.css';
 import { OpenListTasksPanel } from '../../apps/dashboard/pages/downloadTasks/OpenListTasksPanel';
 import type { Drive115TasksManager } from './drive115Tasks';
 import { dashboardTabLifecycle } from './tabLifecycle';
+import { fromTabSlug, toTabSlug } from '../../shared/utils/tabUrlSlugs';
 
 type Provider = '115' | 'openlist';
 class DownloadTasksPage {
@@ -25,11 +26,13 @@ class DownloadTasksPage {
     });
   }
   private onHashChange = () => {
-    if (window.location.hash.split('/')[0] === '#tab-drive115-tasks' && this.active) void this.activate();
+    // 地址栏写的是锚点（tab-tasks-115），这里折回内部 tabId 再比，旧锚点同样认。
+    const [head = ''] = window.location.hash.replace(/^#/, '').split('/');
+    if (fromTabSlug(head) === 'tab-drive115-tasks' && this.active) void this.activate();
   };
   private onClick = (event: MouseEvent) => {
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-download-provider]');
-    if (button) window.location.hash = `tab-drive115-tasks/${button.dataset.downloadProvider}`;
+    if (button) window.location.hash = `#${toTabSlug('tab-drive115-tasks')}/${button.dataset.downloadProvider}`;
   };
   private onKeyDown = (event: KeyboardEvent) => {
     const current = (event.target as Element).closest<HTMLButtonElement>('[data-download-provider]');
@@ -37,7 +40,7 @@ class DownloadTasksPage {
     event.preventDefault();
     const provider = event.key === 'Home' ? '115' : event.key === 'End' ? 'openlist' : current.dataset.downloadProvider === '115' ? 'openlist' : '115';
     this.element.querySelector<HTMLButtonElement>(`[data-download-provider="${provider}"]`)?.focus();
-    window.location.hash = `tab-drive115-tasks/${provider}`;
+    window.location.hash = `#${toTabSlug('tab-drive115-tasks')}/${provider}`;
   };
   async activate(): Promise<void> {
     this.active = true;

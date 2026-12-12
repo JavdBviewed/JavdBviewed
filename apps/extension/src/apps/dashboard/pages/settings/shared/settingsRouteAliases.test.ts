@@ -16,13 +16,18 @@ describe('legacy settings route aliases', () => {
     expect(normalizeSettingsSubSectionId('global-actions')).toBe('advanced-settings');
     expect(normalizeSettingsSubSectionId('emby-settings')).toBe('media-library-settings');
     expect(normalizeSettingsSubSectionId('drive115-settings')).toBe('drive-settings');
+    // 12-13：同一页被两个 id 指着的两组，canonical 分别是 update-settings / log-settings
+    expect(normalizeSettingsSubSectionId('about-settings')).toBe('update-settings');
+    expect(normalizeSettingsSubSectionId('logging-settings')).toBe('log-settings');
   });
 
   it('keeps the alias table to the retired ids', () => {
     expect(Object.keys(LEGACY_SETTINGS_SUBSECTION_ALIASES).sort()).toEqual([
+      'about-settings',
       'drive115-settings',
       'emby-settings',
       'global-actions',
+      'logging-settings',
     ]);
   });
 
@@ -36,6 +41,15 @@ describe('legacy settings route aliases', () => {
     ]) {
       expect(normalizeSettingsSubSectionId(id), id).toBe(id);
     }
+  });
+
+  it('两个重复 id 归一后都落在 React 全页名单里的那个 id 上', () => {
+    // about-settings 只是旧 partial 的 panelId，update-settings 才是 React 全页；
+    // 归一之后两个旧 id 不会再绕到遗留壳，也不会复活同名按钮。
+    expect(normalizeSettingsSubPath('about-settings')).toBe('update-settings');
+    expect(normalizeSettingsSubPath('logging-settings')).toBe('log-settings');
+    // 已经有标题表条目的旧 id 仍能解析出页面名（存量 lastPage 记录用）
+    expect(normalizeSettingsSubSectionId('about-settings/sub')).toBe('about-settings/sub');
   });
 
   it('tolerates missing values like the React full-page predicate does', () => {

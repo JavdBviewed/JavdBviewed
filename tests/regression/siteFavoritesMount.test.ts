@@ -122,7 +122,10 @@ describe('各站的拓展收藏 · 旧地址有家，消息不外扩', () => {
     expect(nav, '旧收藏地址不许再指回番号库（那不是它的家）').not.toMatch(/favorites:\s*'tab-records'/);
     const navigation = readSource(NAVIGATION_UTIL);
     expect(navigation, '这一类的地址与页内标识要出自同一处').toContain("SITE_FAVORITES_SUB_PATH = 'favorites'");
-    expect(navigation).toContain("'#tab-lists/' + SITE_FAVORITES_SUB_PATH");
+    // 12-13 锚点改名后，地址的页签段不再写死字面量，而是取锚点表里的收藏中心 slug：
+    // 这里钉住「地址 = 同一个 base + 同一个子路径常量」，base 必须来自 toTabSlug。
+    expect(navigation, '地址要由同一处 base 拼出').toContain('${listsHashBase()}/${SITE_FAVORITES_SUB_PATH}');
+    expect(navigation, 'base 要从锚点表取收藏中心的 slug').toContain("toTabSlug('tab-lists')");
     const entry = readSource(LISTS_ENTRY);
     expect(entry, '页内接线要按同一处标识认这一类').toContain('SITE_FAVORITES_SUB_PATH');
     expect(entry, '页内接线要按地址切到这一类').toContain('parseSiteFavoritesHash(location.hash)');
