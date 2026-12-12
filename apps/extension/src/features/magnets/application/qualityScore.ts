@@ -8,6 +8,7 @@ import {
   detectMagnetQuality,
   detectMagnetSubtitle,
   isCrackedVersion,
+  isLtxEnhanced,
 } from './resultMetadata';
 import type { MagnetResult } from '../domain/types';
 
@@ -21,6 +22,23 @@ export interface MagnetQualityScore {
 
 const GB = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
+
+/** 单条评分分量的取值（points 为 0 时调用方不应把 reason 写进理由列表） */
+export interface MagnetScoreComponent {
+  points: number;
+  reason: string;
+}
+
+/** LTX 处理加权分：用户更偏好 LTX 版本，故给正分；调权重只改这一处 */
+export const LTX_ENHANCED_BONUS = 12;
+
+/** LTX 加权的理由文案，展示在质量标签 tooltip 里 */
+export const LTX_ENHANCED_REASON = 'LTX 处理（更受欢迎）';
+
+/** 档位门槛（分数下限） */
+const LEVEL_EXCELLENT_MIN = 80;
+const LEVEL_GOOD_MIN = 60;
+const LEVEL_NORMAL_MIN = 40;
 
 function clampScore(score: number): number {
   return Math.max(0, Math.min(100, Math.round(score)));
@@ -38,9 +56,9 @@ function hasCompleteName(name: string): boolean {
 }
 
 function resolveLevel(score: number): MagnetQualityLevel {
-  if (score >= 80) return 'excellent';
-  if (score >= 60) return 'good';
-  if (score >= 40) return 'normal';
+  if (score >= LEVEL_EXCELLENT_MIN) return 'excellent';
+  if (score >= LEVEL_GOOD_MIN) return 'good';
+  if (score >= LEVEL_NORMAL_MIN) return 'normal';
   return 'low';
 }
 
@@ -56,7 +74,7 @@ function lerp(value: number, inMin: number, inMax: number, outMin: number, outMa
  * ≤0 → 0；<300MB → -8；300MB～1GB → 0～10；1～4GB → 10～18；
  * 4～10GB → 18～26；10～20GB → 26～30；>20GB → 30。
  */
-function scoreSize(sizeBytes: number): { points: number; reason: string } {
+function scoreSize(sizeBytes: number): MagnetScoreComponent {
   if (sizeBytes <= 0) {
     return { points: 0, reason: '大小未知' };
   }
@@ -88,6 +106,19 @@ function scoreSize(sizeBytes: number): { points: number; reason: string } {
     };
   }
   return { points: 30, reason: '体积很大' };
+}
+
+/**
+ * LTX 加权：文件名/标题带独立 `LTX` 词元时加 {@link LTX_ENHANCED_BONUS} 分
+ *
+ * 判据见 resultMetadata 的 `isLtxEnhanced`；命中与否都返回分量对象，
+ * points 为 0 表示未命中（此时 reason 为空串，调用方不要写入理由列表）。
+ */
+export function scoreLtx(result: MagnetResult): MagnetScoreComponent {
+  if (!isLtxEnhanced(result.name)) {
+    return { points: 0, reason: '' };
+  }
+  return { points: LTX_ENHANCED_BONUS, reason: LTX_ENHANCED_REASON };
 }
 
 export function calculateMagnetQualityScore(result: MagnetResult): MagnetQualityScore {
@@ -137,6 +168,13 @@ export function calculateMagnetQualityScore(result: MagnetResult): MagnetQuality
     reasons.push('480p');
   }
 
+  // LTX：模型处理过的版本用户更偏好，放在画质之后、字幕之前
+  const ltxScore = scoreLtx(result);
+  if (ltxScore.points > 0) {
+    score += ltxScore.points;
+    reasons.push(ltxScore.reason);
+  }
+
   // 字幕：略降，避免压画质
   if (result.hasSubtitle || detectMagnetSubtitle(result.name)) {
     score += 12;
@@ -164,7 +202,16 @@ export function calculateMagnetQualityScore(result: MagnetResult): MagnetQuality
     reasons.push('多源命中');
   }
 
-  const finalScore = clampScore(score);
+  // 封顶策略：LTX 加分不能单独把资源顶进 excellent 档（想升档仍需画质/体积等其他项本身达标），
+  // 否则低质资源靠加权冒充高画质；跨档时压到门槛下一分，总分依旧夹在 0～100。
+  const clampedScore = clampScore(score);
+  const scoreWithoutLtx = clampScore(score - ltxScore.points);
+  const finalScore = ltxScore.points > 0
+    && scoreWithoutLtx < LEVEL_EXCELLENT_MIN
+    && clampedScore >= LEVEL_EXCELLENT_MIN
+    ? LEVEL_EXCELLENT_MIN - 1
+    : clampedScore;
+
   return {
     score: finalScore,
     level: resolveLevel(finalScore),
