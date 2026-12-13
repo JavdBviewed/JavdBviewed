@@ -30,6 +30,12 @@ export const ACTOR_SITE_GROUP_REGISTRY: Readonly<Record<string, ActorSiteGroup>>
   stripchat: 'av-live',
 };
 
+/** 两个类别在界面上的显示名（唯一来源：按钮、摘要、统计卡都用它）。 */
+export const ACTOR_SITE_GROUP_LABELS: Readonly<Record<ActorSiteGroup, string>> = {
+  'jp-av': 'JP-AV',
+  'av-live': 'AV-LIVE',
+};
+
 /** 界面上按这个顺序摆两个类别（默认那个在前）。 */
 export const ACTOR_SITE_GROUPS: readonly ActorSiteGroup[] = ['jp-av', 'av-live'];
 
