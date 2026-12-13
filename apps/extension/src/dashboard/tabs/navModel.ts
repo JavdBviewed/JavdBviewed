@@ -118,6 +118,7 @@ export const DASHBOARD_NAV_GROUPS: readonly DashboardNavGroup[] = [
       { id: 'sync', label: '数据同步', tabId: 'tab-sync' },
       { id: 'drive115-tasks', label: '下载任务', tabId: 'tab-drive115-tasks' },
       { id: 'backup', label: '备份与恢复', tabId: 'tab-backup' },
+      { id: 'image-search', label: '识图', tabId: 'tab-image-search' },
     ],
   },
   {

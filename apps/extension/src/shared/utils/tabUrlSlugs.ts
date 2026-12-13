@@ -30,6 +30,7 @@ export const TAB_ID_TO_SLUG = {
   'tab-media': 'tab-media-library',
   'tab-sync': 'tab-tasks-sync',
   'tab-drive115-tasks': 'tab-tasks-115',
+  'tab-image-search': 'tab-tasks-image-search',
   'tab-backup': 'tab-tasks-backup',
   'tab-insights': 'tab-reports-insights',
   'tab-logs': 'tab-reports-logs',

@@ -14,6 +14,7 @@ export const DASHBOARD_TAB_CONTENT_IDS = [
   'tab-backup',
   'tab-sync',
   'tab-drive115-tasks',
+  'tab-image-search',
   'tab-insights',
   'tab-settings',
   'tab-logs',

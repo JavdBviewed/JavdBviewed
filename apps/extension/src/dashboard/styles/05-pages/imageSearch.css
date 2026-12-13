@@ -1,0 +1,318 @@
+/* 识图标签页：任务与备份 · 识图 */
+
+.image-search-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 与数据同步等页面一致的矢量渐变底：两枚径向光晕压在 surface 上 */
+  background:
+    radial-gradient(circle at 10% 0%, rgba(37, 99, 235, 0.10), transparent 34%),
+    radial-gradient(circle at 90% 8%, rgba(5, 150, 105, 0.10), transparent 30%),
+    var(--surface-primary, #fff);
+}
+
+[data-theme="dark"] .image-search-page {
+  background:
+    radial-gradient(circle at 10% 0%, rgba(59, 130, 246, 0.16), transparent 34%),
+    radial-gradient(circle at 90% 8%, rgba(20, 184, 166, 0.12), transparent 30%),
+    var(--surface-primary, #0f172a);
+}
+
+.image-search-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.image-search-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-hero h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.image-search-hero p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-columns {
+  display: grid;
+  grid-template-columns: 640px minmax(0, 1fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.image-search-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 12px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.image-search-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.image-search-card-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.image-search-hint {
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-drop {
+  border: 2px dashed var(--line, #e5e7eb);
+  border-radius: 12px;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--bg, #f8fafc);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.image-search-drop:hover,
+.image-search-drop:focus-visible,
+.image-search-drop.is-dragover {
+  border-color: var(--primary, #3b82f6);
+  background: #eff6ff;
+  outline: none;
+}
+
+.image-search-drop-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--text-secondary, #64748b);
+  font-size: 13px;
+}
+
+.image-search-drop-inner i {
+  font-size: 28px;
+  color: var(--primary, #3b82f6);
+}
+
+.image-search-drop-inner strong {
+  color: var(--text-1, #0f172a);
+  font-size: 14px;
+}
+
+.image-search-selected[hidden],
+.image-search-drop[hidden],
+.image-search-table[hidden],
+.image-search-pager[hidden],
+.image-search-empty[hidden] {
+  display: none !important;
+}
+
+.image-search-selected {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.image-search-selected img {
+  width: 56px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #cbd5e1;
+}
+
+.image-search-selected-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.image-search-selected-meta strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-search-selected-meta span {
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-selected-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+}
+
+.image-search-source {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 13px;
+}
+
+.image-search-source-label {
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.image-search-result-body {
+  min-height: 220px;
+}
+
+.image-search-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.image-search-match {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.image-search-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.image-search-chip {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #e5e7eb);
+  background: var(--surface, #fff);
+  color: var(--text-1, #0f172a);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.image-search-chip.is-active {
+  border-color: var(--primary, #3b82f6);
+  color: var(--primary, #3b82f6);
+  background: #eff6ff;
+}
+
+.image-search-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.image-search-tr {
+  display: grid;
+  grid-template-columns: 96px 56px 140px minmax(0, 1fr) 120px 160px;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.image-search-th {
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #64748b);
+}
+
+.image-search-tr .col-thumb img {
+  width: 56px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #cbd5e1;
+}
+
+.image-search-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.image-search-pill.is-success {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.image-search-pill.is-empty {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.image-search-pill.is-failed {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.image-search-pill.is-started {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.image-search-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--primary, #3b82f6);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.image-search-danger {
+  color: #dc2626;
+}
+
+.image-search-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+}

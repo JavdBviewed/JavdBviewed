@@ -1,0 +1,93 @@
+<section class="card image-search-page" id="image-search-root">
+  <div class="image-search-hero">
+    <span class="image-search-eyebrow">RECOGNIZE · 以图搜图</span>
+    <h3>识图</h3>
+    <p>上传或粘贴一张图，从选定来源里找番号；结果与历史都留在这里。</p>
+  </div>
+
+  <div class="image-search-columns">
+    <div class="image-search-card image-search-pick" id="image-search-pick">
+      <div class="image-search-card-head">
+        <h4>选图</h4>
+        <span class="image-search-hint" id="image-search-pick-hint">单张截图即可</span>
+      </div>
+
+      <div class="image-search-drop" id="image-search-drop" role="button" tabindex="0">
+        <div class="image-search-drop-inner">
+          <i class="fas fa-image" aria-hidden="true"></i>
+          <strong id="image-search-drop-title">把图片拖到这里 / 点击选择文件</strong>
+          <span id="image-search-drop-sub">支持 Ctrl+V 粘贴剪贴板图片</span>
+        </div>
+      </div>
+
+      <input type="file" id="image-search-file" accept="image/*" hidden />
+
+      <div class="image-search-selected" id="image-search-selected" hidden>
+        <img id="image-search-thumb" alt="" />
+        <div class="image-search-selected-meta">
+          <strong id="image-search-name"></strong>
+          <span id="image-search-size"></span>
+        </div>
+        <div class="image-search-selected-actions">
+          <button type="button" class="image-search-link" id="image-search-replace">换一张</button>
+          <button type="button" class="image-search-link" id="image-search-remove">移除</button>
+        </div>
+      </div>
+
+      <div class="image-search-source" role="radiogroup" aria-label="搜索源">
+        <span class="image-search-source-label">搜索源</span>
+        <label><input type="radio" name="image-search-source" value="lens" /> Google Lens</label>
+        <label><input type="radio" name="image-search-source" value="yandex" /> Yandex</label>
+        <label><input type="radio" name="image-search-source" value="local" checked /> 站内识别</label>
+      </div>
+
+      <div class="image-search-actions">
+        <button type="button" class="btn btn-primary" id="image-search-start">开始识图</button>
+      </div>
+    </div>
+
+    <div class="image-search-card image-search-result" id="image-search-result">
+      <div class="image-search-card-head">
+        <h4 id="image-search-result-title">识别结果</h4>
+        <span class="image-search-hint" id="image-search-result-hint"></span>
+      </div>
+      <div class="image-search-result-body" id="image-search-result-body">
+        <p class="image-search-empty">还没有结果。选一张图，点「开始识图」。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="image-search-card image-search-history">
+    <div class="image-search-card-head">
+      <h4 id="image-search-history-title">识图历史</h4>
+      <button type="button" class="image-search-link image-search-danger" id="image-search-clear">清空历史</button>
+    </div>
+
+    <div class="image-search-filters" id="image-search-filters">
+      <button type="button" class="image-search-chip is-active" data-filter="all">全部</button>
+      <button type="button" class="image-search-chip" data-filter="success">成功</button>
+      <button type="button" class="image-search-chip" data-filter="empty">无结果</button>
+      <button type="button" class="image-search-chip" data-filter="failed">失败</button>
+    </div>
+
+    <div class="image-search-table" id="image-search-table" hidden>
+      <div class="image-search-tr image-search-th">
+        <span class="col-time">时间</span>
+        <span class="col-thumb">缩略图</span>
+        <span class="col-source">来源</span>
+        <span class="col-result">识别结果</span>
+        <span class="col-status">状态</span>
+        <span class="col-ops">操作</span>
+      </div>
+      <div id="image-search-rows"></div>
+    </div>
+
+    <p class="image-search-empty" id="image-search-history-empty">还没有识图记录。</p>
+
+    <div class="image-search-pager" id="image-search-pager" hidden>
+      <span id="image-search-pager-text"></span>
+      <button type="button" class="btn btn-secondary" id="image-search-prev">‹ 上一页</button>
+      <button type="button" class="btn btn-secondary" id="image-search-next">下一页 ›</button>
+    </div>
+  </div>
+</section>

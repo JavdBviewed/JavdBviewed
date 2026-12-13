@@ -65,6 +65,13 @@ export const TAB_PARTIALS: Partial<Record<string, TabPartialResource>> = {
       './styles/05-pages/backup.css',
     ],
   },
+  // 识图（以图搜番号）
+  'tab-image-search': {
+    name: 'tabs/image-search.html',
+    styles: [
+      './styles/05-pages/imageSearch.css',
+    ],
+  },
   // 115 任务
   'tab-drive115-tasks': {
     name: 'tabs/drive115-tasks.html',

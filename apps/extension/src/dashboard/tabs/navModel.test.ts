@@ -108,7 +108,7 @@ describe('Dashboard 9C navigation model', () => {
 
     const sync = DASHBOARD_NAV_GROUPS.find(group => group.id === 'sync');
     expect(sync?.defaultItemId).toBe('sync');
-    expect(sync?.items.map(item => item.label)).toEqual(['数据同步', '下载任务', '备份与恢复']);
+    expect(sync?.items.map(item => item.label)).toEqual(['数据同步', '下载任务', '备份与恢复', '识图']);
   });
 
   it('resolves old direct tab hashes to the correct group and item', () => {

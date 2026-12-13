@@ -38,6 +38,11 @@ export async function initializeTabById(tabId: string | null | undefined): Promi
         initBackupTab();
         break;
       }
+      case 'tab-image-search': {
+        const { initImageSearchTab } = await import('./imageSearch');
+        await initImageSearchTab();
+        break;
+      }
       case 'tab-logs': {
         const { logsTab } = await import('./logs');
         if (!logsTab.isInitialized) await logsTab.initialize();
