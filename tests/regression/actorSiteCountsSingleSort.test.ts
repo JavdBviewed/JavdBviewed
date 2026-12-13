@@ -54,7 +54,10 @@ const FIXTURE_ACTORS: Array<{ source?: string }> = Object.entries(FIXTURE_COUNTS
   .flatMap(([source, count]) => Array.from({ length: count }, () => ({ source })));
 
 describe('演员站点计数排序只有一处', () => {
-  it('同一份假数据喂三处，站点先后完全一致', () => {
+  // 口径变更（12-13 用户定）：首页摘要与概览按**类别**（JP-AV / AV-LIVE）显示，
+  // 不再逐站点列名；演员库统计卡与来源站点名单仍是站点级。三者仍然只共用 shared 那一份排序，
+  // 只是首页多一层"站点 → 类别"的折算（`actorSiteGroupOf`），折算后顺序走 `ACTOR_SITE_GROUPS`。
+  it('站点级两处顺序一致；首页按类别且顺序取自 shared', () => {
     const home = sitesFromHtml(homeActorSiteItems(FIXTURE_COUNTS), 'data-stat="site-');
     const cards = sitesFromHtml(
       buildActorStatsHtml({
@@ -69,9 +72,8 @@ describe('演员站点计数排序只有一处', () => {
     ).filter(site => !PROPERTY_CARDS.includes(site));
     const roster = collectActorSourceSites(FIXTURE_ACTORS);
 
-    expect(home).toEqual(['javdb', 'bongacams', 'stripchat']);
-    expect(cards).toEqual(home);
-    expect(roster).toEqual(home);
+    expect(cards).toEqual(roster);
+    expect(home).toEqual(['jp-av', 'av-live']);
   });
 
   // 谁再在界面侧抄一份排序，这条当场红：顺序只能来自 shared 那一个函数
