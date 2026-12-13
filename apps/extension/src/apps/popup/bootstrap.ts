@@ -169,7 +169,6 @@ function updateTitleLogo(theme: Theme) {
 document.addEventListener('DOMContentLoaded', async () => {
     const dashboardButton = document.getElementById('dashboard-button') as HTMLButtonElement;
     const imageSearchButton = document.getElementById('image-search-button') as HTMLButtonElement;
-    const popupLockBtn = document.getElementById('popup-lock-btn') as HTMLButtonElement;
     const themeSwitcherBtn = document.getElementById('theme-switcher-btn') as HTMLButtonElement;
     const helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
     const toggleWatchedContainer = document.getElementById('toggleWatchedContainer') as HTMLDivElement;
@@ -298,46 +297,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    // 初始化手动锁定按钮
-    async function initPopupLockButton() {
-        if (!popupLockBtn) return;
-
-        try {
-            const settings = await getSettingsSafely();
-            
-            // 只有在私密模式启用时才显示
-            if (settings?.privacy?.privateMode?.enabled) {
-                popupLockBtn.style.display = 'inline-flex';
-            }
-
-            // 点击锁定
-            popupLockBtn.addEventListener('click', async () => {
-                try {
-                    // 发送锁定消息到background
-                    chrome.runtime.sendMessage({ type: 'privacy-lock' }, (response) => {
-                        // 检查 lastError
-                        if (chrome.runtime.lastError) {
-                            console.error('[Popup] Lock message error:', chrome.runtime.lastError);
-                            alert('锁定失败，请重试');
-                            return;
-                        }
-                        if (response?.success) {
-                            window.close(); // 关闭popup
-                        } else {
-                            alert('锁定失败，请重试');
-                        }
-                    });
-                } catch (error) {
-                    console.error('[Popup] Failed to lock:', error);
-                    alert('锁定失败，请重试');
-                }
-            });
-        } catch (error) {
-            console.error('[Popup] Failed to init popup lock button:', error);
-        }
-    }
-
-    // Open Dashboard
+    // 识图：深链到 任务与备份 · 识图
     if (imageSearchButton) {
         imageSearchButton.title = '识图（以图搜番号）';
         imageSearchButton.addEventListener('click', () => {
@@ -353,6 +313,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // Open Dashboard
     if (dashboardButton) {
         dashboardButton.title = '高级设置 & 数据管理';
         dashboardButton.addEventListener('click', () => {
@@ -933,7 +894,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         await setupVolumeControl();
         await setupListDisplayControl();
-        await initPopupLockButton();
 
         setupHelpPanel();
     }

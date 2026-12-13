@@ -17,7 +17,7 @@ describe('popup preview volume message', () => {
 
   it('sends each slider input to the active JavDB tab before the debounced save', async () => {
     const ids = [
-      'dashboard-button', 'popup-lock-btn', 'theme-switcher-btn', 'helpBtn',
+      'dashboard-button', 'theme-switcher-btn', 'helpBtn', 'image-search-button',
       'toggleWatchedContainer', 'toggleViewedContainer', 'toggleVRContainer',
       'toggleWantContainer', 'toggleHideInMediaLibraryContainer',
       'toggleHideRealWatchedContainer', 'toggleHideBlacklistedActorsContainer',

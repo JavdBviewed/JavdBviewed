@@ -242,7 +242,7 @@ button {
 .icon-btn,
 .theme-switcher,
 #helpBtn,
-.popup-lock-btn {
+ {
     display: inline-grid;
     place-items: center;
     align-items: center;
@@ -266,20 +266,37 @@ button {
     height: 34px;
     min-height: 34px;
     border-radius: 12px;
-    background: rgba(15, 23, 42, 0.82);
-    color: #f8fafc;
-    border: 1px solid rgba(248, 250, 252, 0.18);
+    /* 设计稿亮色态：半透明白块 + 白色图标，无描边 */
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: none;
+}
+
+.image-search-btn i {
+    font-size: 16px;
+    line-height: 1;
 }
 
 .image-search-btn:hover {
-    background: rgba(15, 23, 42, 0.95);
+    background: rgba(255, 255, 255, 0.24);
     color: #ffffff;
+}
+
+/* 设计稿深色态：#0f172ad1 底 + #93c5fd47 描边 + #dbeafe 图标 */
+[data-theme="dark"] .image-search-btn {
+    background: rgba(15, 23, 42, 0.82);
+    color: #dbeafe;
+    border: 1px solid rgba(147, 197, 253, 0.28);
+}
+
+[data-theme="dark"] .image-search-btn:hover {
+    background: rgba(15, 23, 42, 0.95);
 }
 
 .icon-btn:hover,
 .theme-switcher:hover,
 #helpBtn:hover,
-.popup-lock-btn:hover {
+ {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.24);
     transform: translateY(-1px);
@@ -288,7 +305,6 @@ button {
 .icon-btn:focus-visible,
 .theme-switcher:focus-visible,
 #helpBtn:focus-visible,
-.popup-lock-btn:focus-visible,
 .top-management-btn:focus-visible,
 .toggle-button:focus-visible,
 .mute-btn:focus-visible,
@@ -303,7 +319,7 @@ button {
 
 .theme-switcher .theme-icon,
 #helpBtn i,
-.popup-lock-btn i {
+ i {
     font-size: 14px;
     line-height: 1;
 }

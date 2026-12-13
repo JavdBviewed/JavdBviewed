@@ -142,8 +142,6 @@ function seedLoggedInStorage(): Record<string, unknown> {
           enableContainerExpansion: false,
         },
       },
-      // 私密模式开：popup 顶栏那枚手动锁定按钮只有这个条件下才出现（bootstrap initPopupLockButton）。
-      privacy: { privateMode: { enabled: true, requirePassword: false, passwordHash: '', passwordSalt: '' } },
     },
   };
 }
@@ -206,10 +204,6 @@ async function capturePopup(page: Page, filePath: string): Promise<string> {
       theme: document.documentElement.getAttribute('data-theme'),
       version: document.querySelector('#versionTag')?.textContent?.trim() ?? '',
       siteStatusVisible: (document.querySelector<HTMLElement>('#site-status-tag')?.style.display ?? 'none') !== 'none',
-      lockBtnVisible: (() => {
-        const el = document.querySelector<HTMLElement>('#popup-lock-btn');
-        return el ? getComputedStyle(el).display !== 'none' : false;
-      })(),
       toggleCount: toggles.length,
       toggleOn: toggles.filter((el) => el.classList.contains('active')).length,
       toggleLabels: toggles.map((el) => el.textContent?.trim() ?? '').join('|'),

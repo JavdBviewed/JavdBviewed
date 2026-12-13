@@ -17,7 +17,7 @@ const { storage } = vi.hoisted(() => ({
 vi.mock('../../apps/extension/src/utils/storage', () => storage);
 
 const IDS = [
-  'dashboard-button', 'popup-lock-btn', 'theme-switcher-btn', 'helpBtn',
+  'dashboard-button', 'theme-switcher-btn', 'helpBtn', 'image-search-button',
   'toggleWatchedContainer', 'toggleViewedContainer', 'toggleVRContainer',
   'toggleWantContainer', 'toggleHideInMediaLibraryContainer',
   'toggleHideRealWatchedContainer', 'toggleHideBlacklistedActorsContainer',
