@@ -2748,3 +2748,14 @@
         row-gap: 4px;
     }
 }
+
+/* 没有单独拉取能力的站点：不画灰按钮，改一行淡字（设计稿 12-14） */
+.sync-site-card .sync-card-no-pull {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+

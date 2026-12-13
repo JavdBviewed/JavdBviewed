@@ -312,12 +312,14 @@ describe('数据同步页 · 卡片行下方的站点容器', () => {
     expect(container().querySelector('.sync-pager')).toBeNull();
   });
 
-  it('没有单独动作的站点按钮置灰并写明原因', () => {
+  it('没有单独动作的站点用一行淡字说明原因，不放灰按钮', () => {
     makeView(THREE_SITES);
     const javbusCard = document.querySelector('[data-site-card="javbus"]') as HTMLElement;
     expect(javbusCard.querySelector('[data-sync-action="sync-site"]')).toBeNull();
-    const disabled = javbusCard.querySelector('button[disabled]') as HTMLButtonElement;
-    expect(disabled.title).toContain('还没有按站点单独拉取现成流程');
+    expect(javbusCard.querySelector('button[disabled]')).toBeNull();
+    const note = javbusCard.querySelector('.sync-card-no-pull') as HTMLElement;
+    expect(note.textContent).toContain('这一站还没有单独拉取流程');
+    expect(note.title).toContain('还没有按站点单独拉取现成流程');
   });
 
   it('站点没有单独拉取能力时，容器底部只留「获取登录态」+ 一句淡字，不画灰按钮', () => {
@@ -375,17 +377,20 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     // 替身固定返回「同步」，只证明文案取自 sitePullActionLabel（真实文案在 dashboard/tabs/sync.ts）
     expect(document.querySelector('[data-site-card="javdb"] [data-sync-action="sync-site"]')?.textContent).toBe('同步');
     expect(document.querySelector('[data-site-card="stripchat"] [data-sync-action="sync-site"]')?.textContent).toBe('同步');
-    // 替身里 javbus 被设成不可同步：不画可点按钮，改画置灰那枚并写明「还没有单独拉取」
-    const javbusCard = document.querySelector('[data-site-card="javbus"]');
-    expect(javbusCard?.textContent).toContain('还没有单独拉取');
+    // 替身里 javbus 被设成不可同步：不放灰按钮（灰按钮读起来像"权限不够"），
+    // 只留一行淡字说明能力边界，卡片本身仍可点开容器。
+    const javbusCard = document.querySelector('[data-site-card="javbus"]') as HTMLElement;
+    expect(javbusCard.textContent).toContain('这一站还没有单独拉取流程');
+    expect(javbusCard.querySelector('button[disabled]')).toBeNull();
   });
 
-  it('置灰的按钮点了不发起任何动作', async () => {
+  it('没有单独拉取的站点，点卡片仍能打开容器，且不会派发同步动作', async () => {
     const { calls } = makeView(THREE_SITES);
-    const disabled = (document.querySelector('[data-site-card="javbus"]') as HTMLElement).querySelector('button[disabled]') as HTMLButtonElement;
-    disabled.click();
+    const card = document.querySelector('[data-site-card="javbus"]') as HTMLElement;
+    card.click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.syncSite).toEqual([]);
+    expect(document.getElementById('sync-site-container')?.getAttribute('data-open-site')).toBe('javbus');
   });
 });
 
