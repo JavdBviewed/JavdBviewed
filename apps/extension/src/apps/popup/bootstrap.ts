@@ -168,6 +168,7 @@ function updateTitleLogo(theme: Theme) {
 
 document.addEventListener('DOMContentLoaded', async () => {
     const dashboardButton = document.getElementById('dashboard-button') as HTMLButtonElement;
+    const imageSearchButton = document.getElementById('image-search-button') as HTMLButtonElement;
     const popupLockBtn = document.getElementById('popup-lock-btn') as HTMLButtonElement;
     const themeSwitcherBtn = document.getElementById('theme-switcher-btn') as HTMLButtonElement;
     const helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
@@ -337,6 +338,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Open Dashboard
+    if (imageSearchButton) {
+        imageSearchButton.title = '识图（以图搜番号）';
+        imageSearchButton.addEventListener('click', () => {
+            void openOrFocusDashboardTab({
+                dashboardUrl: chrome.runtime.getURL('dashboard/dashboard.html'),
+                hash: '#tab-tasks-image-search',
+                tabs: chrome.tabs,
+                windows: chrome.windows,
+                sendMessage: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
+            }).catch((error) => {
+                console.warn('[Popup] Failed to open image search tab:', error);
+            });
+        });
+    }
+
     if (dashboardButton) {
         dashboardButton.title = '高级设置 & 数据管理';
         dashboardButton.addEventListener('click', () => {

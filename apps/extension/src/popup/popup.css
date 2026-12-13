@@ -260,6 +260,22 @@ button {
     box-shadow: none;
 }
 
+.image-search-btn {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.82);
+    color: #f8fafc;
+    border: 1px solid rgba(248, 250, 252, 0.18);
+}
+
+.image-search-btn:hover {
+    background: rgba(15, 23, 42, 0.95);
+    color: #ffffff;
+}
+
 .icon-btn:hover,
 .theme-switcher:hover,
 #helpBtn:hover,
