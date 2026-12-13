@@ -17,7 +17,7 @@
  *    第一批 8 张：首页 / 番号库 / 媒体库 / 下载任务 / 报告 / 设置·增强 / 设置·搜索引擎 / 设置·数据同步；
  *    第二批 8 张：设置中心 / 设置·AI / 设置·隐私 / 设置·高级 / 数据同步总览 / 备份与恢复 / 日志 / 115 任务空态。
  */
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -119,6 +119,23 @@ function seedNewWorks(): Array<Record<string, unknown>> {
     discoveredAt: now - index * DAY_MS,
     status: 'new',
     isRead: index > 2,
+  }));
+}
+
+/**
+ * 4 份本地清单：收藏中心「本地清单」那一栏才不是空态。
+ * 故意不给 `moviesCount` —— 这一批种子没有往清单里放影片，凭空写个「N 部」就是伪造数据；
+ * 产品自己算不出来就显示不出数，图上没有那条 meta，正是纯种子的真实样子。
+ */
+function seedLists(): Array<Record<string, unknown>> {
+  const now = Date.now();
+  return ['示例清单 A', '示例清单 B', '示例清单 C', '示例清单 D'].map((name, index) => ({
+    id: `design-list-${index + 1}`,
+    name,
+    type: 'local',
+    source: 'local',
+    createdAt: now - (index + 3) * DAY_MS,
+    updatedAt: now - (index + 1) * DAY_MS,
   }));
 }
 
@@ -250,6 +267,11 @@ type IdbSeedPayload = {
   newWorks: Array<Record<string, unknown>>;
   insightsViews: Array<Record<string, unknown>>;
   insightsReports: Array<Record<string, unknown>>;
+  /**
+   * 可选：本地清单（收藏中心「本地清单」读的就是这张表）。
+   * 不给就不碰 lists 表——前面的批次一行没改，出图口径不变。
+   */
+  lists?: Array<Record<string, unknown>>;
 };
 
 /**
@@ -270,19 +292,21 @@ async function seedIndexedDb(page: Page, payload: IdbSeedPayload): Promise<void>
       return { ok: false as const, reason: `打开本机库失败：${String(error)}` };
     }
     const need = ['viewedRecords', 'actors', 'newWorks', 'insightsViews', 'insightsReports'];
-    const missing = need.filter((name) => !db.objectStoreNames.contains(name));
+    const stores = data.lists && data.lists.length ? [...need, 'lists'] : need;
+    const missing = stores.filter((name) => !db.objectStoreNames.contains(name));
     if (missing.length) {
       const version = db.version;
       db.close();
       return { ok: false as const, reason: `本机库 v${version} 缺表：${missing.join(', ')}` };
     }
     try {
-      const tx = db.transaction(need, 'readwrite');
+      const tx = db.transaction(stores, 'readwrite');
       for (const row of data.records) tx.objectStore('viewedRecords').put(row);
       for (const row of data.actors) tx.objectStore('actors').put(row);
       for (const row of data.newWorks) tx.objectStore('newWorks').put(row);
       for (const row of data.insightsViews) tx.objectStore('insightsViews').put(row);
       for (const row of data.insightsReports) tx.objectStore('insightsReports').put(row);
+      for (const row of data.lists ?? []) tx.objectStore('lists').put(row);
       await new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error ?? new Error('写入事务中止'));
@@ -588,6 +612,141 @@ function seedFollowUpStoragePayload(): Record<string, unknown> {
       javdb: now - 3 * 3_600_000,
       stripchat: now - DAY_MS,
       javbus: now - 2 * DAY_MS,
+    },
+  };
+}
+
+/**
+ * 第三批（设置中心剩余 10 个子页）的种子：在第二批那套之上只补三处，别的一律沿用。
+ *
+ * 1. `settings.webdav`：主开关与自动同步打开、两个示例备份端。
+ *    第二批已经写了一份单配置的 WebDAV（备份页要用），这里覆盖成「两配置 + 已启用」——
+ *    WebDAV 设置页的配置管理/同步设置/备份范围三段只有在启用后才不置灰，设计稿才有东西可看。
+ * 2. `cloud_sync_settings_v1`：连接地址与设备名填好，账号留空。
+ *    本机没有真实 Cloud 会话（也不该伪造），所以 Cloud 页如实呈现「未登录 + 登录表单」终态。
+ * 3. `settings.routes` / `settings.networkAcceleration`：线路与加速代理换成 example.test，
+ *    与搜索引擎表同一口径——真实站点域名不进设计资产。
+ */
+function seedSettingsRestStoragePayload(): Record<string, unknown> {
+  const base = seedFollowUpStoragePayload() as { settings: Record<string, unknown> };
+  const now = Date.now();
+  const isoDaysAgo = (days: number): string => new Date(now - days * DAY_MS).toISOString();
+  return {
+    ...base,
+    settings: {
+      ...base.settings,
+      // 设置·WebDAV：开关开着、两份示例备份端，其中一份是当前默认备份端。
+      webdav: {
+        enabled: true,
+        autoSync: true,
+        syncInterval: 30,
+        retentionDays: 10,
+        warningDays: 7,
+        backupRange: {
+          coreData: true,
+          actorData: true,
+          newWorksData: false,
+          systemConfig: true,
+          logsData: false,
+        },
+        configs: [
+          {
+            id: 'design-webdav-a',
+            name: '示例备份端 A',
+            url: 'https://dav-a.example.test/dav/design-backup/',
+            username: 'design@example.test',
+            password: 'design-only',
+            provider: 'custom',
+            createdAt: now - 30 * DAY_MS,
+            updatedAt: now - DAY_MS,
+            lastSync: isoDaysAgo(2),
+          },
+          {
+            id: 'design-webdav-b',
+            name: '示例备份端 B',
+            url: 'https://dav-b.example.test/remote.php/dav/files/示例用户/',
+            username: '示例用户',
+            password: 'design-only',
+            provider: 'custom',
+            createdAt: now - 12 * DAY_MS,
+            updatedAt: now - 4 * DAY_MS,
+            lastSync: null,
+          },
+        ],
+        activeConfigId: 'design-webdav-a',
+        url: 'https://dav-a.example.test/dav/design-backup/',
+        username: 'design@example.test',
+        password: 'design-only',
+        lastSync: isoDaysAgo(2),
+        clientId: 'design-client-0001',
+        deviceLabel: '示例浏览器',
+      },
+      // 线路管理：三个站点类型都给 example.test 线路（主线路 + 两条备用，其一禁用未适配），
+      // 这样「首选/已禁用/未适配」三种徽章在同一张图里都能看到。
+      routes: {
+        javdb: {
+          primary: 'https://javdb.example.test',
+          preferredUrl: 'https://javdb.example.test',
+          alternatives: [
+            { url: 'https://mirror-a.example.test', enabled: true, description: '备用线路1', addedAt: now - 8 * DAY_MS },
+            { url: 'https://mirror-b.example.test', enabled: true, description: '备用线路2', addedAt: now - 5 * DAY_MS },
+            { url: 'https://mirror-c.example.test', enabled: false, adapted: false, description: '备用线路3', addedAt: now - 2 * DAY_MS },
+          ],
+          updatedAt: now - 2 * DAY_MS,
+        },
+        javbus: {
+          primary: 'https://javbus.example.test',
+          alternatives: [
+            { url: 'https://javbus-mirror.example.test', enabled: true, description: '备用线路1', addedAt: now - 6 * DAY_MS },
+          ],
+          updatedAt: now - 6 * DAY_MS,
+        },
+        missav: {
+          primary: 'https://missav.example.test',
+          alternatives: [],
+          updatedAt: now - 9 * DAY_MS,
+        },
+      },
+      // 线路管理·网络加速：选「自定义代理」，自定义地址那一格才有值可看。
+      networkAcceleration: {
+        github: {
+          enabled: true,
+          proxyService: 'custom',
+          customProxyUrl: 'https://gh-proxy.example.test/',
+        },
+      },
+    },
+    // Cloud 连接配置（键名由 cloudSettingsStorage 定，存在 chrome.storage.local 顶层）。
+    // 账号密码留空 = 未登录；不伪造会话。
+    cloud_sync_settings_v1: {
+      baseUrl: 'https://cloud.example.test',
+      deviceLabel: '示例浏览器',
+      accountIdentifier: '',
+      accountPassword: '',
+      deviceId: 'design-client-0001',
+      updatedAt: now,
+    },
+    // 新作品设置的存储键是 new_works_config（不是 settings.newWorks），
+    // 打开自动检查，参数填成人会填的样子，表单才不是一整屏默认灰值。
+    new_works_config: {
+      autoCheckEnabled: true,
+      checkInterval: 12,
+      requestInterval: 3,
+      concurrency: 2,
+      showActorPageScanButton: true,
+      filters: {
+        excludeViewed: true,
+        excludeBrowsed: true,
+        excludeWant: false,
+        excludeAR: false,
+        dateRange: 3,
+        categoryFilters: [],
+        categoryBlackFilters: [],
+        applyContentFilter: true,
+      },
+      maxWorksPerCheck: 100,
+      autoCleanup: true,
+      cleanupDays: 30,
     },
   };
 }
@@ -1075,6 +1234,1066 @@ test.describe('设计稿实采 · 扩展真实界面整页截图', () => {
 
       console.log(`\n[captureDesignShots] 第二批出图目录：${OUT_DIR}`);
       report.forEach((line) => console.log(`[captureDesignShots] ${line}`));
+    } finally {
+      await context.close();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+});
+
+/* ==========================================================================
+   第三代：1920×1080（1080P 显示器口径）
+   ==========================================================================
+   为什么还要再采一遍：用户的实际显示器是 1920×1080，而上面两批是按 1440 宽采的。
+   产品里 `.dashboard-container` 写着 `width: calc(100% - 32px); max-width: 1800px`，
+   1440 视口下容器只有 1408 宽，那条 1800 的上限根本没被碰到；1920 视口下才真正落到
+   1800 并左右各留 60 —— 于是「容器内可用宽度 / 卡片实际宽度 / 左栏占比」三种比例
+   在两种口径下并不一致。上面那批 1440 的用例原样保留做对照，这里只新增。
+   种子、脱敏、网络封锁与上面逐字同源：只换视口、倍率沿用 2、输出目录换到 ext-capture/1920。
+   ========================================================================== */
+
+/** 1080P 口径：视口 1920×1080，2 倍图与 1440 那批保持一致（可比像素密度）。 */
+const VIEWPORT_1080P = { width: 1920, height: 1080 } as const;
+/** 1920 出图目录：与 1440 那批并列，不覆盖旧图。 */
+const OUT_DIR_1080P = path.resolve(
+  process.env.JAVDB_CAPTURE_OUT_1920
+    ?? path.join(process.cwd(), '..', 'JavdBviewed-UI', 'pen', 'images', 'ext-capture', '1920'),
+);
+
+/** 1920 口径的页面：视口按 1080P 设，否则 openCapturePage 会把视口按回 1440。 */
+async function openCapturePage1080p(context: BrowserContext): Promise<Page> {
+  const page = await context.newPage();
+  await page.setViewportSize(VIEWPORT_1080P);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  return page;
+}
+
+/** OpenList 页签的本地 mock：与前面两批同一份假任务，名字全为示例值。 */
+function startMockServer(): Promise<{ server: Server; origin: string }> {
+  const server: Server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    res.setHeader('Content-Type', 'application/json');
+    let data: unknown = null;
+    if (url.pathname.endsWith('/public/settings')) data = { version: 'design-mock' };
+    if (url.pathname.endsWith('/offline_download/undone')) {
+      data = [
+        { id: 'design-download-1', name: '示例任务一.mkv', state: 1, progress: 42, status: 'Downloading' },
+        { id: 'design-download-2', name: '示例任务二.mkv', state: 1, progress: 8, status: 'Downloading' },
+      ];
+    }
+    if (url.pathname.endsWith('/offline_download/done')) {
+      data = [{ id: 'design-download-3', name: '示例任务三.mkv', state: 2, progress: 100, status: 'Done' }];
+    }
+    if (url.pathname.endsWith('/offline_download_transfer/done')) {
+      data = [{ id: 'design-transfer-1', name: '示例任务四.mkv', state: 7, progress: 100 }];
+    }
+    res.end(JSON.stringify({ code: 200, data }));
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('[captureDesignShots] mock 服务未拿到端口');
+      }
+      resolve({ server, origin: `http://127.0.0.1:${address.port}` });
+    });
+  });
+}
+
+/** 只放行本地 mock 与回环地址；真实外站一律 abort，图里不会混进外部内容。 */
+async function lockDownNetwork(context: BrowserContext, mockOrigin: string): Promise<void> {
+  await context.route(/^https?:\/\//, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === MOCK_HOST) {
+      const proxied = new URL(url.pathname + url.search, mockOrigin);
+      const response = await fetch(proxied, { method: route.request().method() });
+      const body = await response.text();
+      await route.fulfill({
+        status: response.status,
+        headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
+        body,
+      });
+      return;
+    }
+    if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') {
+      await route.continue();
+      return;
+    }
+    await route.abort();
+  });
+}
+
+/**
+ * 关键块实测：用 getBoundingClientRect 读，不靠眼睛估。
+ * 输出 `宽x高 @(left,top)`，另附视口与文档滚动宽度，用来判断 1920 下有没有横向溢出。
+ */
+async function measureRects(
+  page: Page,
+  label: string,
+  selectors: Record<string, string>,
+): Promise<string> {
+  const measured = await page.evaluate((map) => {
+    const out: Record<string, string> = {
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+      devicePixelRatio: String(window.devicePixelRatio),
+      documentScrollWidth: String(document.documentElement.scrollWidth),
+      documentScrollHeight: String(document.documentElement.scrollHeight),
+    };
+    for (const [key, selector] of Object.entries(map)) {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element) {
+        out[key] = 'null';
+        continue;
+      }
+      const rect = element.getBoundingClientRect();
+      out[key] = `${rect.width.toFixed(1)}x${rect.height.toFixed(1)} @(${Math.round(rect.left)},${Math.round(rect.top)})`;
+    }
+    return out;
+  }, selectors);
+  return `[rects] ${label} ${JSON.stringify(measured)}`;
+}
+
+/** 每页要量的关键块：主内容容器 / 顶栏 / 首屏卡；左栏只有「设置·增强」有（.enh-v4-tree）。 */
+const RECT_PROBES: Record<string, Record<string, string>> = {
+  home: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    trendRow: '.home-charts .trend-row',
+    chartCard: '#homeRecordsTrend',
+    kpiHero: '.home-kpi-hero',
+    statCard: '#homeNewWorksStatsContainer > *',
+  },
+  records: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    firstRecord: '#videoList .video-item',
+    statsBar: '#recordsStatsContainer',
+  },
+  media: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    hero: '.ml-hero',
+    firstCard: '.ml-card',
+  },
+  enhancement: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    layout: '.enh-v4-layout',
+    sidebar: '.enh-v4-tree',
+    stageCard: '[data-enhancement-feature]',
+  },
+  settingsIndex: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    grid: '.si-grid',
+    firstCard: '.si-grid .si-card',
+  },
+  reports: {
+    container: '.dashboard-container',
+    mainContent: '.main-content',
+    topbar: '.topbar',
+    grid: '.insights-grid',
+    leftColumn: '#insights-history-list',
+    preview: '#insights-preview',
+  },
+};
+
+test.describe('设计稿实采 · 1920×1080（1080P 显示器口径）', () => {
+  test.skip(
+    process.env.JAVDB_CAPTURE_SHOTS !== '1',
+    '设计稿实采用例：需要 JAVDB_CAPTURE_SHOTS=1 显式开启，默认不进门禁',
+  );
+
+  /** 第一批 8 页的 1920 版本：种子与 1440 那批第一条完全同源。 */
+  test('1920 captures the first eight dashboard screens with seeded data', async ({}, testInfo: TestInfo) => {
+    test.setTimeout(420_000);
+    await fs.mkdir(OUT_DIR_1080P, { recursive: true });
+
+    const { server: mockServer, origin: mockOrigin } = await startMockServer();
+    const harnessOptions = resolveExtensionHarnessOptions(
+      {
+        ...process.env,
+        JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+        JAVDB_EXTENSION_PROFILE: testInfo.outputPath('capture-profile-1920-a'),
+      },
+      process.cwd(),
+    );
+    const context = await launchExtensionContext(harnessOptions, {
+      headless: process.env.JAVDB_EXTENSION_HEADLESS !== '0',
+      channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium',
+      extraArgs: [`--force-device-scale-factor=${DEVICE_SCALE_FACTOR}`, '--hide-scrollbars', '--no-proxy-server'],
+      contextOptions: { viewport: VIEWPORT_1080P, deviceScaleFactor: DEVICE_SCALE_FACTOR },
+    });
+
+    const report: string[] = [];
+    try {
+      await lockDownNetwork(context, mockOrigin);
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      await seedExtensionStorage(context, seedStoragePayload());
+
+      const page = await openCapturePage1080p(context);
+      const go = async (hash: string): Promise<void> => {
+        await page.goto(extensionPageUrl(extensionId, `dashboard/dashboard.html#${hash}`), {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.bringToFront();
+      };
+
+      await go('tab-home');
+      await expect(page.locator('#homeHeroTotal')).toBeVisible({ timeout: 30_000 });
+      await seedIndexedDb(page, {
+        records: seedRecords(),
+        actors: seedActors(),
+        newWorks: seedNewWorks(),
+        insightsViews: seedInsightsViews(),
+        insightsReports: seedInsightsReports(),
+      });
+
+      // 1. 首页总览
+      await go('tab-home');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#homeHeroTotal')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#homeHeroTotal')).not.toHaveText(/^0$/, { timeout: 30_000 });
+      await expect(page.locator('#homeRecordsTrend .chart-card-body canvas, #homeRecordsTrend .chart-card-body svg').first()).toBeVisible({ timeout: 30_000 });
+      await waitHomeChartsSettled(page);
+      await expect(page.locator('#homeStatusDonut .chart-card-body > *').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#homeTagsTop .chart-card-body > *').first()).toBeVisible({ timeout: 30_000 });
+      report.push(await captureFullPage(
+        page,
+        path.join(OUT_DIR_1080P, 'home-overview.png'),
+        {
+          chartSvgs: '#tab-home .chart-card svg',
+          chartPaths: '#tab-home .chart-card svg path',
+          stats: '#tab-home [data-stat]',
+        },
+        {
+          recordsTrend: '#homeRecordsTrend .chart-card-body',
+          statusDonut: '#homeStatusDonut .chart-card-body',
+          tagsTop: '#homeTagsTop .chart-card-body',
+        },
+      ));
+      report.push(await measureRects(page, 'home-overview', RECT_PROBES.home));
+
+      // 2. 信息库 · 番号库
+      await go('tab-records');
+      await expect(page.locator('#searchResultCount')).toContainText(/共\s*\d+\s*条记录|找到\s*\d+\s*个结果/, { timeout: 30_000 });
+      await expect(page.locator('#videoList .video-item').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#videoList .video-item').count()).toBeGreaterThanOrEqual(6);
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'library-records.png'), {
+        records: '#videoList .video-item',
+        stats: '#recordsStatsContainer > *',
+      }));
+      report.push(await measureRects(page, 'library-records', RECT_PROBES.records));
+
+      // 3. 媒体库
+      await go('tab-media');
+      await expect(page.locator('[data-media-page]')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.ml-card').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('.ml-card').count()).toBeGreaterThanOrEqual(6);
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'library-media.png'), {
+        cards: '.ml-card',
+        hero: '.ml-hero',
+      }));
+      report.push(await measureRects(page, 'library-media', RECT_PROBES.media));
+
+      // 4. 任务与备份 · 下载任务（OpenList 页签）
+      await go('tab-drive115-tasks/openlist');
+      const openListPanel = page.getByRole('region', { name: 'OpenList 下载任务' });
+      await expect(openListPanel).toContainText('示例任务一', { timeout: 30_000 });
+      await expect(openListPanel).toContainText('42%');
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'tasks.png'), {
+        tasks: '#downloadTasksOpenListPanel [role="row"], #downloadTasksOpenListPanel li, #downloadTasksOpenListPanel article',
+      }));
+      report.push(await measureRects(page, 'tasks', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        panel: '#downloadTasksOpenListPanel',
+        sectionContent: '#drive115-settings .settings-section-nav-content',
+      }));
+
+      // 5. 报告与日志 · 报告
+      await go('tab-insights');
+      await expect(page.locator('#insights-history-list .history-item').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#insights-history-list .history-item').count()).toBeGreaterThanOrEqual(3);
+      const previewTextLength = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLIFrameElement>('#insights-preview');
+        return frame?.contentDocument?.body?.innerText?.trim().length ?? -1;
+      });
+      report.push(`${await captureFullPage(page, path.join(OUT_DIR_1080P, 'reports.png'), {
+        history: '#insights-history-list .history-item',
+      })}\tpreviewTextLen=${previewTextLength}`);
+      report.push(await measureRects(page, 'reports', RECT_PROBES.reports));
+
+      // 6. 设置 · 增强（左功能树 + 舞台卡）
+      await go('tab-settings/enhancement-settings');
+      await expect(page.locator('[data-enh-tree-slug]').first()).toBeVisible({ timeout: 30_000 });
+      const contentFilterRow = page.locator('[data-enh-tree-slug="content-filter"]');
+      await contentFilterRow.click();
+      await expect(contentFilterRow).toHaveClass(/is-selected/);
+      await expect(page.locator('[data-enhancement-feature="内容过滤"]').locator('.enhancement-feature-card__details')).toBeVisible({ timeout: 30_000 });
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-enhancement.png'), {
+        treeRows: '[data-enh-tree-slug]',
+        stageCards: '[data-enhancement-feature]',
+      }));
+      report.push(await measureRects(page, 'settings-enhancement', RECT_PROBES.enhancement));
+
+      // 7. 设置 · 搜索引擎
+      await go('tab-settings/search-engine-settings');
+      await expect(page.locator('#search-engine-settings [data-engine-id]').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#search-engine-settings [data-engine-id]').count()).toBeGreaterThanOrEqual(5);
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-search-engine.png'), {
+        engines: '#search-engine-settings [data-engine-id]',
+      }));
+      report.push(await measureRects(page, 'settings-search-engine', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstRow: '#search-engine-settings [data-engine-id]',
+      }));
+
+      // 8. 设置 · 数据同步
+      await go('tab-settings/sync-settings');
+      await expect(page.locator('#dataSyncWantWatchUrl')).toHaveValue(/example\.test\/users\/want_watch_videos/, { timeout: 30_000 });
+      await expect(page.locator('#actorSyncEnabled')).toBeChecked();
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-data-sync.png'), {
+        fields: '#sync-settings input, #sync-settings select',
+      }));
+      report.push(await measureRects(page, 'settings-data-sync', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstField: '#dataSyncWantWatchUrl',
+      }));
+
+      console.log(`\n[captureDesignShots-1920] 出图目录：${OUT_DIR_1080P}`);
+      report.forEach((line) => console.log(`[captureDesignShots-1920] ${line}`));
+      console.log(`[captureDesignShots-1920] 本批帧数=${report.filter((line) => line.includes('.png')).length}/8`);
+    } finally {
+      await context.close();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  /** 第二批 8 页的 1920 版本：种子与 1440 那批第二条完全同源。 */
+  test('1920 captures settings subpages, sync, backup, logs and 115 tasks with seeded data', async ({}, testInfo: TestInfo) => {
+    test.setTimeout(540_000);
+    await fs.mkdir(OUT_DIR_1080P, { recursive: true });
+
+    const { server: mockServer, origin: mockOrigin } = await startMockServer();
+    const harnessOptions = resolveExtensionHarnessOptions(
+      {
+        ...process.env,
+        JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+        JAVDB_EXTENSION_PROFILE: testInfo.outputPath('capture-profile-1920-b'),
+      },
+      process.cwd(),
+    );
+    const context = await launchExtensionContext(harnessOptions, {
+      headless: process.env.JAVDB_EXTENSION_HEADLESS !== '0',
+      channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium',
+      extraArgs: [`--force-device-scale-factor=${DEVICE_SCALE_FACTOR}`, '--hide-scrollbars', '--no-proxy-server'],
+      contextOptions: { viewport: VIEWPORT_1080P, deviceScaleFactor: DEVICE_SCALE_FACTOR },
+    });
+
+    const report: string[] = [];
+    try {
+      await lockDownNetwork(context, mockOrigin);
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      await seedExtensionStorage(context, seedFollowUpStoragePayload());
+
+      const page = await openCapturePage1080p(context);
+      const go = async (hash: string): Promise<void> => {
+        await page.goto(extensionPageUrl(extensionId, `dashboard/dashboard.html#${hash}`), {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.bringToFront();
+      };
+
+      await go('tab-home');
+      await expect(page.locator('#homeHeroTotal')).toBeVisible({ timeout: 30_000 });
+      await seedIndexedDb(page, {
+        records: seedRecords(),
+        actors: seedActors(),
+        newWorks: seedNewWorks(),
+        insightsViews: seedInsightsViews(),
+        insightsReports: seedInsightsReports(),
+      });
+      await seedIndexedDbLogs(page, seedLogs());
+
+      // 1. 设置中心（卡片式导航）
+      await go('tab-settings');
+      await expect(page.locator('.si-grid .si-card').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('.si-grid .si-card').count()).toBeGreaterThanOrEqual(14);
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-index.png'), {
+        cards: '.si-grid .si-card',
+        searchHost: '.si-search-host',
+      }));
+      report.push(await measureRects(page, 'settings-index', RECT_PROBES.settingsIndex));
+
+      // 2. 设置 · AI
+      await go('tab-settings/ai-settings');
+      await expect(page.locator('#ai-settings')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#aiApiUrl')).toHaveValue(/ai\.example\.test/, { timeout: 30_000 });
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-ai.png'), {
+        sections: '#ai-settings [data-ui-pattern="setting-section"]',
+        inputs: '#ai-settings input, #ai-settings select, #ai-settings textarea',
+      }));
+      report.push(await measureRects(page, 'settings-ai', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstSection: '#ai-settings [data-ui-pattern="setting-section"]',
+      }));
+
+      // 3. 设置 · 隐私保护
+      await go('tab-settings/privacy-settings');
+      await expect(page.locator('#privacy-settings')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#screenshotModeEnabled')).toBeChecked({ timeout: 30_000 });
+      await page.waitForTimeout(1_500);
+      const privacyBlurred = await page.evaluate(() => ({
+        inside: document.querySelectorAll('#privacy-settings .privacy-blur').length,
+        global: document.querySelectorAll('.privacy-blur').length,
+      }));
+      report.push(`${await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-privacy.png'), {
+        sections: '#privacy-settings [data-ui-pattern="setting-section"]',
+        toggles: '#privacy-settings input[type="checkbox"]',
+      })}\tprivacyBlurredInside=${privacyBlurred.inside}\tprivacyBlurredGlobal=${privacyBlurred.global}`);
+      report.push(await measureRects(page, 'settings-privacy', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstSection: '#privacy-settings [data-ui-pattern="setting-section"]',
+      }));
+      if (privacyBlurred.inside > 0) {
+        throw new Error(`[captureDesignShots-1920] 隐私页自身被模糊了 ${privacyBlurred.inside} 处，这张图作废`);
+      }
+
+      // 4. 设置 · 高级配置
+      await go('tab-settings/advanced-settings');
+      await expect(page.locator('#advanced-settings')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#viewJsonBtn')).toBeVisible();
+      await expect(page.locator('#global-actions')).toBeVisible();
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-advanced.png'), {
+        sections: '#advanced-settings [data-ui-pattern="setting-section"]',
+        buttons: '#advanced-settings button, #global-actions button',
+      }));
+      report.push(await measureRects(page, 'settings-advanced', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        workbench: '#advanced-settings [data-ui-pattern="setting-section"]',
+      }));
+
+      // 5. 任务与备份 · 数据同步
+      await go('tab-sync');
+      await expect(page.locator('#sync-site-overview .sync-site-card').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#sync-site-overview .sync-site-card').count()).toBeGreaterThanOrEqual(3);
+      await expect.poll(async () => page.locator('#sync-history .sync-history-row').count()).toBeGreaterThanOrEqual(4, { timeout: 30_000 });
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'sync-overview.png'), {
+        siteCards: '#sync-site-overview .sync-site-card',
+        todayMetrics: '#sync-site-overview .sync-metric',
+        historyRows: '#sync-history .sync-history-row',
+      }));
+      report.push(await measureRects(page, 'sync-overview', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstSiteCard: '#sync-site-overview .sync-site-card',
+      }));
+
+      // 6. 任务与备份 · 备份与恢复
+      await go('tab-backup');
+      await expect(page.locator('.backup-page')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#lastSyncTime')).not.toHaveText(/^从未$/, { timeout: 30_000 });
+      report.push(`${await captureFullPage(page, path.join(OUT_DIR_1080P, 'backup.png'), {
+        sections: '.backup-section',
+        actionButtons: '.backup-action-btn',
+      })}\tlastSync=${(await page.locator('#lastSyncTime').innerText()).trim()}`);
+      report.push(await measureRects(page, 'backup', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstSection: '.backup-section',
+      }));
+
+      // 7. 报告与日志 · 日志
+      await go('tab-logs');
+      await expect(page.locator('#tab-logs .log-entry').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#tab-logs .log-entry').count()).toBeGreaterThanOrEqual(8);
+      await expect(page.locator('#tab-logs .log-entry').filter({ hasText: '数据同步完成：示例站点已观看 6 条入库' }).first()).toBeVisible({ timeout: 15_000 });
+      report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'logs.png'), {
+        logEntries: '#tab-logs .log-entry',
+        levelBadges: '#tab-logs .log-level-badge',
+      }));
+      report.push(await measureRects(page, 'logs', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstEntry: '#tab-logs .log-entry',
+      }));
+
+      // 8. 任务与备份 · 下载任务（115 页签）：本机没有 115 会话，终态就是「加载失败 + 原因 + 重试」。
+      await go('tab-drive115-tasks/115');
+      await expect(page.locator('#downloadTasks115Tab')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+      await expect(page.locator('#downloadTasks115Panel .error-state')).toBeVisible({ timeout: 45_000 });
+      const drive115ErrorText = (await page.locator('#downloadTasks115Panel .error-state p').innerText()).trim();
+      report.push(`${await captureFullPage(page, path.join(OUT_DIR_1080P, 'drive115-nosession.png'), {
+        errorBlocks: '#downloadTasks115Panel .error-state',
+        stats: '#drive115TasksStatsContainer > *',
+      }, {}, ['加载失败'])}\tstate=nosession\treason=${drive115ErrorText}`);
+      report.push(await measureRects(page, 'drive115-nosession', {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        authPanel: '#drive115-settings .drive115-auth-panel',
+        authList: '#drive115-settings .drive115-auth-list',
+      }));
+
+      console.log(`\n[captureDesignShots-1920] 第二批出图目录：${OUT_DIR_1080P}`);
+      report.forEach((line) => console.log(`[captureDesignShots-1920] ${line}`));
+      console.log(`[captureDesignShots-1920] 本批帧数=${report.filter((line) => line.includes('.png')).length}/8`);
+    } finally {
+      await context.close();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  /**
+   * 第三批：设置中心里还没实采的 10 个子页（WebDAV / Cloud / 网盘·115 / 网盘·OpenList /
+   * 资料库 / 新作品 / 报告 / 日志 / 线路管理 / 版本与关于）。
+   *
+   * 种子沿用第二批那套（AI、隐私、示例 WebDAV、同步记录都在），只再补三处，让每张图落在
+   * 「有数据的终态」而不是半空表单：
+   * - `settings.webdav`：主开关与自动同步打开、两个示例备份端（地址全是 example.test）；
+   * - `cloud_sync_settings_v1`：连接地址与设备名填好，账号留空 = 本机没有真实会话，
+   *   Cloud 页如实呈现「未登录」，不伪造登录态；
+   * - `settings.routes` / `networkAcceleration`：线路换成 example.test，
+   *   免得设计稿里出现真实站点域名（与搜索引擎表同一口径）。
+   *
+   * 10 张图逐张隔离：哪张打不开、没进入终态、或有未完成字样，就记下原因接着拍下一张，
+   * 全部走完再统一报，不让一个坏页把整批拖断。
+   */
+  test('1920 captures the remaining ten settings subpages with seeded data', async ({}, testInfo: TestInfo) => {
+    test.setTimeout(600_000);
+    await fs.mkdir(OUT_DIR_1080P, { recursive: true });
+
+    const { server: mockServer, origin: mockOrigin } = await startMockServer();
+    const harnessOptions = resolveExtensionHarnessOptions(
+      {
+        ...process.env,
+        JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+        JAVDB_EXTENSION_PROFILE: testInfo.outputPath('capture-profile-1920-c'),
+      },
+      process.cwd(),
+    );
+    const context = await launchExtensionContext(harnessOptions, {
+      headless: process.env.JAVDB_EXTENSION_HEADLESS !== '0',
+      channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium',
+      extraArgs: [`--force-device-scale-factor=${DEVICE_SCALE_FACTOR}`, '--hide-scrollbars', '--no-proxy-server'],
+      contextOptions: { viewport: VIEWPORT_1080P, deviceScaleFactor: DEVICE_SCALE_FACTOR },
+    });
+
+    const report: string[] = [];
+    const failures: string[] = [];
+    try {
+      await lockDownNetwork(context, mockOrigin);
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      await seedExtensionStorage(context, seedSettingsRestStoragePayload());
+
+      const page = await openCapturePage1080p(context);
+      const go = async (hash: string): Promise<void> => {
+        await page.goto(extensionPageUrl(extensionId, `dashboard/dashboard.html#${hash}`), {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.bringToFront();
+      };
+
+      type SettingsProbe = {
+        /** 出图文件名（与设计稿目录里的引用名一致） */
+        file: string;
+        /** 走的路由 hash */
+        hash: string;
+        /** 等到这一页真正进入终态（不是骨架/灰罩）才允许拍 */
+        ready: () => Promise<void>;
+        /** 出图时一并记录的元素计数 */
+        selectors: Record<string, string>;
+        /** 出图时一并记录的实测尺寸 */
+        boxes: Record<string, string>;
+      };
+
+      const frameBoxes: Record<string, string> = {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        firstSection: '[data-ui-pattern="setting-section"]',
+      };
+
+      const probes: SettingsProbe[] = [
+        {
+          file: 'settings-webdav.png',
+          hash: 'tab-settings/webdav-settings',
+          ready: async () => {
+            await expect(page.locator('#webdav-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#webdavEnabled')).toBeChecked({ timeout: 15_000 });
+            await expect(page.locator('#webdavConfigList')).toContainText('示例备份端 A', { timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#webdav-settings [data-ui-pattern="setting-section"]',
+            configs: '#webdavConfigList > div',
+            fields: '#webdav-settings input, #webdav-settings select',
+          },
+          boxes: { ...frameBoxes, configList: '#webdavConfigList' },
+        },
+        {
+          file: 'settings-cloud.png',
+          hash: 'tab-settings/cloud-settings',
+          ready: async () => {
+            // 加载壳会先写「正在加载 Cloud 设置…」，等真身出来再拍，否则拍进骨架。
+            await expect(page.locator('#cloud-settings')).toBeVisible({ timeout: 30_000 });
+            // 地址/设备名那两个输入在「连接服务」弹窗里（默认不打开），页面上能看到地址的只有总览条，
+            // 所以用总览条验证「种子确实读到了」，而不是去开弹窗拍一张假态。
+            await expect(page.locator('#cloud-section-overview')).toContainText(/cloud\.example\.test/, { timeout: 15_000 });
+            await expect(page.locator('#cloud-section-overview')).toContainText('未登录', { timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#cloud-settings [data-ui-pattern="setting-section"]',
+            fields: '#cloud-settings input, #cloud-settings select',
+          },
+          boxes: { ...frameBoxes, firstSection: '#cloud-settings [data-ui-pattern="setting-section"]' },
+        },
+        {
+          file: 'settings-drive115.png',
+          hash: 'tab-settings/drive-settings/115',
+          ready: async () => {
+            await expect(page.locator('[data-drive-tab-link="115"]')).toHaveAttribute('aria-current', 'page', { timeout: 30_000 });
+            // #drive115Enabled 是 legacy 橙色滑块的隐藏 input（0×0，靠 ::before 画），
+            // 对 Playwright 永远不可见；这里等它挂上、等滑块本体与「获取方式」下拉可见。
+            await expect(page.locator('#drive115Enabled')).toBeAttached({ timeout: 30_000 });
+            await expect(page.locator('[data-drive-tab="115"] .drive115-toggle-slider').first()).toBeVisible({ timeout: 15_000 });
+            await expect(page.locator('#drive115V2AuthMode')).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            sections: '[data-drive-tab="115"] [data-ui-pattern="setting-section"]',
+            groups: '[data-drive-tab="115"] .drive115-group, [data-drive-tab="115"] [id^="drive115-section-"]',
+            fields: '[data-drive-tab="115"] input, [data-drive-tab="115"] select',
+          },
+          boxes: {
+            ...frameBoxes,
+            tabs: '.drive-settings-tabs',
+            firstGroup: '[data-drive-tab="115"] [id^="drive115-section-"]',
+          },
+        },
+        {
+          file: 'settings-drive-openlist.png',
+          hash: 'tab-settings/drive-settings/openlist',
+          ready: async () => {
+            await expect(page.locator('[data-drive-tab-link="openlist"]')).toHaveAttribute('aria-current', 'page', { timeout: 30_000 });
+            await expect(page.locator('#openlistBaseUrl')).toHaveValue(/openlist\.example\.test/, { timeout: 15_000 });
+            await expect(page.locator('#openlistTool')).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            sections: '[data-drive-tab="openlist"] [data-ui-pattern="setting-section"]',
+            fields: '[data-drive-tab="openlist"] input, [data-drive-tab="openlist"] select',
+            buttons: '[data-drive-tab="openlist"] button',
+          },
+          boxes: {
+            ...frameBoxes,
+            tabs: '.drive-settings-tabs',
+            firstSection: '[data-drive-tab="openlist"] [data-ui-pattern="setting-section"]',
+          },
+        },
+        {
+          file: 'settings-media-library.png',
+          hash: 'tab-settings/media-library-settings',
+          ready: async () => {
+            await expect(page.locator('#media-library-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#emby-media-server-list')).toContainText('示例媒体服务器', { timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#media-library-settings [data-ui-pattern="setting-section"]',
+            servers: '#emby-media-server-list > div',
+            fields: '#media-library-settings input, #media-library-settings select',
+          },
+          boxes: { ...frameBoxes, serverList: '#emby-media-server-list' },
+        },
+        {
+          file: 'settings-new-works.png',
+          hash: 'tab-settings/new-works-settings',
+          ready: async () => {
+            await expect(page.locator('#new-works-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#nwAutoCheckEnabled')).toBeChecked({ timeout: 15_000 });
+            await expect(page.locator('#new-works-scan')).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#new-works-settings [data-ui-pattern="setting-section"]',
+            fields: '#new-works-settings input, #new-works-settings select',
+          },
+          boxes: { ...frameBoxes, scanSection: '#new-works-scan' },
+        },
+        {
+          file: 'settings-insights.png',
+          hash: 'tab-settings/insights-settings',
+          ready: async () => {
+            await expect(page.locator('#insights-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#insightsSource')).toBeVisible({ timeout: 15_000 });
+            await expect(page.locator('#insightsTopN')).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#insights-settings [data-ui-pattern="setting-section"]',
+            fields: '#insights-settings input, #insights-settings select',
+          },
+          boxes: { ...frameBoxes, firstSection: '#insights-settings [data-ui-pattern="setting-section"]' },
+        },
+        {
+          file: 'settings-log.png',
+          hash: 'tab-settings/log-settings',
+          ready: async () => {
+            await expect(page.locator('#log-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#consoleLevel')).toBeVisible({ timeout: 15_000 });
+            await expect(page.locator('#maxLogEntries')).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            sections: '#log-settings [data-ui-pattern="setting-section"]',
+            fields: '#log-settings input, #log-settings select',
+          },
+          boxes: { ...frameBoxes, firstSection: '#log-settings [data-ui-pattern="setting-section"]' },
+        },
+        {
+          file: 'settings-network-test.png',
+          hash: 'tab-settings/network-test-settings',
+          ready: async () => {
+            await expect(page.locator('#network-test-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#javdb-routes-list')).toBeVisible({ timeout: 15_000 });
+            await expect.poll(
+              async () => page.locator('#javdb-routes-list > *').count(),
+              { timeout: 15_000 },
+            ).toBeGreaterThanOrEqual(2);
+          },
+          selectors: {
+            sections: '#network-test-settings [data-ui-pattern="setting-section"]',
+            routes: '#javdb-routes-list > *',
+            fields: '#network-test-settings input, #network-test-settings select',
+          },
+          boxes: { ...frameBoxes, routesList: '#javdb-routes-list' },
+        },
+        {
+          file: 'settings-update.png',
+          hash: 'tab-settings/update-settings',
+          ready: async () => {
+            await expect(page.locator('#update-settings')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#currentVersion')).not.toHaveText(/^\s*$/, { timeout: 15_000 });
+            await expect(page.locator('#checkUpdateNow')).toBeVisible({ timeout: 15_000 });
+            // 进页会延迟 1s 自动查 GitHub；外站被掐，几秒内会收敛成「检查失败」这个真实终态。
+            // 等它收敛再拍，免得拍到中途的「检查中…」。
+            await expect.poll(
+              async () => (await page.locator('#latestVersion').innerText()).trim(),
+              { timeout: 20_000 },
+            ).not.toBe('检查中…');
+          },
+          selectors: {
+            sections: '#update-settings [data-ui-pattern="setting-section"]',
+            fields: '#update-settings input, #update-settings select',
+          },
+          boxes: { ...frameBoxes, versionSection: '#update-settings [data-ui-pattern="setting-section"]' },
+        },
+      ];
+
+      for (const probe of probes) {
+        try {
+          await go(probe.hash);
+          await probe.ready();
+          // 设置项都是「读存储 → 填表单 → 再渲染」两跳，留一点余量给最后一跳落完。
+          await page.waitForTimeout(800);
+          report.push(await captureFullPage(
+            page,
+            path.join(OUT_DIR_1080P, probe.file),
+            probe.selectors,
+            probe.boxes,
+          ));
+        } catch (error) {
+          // 首行往往只有「expect(locator).toBeVisible() failed」，真正的原因在后面几行；
+          // 压成一行记全，回报时才不用凭猜。
+          const reason = (error instanceof Error ? error.message : String(error))
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(0, 8)
+            .join(' | ')
+            .slice(0, 900);
+          failures.push(`${probe.file}\t#${probe.hash}\t页面=${page.url()}\t${reason}`);
+        }
+      }
+
+      console.log(`\n[captureDesignShots-1920] 第三批出图目录：${OUT_DIR_1080P}`);
+      report.forEach((line) => console.log(`[captureDesignShots-1920-settings] ${line}`));
+      failures.forEach((line) => console.log(`[captureDesignShots-1920-settings][失败] ${line}`));
+      console.log(`[captureDesignShots-1920-settings] 本批帧数=${report.length}/${probes.length} 失败=${failures.length}`);
+
+      // 带病出图不算成功：成功的照旧落盘，但整批有失败就红，不静默。
+      if (failures.length > 0) {
+        throw new Error(
+          `[captureDesignShots-1920] 设置子页有 ${failures.length} 张没拍成：\n${failures.join('\n')}`,
+        );
+      }
+    } finally {
+      await context.close();
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  /**
+   * 第四批：信息库下的四个子页 + 报告与日志的日志页（1920×1080 口径）。
+   *
+   * 补的是设计稿上还没有的 5 张：
+   *   演员库 / 新作品 / 收藏中心 / 回收站 / 日志。
+   * 前三张靠本机库里的种子（演员 6 条、新作品 5 条、本地清单 4 份、日志 12 条）出内容，
+   * 回收站这一页纯种子下本来就是空的——空态就是它真实的样子，不为了好看往里塞墓碑记录。
+   *
+   * 种子、脱敏、网络封锁与前三批逐字同源（只放行 chrome-extension:// 与回环 mock）。
+   * 逐张隔离：哪张没进终态就记下原因接着拍下一张，全走完再统一报。
+   */
+  test('1920 captures the four info subpages and the logs page with seeded data', async ({}, testInfo: TestInfo) => {
+    test.setTimeout(420_000);
+    await fs.mkdir(OUT_DIR_1080P, { recursive: true });
+
+    const { server: mockServer, origin: mockOrigin } = await startMockServer();
+    const harnessOptions = resolveExtensionHarnessOptions(
+      {
+        ...process.env,
+        JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+        JAVDB_EXTENSION_PROFILE: testInfo.outputPath('capture-profile-1920-d'),
+      },
+      process.cwd(),
+    );
+    const context = await launchExtensionContext(harnessOptions, {
+      headless: process.env.JAVDB_EXTENSION_HEADLESS !== '0',
+      channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium',
+      extraArgs: [`--force-device-scale-factor=${DEVICE_SCALE_FACTOR}`, '--hide-scrollbars', '--no-proxy-server'],
+      contextOptions: { viewport: VIEWPORT_1080P, deviceScaleFactor: DEVICE_SCALE_FACTOR },
+    });
+
+    const report: string[] = [];
+    const failures: string[] = [];
+    try {
+      await lockDownNetwork(context, mockOrigin);
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      await seedExtensionStorage(context, seedFollowUpStoragePayload());
+
+      const page = await openCapturePage1080p(context);
+      const go = async (hash: string): Promise<void> => {
+        await page.goto(extensionPageUrl(extensionId, `dashboard/dashboard.html#${hash}`), {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.bringToFront();
+      };
+
+      // 本机库的表是首页渲染时才建起来的：先落一次首页，再直写各表，否则会撞「缺表」。
+      await go('tab-home');
+      await expect(page.locator('#homeHeroTotal')).toBeVisible({ timeout: 30_000 });
+      await seedIndexedDb(page, {
+        records: seedRecords(),
+        actors: seedActors(),
+        newWorks: seedNewWorks(),
+        insightsViews: seedInsightsViews(),
+        insightsReports: seedInsightsReports(),
+        lists: seedLists(),
+      });
+      await seedIndexedDbLogs(page, seedLogs());
+
+      type InfoProbe = {
+        /** 出图文件名（与设计稿目录里的引用名一致） */
+        file: string;
+        /** 走的路由 hash */
+        hash: string;
+        /** 等到这一页真正进入终态（不是骨架/灰罩）才允许拍 */
+        ready: () => Promise<void>;
+        /** 出图时一并记录的元素计数 */
+        selectors: Record<string, string>;
+        /** 出图时一并记录的实测尺寸 */
+        boxes: Record<string, string>;
+      };
+
+      const frameBoxes: Record<string, string> = {
+        container: '.dashboard-container',
+        mainContent: '.main-content',
+        topbar: '.topbar',
+        pageCard: '.card',
+      };
+
+      const probes: InfoProbe[] = [
+        {
+          file: 'info-actors.png',
+          hash: 'tab-info-actors',
+          ready: async () => {
+            // 演员卡是「读本机库 → 算类别 → 画卡」三跳，等第一张卡可见再等满 6 张。
+            await expect(page.locator('#actorListContainer .actor-card').first()).toBeVisible({ timeout: 30_000 });
+            await expect.poll(
+              async () => page.locator('#actorListContainer .actor-card').count(),
+              { timeout: 20_000 },
+            ).toBeGreaterThanOrEqual(6);
+            await expect(page.locator('#actorStatsContainer > *').first()).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            cards: '#actorListContainer .actor-card',
+            statCards: '#actorStatsContainer > *',
+            filters: '.actors-filter-panel select, .actors-filter-panel input',
+          },
+          boxes: {
+            ...frameBoxes,
+            hero: '.actors-page-hero',
+            statsGrid: '#actorStatsContainer',
+            listContainer: '#actorListContainer',
+          },
+        },
+        {
+          file: 'info-new-works.png',
+          hash: 'tab-info-new-works',
+          ready: async () => {
+            await expect(page.locator('#newWorksList .new-work-item').first()).toBeVisible({ timeout: 30_000 });
+            // 产品默认筛选是「未读作品」（newWorksTabState 里写死的 filter:'unread'）；
+            // 5 条种子里未读只有 3 条（第 4、5 条 isRead），所以这一页默认就是 3 行——
+            // 那是它真实的默认视图，不为了凑满 5 行去改筛选、更不为了好看伪造未读数。
+            await expect(page.locator('#newWorksFilterSelect')).toHaveValue('unread', { timeout: 15_000 });
+            await expect.poll(
+              async () => page.locator('#newWorksList .new-work-item').count(),
+              { timeout: 20_000 },
+            ).toBeGreaterThanOrEqual(3);
+            await expect(
+              page.locator('#newWorksList .new-work-item').filter({ hasText: 'NEW-001 示例新作' }).first(),
+            ).toBeVisible({ timeout: 15_000 });
+            await expect(page.locator('#newWorksStatsContainer > *').first()).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            items: '#newWorksList .new-work-item',
+            unreadItems: '#newWorksList .new-work-item:not(.read)',
+            statCards: '#newWorksStatsContainer > *',
+          },
+          boxes: {
+            ...frameBoxes,
+            hero: '.new-works-hero',
+            statsGrid: '#newWorksStatsContainer',
+            filterBar: '.new-works-filter-bar',
+            list: '#newWorksList',
+          },
+        },
+        {
+          file: 'info-lists.png',
+          hash: 'tab-info-lists',
+          ready: async () => {
+            // 「本地清单」这一栏读本机库的 lists 表；有 4 份种子就该有 4 行。
+            await expect(page.locator('#listsLocalContainer .lists-item').first()).toBeVisible({ timeout: 30_000 });
+            await expect.poll(
+              async () => page.locator('#listsLocalContainer .lists-item').count(),
+              { timeout: 20_000 },
+            ).toBeGreaterThanOrEqual(4);
+          },
+          selectors: {
+            panels: '.lists-panel:not(.lists-panel--hidden)',
+            localItems: '#listsLocalContainer .lists-item',
+            mineItems: '#listsMineContainer .lists-item',
+            favItems: '#listsFavContainer .lists-item',
+            emptyStates: '.lists-empty, #listsEmptyTip',
+          },
+          boxes: {
+            ...frameBoxes,
+            hero: '.lists-hero',
+            listsPanel: '#lists-panel-lists',
+            localContainer: '#listsLocalContainer',
+          },
+        },
+        {
+          file: 'info-recycle.png',
+          hash: 'tab-info-recycle',
+          ready: async () => {
+            // 纯种子下回收站就是空态：等两栏的空态与「0」计数落定，照它真实的样子拍。
+            await expect(page.locator('#recordsRecycleList .recycle-bin-empty')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('#actorsRecycleList .recycle-bin-empty')).toBeVisible({ timeout: 15_000 });
+            await expect(page.locator('#recordsRecycleCount')).toHaveText('0', { timeout: 15_000 });
+            await expect(page.locator('#actorsRecycleCount')).toHaveText('0', { timeout: 15_000 });
+          },
+          selectors: {
+            sections: '.recycle-bin-section',
+            recordEmpty: '#recordsRecycleList .recycle-bin-empty',
+            actorEmpty: '#actorsRecycleList .recycle-bin-empty',
+            rows: '#recordsRecycleList .recycle-bin-item, #actorsRecycleList .recycle-bin-item',
+          },
+          boxes: {
+            ...frameBoxes,
+            hero: '.recycle-bin-hero',
+            recordsSection: '.recycle-bin-section',
+            recordsList: '#recordsRecycleList',
+          },
+        },
+        {
+          file: 'logs.png',
+          hash: 'tab-reports-logs',
+          ready: async () => {
+            await expect(page.locator('#log-body .log-entry').first()).toBeVisible({ timeout: 30_000 });
+            await expect.poll(
+              async () => page.locator('#log-body .log-entry').count(),
+              { timeout: 20_000 },
+            ).toBeGreaterThanOrEqual(8);
+            await expect(
+              page.locator('#log-body .log-entry').filter({ hasText: '数据同步完成：示例站点已观看 6 条入库' }).first(),
+            ).toBeVisible({ timeout: 15_000 });
+          },
+          selectors: {
+            logEntries: '#log-body .log-entry',
+            levelBadges: '#log-body .log-level-badge',
+            filters: '#log-filters-ext select, #log-filters-ext input',
+          },
+          boxes: {
+            ...frameBoxes,
+            filters: '#log-filters-ext',
+            logBody: '#log-body',
+          },
+        },
+      ];
+
+      for (const probe of probes) {
+        try {
+          await go(probe.hash);
+          await probe.ready();
+          // 内容读库 → 画 DOM 是两跳，末跳落完再拍，免得拍到半张列表。
+          await page.waitForTimeout(800);
+          report.push(await captureFullPage(
+            page,
+            path.join(OUT_DIR_1080P, probe.file),
+            probe.selectors,
+            probe.boxes,
+          ));
+        } catch (error) {
+          const reason = (error instanceof Error ? error.message : String(error))
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(0, 8)
+            .join(' | ')
+            .slice(0, 900);
+          failures.push(`${probe.file}\t#${probe.hash}\t页面=${page.url()}\t${reason}`);
+        }
+      }
+
+      console.log(`\n[captureDesignShots-1920] 第四批出图目录：${OUT_DIR_1080P}`);
+      report.forEach((line) => console.log(`[captureDesignShots-1920-info] ${line}`));
+      failures.forEach((line) => console.log(`[captureDesignShots-1920-info][失败] ${line}`));
+      console.log(`[captureDesignShots-1920-info] 本批帧数=${report.length}/${probes.length} 失败=${failures.length}`);
+
+      if (failures.length > 0) {
+        throw new Error(
+          `[captureDesignShots-1920] 信息库子页有 ${failures.length} 张没拍成：\n${failures.join('\n')}`,
+        );
+      }
     } finally {
       await context.close();
       await new Promise<void>((resolve) => mockServer.close(() => resolve()));

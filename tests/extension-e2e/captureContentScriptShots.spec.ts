@@ -760,3 +760,343 @@ test('内容脚本界面实采（磁链面板 / 工具栏 / 列表徽标 / 划�
   console.log(`[captureContentScriptShots]\n${report}`);
   expect(shots.length).toBeGreaterThan(0);
 });
+
+// ---------------------------------------------------------------------------
+// javdb「整页实采」：给设计定稿做「嵌在真实详情页里」的底图
+//
+// 与上面那条用例的分工：上面出局部图（贴在面板上的参照），这里出整页图
+// （导航条 / 标题区 / 信息表 / 工具栏 / 磁链区 / 评论区 全在）。
+// 口径：视口 1920×1080、deviceScaleFactor=2、fullPage=true；同时把关键区块的
+// 实际 getBoundingClientRect 打印出来（CSS px），供设计稿按真实像素定行高/间距。
+// 默认不跑：JAVDB_CAPTURE_JAVDB=1 显式开启（门禁零耗时）。
+//
+// 四张图：
+//   detail-full.png        刚注入完的详情页整页（原生磁力行已统一风格，未点「加载磁力资源」）
+//   detail-magnet-open.png 点过「加载磁力资源」后的整页（统一结果行 + 复制/下载/推送115/推送OpenList）
+//   detail-review-hover.png 评论区划词、速查浮标出现时的整页
+//   list-full.png          列表页整页（8 张卡）
+//   search-full.png        搜索结果页整页——本夹具与列表页共用一份 HTML（挂在 /search），
+//                          所以与 list-full.png 像素一致，报告里会写明
+// 演员页没有夹具（既有演员页用例走真机站点），按纪律不临时编假页，跳过并说明。
+// ---------------------------------------------------------------------------
+
+/** 整页底图输出目录：与局部图分开放，免得两批图混在一起。 */
+const FULLPAGE_OUT_DIR = path.resolve(
+  process.env.JAVDB_CAPTURE_JAVDB_OUT
+    ?? path.join(process.cwd(), '..', 'JavdBviewed-UI', 'pen', 'images', 'ext-capture', 'javdb'),
+);
+
+/** 整页底图视口：与设计画布同口径 1920×1080。 */
+const FULLPAGE_VIEWPORT = { width: 1920, height: 1080 } as const;
+
+const FULLPAGE_ENABLED = process.env.JAVDB_CAPTURE_JAVDB === '1';
+
+/** 详情页关键区块（回报里按这个顺序抄给设计稿）。 */
+const DETAIL_REGIONS = [
+  { label: '导航条', selector: 'nav.navbar .navbar-brand' },
+  { label: '页面容器', selector: '.section > .container' },
+  { label: '封面', selector: '.column-video-cover img.video-cover' },
+  { label: '标题区', selector: 'h2.title.is-4' },
+  { label: '工具栏', selector: '.video-favorite-rating-container' },
+  { label: '信息表', selector: '.movie-panel-info' },
+  { label: '信息表条目', selector: '.movie-panel-info .panel-block' },
+  { label: '磁链区', selector: '#magnets' },
+  { label: '磁链首行', selector: '#magnets-content .jdb-magnet-row' },
+  { label: '磁链按钮行', selector: '#magnets-content .jdb-magnet-row .buttons' },
+  { label: '评论区', selector: '#reviews' },
+  { label: '评论条目', selector: '#reviews .review-item' },
+] as const;
+
+/** 列表页关键区块。 */
+const LIST_REGIONS = [
+  { label: '导航条', selector: 'nav.navbar .navbar-brand' },
+  { label: '列表栅格', selector: '.movie-list' },
+  { label: '首行卡片', selector: '.movie-list .item:nth-child(-n+4)' },
+  { label: '末行卡片', selector: '.movie-list .item:nth-child(n+5)' },
+] as const;
+
+/**
+ * 关键区块实测：视口坐标 + 文档坐标（含滚动偏移）+ 首元素文案。
+ * 明确打印 CSS px（不受 deviceScaleFactor 影响），设计稿直接可用。
+ */
+async function collectRegionRects(
+  page: Page,
+  regions: ReadonlyArray<{ label: string; selector: string }>,
+): Promise<string[]> {
+  const rows = await page.evaluate((list) => {
+    const round = (value: number): number => Math.round(value * 10) / 10;
+    const { scrollX, scrollY } = window;
+    return list.map(({ label, selector }) => {
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+      const boxes = nodes
+        .map((node) => node.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
+      if (boxes.length === 0) {
+        return { label, selector, count: nodes.length, viewport: null, document: null, text: '' };
+      }
+      const left = Math.min(...boxes.map((rect) => rect.left));
+      const top = Math.min(...boxes.map((rect) => rect.top));
+      const right = Math.max(...boxes.map((rect) => rect.right));
+      const bottom = Math.max(...boxes.map((rect) => rect.bottom));
+      const size = { width: round(right - left), height: round(bottom - top) };
+      return {
+        label,
+        selector,
+        count: nodes.length,
+        viewport: { x: round(left), y: round(top), ...size },
+        document: { x: round(left + scrollX), y: round(top + scrollY), ...size },
+        text: (nodes[0]?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 48),
+      };
+    });
+  }, regions);
+
+  return rows.map((row) => {
+    const box = (value: { x: number; y: number; width: number; height: number } | null): string =>
+      value ? `${value.x},${value.y} ${value.width}x${value.height}` : '无包围盒';
+    return `RECT\t${row.label}\t${row.selector}\tcount=${row.count}`
+      + `\tviewport=${box(row.viewport)}\tdoc=${box(row.document)}`
+      + (row.text ? `\ttext=${row.text}` : '');
+  });
+}
+
+/** 整页出图：压动画、藏滚动条（调用方先注入 FREEZE_CSS）、等字体，再 fullPage 截图。 */
+async function captureFullPage(
+  page: Page,
+  file: string,
+  options: { scrollToTop?: boolean } = {},
+): Promise<string> {
+  const filePath = path.join(FULLPAGE_OUT_DIR, file);
+  // 默认回顶：rect 报告与裁切都按「未滚动」口径，省得两套坐标互相打脸。
+  // 浮标那类 fixed 元素已在调用方钉成 absolute，回顶不会带走它；但也不需要回顶，故可关。
+  if (options.scrollToTop !== false) await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(async () => {
+    await (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts?.ready;
+  });
+  await page.waitForTimeout(250);
+  await page.screenshot({
+    path: filePath,
+    fullPage: true,
+    animations: 'disabled',
+    caret: 'hide',
+    scale: 'device',
+  });
+  return describePng(filePath);
+}
+
+test.describe('javdb 整页实采（设计稿底图）', () => {
+  test('详情页 / 磁链展开 / 评论区浮标 / 列表页整页 + 关键区块尺寸', async ({}, testInfo) => {
+    test.skip(!FULLPAGE_ENABLED, '默认不跑：需要 JAVDB_CAPTURE_JAVDB=1 显式开启（门禁零耗时）');
+    await fs.mkdir(FULLPAGE_OUT_DIR, { recursive: true });
+
+    const detailHtml = detailFixtureHtml();
+    const listHtml = listFixtureHtml();
+    const report: string[] = [];
+    const skipped: string[] = [];
+    const blockedHosts = new Set<string>();
+
+    /** 起一套「夹具站 + 扩展」环境；settings 由调用方给（OpenList 那套要单独种）。 */
+    const launch = async (profileSuffix: string, settings: Record<string, unknown>) => {
+      const harnessOptions = resolveExtensionHarnessOptions(
+        {
+          ...process.env,
+          JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+          JAVDB_EXTENSION_PROFILE: path.resolve(testInfo.outputPath(profileSuffix)),
+        },
+        process.cwd(),
+      );
+      const context = await launchExtensionContext(harnessOptions, {
+        headless: true,
+        channel: 'chromium',
+        extraArgs: ['--no-proxy-server'],
+        contextOptions: { viewport: FULLPAGE_VIEWPORT, deviceScaleFactor: DEVICE_SCALE_FACTOR },
+      });
+      // 同一道网络闸门：整场只放行夹具 origin 与回环，其余一律 abort（绝不出网）
+      await context.route(/^https?:\/\//, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.continue();
+        if (url.hostname === 'javdb.com') {
+          const body = url.pathname.startsWith('/v/') ? detailHtml : listHtml;
+          return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body });
+        }
+        blockedHosts.add(url.hostname);
+        return route.abort();
+      });
+
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      await seedExtensionStorage(context, {
+        settings,
+        emby_library_state: seedEmbyLibraryState(),
+      });
+      await seedIndexedDb(context, extensionId, seedRecords());
+
+      const page = await context.newPage();
+      await page.setViewportSize(FULLPAGE_VIEWPORT);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      return { context, page };
+    };
+
+    const openDetail = async (page: Page) => {
+      await page.goto(`${FIXTURE_ORIGIN}/v/AbC123`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('data-javdb-extension-injected', '1', { timeout: 30_000 });
+      // 注入完成信号：工具栏进来 + 磁链区已被接管为统一风格行（.jdb-* 类出现）
+      await expect(page.locator('.video-favorite-rating-container')).toHaveCount(1, { timeout: 30_000 });
+      await expect(page.locator('#magnets-content .jdb-magnet-row')).toHaveCount(4, { timeout: 60_000 });
+      await expect(page.locator('#reviews .review-item')).toHaveCount(2, { timeout: 30_000 });
+      // 压动画 + 藏滚动条：整页截图前必须做，否则右侧会留一条滚动条
+      await page.addStyleTag({ content: FREEZE_CSS });
+    };
+
+    // ---------- 第一套环境：默认设置（OpenList 未配置）----------
+    const base = await launch('profile-javdb-default', buildSettings());
+    try {
+      const { page } = base;
+      await openDetail(page);
+
+      const fullPath = await captureFullPage(page, 'detail-full.png');
+      const metrics = await page.evaluate(() => ({
+        viewportWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+      }));
+      report.push(`${fullPath}\tpage=${metrics.viewportWidth}x${metrics.scrollHeight}`
+        + `\tviewport=${FULLPAGE_VIEWPORT.width}x${FULLPAGE_VIEWPORT.height}`);
+      report.push(...await collectRegionRects(page, DETAIL_REGIONS));
+      report.push(...await collectRegionRects(page, [
+        { label: '加载磁力资源按钮', selector: '#manual-magnet-search-btn' },
+        { label: '推送OpenList按钮（未配置，预期0）', selector: '.openlist-push-btn' },
+      ]));
+
+      // ---------- 评论区划词浮标 ----------
+      // 浮标是 position:fixed，且产品自己在 scroll / resize 时会重算甚至收回它——
+      // 直接 fullPage 截图会拍到「浮标已被收回」的空评论区。做法：量好文档坐标后克隆
+      // 一份同 id 的静态副本钉在 absolute 坐标上，原浮标隐掉；出完图再删副本。
+      // 只动夹具页的 DOM，不碰产品代码。
+      await page.locator('#reviews .review-item').first().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      const selected = await selectTextInComment(page);
+      const liveFloat = page.locator('#jdb-magnet-comment-quick-search-float');
+      if (selected.trim().length > 0) {
+        try {
+          await expect(liveFloat).toBeVisible({ timeout: 15_000 });
+          const anchor = await page.evaluate(() => {
+            const live = document.getElementById('jdb-magnet-comment-quick-search-float');
+            if (!live) return null;
+            const rect = live.getBoundingClientRect();
+            const docX = Math.round(rect.left + window.scrollX);
+            const docY = Math.round(rect.top + window.scrollY);
+            const clone = live.cloneNode(true) as HTMLElement;
+            clone.setAttribute('data-capture-clone', '1');
+            clone.style.position = 'absolute';
+            clone.style.top = `${docY}px`;
+            clone.style.left = `${docX}px`;
+            clone.style.margin = '0';
+            clone.hidden = false;
+            document.body.appendChild(clone);
+            // 原浮标既不显示也不参与布局：整页图里只留副本一份，位置固定死在选区末端
+            live.hidden = true;
+            live.style.display = 'none';
+            return {
+              x: docX,
+              y: docY,
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              scrollY: window.scrollY,
+            };
+          });
+          if (!anchor) throw new Error('浮标节点量不到包围盒');
+          report.push(`${await captureFullPage(page, 'detail-review-hover.png')}`
+            + `\tselection=${selected.replace(/\s+/g, '')}`
+            + `\tfloatDocRect=${anchor.x},${anchor.y} ${anchor.width}x${anchor.height}`
+            + `\tselectScrollY=${anchor.scrollY}`);
+          report.push(...await collectRegionRects(page, [
+            { label: '速查浮标（静态副本）', selector: '[data-capture-clone="1"]' },
+            { label: '评论区', selector: '#reviews' },
+          ]));
+          await page.evaluate(() => {
+            document.querySelectorAll('[data-capture-clone="1"]').forEach((node) => node.remove());
+          });
+        } catch (error) {
+          skipped.push(`detail-review-hover.png\t划词浮标未出现：${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+        }
+      } else {
+        skipped.push('detail-review-hover.png\t评论区夹具无可选文本节点');
+      }
+
+      // ---------- 列表页 / 搜索结果页整页 ----------
+      await page.goto(`${FIXTURE_ORIGIN}/search`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('data-javdb-extension-injected', '1', { timeout: 30_000 });
+      await expect(page.locator('.movie-list .item')).toHaveCount(8, { timeout: 30_000 });
+      // 卡片增强落地信号：悬停按钮 + 状态徽标都在，说明不是「只有裸卡片」的空页
+      await expect(page.locator('.movie-list .item .x-btn')).toHaveCount(8, { timeout: 40_000 });
+      await expect(page.locator('.movie-list .item .custom-status-tag').first()).toBeVisible({ timeout: 30_000 });
+      await page.addStyleTag({ content: FREEZE_CSS });
+
+      const listPath = await captureFullPage(page, 'list-full.png');
+      const listMetrics = await page.evaluate(() => ({
+        viewportWidth: window.innerWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+      }));
+      report.push(`${listPath}\tpage=${listMetrics.viewportWidth}x${listMetrics.scrollHeight}`
+        + `\tviewport=${FULLPAGE_VIEWPORT.width}x${FULLPAGE_VIEWPORT.height}`);
+      report.push(...await collectRegionRects(page, LIST_REGIONS));
+      report.push(...await collectRegionRects(page, [
+        { label: '首张卡片', selector: '.movie-list .item:nth-child(1)' },
+        { label: '悬停按钮', selector: '.movie-list .item .x-btn' },
+        { label: '状态徽标', selector: '.movie-list .item .custom-status-tag' },
+        { label: 'Emby入库徽标', selector: '.movie-list .item .emby-library-status-tag' },
+      ]));
+
+      // 搜索结果页 = 同一份列表夹具（路由只区分 /v/ 与其余），如实再出一张
+      const searchPath = await captureFullPage(page, 'search-full.png');
+      report.push(`${searchPath}\tpage=${listMetrics.viewportWidth}x${listMetrics.scrollHeight}`
+        + '\t与 list-full.png 同一份夹具 HTML（路由把 /search 与非 /v/ 路径都映射到列表页），像素一致');
+    } finally {
+      await base.context.close();
+    }
+
+    // ---------- 第二套环境：配好 OpenList，磁链区展开后带「推送 OpenList」按钮 ----------
+    const openlistSettings = {
+      ...buildSettings(),
+      openlist: { baseUrl: 'http://127.0.0.1:5244', token: 'design-local', path: '/movies', tool: 'aria2' },
+    };
+    const opened = await launch('profile-javdb-openlist', openlistSettings);
+    try {
+      const { page } = opened;
+      await openDetail(page);
+      // 展开磁链区：点「加载磁力资源」，取回统一结果行（复制 / 下载 / 推送115 / 推送OpenList）
+      const manualButton = page.locator('#manual-magnet-search-btn');
+      if (await manualButton.count()) await manualButton.click();
+      await expect(page.locator('#magnets-content .jdb-magnet-row .buttons .button').first())
+        .toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#magnets-content .jdb-magnet-row')).toHaveCount(4, { timeout: 30_000 });
+      await expect(page.locator('#magnets-content .openlist-push-btn')).toHaveCount(4, { timeout: 30_000 });
+      await page.addStyleTag({ content: FREEZE_CSS });
+
+      const openPath = await captureFullPage(page, 'detail-magnet-open.png');
+      const metrics = await page.evaluate(() => ({
+        viewportWidth: window.innerWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+      }));
+      report.push(`${openPath}\tpage=${metrics.viewportWidth}x${metrics.scrollHeight}`
+        + `\tviewport=${FULLPAGE_VIEWPORT.width}x${FULLPAGE_VIEWPORT.height}`);
+      report.push(...await collectRegionRects(page, DETAIL_REGIONS));
+      report.push(...await collectRegionRects(page, [
+        { label: '推送OpenList按钮', selector: '.openlist-push-btn' },
+        { label: '磁链全部按钮', selector: '#magnets-content .jdb-magnet-row .buttons .button' },
+      ]));
+    } finally {
+      await opened.context.close();
+    }
+
+    skipped.push('actor-full.png\t本 spec 只有详情页/列表页两套夹具，无演员页夹具；既有演员页用例走真机站点（enhancementItemAudit-actor），按纪律不临时编假页，跳过');
+
+    report.push(...skipped.map((item) => `SKIP\t${item}`));
+    report.push(`外部请求被阻断的主机（绝不出网）：${blockedHosts.size === 0 ? '无' : [...blockedHosts].join(', ')}`);
+    const text = report.join('\n');
+    await fs.writeFile(path.join(FULLPAGE_OUT_DIR, 'javdb-fullpage-report.txt'), `${text}\n`, 'utf8');
+    console.log(`[captureJavdbFullPage]\n${text}`);
+    // 详情页 / 磁链展开 / 列表页 / 搜索结果页必须都出图；浮标那张允许 SKIP（有原因）
+    expect(report.filter((line) => /\.png\b/.test(line) && !line.startsWith('SKIP')).length).toBeGreaterThanOrEqual(4);
+  });
+});
