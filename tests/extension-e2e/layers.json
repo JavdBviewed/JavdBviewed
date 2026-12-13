@@ -59,6 +59,18 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
+    "captureContentScriptShots.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "captureDesignShots.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "capturePopupShots.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
     "cloud-selfhost-sync.spec.ts": {
       "layer": "live",
       "why": "cloud-e2e（Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD））"
@@ -127,6 +139,10 @@
       "layer": "synthetic",
       "why": "混层：整文件由本机合成驱动，命中前置门 real-media 的那条 test 已拆到真站层"
     },
+    "imageSearch.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
     "javbusPanelVisualAudit.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
@@ -192,6 +208,10 @@
       "why": "javdb-live-host（javdb 真站页面（浏览器侧））"
     },
     "openListPush.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "popupImageSearch.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
@@ -326,18 +346,6 @@
     "x2-emby-sync-model.spec.ts": {
       "layer": "live",
       "why": "cloud-e2e（Cloud 自部署实例（CLOUD_E2E_BASE_URL / CLOUD_E2E_PASSWORD））；emby-e2e（真 Emby 容器（EMBY_E2E_URL / EMBY_E2E_USERNAME / EMBY_E2E_PASSWORD））"
-    },
-    "captureDesignShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "设计稿实采抓图：本地种子数据 + 全部外站请求 abort，无外部前置门；默认 test.skip，仅 JAVDB_CAPTURE_SHOTS=1 手动跑"
-    },
-    "captureContentScriptShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "内容脚本实采抓图：javdb 页面由 spec 内联 HTML 经 route.fulfill 提供，无真站请求；默认 test.skip，仅 JAVDB_CAPTURE_CS=1 手动跑"
-    },
-    "capturePopupShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "popup 实采抓图：本地种子 + 只放行 chrome-extension 与回环；默认 test.skip，仅 JAVDB_CAPTURE_POPUP=1 手动跑"
     }
   },
   "overrides": [
