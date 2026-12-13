@@ -152,6 +152,9 @@ export class ActorsTab {
             },
             changeSiteFilter: value => {
                 this.currentSiteFilter = normalizeActorSiteFilter(value);
+                // 12-13 修：选中态以前只在 updateStats() 里同步，而点按钮走的是 loadActors()，
+                // 结果按钮外观不动、看着像"切换动画坏了"。这里立即更新两段，再拉数据。
+                syncActorSiteGroupSwitch(this.currentSiteFilter);
                 this.currentPage = 1;
                 this.loadActors();
             },
