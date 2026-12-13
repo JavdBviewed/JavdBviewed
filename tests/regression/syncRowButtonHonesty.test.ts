@@ -16,6 +16,9 @@
  *  ② 点了派发哪个同步类型（`dashboard/tabs/sync.ts` 的 `syncContent` 读它）
  * 所以「行名说做 A、机器做 B」在这条链上写不出来。
  *
+ * 12-13 起行列表从"整页切到单站视图"搬进了卡片行下方的通用容器，本锁的口径不变：
+ * 行名与执行者同源、对不上执行者的行不画按钮（连灰的都不画）。
+ *
  * 本文件锁六件事，逐条写清拦得住什么：
  * 1. 执行者表的键与界面画的行名逐字同源（拦：改了行名忘了改表 → 该行静默失去按钮）；
  * 2. 表里登记的 syncType 必须是 `SYNC_OPTIONS` 里真存在、且 `SyncManagerFactory` 造得出管理器的类型
@@ -178,6 +181,21 @@ describe('数据同步页 · 没有按钮的行要说人话', () => {
     expect(view, '灰按钮（disabled 的「同步」）等于换一个形状继续骗人').not.toMatch(/disabled[^>]*>同步</);
     expect(view).toContain('row.handledElsewhere');
     expect(view).toContain('sync-row-handled');
+  });
+
+  it('容器底部也不画灰按钮：没有单独拉取能力时只留一句淡字说明', () => {
+    const view = readSource(VIEW_SOURCE);
+    // 动作条里那一枚主按钮必须挂在 canSync 上；另一支只能是淡字说明，不画灰按钮
+    const actions = view.slice(view.indexOf('sync-site-container-actions'));
+    expect(actions, '容器底部的主按钮没有按 canSync 决定画不画').toMatch(/canSync\s*\?/);
+    expect(actions, '容器底部缺了主按钮那一支（有能力的站要画得出这一枚）').toContain('data-sync-action="sync-site"');
+    expect(actions, '容器底部缺少那句"为什么没有"的淡字').toContain('sync-site-container-note');
+    // 「获取登录态」是同一块动作条里唯一不按站点能力判定的按钮，不许给它加 disabled
+    const fetchButton = view.match(/<button[^>]*data-sync-action="fetch-session"[\s\S]*?<\/button>/g) ?? [];
+    expect(fetchButton.length, '找不到「获取登录态」那几枚按钮').toBeGreaterThan(0);
+    for (const button of fetchButton) {
+      expect(button, '「获取登录态」置灰了：登记没登记都要点一下才听得到回话').not.toContain('disabled');
+    }
   });
 
   it('每一句"在哪儿做"都非空且不含实现词', () => {

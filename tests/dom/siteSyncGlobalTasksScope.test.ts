@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 /**
  * @file siteSyncGlobalTasksScope.test.ts
- * @description 数据同步页：进入某一站的画面时，全局任务那一块必须收起来
+ * @description 数据同步页：全局任务那一块不被站点视图接管，点卡片开合容器也不影响它
  * @module tests/dom
  *
- * 立约原因（12-06 用户实测）：「媒体影片资料同步」那块挂在站点总览与单站画面的**平级位置**
- * （12-01 那次改版为了不被整块重画抹掉，特意这么放的），但切换画面时只动了那两个块的可见性，
- * 这块一直露着 —— 于是从站点总览点进 StripChat 之后，页面里仍显示与这一站无关的全局批次任务。
- * 它读的是本机媒体库与云端批次，本来就属于全局，不该出现在任何一站的画面里。
+ * 立约原因（12-06 用户实测）：「媒体影片资料同步」那块挂在站点总览的**平级位置**
+ * （12-01 那次改版为了不被整块重画抹掉，特意这么放的）。当时这一页会"整页切到单站视图"，
+ * 于是从总览点进某一站之后，页面里仍露着与这一站无关的全局批次任务；
+ * 12-06 的修法是切换画面时把它一起收起来。
+ *
+ * 12-13 这一页不再整页切换：站点卡就是入口，点开的是卡片行下方那块通用容器，
+ * 总览一直在——所以那块全局任务也跟着一直在，没有人该去动它的可见性。
+ * 本文件钉的就是这件事：
+ *  ① 点开某一站的容器，那块照旧露着，总览也没被藏起来；
+ *  ② 收起容器、重画数据都动不到那块节点（不是被拆掉，也没被谁藏）；
+ *  ③ 模板里没有那块时，渲染与开合容器都不报错（老模板或改版删节点的场景）。
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +26,6 @@ import type {
 } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel';
 
 const OVERVIEW_ID = 'sync-site-overview';
-const DETAIL_ID = 'sync-site-detail';
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 
 function entry(siteId: string): SiteSyncEntryInput {
@@ -52,7 +58,6 @@ function stubActions(): SiteSyncActions {
     fetchAllSessions: () => '',
     canSyncSite: () => true,
     sitePullHint: () => '',
-
     sitePullActionLabel: () => '同步',
     siteActionHint: () => '',
   };
@@ -62,7 +67,6 @@ function mountDom(withGlobalPanel: boolean): void {
   const panel = withGlobalPanel ? `<div id="${MEDIA_METADATA_SYNC_MOUNT_ID}"></div>` : '';
   document.body.innerHTML = `
     <div id="${OVERVIEW_ID}" class="sync-view"></div>
-    <div id="${DETAIL_ID}" class="sync-view" hidden></div>
     ${panel}
   `;
 }
@@ -71,50 +75,49 @@ function makeView(): SiteSyncView {
   return new SiteSyncView({ actions: stubActions(), notify: vi.fn() });
 }
 
-describe('单站画面不显示全局任务那块', () => {
+function openCard(siteId: string): void {
+  (document.querySelector(`[data-site-card="${siteId}"]`) as HTMLElement).click();
+}
+
+describe('全局任务那块不归站点视图管', () => {
   it('停在总览时，那块是可见的', () => {
     mountDom(true);
-    const view = makeView();
-    view.render(model(['stripchat', 'javdb']));
+    makeView().render(model(['stripchat', 'javdb']));
     expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!.hidden).toBe(false);
   });
 
-  it('进入某一站后，那块收起来，且两个站点画面的切换照常', () => {
+  it('点开某一站的容器，那块照旧露着：这一页不再整页切换', () => {
     mountDom(true);
     const view = makeView();
     view.render(model(['stripchat', 'javdb']));
-    view.enterSite('stripchat');
-    expect(document.getElementById(OVERVIEW_ID)!.hidden).toBe(true);
-    expect(document.getElementById(DETAIL_ID)!.hidden).toBe(false);
-    expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!.hidden).toBe(true);
-  });
-
-  it('回到总览时，那块重新出现（不是被拆掉，只是收起来）', () => {
-    mountDom(true);
-    const view = makeView();
-    view.render(model(['stripchat']));
-    view.enterSite('stripchat');
-    view.backToOverview();
+    openCard('stripchat');
+    expect(document.getElementById('sync-site-container')!.classList.contains('is-open')).toBe(true);
+    // 总览始终在，那块全局任务也就始终在——不许有人为了"进单站"把它收起来
+    expect(document.getElementById(OVERVIEW_ID)!.hidden).toBe(false);
     expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!.hidden).toBe(false);
-    expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!.isConnected).toBe(true);
   });
 
-  it('换一份数据重画但仍停在同一站时，那块保持收起', () => {
+  it('收起容器、重画数据都动不到那块节点', () => {
     mountDom(true);
     const view = makeView();
     view.render(model(['stripchat']));
-    view.enterSite('stripchat');
+    const panel = document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!;
+    openCard('stripchat');
+    view.closeSite();
+    expect(panel.hidden).toBe(false);
     view.render(model(['stripchat', 'javdb']));
-    expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)!.hidden).toBe(true);
+    expect(document.getElementById(MEDIA_METADATA_SYNC_MOUNT_ID)).toBe(panel);
+    expect(panel.isConnected).toBe(true);
+    expect(panel.hidden).toBe(false);
   });
 
-  it('模板里没有那块时，切换画面不报错（老模板或改版删节点的场景）', () => {
+  it('模板里没有那块时，渲染与开合容器不报错（老模板或改版删节点的场景）', () => {
     mountDom(false);
     const view = makeView();
     expect(() => {
       view.render(model(['stripchat']));
-      view.enterSite('stripchat');
-      view.backToOverview();
+      openCard('stripchat');
+      view.closeSite();
     }).not.toThrow();
   });
 });

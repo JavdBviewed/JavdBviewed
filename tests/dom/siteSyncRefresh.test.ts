@@ -104,7 +104,6 @@ beforeAll(() => {
   document.body.innerHTML = `
     <div class="card sync-page">
       <div id="sync-site-overview" class="sync-view"></div>
-      <div id="sync-site-detail" class="sync-view" hidden></div>
     </div>
   `;
 });

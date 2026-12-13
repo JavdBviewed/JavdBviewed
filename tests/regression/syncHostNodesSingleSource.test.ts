@@ -106,6 +106,9 @@ const RETIRED_HOSTS: ReadonlyArray<{ id: string; reason: string }> = [
   { id: 'data-sync-section-main', reason: '同上，12-01 改版删除' },
   { id: 'data-sync-section', reason: '同上，12-01 改版删除' },
   { id: 'sync-login-notice', reason: '同上，12-01 改版删除' },
+  // 12-13：站点卡改成整卡入口，点开的是卡片行下方那块通用容器；整页切换的单站视图随之删除。
+  // 这条钉住"不许把整页切换写回来"——写回来就又是一套点开卡片整页被换掉的旧画面。
+  { id: 'sync-site-detail', reason: '12-13 站点卡改为整卡入口 + 卡片行下方容器，整页切换的单站视图删除' },
 ];
 
 /** 通用扫描的射程：数据同步这条链路的脚本。 */
@@ -121,6 +124,8 @@ const SCAN_TARGETS: string[] = [
 ];
 
 const TEMPLATES = 'apps/extension/src/dashboard/partials/tabs';
+/** 承载卡片行下方那块容器的渲染层。 */
+const VIEW_SOURCE = 'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts';
 
 function readSource(relativePath: string): string {
   return fs.readFileSync(path.resolve(root, relativePath), 'utf8');
@@ -201,6 +206,18 @@ describe('宿主节点同源 · 已删掉的宿主不许复活', () => {
         expect(code, `${target} 又按已删掉的 "${retired.id}"（${retired.reason}）找节点`).not.toContain(retired.id);
       }
     }
+  });
+});
+
+describe('宿主节点同源 · 卡片行下方那块容器', () => {
+  it('容器外壳的标识只有一处定义，渲染与查找都走同一个常量', () => {
+    const view = readSource(VIEW_SOURCE);
+    const definitions = view.match(/export const SITE_SYNC_CONTAINER_ID\s*=\s*'[^']+'/g) ?? [];
+    expect(definitions, 'SITE_SYNC_CONTAINER_ID 应当在渲染层里定义一次').toHaveLength(1);
+    expect(view, '渲染外壳时要按常量写 id，不许再抄一份字面量').toContain('id="${SITE_SYNC_CONTAINER_ID}"');
+    expect(view, '查找外壳时也要按常量找').toContain('getElementById(SITE_SYNC_CONTAINER_ID)');
+    // 定义处那一次之外，字面量不许再出现：抄第二份就等于回到两处手工对齐
+    expect(view.match(/'sync-site-container'/g) ?? [], '标识在渲染层里只该在定义处出现一次').toHaveLength(1);
   });
 });
 

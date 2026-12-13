@@ -16,7 +16,7 @@
  * 2. 顶部那枚点明"与云端"；站点那枚的名字**按站点给**（StripChat 是关注的主播、JavDB 是已观看+想看），
  *    并且视图侧两处都必须取自 `sitePullActionLabel`（拦：改回一句通用话，或某一处写死）；
  * 3. 按钮文案不含 `user-status-reports.md` 第 5 节禁用的实现词（拦：把内部说法写给用户看）；
- * 4. 单站视图里「跟着上面那一次一起处理」那句指得到一枚真按钮（拦：只留一句指空处的人话）；
+ * 4. 站点容器里「跟着上面那一次一起处理」那句指得到同一块容器里的一枚真按钮（拦：只留一句指空处的人话）；
  * 5. 云端那一趟记进同步记录的名字不叫「同步全部」（拦：记录与按钮各叫一个"全部"）。
  *
  * 判定是源码文本级的：拦得住改文案改回撞名、往文案里塞实现术语、把单站那个入口删掉这三类真实翻车；
@@ -95,11 +95,13 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
     }
   });
 
-  it('单站视图里「跟着上面那一次」那句指得到一枚真按钮', () => {
+  it('容器里「跟着上面那一次」那句指得到同一块容器里的那一枚真按钮', () => {
     const view = readSource(VIEW_SOURCE);
-    // 不画按钮的那些行，指向的是单站视图里那一枚站点级按钮；它必须在同一块画面里画出来。
-    expect(view, '单站视图没有站点级那一枚按钮，行里那句"跟着上面那一次"就指空了')
-      .toContain('sync-site-pull-panel');
+    // 不画按钮的那些行，指向的是容器底部那一枚站点级按钮；它必须在同一块容器里画出来。
+    expect(view, '容器底部没有画动作条，行里那句"跟着上面那一次"就指空了')
+      .toContain('sync-site-container-actions');
+    expect(view, '容器底部那一枚的名字必须由注入的 sitePullActionLabel 给，不许在渲染层写死一站的说法')
+      .toContain('this.deps.actions.sitePullActionLabel(siteId)');
     expect(view, '站点级那句说明必须由注入的 sitePullHint 给，不许在渲染层写死一站的说法')
       .toContain('this.deps.actions.sitePullHint(siteId)');
   });

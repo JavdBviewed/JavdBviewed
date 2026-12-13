@@ -13,7 +13,7 @@
  *
  * 本文件锁五件事：
  * 1. 同步页模板里必须有那块节点，且它的 id 与 `MEDIA_METADATA_SYNC_MOUNT_ID` 是同一个值；
- * 2. 那块节点必须与两个站点视图平级——站点视图每次重画都整块替换内容，面板放进去就会被抹掉；
+ * 2. 那块节点必须与站点视图平级——站点视图每次重画都整块替换内容，面板放进去就会被抹掉；
  * 3. 挂载侧只许按导出的常量找节点，不许再抄一份字面量（抄了就等于回到两处手工对齐）；
  * 4. 容器缺失时必须留一条可定位的告警，不许回到静默什么都不做；
  * 5. 进同步页的那条调用还在，删调用同样会让面板无声消失。
@@ -21,7 +21,10 @@
  * 判定是**源码文本级**的，不解析 DOM 也不做类型分析，因此：
  * - 拦得住删节点、改 id、把面板塞进站点视图那一行里、把查找键改回字面量、删掉挂载调用这五类真实翻车写法；
  * - 拦不住把面板挪去别的页面（本锁只认这一页的模板），或在别的模板里再造同名 id 之外的绕法——那属 review 面。
- * - 平级那条靠「两个站点视图都是空壳一行」这个既成事实推出：模板里只要有人往视图行里塞子节点，这条就红。
+ * - 平级那条靠「站点视图是空壳一行」这个既成事实推出：模板里只要有人往视图行里塞子节点，这条就红。
+ *
+ * 12-13：站点卡改成整卡入口，单站视图（`#sync-site-detail`）随整页切换一起删掉了，
+ * 站点视图只剩总览这一块；面板因此不再需要被谁隐藏——它一直跟总览平级、一直可见。
  *
  * MUTATION NOTES（12-04 变异验证读数，探针都是临时植入 → 本文件红 → 当场还原）：
  * - M1 删掉模板里 `<div id="media-metadata-sync-tasks"></div>` 一行（= 12-01 那次翻车）→ **3 条红**
@@ -45,8 +48,8 @@ const SYNC_TEMPLATE = 'apps/extension/src/dashboard/partials/tabs/sync.html';
 const MOUNT_SOURCE = 'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx';
 /** 进同步页的接线：负责调用挂载与释放。 */
 const SYNC_ENTRY = 'apps/extension/src/dashboard/dataSync/index.ts';
-/** 站点视图的两个块，整块由脚本重画，面板不能挂在它们里面。 */
-const SITE_VIEW_IDS = ['sync-site-overview', 'sync-site-detail'];
+/** 站点视图那块，整块由脚本重画，面板不能挂在它里面。 */
+const SITE_VIEW_IDS = ['sync-site-overview'];
 
 function readSource(relativePath: string): string {
   return fs.readFileSync(path.resolve(root, relativePath), 'utf8');
@@ -76,7 +79,7 @@ describe('资料确认批次 · 同步页挂载点与查找键同源', () => {
       .toHaveLength(1);
   });
 
-  it('挂载点与两个站点视图平级，不会被整块重画抹掉', () => {
+  it('挂载点与站点视图平级，不会被整块重画抹掉', () => {
     const lines = linesOf(SYNC_TEMPLATE);
     const mountLine = lineWithId(lines, MEDIA_METADATA_SYNC_MOUNT_ID);
     expect(mountLine, `模板里找不到 "${MEDIA_METADATA_SYNC_MOUNT_ID}"`).toBeDefined();
@@ -149,23 +152,24 @@ describe('资料确认批次 · 标识不在源码里第二处抄写', () => {
   });
 });
 
-describe('资料确认批次 · 只出现在站点总览，不混进单站画面', () => {
+describe('资料确认批次 · 只出现在站点总览旁边，不混进站点视图', () => {
   const viewSource = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
 
-  it('切换画面的那段同时管着这块的可见性（引用的是导出的标识，不是抄的字面量）', () => {
-    expect(viewSource).toContain('MEDIA_METADATA_SYNC_MOUNT_ID');
-    // 与两个站点画面同一处判断：进单站收起来、回总览再出现
-    expect(viewSource).toMatch(/globalTasks\.hidden = showDetail/);
+  it('整页切换已经删掉：视图不再抢这块面板的可见性', () => {
+    // 12-13 之前，进单站视图时这块要收起来；现在没有整站画面可切，
+    // 谁再来隐藏它就是把一整块面板又藏起来一次。
+    expect(viewSource, '站点视图又去动这块面板的可见性了').not.toContain('MEDIA_METADATA_SYNC_MOUNT_ID');
+    expect(viewSource, '站点视图里不该再有"把全局任务藏起来"的写法').not.toMatch(/globalTasks/);
   });
 
-  it('这块不在两个站点画面内部，靠的是平级挂载 + 可见性一起切', () => {
+  it('这块不在站点视图内部，靠的是平级挂载', () => {
     const html = readSource('apps/extension/src/dashboard/partials/tabs/sync.html');
     const mountIndex = html.indexOf('id="media-metadata-sync-tasks"');
-    const detailIndex = html.indexOf('id="sync-site-detail"');
+    const overviewIndex = html.indexOf('id="sync-site-overview"');
     expect(mountIndex).toBeGreaterThan(-1);
-    expect(detailIndex).toBeGreaterThan(-1);
-    // 挂载点在站点画面之后（平级），不在其内部
-    expect(mountIndex).toBeGreaterThan(detailIndex);
-    expect(html.slice(detailIndex, mountIndex)).toContain('</div>');
+    expect(overviewIndex).toBeGreaterThan(-1);
+    // 挂载点在站点视图之后（平级），不在其内部
+    expect(mountIndex).toBeGreaterThan(overviewIndex);
+    expect(html.slice(overviewIndex, mountIndex)).toContain('</div>');
   });
 });

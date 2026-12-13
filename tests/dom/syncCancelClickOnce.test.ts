@@ -74,7 +74,6 @@ import type { SiteSyncModelInput } from '../../apps/extension/src/apps/dashboard
 const SYNC_TAB_MARKUP = `
   <div class="card sync-page">
     <div id="sync-site-overview" class="sync-view" data-sync-view="overview"></div>
-    <div id="sync-site-detail" class="sync-view" data-sync-view="detail" hidden></div>
     <div id="syncProgress" class="sync-progress-container" style="display: none;">
       <div class="progress-controls">
         <button class="cancel-sync-btn" id="cancelSyncBtn" title="取消同步">取消同步</button>

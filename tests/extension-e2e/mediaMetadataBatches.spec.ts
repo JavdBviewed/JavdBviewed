@@ -128,15 +128,15 @@ test('media scan creates one consent batch and enriches the same records without
     expect(single.success).toBe(true); expect(single.record.id).toBe(later.id); expect(single.record.status).toBe('viewed');
     await page.goto(extensionPageUrl(id, 'dashboard/dashboard.html#tab-sync'));
     await expect(page.locator('#media-metadata-sync-tasks')).toContainText('本批处理结束');
-    // 全局批次块只属于站点总览：点进任意一站后必须收起，回到总览再出现。
-    // 12-06 用户实测：进 StripChat 的画面里仍露着这块与这一站无关的本机任务。
-    // 卡片本身不是入口，卡上的「进入」按钮才是（data-sync-action="enter"）
-    const firstEnter = page.locator('#sync-site-overview [data-sync-action="enter"]').first();
-    await expect(firstEnter).toBeVisible();
-    await firstEnter.click();
-    await expect(page.locator('#sync-site-detail')).toBeVisible();
-    await expect(page.locator('#media-metadata-sync-tasks')).toBeHidden();
-    await page.locator('.sync-back').click();
+    // 12-13：这一页不再整页切到单站视图——点卡片是在卡片行下方展开那一站的容器，
+    // 总览与这块全局批次任务都在原位。所以开合容器都不该让它消失或藏起来。
+    const firstCardHint = page.locator('#sync-site-overview .sync-site-card .sync-card-hint').first();
+    await expect(firstCardHint).toBeVisible();
+    await firstCardHint.click();
+    await expect(page.locator('#sync-site-container')).toHaveClass(/is-open/);
+    await expect(page.locator('#media-metadata-sync-tasks')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#sync-site-container')).not.toHaveClass(/is-open/);
     await expect(page.locator('#sync-site-overview')).toBeVisible();
     await expect(page.locator('#media-metadata-sync-tasks')).toBeVisible();
     await testInfo.attach('metadata-result.json', { body: JSON.stringify({ records: 4, firstBatchItems: 3, metadataSuccess: 2, unidentified: 1, sourceBeforeConsent: 0, onlyGet: true, metadataWriteFailureKeepsRecordAndRetry: true, realWatched: 1, inLibraryBeforeLater: 3, concurrentFieldsPreserved: true, singleRefreshSameId: true, laterBatchRequiresConsent: true, skippedBatchResumesAfterReload: true, completedItemsNotRepeated: true }), contentType: 'application/json' });

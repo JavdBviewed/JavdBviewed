@@ -93,27 +93,29 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     expect(cloudLabel.includes(cardLabel)).toBe(false);
     expect(cardLabel.includes(cloudLabel)).toBe(false);
 
-    // —— 2. 进 JavDB 单站视图，逐行看形状
-    await javdbCard.locator('[data-sync-action="enter"]').click();
-    await expect(page.locator('#sync-site-detail')).toBeVisible();
+    // —— 2. 点整张卡，在卡片行下方展开那一站的容器，逐行看形状
+    // 12-13：整张卡就是入口（卡上的「进入该站点」按钮已删），点开的容器在卡片行下方 16px
+    await javdbCard.locator('.sync-card-hint').click();
+    await expect(page.locator('#sync-site-container')).toHaveClass(/is-open/);
+    await expect(page.locator('#sync-site-container')).toHaveAttribute('data-open-site', 'javdb');
 
-    const rowNames = await page.locator('#sync-site-detail .sync-row').evaluateAll(
+    const rowNames = await page.locator('#sync-site-container .sync-row').evaluateAll(
       rows => rows.map(row => row.getAttribute('data-row') ?? ''),
     );
     readings.rows = rowNames;
     expect(rowNames).toEqual(['演员库', '番号库', '新作品队列', '增强信息']);
 
-    const actorRow = page.locator('#sync-site-detail .sync-row[data-row="演员库"]');
+    const actorRow = page.locator('#sync-site-container .sync-row[data-row="演员库"]');
     await expect(actorRow.locator('[data-sync-action="sync-content"]')).toBeVisible();
     for (const name of ['番号库', '新作品队列', '增强信息']) {
-      const row = page.locator(`#sync-site-detail .sync-row[data-row="${name}"]`);
+      const row = page.locator(`#sync-site-container .sync-row[data-row="${name}"]`);
       expect(await row.locator('button').count(), `${name} 这一行不该有按钮（含灰按钮）`).toBe(0);
       const note = (await row.locator('.sync-row-handled').innerText()).trim();
       expect(note, `${name} 行尾少了那句"在哪儿做"`).not.toBe('');
       readings[`note_${name}`] = note;
     }
-    // 单站视图里那一枚站点级按钮在，行里那句「上面那一次」才指得到东西
-    const detailButton = page.locator('#sync-site-detail [data-sync-action="sync-site"]');
+    // 容器动作条里那一枚站点级按钮在，行里那句「上面那一次」才指得到东西
+    const detailButton = page.locator('#sync-site-container .sync-site-container-actions [data-sync-action="sync-site"]');
     await expect(detailButton).toBeVisible();
     expect((await detailButton.innerText()).trim()).toBe(cardLabel);
 
@@ -139,10 +141,11 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     readings.siteDispatch = siteDispatched;
     expect(siteDispatched.map(entry => entry.type)).toEqual(['all']);
 
-    // —— 5. 那一趟真跑到了执行者：回到总览，同步记录里落下的是演员那一笔（不是「同步全部」）。
-    //     点完之后自己回总览点「返回」即可——这一页本来就监听同步结束事件重画，
+    // —— 5. 那一趟真跑到了执行者：收起容器，同步记录里落下的是演员那一笔（不是「同步全部」）。
+    //     这一页本来就不再整页切换，按 Esc 收起容器即可——它监听同步结束事件重画，
     //     不用刷新，刷新反而把探针与在飞的流程一起清掉。
-    await page.locator('.sync-back').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#sync-site-container')).not.toHaveClass(/is-open/);
     await expect.poll(async () => page.locator('#sync-site-overview .sync-history-row').count(), { timeout: 40_000 })
       .toBeGreaterThan(0);
     const historyLabels = await page.locator('#sync-site-overview .sync-history-label').evaluateAll(

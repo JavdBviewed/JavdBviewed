@@ -2270,6 +2270,25 @@
     background: var(--surface-primary);
     border: 1px solid var(--border-primary);
     border-radius: 12px;
+    /* 整张卡就是入口：hover 描边主色 + 轻微上浮，键盘聚焦同样看得见 */
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.sync-site-card:hover {
+    border-color: var(--accent-primary, #0f766e);
+    box-shadow: 0 6px 18px rgba(15, 118, 110, 0.12);
+    transform: translateY(-1px);
+}
+
+.sync-site-card:focus-visible {
+    outline: 2px solid var(--accent-primary, #0f766e);
+    outline-offset: 2px;
+}
+
+/* 被点开的那张卡：与 hover 同一个描边，但一直亮着 */
+.sync-site-card.is-open {
+    border-color: var(--accent-primary, #0f766e);
 }
 
 .sync-site-head {
@@ -2373,6 +2392,136 @@
     opacity: 0.55;
 }
 
+/* 卡片内那句"点我"的淡字：整卡入口的说明，不抢正文 */
+.sync-card-hint {
+    font-size: 11px;
+    color: var(--text-secondary);
+    opacity: 0.75;
+}
+
+/* ===================================================================
+   站点容器（通用）：卡片行下方 16px，收起时高度 0
+   ----------------------------------------------------------------
+   高度从 0 到内容高度靠 grid-template-rows 0fr → 1fr 插值（auto 不能直接过渡），
+   同时做 translateY(-8px) → 0 与 opacity 0 → 1，200ms。
+   ================================================================ */
+
+.sync-site-container-shell {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition:
+        grid-template-rows 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+        margin-top 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sync-site-container-shell.is-open {
+    grid-template-rows: 1fr;
+    margin-top: 16px;
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.sync-site-container-clip {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.sync-site-container {
+    display: flex;
+    flex-direction: column;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 14px 16px;
+    background: var(--surface-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 12px;
+}
+
+/* 头行与动作条在容器内部滚动时钉住：滚行列表的时候站名与「获取登录态」还在 */
+.sync-site-container-head {
+    position: sticky;
+    top: -14px;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0 0 6px 0;
+    background: var(--surface-primary);
+}
+
+.sync-site-container-name {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.sync-site-container-sub {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.sync-site-container-close {
+    margin-left: auto;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.sync-site-container-close:hover {
+    color: var(--text-primary);
+}
+
+.sync-site-container-hint {
+    margin: 0 0 6px 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
+.sync-site-container-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.sync-site-container-actions {
+    position: sticky;
+    bottom: -14px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 10px 0 0 0;
+    border-top: 1px solid var(--border-primary);
+    background: var(--surface-primary);
+}
+
+/* 这一站没有单独拉取流程时，底部只留这句淡字，不画灰按钮 */
+.sync-site-container-note {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sync-site-card,
+    .sync-site-container-shell {
+        transition: none;
+    }
+
+    .sync-site-card:hover {
+        transform: none;
+    }
+}
+
 .sync-btn-dark {
     background: #111827;
     color: #f8fafc;
@@ -2445,62 +2594,6 @@
     color: var(--text-secondary);
 }
 
-.sync-crumb {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 14px;
-}
-
-.sync-back {
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border-primary);
-    background: var(--surface-primary);
-    color: var(--accent-primary, #0f766e);
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.sync-crumb-site {
-    padding: 4px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border-primary);
-    background: var(--surface-primary);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-.sync-crumb-status {
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
-/* 单站视图面包屑里的那个动作按钮：跟着面包屑走一行，用卡片按钮的紧凑尺寸 */
-.sync-crumb .sync-btn {
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border-primary);
-    font-size: 13px;
-}
-
-.sync-panel {
-    padding: 14px 16px;
-    border-radius: 12px;
-    border: 1px solid var(--border-primary);
-    background: var(--surface-primary);
-    margin-bottom: 14px;
-}
-
-.sync-panel-title {
-    margin: 0 0 10px 0;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--text-primary);
-}
-
 .sync-row {
     display: grid;
     grid-template-columns: 110px 1fr 150px 90px 88px;
@@ -2526,12 +2619,16 @@
 /* 这一项没有单独的一次可做时，行尾写的是「它在哪儿做」——占掉按钮的位置，
    但不摆一枚点不动的按钮冒充能力（见 syncRowExecutors.ts）。 */
 .sync-row-handled {
+    /* 那句"它在哪儿做"要占掉按钮那一格再加上右边空的半格，否则一句人话被挤成三行 */
+    grid-column: 4 / span 2;
     font-size: 12px;
     color: var(--text-secondary);
     text-align: right;
 }
 
 .sync-row .sync-btn {
+    grid-column: 4 / span 2;
+    justify-self: end;
     padding: 6px 10px;
     border-radius: 8px;
     border: 1px solid var(--border-primary);
@@ -2558,20 +2655,14 @@
         grid-template-columns: 1fr 1fr;
         gap: 6px;
     }
-}
 
-.sync-summary-line {
-    margin: 0 0 4px 0;
-    font-size: 13px;
-    line-height: 1.6;
-    color: var(--text-primary);
-}
-
-.sync-summary-reason {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--text-secondary);
+    /* 窄屏只剩两列：行尾那句与按钮不再跨列，不然会顶出格子 */
+    .sync-row-handled,
+    .sync-row .sync-btn {
+        grid-column: auto;
+        justify-self: start;
+        text-align: left;
+    }
 }
 
 /* 同步记录：一条一行，新的在上。只回答"什么时候、什么状态、进度到哪" */

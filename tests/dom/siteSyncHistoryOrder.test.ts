@@ -150,7 +150,6 @@ beforeEach(async () => {
   document.body.innerHTML = `
     <div class="card sync-page">
       <div id="sync-site-overview" class="sync-view" data-sync-view="overview"></div>
-      <div id="sync-site-detail" class="sync-view" data-sync-view="detail" hidden></div>
     </div>
   `;
   pendingWrites = [];

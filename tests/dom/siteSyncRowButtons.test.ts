@@ -1,10 +1,11 @@
 /**
  * @file siteSyncRowButtons.test.ts
- * @description 单站视图行级按钮的实际渲染：只有演员库这一行有按钮，其余三行改说这一项在哪儿做
+ * @description 站点容器里行级按钮的实际渲染：只有演员库这一行有按钮，其余三行改说这一项在哪儿做
  * @module tests/dom
  *
  * 12-08 之前每一行都画一枚「同步」，而 `syncContent` 无论点哪一行都派发站点级那一趟
  * （JavDB 站点级 = `{type:'all'}` = 已观看 + 想看）。本文件按"屏幕上真有什么"来钉修完的形状：
+ *  - 整张卡就是入口：点开卡片行下方那块容器，行列表就在容器里；
  *  - 演员库行有一枚能点的按钮，点它转给 `syncContent('javdb','演员库')`；
  *  - 番号库 / 新作品队列 / 增强信息三行一个按钮都没有（连灰的都没有），行尾是一句人话；
  *  - 换成没有单独拉取流程的站点（JavBus），演员库行也跟着不画按钮——按钮跟着执行者走，不跟着行名走。
@@ -55,8 +56,9 @@ function rowOf(name: string): Element | null {
   return document.querySelector(`.sync-row[data-row="${name}"]`);
 }
 
-function enterSite(siteId: string): void {
-  (document.querySelector(`[data-site-card="${siteId}"] [data-sync-action="enter"]`) as HTMLElement).click();
+/** 点整张站点卡，展开这一站的容器（行列表在容器里）。 */
+function openSite(siteId: string): void {
+  (document.querySelector(`[data-site-card="${siteId}"]`) as HTMLElement).click();
 }
 
 beforeEach(() => {
@@ -64,12 +66,11 @@ beforeEach(() => {
   document.body.innerHTML = `
     <div class="card sync-page">
       <div id="sync-site-overview" class="sync-view"></div>
-      <div id="sync-site-detail" class="sync-view" hidden></div>
     </div>
   `;
 });
 
-describe('单站视图 · 行级按钮只跟着真执行者走', () => {
+describe('站点容器 · 行级按钮只跟着真执行者走', () => {
   it('JavDB：只有演员库这一行有按钮，其余三行一个按钮都没有', () => {
     makeView([entry({
       siteId: 'javdb',
@@ -77,7 +78,7 @@ describe('单站视图 · 行级按钮只跟着真执行者走', () => {
       actorCount: 1020,
       movieCount: 17470,
     })]);
-    enterSite('javdb');
+    openSite('javdb');
 
     const rows = Array.from(document.querySelectorAll('.sync-row')).map(node => node.getAttribute('data-row'));
     expect(rows).toEqual(['演员库', '番号库', '新作品队列', '增强信息']);
@@ -90,7 +91,7 @@ describe('单站视图 · 行级按钮只跟着真执行者走', () => {
 
   it('演员库的按钮点的就是演员库：转给 syncContent 的是这一行，不是站点级', async () => {
     const { calls } = makeView([entry({ siteId: 'javdb', dataKinds: ['video'], actorCount: 8 })]);
-    enterSite('javdb');
+    openSite('javdb');
     (rowOf('演员库')?.querySelector('[data-sync-action="sync-content"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.syncContent).toEqual(['javdb/演员库']);
@@ -100,7 +101,7 @@ describe('单站视图 · 行级按钮只跟着真执行者走', () => {
 
   it('不画按钮的三行，行尾写的是这一项在哪儿做（不是空白，也不是灰按钮）', () => {
     makeView([entry({ siteId: 'javdb', dataKinds: ['video', 'newWork', 'enhancedData'] })]);
-    enterSite('javdb');
+    openSite('javdb');
     expect(rowOf('番号库')?.querySelector('.sync-row-handled')?.textContent)
       .toBe('跟着上面那一次一起处理');
     expect(rowOf('新作品队列')?.querySelector('.sync-row-handled')?.textContent)
@@ -114,7 +115,7 @@ describe('单站视图 · 行级按钮只跟着真执行者走', () => {
 
   it('有按钮的那一行不重复那句人话（同一行不两头说）', () => {
     makeView([entry({ siteId: 'javdb', dataKinds: ['video'] })]);
-    enterSite('javdb');
+    openSite('javdb');
     expect(rowOf('演员库')?.querySelector('.sync-row-handled')).toBeNull();
   });
 
@@ -124,7 +125,7 @@ describe('单站视图 · 行级按钮只跟着真执行者走', () => {
       entry({ siteId: 'stripchat', actorCount: 8 }),
       entry({ siteId: 'javbus', dataKinds: ['video'], actorCount: 0 }),
     ]);
-    enterSite('stripchat');
+    openSite('stripchat');
     expect(rowOf('演员库')?.querySelector('button')).toBeNull();
     expect(rowOf('演员库')?.querySelector('.sync-row-handled')?.textContent)
       .toBe('跟着上面那一次一起处理');

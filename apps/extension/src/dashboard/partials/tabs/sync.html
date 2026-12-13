@@ -1,12 +1,10 @@
 <div class="card sync-page">
-  <!-- 站点总览：每一站一张卡，来自站点登记表 -->
+  <!-- 站点总览：每一站一张卡，来自站点登记表。整张卡是入口，
+       点开的那一块容器由 siteSyncView 写在卡片行下方（同一时间只开一个），所以这里只有总览这一块。 -->
   <div id="sync-site-overview" class="sync-view" data-sync-view="overview"></div>
 
-  <!-- 单站视图：面包屑 + 内容清单 + 批次 + 说明 -->
-  <div id="sync-site-detail" class="sync-view" data-sync-view="detail" hidden></div>
-
   <!-- 媒体影片资料同步批次：和设置页读到的是同一批任务。
-       必须与上面两个站点视图平级——那两个块每次重画都整块替换内容，放进来会被抹掉。
+       必须与上面那块站点总览平级——它每次重画都整块替换内容，放进来会被抹掉。
        这里的 id 由 mountMediaMetadataBatches 的 MEDIA_METADATA_SYNC_MOUNT_ID 定义，
        两处对应关系由 tests/regression/mediaMetadataBatchesSyncMount.test.ts 钉住。 -->
   <div id="media-metadata-sync-tasks"></div>

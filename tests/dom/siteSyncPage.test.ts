@@ -88,17 +88,24 @@ function makeView(
   return { view, calls, notes };
 }
 
-function enterSite(siteId: string): void {
-  const button = document.querySelector(`[data-site-card="${siteId}"] [data-sync-action="enter"]`) as HTMLElement | null;
-  expect(button, `找不到进入 ${siteId} 的按钮`).toBeTruthy();
-  button?.click();
+/** 整张站点卡就是入口：点一下等于"看这一站能同步什么"。 */
+function openSite(siteId: string): void {
+  const card = document.querySelector(`[data-site-card="${siteId}"]`) as HTMLElement | null;
+  expect(card, `找不到 ${siteId} 的站点卡`).toBeTruthy();
+  card?.click();
+}
+
+/** 卡片行下方那块通用容器（外壳一直在，展开时带 is-open）。 */
+function container(): HTMLElement {
+  const shell = document.getElementById('sync-site-container') as HTMLElement | null;
+  expect(shell, '总览里没有那块通用容器').toBeTruthy();
+  return shell as HTMLElement;
 }
 
 beforeEach(() => {
   document.body.innerHTML = `
     <div class="card sync-page">
       <div id="sync-site-overview" class="sync-view"></div>
-      <div id="sync-site-detail" class="sync-view" hidden></div>
     </div>
   `;
 });
@@ -196,23 +203,56 @@ describe('数据同步页 · 站点总览', () => {
   });
 });
 
-describe('数据同步页 · 单站视图', () => {
-  it('点「进入该站点」切到单站，点返回切回总览', () => {
+describe('数据同步页 · 卡片行下方的站点容器', () => {
+  it('点整张卡在下方展开容器：整页不切走，被点的卡亮着', () => {
     makeView(THREE_SITES);
-    enterSite('javdb');
-    expect(document.getElementById('sync-site-detail')?.hidden).toBe(false);
-    expect(document.getElementById('sync-site-overview')?.hidden).toBe(true);
-    expect(document.querySelector('.sync-crumb-status')?.textContent).toContain('本地存有该站登录态');
-    expect(document.querySelector('.sync-crumb-status')?.textContent).toContain('上次同步 2 分钟前');
+    // 收起时只留一个空外壳：不占高度、内容清空
+    expect(container().classList.contains('is-open')).toBe(false);
+    expect(container().getAttribute('aria-hidden')).toBe('true');
 
-    (document.querySelector('[data-sync-action="back"]') as HTMLElement).click();
+    openSite('javdb');
+    const shell = container();
+    expect(shell.classList.contains('is-open'), '点卡片后容器没有展开').toBe(true);
+    expect(shell.getAttribute('data-open-site')).toBe('javdb');
+    expect(shell.getAttribute('aria-hidden')).toBe('false');
+    // 这一页不再整页切换到单站视图：总览始终在，容器就长在卡片行下方
     expect(document.getElementById('sync-site-overview')?.hidden).toBe(false);
+    expect(document.querySelector('[data-site-card="javdb"]')?.classList.contains('is-open')).toBe(true);
+    expect(document.querySelector('[data-site-card="javbus"]')?.classList.contains('is-open')).toBe(false);
+    // 头行：站点名 + 它是什么
+    expect(shell.querySelector('.sync-site-container-name')?.textContent).toBe('JavDB');
+    expect(shell.querySelector('.sync-site-container-sub')?.textContent).toBe('这一站能同步什么');
+  });
+
+  it('说明句按站点给，与卡片上那一枚站点级按钮同一份出处', () => {
+    makeView(THREE_SITES);
+    openSite('javdb');
+    expect(container().querySelector('.sync-site-container-hint')?.textContent)
+      .toBe('把账号里的记录取回来');
+  });
+
+  it('没有单独拉取能力的站：说明句改说"为什么没有"，不去指一枚不存在的按钮', () => {
+    makeView(THREE_SITES);
+    openSite('javbus');
+    const hint = container().querySelector('.sync-site-container-hint')?.textContent ?? '';
+    expect(hint).toBe('JavBus 还没有按站点单独拉取现成流程');
+    expect(hint, '这一站根本没有那一枚按钮，说明句不许说「这一枚」').not.toContain('这一枚');
+  });
+
+  it('整张卡是键盘可达的按钮：Enter 也打得开', () => {
+    makeView(THREE_SITES);
+    const card = document.querySelector('[data-site-card="javbus"]') as HTMLElement;
+    expect(card.getAttribute('role')).toBe('button');
+    expect(card.getAttribute('tabindex')).toBe('0');
+    expect(card.getAttribute('data-sync-action')).toBe('open-site');
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(container().getAttribute('data-open-site')).toBe('javbus');
   });
 
   it('内容清单的条数来自现成统计：演员库与番号库都有真数', () => {
     makeView(THREE_SITES);
-    enterSite('javdb');
-    const counts = Array.from(document.querySelectorAll('.sync-row-count')).map(node => node.textContent);
+    openSite('javdb');
+    const counts = Array.from(container().querySelectorAll('.sync-row-count')).map(node => node.textContent);
     expect(counts).toContain('1,020 条');
     expect(counts).toContain('17,470 条');
     expect(counts).toContain('全站共用，不分站点');
@@ -220,39 +260,56 @@ describe('数据同步页 · 单站视图', () => {
 
   it('番号库这一站没有计数来源时，界面不摆一个数上去', () => {
     makeView([entry({ siteId: 'javbus', dataKinds: ['video'], movieCount: null })]);
-    enterSite('javbus');
-    const counts = Array.from(document.querySelectorAll('.sync-row-count')).map(node => node.textContent);
+    openSite('javbus');
+    const counts = Array.from(container().querySelectorAll('.sync-row-count')).map(node => node.textContent);
     expect(counts).toContain('暂无按站点的计数');
     expect(document.body.textContent || '').not.toContain('17,470');
   });
 
-  it('批次表整块删掉：没有表头、没有行、没有分页条', () => {
+  it('同一时间只开一个：点另一张卡只换内容，容器外壳不重建', () => {
     makeView(THREE_SITES);
-    enterSite('javdb');
-    const text = document.body.textContent || '';
+    openSite('javdb');
+    const shell = container();
+    const rowsBefore = Array.from(shell.querySelectorAll('.sync-row')).map(node => node.getAttribute('data-row'));
+    expect(rowsBefore).toEqual(['演员库', '番号库', '新作品队列', '增强信息']);
+
+    openSite('javbus');
+    // 外壳是同一个节点：换站只换里面的字，滑出动画不从头再来一遍
+    expect(container(), '换站时容器外壳被重建了').toBe(shell);
+    expect(shell.getAttribute('data-open-site')).toBe('javbus');
+    expect(shell.querySelector('.sync-site-container-name')?.textContent).toBe('JavBus');
+    expect(document.querySelector('[data-site-card="javdb"]')?.classList.contains('is-open')).toBe(false);
+    expect(document.querySelector('[data-site-card="javbus"]')?.classList.contains('is-open')).toBe(true);
+    const rowsAfter = Array.from(shell.querySelectorAll('.sync-row')).map(node => node.getAttribute('data-row'));
+    // JavBus 没有"增强信息"，内容确实换成了这一站的
+    expect(rowsAfter).toEqual(['演员库', '番号库', '新作品队列']);
+  });
+
+  it('点 ×、按 Esc、点容器外面都收起', () => {
+    makeView(THREE_SITES);
+
+    openSite('javdb');
+    (container().querySelector('[data-sync-action="close-site"]') as HTMLElement).click();
+    expect(container().classList.contains('is-open')).toBe(false);
+    expect(container().querySelectorAll('.sync-row')).toHaveLength(0);
+
+    openSite('javdb');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(container().classList.contains('is-open')).toBe(false);
+
+    openSite('javdb');
+    (document.querySelector('.sync-hero-actions') as HTMLElement).click();
+    expect(container().classList.contains('is-open'), '点容器外面应当收起').toBe(false);
+  });
+
+  it('容器里不摆批次表与分页：这一块只回答"这一站能同步什么"', () => {
+    makeView(THREE_SITES);
+    openSite('javdb');
+    const text = container().textContent || '';
     expect(text).not.toContain('最近同步批次');
     expect(text).not.toContain('开始时间');
     expect(document.querySelector('.sync-batch-row')).toBeNull();
-    expect(document.querySelector('.sync-pager')).toBeNull();
-  });
-
-  it('换成一小块「最近一次同步」：这一站的时刻 + 云端最近结果', () => {
-    makeView(THREE_SITES, {
-      lastFailure: { at: NOW - 2 * 60 * 60 * 1000, code: '403', message: '无法连接 Cloud' },
-    });
-    enterSite('javdb');
-    const lines = Array.from(document.querySelectorAll('.sync-summary-line')).map(node => node.textContent);
-    expect(lines[0]).toBe('这一站最近一次同步完成于 2 分钟前');
-    expect(lines[1]).toContain('云端同步最近一次没成功');
-    expect(document.querySelector('.sync-summary-reason')?.textContent).toBe('无法连接 Cloud');
-  });
-
-  it('没记过的站点在这一块里说从未同步', () => {
-    makeView(THREE_SITES);
-    enterSite('javbus');
-    const lines = Array.from(document.querySelectorAll('.sync-summary-line')).map(node => node.textContent);
-    expect(lines[0]).toBe('这一站从未同步');
-    expect(lines[1]).toBe('云端同步没有失败记录');
+    expect(container().querySelector('.sync-pager')).toBeNull();
   });
 
   it('没有单独动作的站点按钮置灰并写明原因', () => {
@@ -261,6 +318,22 @@ describe('数据同步页 · 单站视图', () => {
     expect(javbusCard.querySelector('[data-sync-action="sync-site"]')).toBeNull();
     const disabled = javbusCard.querySelector('button[disabled]') as HTMLButtonElement;
     expect(disabled.title).toContain('还没有按站点单独拉取现成流程');
+  });
+
+  it('站点没有单独拉取能力时，容器底部只留「获取登录态」+ 一句淡字，不画灰按钮', () => {
+    makeView(THREE_SITES);
+    openSite('javbus');
+    const actions = container().querySelector('.sync-site-container-actions') as HTMLElement;
+    const buttons = Array.from(actions.querySelectorAll('button'));
+    expect(buttons.map(node => node.textContent)).toEqual(['获取登录态']);
+    expect(actions.querySelector('button[disabled]'), '灰按钮等于换个形状继续骗人').toBeNull();
+    expect(actions.querySelector('.sync-site-container-note')?.textContent)
+      .toBe('这一站还没有单独拉取流程');
+    // 反过来：有单独拉取能力的站，动作条里那一枚的名字按站点给
+    openSite('javdb');
+    const javdbActions = container().querySelector('.sync-site-container-actions') as HTMLElement;
+    expect(Array.from(javdbActions.querySelectorAll('button')).map(node => node.textContent))
+      .toEqual(['获取登录态', '同步']);
   });
 });
 
@@ -338,11 +411,11 @@ describe('数据同步页 · 获取登录态的三处入口', () => {
     expect(labels).toEqual(['把全部数据与云端核对一遍', '逐站取登录态']);
   });
 
-  it('单站视图里也有这一站的「获取登录态」', () => {
+  it('容器底部也有这一站的「获取登录态」', () => {
     const { calls } = makeView(THREE_SITES);
-    enterSite('javdb');
-    const button = document.querySelector('#sync-site-detail [data-sync-action="fetch-session"]') as HTMLButtonElement | null;
-    expect(button).toBeTruthy();
+    openSite('javdb');
+    const button = container().querySelector('.sync-site-container-actions [data-sync-action="fetch-session"]') as HTMLButtonElement | null;
+    expect(button, '容器动作条里少了「获取登录态」').toBeTruthy();
     button?.click();
     expect(calls.fetchSession).toEqual(['javdb']);
   });

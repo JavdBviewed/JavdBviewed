@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 
+const VIEW_SOURCE = 'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts';
+
 function readSource(relativePath: string): string {
   return fs.readFileSync(path.resolve(root, relativePath), 'utf8');
 }
@@ -78,6 +80,47 @@ describe('数据同步页 · 界面只说事实', () => {
     const view = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
     expect(view).toContain('站点（${this.cards.length}）');
     expect(view).not.toMatch(/站点（\d/);
+  });
+});
+
+/**
+ * 12-13：这一页从"整页切到单站视图"改成"整卡入口 + 卡片行下方通用容器"。
+ * 下面这几条钉的是新形状本身——它最容易被改回去的地方不是某句文案，而是又冒出一个整页切换。
+ */
+describe('数据同步页 · 整卡入口与卡片下方的容器', () => {
+  it('不再整页切换到单站视图：总览一直是那一块', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view, '整页切换用的那个视图块已经删了，不许写回来').not.toContain('sync-site-detail');
+    expect(view, '不许再把总览整块藏起来（那就是整页切换）').not.toMatch(/overview\.hidden\s*=/);
+    // 容器插在卡片网格之后：位置就在卡片行下方
+    const gridIndex = view.indexOf('sync-site-grid');
+    const shellIndex = view.indexOf('sync-site-container-shell');
+    expect(gridIndex).toBeGreaterThan(-1);
+    expect(shellIndex, '容器没有画在卡片网格之后').toBeGreaterThan(gridIndex);
+  });
+
+  it('整张卡可点：带 open-site 动作、role=button、tabindex=0，并接住 Enter 与空格', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view).toContain('data-sync-action="open-site"');
+    expect(view).toContain('role="button"');
+    expect(view).toContain('tabindex="0"');
+    expect(view, '键盘 Enter/空格要能打开容器').toMatch(/event\.key !== 'Enter'[\s\S]{0,80}' '/);
+  });
+
+  it('同一时间只开一个：开与收都只改这一处状态，收起时把全局监听解掉', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view, '开哪一站只由这一个字段记').toContain('private openSiteId: string | null = null');
+    expect(view).toContain('openSite(siteId: string)');
+    expect(view).toContain('closeSite()');
+    expect(view, 'Esc 要能收起').toContain("event.key === 'Escape'");
+    expect(view, '点外部要能收起，且收起后解绑，不在页面上攒监听').toContain('unbindDismissers');
+  });
+
+  it('页头那句说清"点卡片"这件事', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view).toContain('点卡片看这一站能同步什么');
+    expect(view, '旧那句"新增站点适配器后会自动出现在下方"已经与这一版无关')
+      .not.toContain('新增站点适配器后会自动出现在下方');
   });
 });
 
