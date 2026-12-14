@@ -241,8 +241,7 @@ button {
 
 .icon-btn,
 .theme-switcher,
-#helpBtn,
- {
+#helpBtn {
     display: inline-grid;
     place-items: center;
     align-items: center;
@@ -295,8 +294,7 @@ button {
 
 .icon-btn:hover,
 .theme-switcher:hover,
-#helpBtn:hover,
- {
+#helpBtn:hover {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.24);
     transform: translateY(-1px);
@@ -319,7 +317,7 @@ button {
 
 .theme-switcher .theme-icon,
 #helpBtn i,
- i {
+.icon-btn i {
     font-size: 14px;
     line-height: 1;
 }
