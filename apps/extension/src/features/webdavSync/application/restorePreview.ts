@@ -1,4 +1,5 @@
 import { parseFullBackupJson, readSourceLibrarySection } from './sourceLibrarySection';
+import { readSiteDataLibrarySection, summarizeSiteDataLibrarySection } from './siteDataLibrarySection';
 /**
  * @file restorePreview.ts
  * @description restorePreview
@@ -51,11 +52,15 @@ export async function parseBackupFromUrl(
 export function buildBackupPreview(importData: any): any {
   const stats = (importData && importData.stats) || {};
   const sourceLibrary = readSourceLibrarySection(importData);
+  const siteDataLibrary = readSiteDataLibrarySection(importData);
+  const siteDataSummary = siteDataLibrary ? summarizeSiteDataLibrarySection(siteDataLibrary) : null;
   return {
     version: importData?.version || '1.0',
     timestamp: importData?.timestamp || null,
     counts: {
       sourceLibrary: sourceLibrary ? sourceLibrary.sourceHeads.length + sourceLibrary.movieStates.length + (sourceLibrary.sourceSubscriptions?.length ?? 0) + (sourceLibrary.sourceWorks?.length ?? 0) : 0,
+      siteDataLibrary: siteDataSummary ? siteDataSummary.items : 0,
+      siteDataLibraryPartitions: siteDataSummary ? siteDataSummary.partitions : 0,
       viewed: (stats?.idb?.viewedRecords?.count) ?? (Array.isArray(importData?.idb?.viewedRecords) ? importData.idb.viewedRecords.length : Object.keys(importData?.data || importData?.viewed || {}).length),
       actors: (stats?.idb?.actors?.count) ?? (Array.isArray(importData?.idb?.actors) ? importData.idb.actors.length : Object.keys(importData?.actorRecords || {}).length),
       newWorks: (stats?.idb?.newWorks?.count) ?? (Array.isArray(importData?.idb?.newWorks) ? importData.idb.newWorks.length : Object.keys(importData?.newWorks?.records || {}).length),
@@ -65,6 +70,7 @@ export function buildBackupPreview(importData: any): any {
     },
     bytes: {
       sourceLibrary: byteSizeOf(sourceLibrary),
+      siteDataLibrary: byteSizeOf(siteDataLibrary),
       settings: byteSizeOf(importData?.settings),
       userProfile: byteSizeOf(importData?.userProfile),
       viewed: byteSizeOf(importData?.idb?.viewedRecords || importData?.data || importData?.viewed),

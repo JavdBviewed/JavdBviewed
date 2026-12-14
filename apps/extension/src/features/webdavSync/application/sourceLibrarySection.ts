@@ -2,6 +2,7 @@
 import { parseCheckedBackupJson } from '../../../shared/backup/strictJson';
 import { parseSourceLibraryBackup } from '../../workMetadata/backup';
 import type { SourceLibraryBackup } from '../../../shared/protocols/sourceLibraryBackup';
+import { validateSiteDataLibraryRaw } from './siteDataLibrarySection';
 /** 旧文件缺段保持缺段；存在但损坏不能被降级为空。 */
 export function readSourceLibrarySection(value: unknown): SourceLibraryBackup | undefined {
   if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'sourceLibrary')) return undefined;
@@ -13,5 +14,6 @@ export function readSourceLibrarySection(value: unknown): SourceLibraryBackup | 
 export function parseFullBackupJson(text: string): unknown {
   return parseCheckedBackupJson(text, { maxDepth: 64, onRootValue(key, raw) {
     if (key === 'sourceLibrary') parseSourceLibraryBackup(raw);
+    if (key === 'siteDataLibrary') validateSiteDataLibraryRaw(raw);
   } });
 }

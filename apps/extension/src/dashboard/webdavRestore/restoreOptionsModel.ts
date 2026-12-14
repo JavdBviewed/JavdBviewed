@@ -22,6 +22,7 @@ const STORAGE_KEYS: StorageKeys = {
 
 export type RestoreOptionDataKey =
   | 'sourceLibrary'
+  | 'siteDataLibrary'
   | 'settings'
   | 'data'
   | 'userProfile'
@@ -53,6 +54,7 @@ export interface RestoreOptionViewModel extends RestoreOptionDefinition {
 
 export const RESTORE_OPTION_DEFINITIONS: RestoreOptionDefinition[] = [
   { id: 'webdavRestoreSourceLibrary', dataKey: 'sourceLibrary', required: false, name: '来源资料、收藏与订阅发现' },
+  { id: 'webdavRestoreSiteDataLibrary', dataKey: 'siteDataLibrary', required: false, name: '站点数据本地镜像（含待发队列）' },
   { id: 'webdavRestoreSettings', dataKey: 'settings', required: true, name: '扩展设置' },
   { id: 'webdavRestoreRecords', dataKey: 'data', required: true, name: '观看记录' },
   { id: 'webdavRestoreUserProfile', dataKey: 'userProfile', required: true, name: '账号信息' },
@@ -144,6 +146,8 @@ function resolveOptionDataset(cloudData: any, dataKey: RestoreOptionDataKey): an
       return cloudData?.importStats ?? sa[STORAGE_KEYS.LAST_IMPORT_STATS];
     case 'magnets':
       return Array.isArray(cloudData?.idb?.magnets) ? cloudData.idb.magnets : [];
+    case 'siteDataLibrary':
+      return cloudData?.siteDataLibrary;
     default:
       return cloudData ? cloudData[dataKey] : undefined;
   }
@@ -162,6 +166,8 @@ function buildOptionStatsText(dataKey: RestoreOptionDataKey, data: any): string 
   switch (dataKey) {
     case 'sourceLibrary':
       return `状态 ${data.movieStates.length} · 来源 ${data.sourceHeads.length} · 历史 ${data.sourceObservations.length} · 订阅 ${data.sourceSubscriptions?.length ?? 0} · 发现 ${data.sourceWorks?.length ?? 0}`;
+    case 'siteDataLibrary':
+      return buildSiteDataLibraryStatsText(data);
     case 'data':
       return `包含 ${countCollection(data)} 条观看记录`;
     case 'actorRecords':
@@ -212,4 +218,26 @@ function countNewWorksPart(data: any): number {
   if (typeof data === 'number') return data;
   if (data && typeof data === 'object') return Object.keys(data).length;
   return 0;
+}
+
+function buildSiteDataLibraryStatsText(data: any): string | undefined {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.partitions)) return undefined;
+  let records = 0;
+  let opaque = 0;
+  let outbox = 0;
+  let isolated = 0;
+  let observationSlots = 0;
+  for (const partition of data.partitions) {
+    if (!partition || typeof partition !== 'object') continue;
+    if (Array.isArray(partition.records)) records += partition.records.length;
+    if (Array.isArray(partition.opaque)) opaque += partition.opaque.length;
+    if (Array.isArray(partition.outbox)) {
+      outbox += partition.outbox.length;
+      for (const action of partition.outbox) {
+        if (action?.status === 'isolated') isolated += 1;
+      }
+    }
+    if (Array.isArray(partition.observationSlots)) observationSlots += partition.observationSlots.length;
+  }
+  return `分区 ${data.partitions.length} · 记录 ${records} · 其他 ${opaque} · 待发 ${outbox}（隔离 ${isolated}） · 观察槽 ${observationSlots}`;
 }

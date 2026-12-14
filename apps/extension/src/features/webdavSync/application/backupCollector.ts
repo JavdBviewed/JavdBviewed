@@ -10,6 +10,8 @@ import { resolveChromeStorageAssetPolicy } from '../../../shared/dataAssets/asse
 import { STORAGE_KEYS } from '../../../utils/config';
 import { getSettings, getValue } from '../../../utils/storage';
 import type { WebDAVClientLog } from '../infrastructure/webdavClient';
+import { exportSiteDataLocalBackup, type SiteDataLocalBackup } from '../../siteData/siteDataLocalBackup';
+import { resolveSiteDataBackupEndpoint, summarizeSiteDataLibrarySection } from './siteDataLibrarySection';
 
 export interface WebDAVBackupCollectorOptions {
   logger?: WebDAVClientLog;
@@ -110,6 +112,7 @@ export function filterBackupSnapshotByRange(snapshot: any, range: WebdavBackupRa
     delete next.data;
     delete next.userProfile;
     delete next.sourceLibrary;
+    delete next.siteDataLibrary;
   }
   if (!range.actorData) {
     delete next.actorRecords;
@@ -203,8 +206,24 @@ export function computeBackupStats(snapshot: any): any {
       magnetPushLogs: { count: countOf(snapshot.idb?.magnetPushLogs) },
     },
     sourceLibrary: snapshot.sourceLibrary ? { states: snapshot.sourceLibrary.movieStates.length, sources: snapshot.sourceLibrary.sourceHeads.length, observations: snapshot.sourceLibrary.sourceObservations.length, subscriptions: snapshot.sourceLibrary.sourceSubscriptions?.length ?? 0, works: snapshot.sourceLibrary.sourceWorks?.length ?? 0 } : undefined,
+    siteDataLibrary: snapshot.siteDataLibrary ? summarizeSiteDataLibrarySection(snapshot.siteDataLibrary) : undefined,
     storageViewedMapCount: snapshot.data ? Object.keys(snapshot.data || {}).length : 0,
   } as any;
+}
+
+/**
+ * 站点数据本地镜像（javdb_sitedata_v1，含 outbox 待发/隔离队列）原样导出；
+ * 未配置 Cloud 身份或本地库不可读时省略该段，不影响其他类别备份。
+ */
+async function collectSiteDataLibrary(options: WebDAVBackupCollectorOptions): Promise<SiteDataLocalBackup | undefined> {
+  try {
+    const endpoint = await resolveSiteDataBackupEndpoint();
+    if (!endpoint) return undefined;
+    return await exportSiteDataLocalBackup(endpoint);
+  } catch (error: any) {
+    options.logger?.('WARN', 'Site data local backup skipped', { error: error?.message });
+    return undefined;
+  }
 }
 
 export async function collectBackupData(options: WebDAVBackupCollectorOptions = {}): Promise<any> {
@@ -212,6 +231,7 @@ export async function collectBackupData(options: WebDAVBackupCollectorOptions = 
   const range = resolveBackupRange(settings.webdav?.backupRange);
   // 核心资料读取失败必须中止完整备份，不能留下假空的来源段。
   const sourceLibrary = range.coreData ? parseSourceLibraryBackup(JSON.stringify(await readSourceLibraryBackup())) : undefined;
+  const siteDataLibrary = range.coreData ? await collectSiteDataLibrary(options) : undefined;
 
   const [
     recordsToSync,
@@ -265,6 +285,7 @@ export async function collectBackupData(options: WebDAVBackupCollectorOptions = 
   const snapshot = {
     version: '2.1',
     ...(sourceLibrary ? { sourceLibrary } : {}),
+    ...(siteDataLibrary ? { siteDataLibrary } : {}),
     extensionVersion: chrome.runtime.getManifest().version,
     timestamp: new Date().toISOString(),
     settings,
@@ -316,6 +337,7 @@ export async function collectBackupData(options: WebDAVBackupCollectorOptions = 
     logsCount: stats.idb.logs.count,
     magnetPushLogsCount: stats.idb.magnetPushLogs.count,
     storageKeys: stats.storage.keys,
+    siteDataLibrary: stats.siteDataLibrary,
   });
 
   return filteredSnapshot;

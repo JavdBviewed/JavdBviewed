@@ -6,6 +6,8 @@ import { mergePersistedWatchEvidence } from '../../media/mediaWatchEvidence';
  */
 import { importSourceLibraryBackup } from '../../../platform/storage/sourceBackupStore';
 import { readSourceLibrarySection } from './sourceLibrarySection';
+import { importSiteDataLocalBackup } from '../../siteData/siteDataLocalBackup';
+import { readSiteDataLibrarySection, resolveSiteDataRestoreEndpoint } from './siteDataLibrarySection';
 import {
   logsBulkAdd as idbLogsBulkAdd,
   logsGetAll as idbLogsGetAll,
@@ -46,6 +48,7 @@ export interface RestoreServiceOptions {
 
 export type RestoreCategoryKey =
   | 'sourceLibrary'
+  | 'siteDataLibrary'
   | 'settings'
   | 'userProfile'
   | 'viewed'
@@ -81,6 +84,7 @@ interface RestoreApplyOptions {
 
 const DEFAULT_RESTORE_CATEGORIES: Record<RestoreCategoryKey, boolean> = {
   sourceLibrary: true,
+  siteDataLibrary: true,
   settings: true,
   userProfile: true,
   viewed: true,
@@ -95,6 +99,7 @@ const DEFAULT_RESTORE_CATEGORIES: Record<RestoreCategoryKey, boolean> = {
 
 const DEFAULT_RESTORE_MODES: Record<RestoreCategoryKey, RestoreCategoryMode> = {
   sourceLibrary: 'merge',
+  siteDataLibrary: 'merge',
   settings: 'replace',
   userProfile: 'replace',
   viewed: 'merge',
@@ -200,6 +205,10 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
     const sourceLibrary = readSourceLibrarySection(importData);
     if (sourceLibrary && shouldRestore(opts, 'sourceLibrary') && opts.categoryModes.sourceLibrary !== 'merge') {
       throw new Error('来源资料仅支持补充导入，不能覆盖当前状态');
+    }
+    const siteDataLibrary = readSiteDataLibrarySection(importData);
+    if (siteDataLibrary && shouldRestore(opts, 'siteDataLibrary') && opts.categoryModes.siteDataLibrary !== 'merge') {
+      throw new Error('站点数据本地镜像仅支持补充导入，不能覆盖当前状态');
     }
     const db = await initDB();
     const mark = (name: string, info: any) => { summary.categories[name] = info; };
@@ -514,6 +523,35 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
         }
       });
     }
+    if (shouldRestore(opts, 'siteDataLibrary')) {
+      await restoreCategory('siteDataLibrary', async () => {
+        const c0 = Date.now();
+        if (!siteDataLibrary) {
+          mark('siteDataLibrary', { mode: 'merge', reason: 'missing', durationMs: Date.now() - c0 });
+          return;
+        }
+        try {
+          const target = await resolveSiteDataRestoreEndpoint(siteDataLibrary);
+          if (!target) {
+            mark('siteDataLibrary', { mode: 'merge', reason: 'empty', durationMs: Date.now() - c0 });
+            return;
+          }
+          const result = await importSiteDataLocalBackup(siteDataLibrary, target);
+          mark('siteDataLibrary', {
+            mode: 'merge',
+            ...result,
+            written: result.records + result.opaque + result.outbox + result.cursors
+              + result.receipts + result.producerStreams + result.observationSlots,
+            durationMs: Date.now() - c0,
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          const message = `站点数据本地镜像导入失败；已完成类别见恢复结果（${detail}）`;
+          mark('siteDataLibrary', { mode: 'merge', reason: 'error', error: message, durationMs: Date.now() - c0 });
+          throw new Error(message);
+        }
+      });
+    }
     summary.totalDurationMs = Date.now() - tStart;
     emit?.({ stage: 'apply', status: 'done', message: '恢复数据写入完成' });
     return { success: true, summary };
@@ -598,6 +636,7 @@ function getSelectedRestoreCategories(opts: { categories: Record<RestoreCategory
 function getRestoreCategoryLabel(category: RestoreCategoryKey): string {
   const labels: Record<RestoreCategoryKey, string> = {
     sourceLibrary: '来源资料、收藏与订阅发现',
+    siteDataLibrary: '站点数据本地镜像（含待发队列）',
     settings: '扩展设置',
     userProfile: '账号信息',
     viewed: '观看记录',
