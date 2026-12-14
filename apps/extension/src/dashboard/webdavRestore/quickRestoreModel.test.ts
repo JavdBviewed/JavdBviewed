@@ -66,6 +66,7 @@ describe('WebDAV quick restore model', () => {
       restoreNewWorks: true,
       restoreLists: true,
       restoreSourceLibrary: true,
+      restoreSiteDataLibrary: true,
     });
   });
 

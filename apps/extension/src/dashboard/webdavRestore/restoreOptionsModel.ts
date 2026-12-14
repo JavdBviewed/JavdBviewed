@@ -41,6 +41,7 @@ export interface RestoreOptionDefinition {
   dataKey: RestoreOptionDataKey;
   required: boolean;
   name: string;
+  fixedMode?: 'merge';
 }
 
 export interface RestoreOptionViewModel extends RestoreOptionDefinition {
@@ -54,7 +55,7 @@ export interface RestoreOptionViewModel extends RestoreOptionDefinition {
 
 export const RESTORE_OPTION_DEFINITIONS: RestoreOptionDefinition[] = [
   { id: 'webdavRestoreSourceLibrary', dataKey: 'sourceLibrary', required: false, name: '来源资料、收藏与订阅发现' },
-  { id: 'webdavRestoreSiteDataLibrary', dataKey: 'siteDataLibrary', required: false, name: '站点数据本地镜像（含待发队列）' },
+  { id: 'webdavRestoreSiteDataLibrary', dataKey: 'siteDataLibrary', required: false, name: '站点数据本地镜像（含待发队列）', fixedMode: 'merge' },
   { id: 'webdavRestoreSettings', dataKey: 'settings', required: true, name: '扩展设置' },
   { id: 'webdavRestoreRecords', dataKey: 'data', required: true, name: '观看记录' },
   { id: 'webdavRestoreUserProfile', dataKey: 'userProfile', required: true, name: '账号信息' },

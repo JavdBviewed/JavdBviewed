@@ -678,6 +678,24 @@
                                       </div>
                                   </div>
                               </div>
+                              <div class="form-group-checkbox available">
+                                  <div class="restore-option-layout">
+                                      <input type="checkbox" id="webdavRestoreSiteDataLibrary" checked>
+                                      <div class="restore-option-main">
+                                          <label for="webdavRestoreSiteDataLibrary">
+                                              <i class="fas fa-server"></i>
+                                              站点数据本地镜像
+                                          </label>
+                                          <small>含未发送的变更、本地观察记录与回执；跨设备恢复用，合并写入不覆盖本地已有数据</small>
+                                      </div>
+                                      <div class="restore-strategy-control">
+                                          <label for="webdavRestoreSiteDataLibraryMode">策略</label>
+                                          <select id="webdavRestoreSiteDataLibraryMode" data-restore-mode-for="siteDataLibrary">
+                                              <option value="merge" selected>合并</option>
+                                          </select>
+                                      </div>
+                                  </div>
+                              </div>
                               <div class="form-group-checkbox">
                                   <div class="restore-option-layout">
                                       <input type="checkbox" id="webdavRestoreImportStats" checked>

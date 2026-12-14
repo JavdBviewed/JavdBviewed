@@ -155,6 +155,7 @@ export class WebDAVRestoreUnifiedExecutorController {
       ['magnetPushLogs', ['webdavRestoreMagnetPushLogsMode', 'webdavRestoreMagnetPushLogsModeSimple']],
       ['importStats', ['webdavRestoreImportStatsMode', 'webdavRestoreImportStatsModeSimple']],
       ['magnets', ['webdavRestoreMagnetsMode', 'webdavRestoreMagnetsModeSimple']],
+      ['siteDataLibrary', ['webdavRestoreSiteDataLibraryMode']],
     ] as const;
 
     for (const [category, ids] of selectors) {

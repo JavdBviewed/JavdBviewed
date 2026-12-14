@@ -138,6 +138,7 @@ export interface MergeOptions {
     restoreNewWorks?: boolean; // 新增：是否恢复新作品（订阅/记录/配置）
     restoreLists?: boolean;
     restoreSourceLibrary?: boolean;
+    restoreSiteDataLibrary?: boolean;
     categoryModes?: Partial<Record<
         | 'settings'
         | 'userProfile'
@@ -145,6 +146,7 @@ export interface MergeOptions {
         | 'actors'
         | 'newWorks'
         | 'sourceLibrary'
+        | 'siteDataLibrary'
         | 'lists'
         | 'magnets'
         | 'logs'

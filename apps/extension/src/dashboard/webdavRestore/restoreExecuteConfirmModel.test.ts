@@ -15,6 +15,7 @@ describe('WebDAV restore execute confirm model', () => {
     expect(getRestoreCategoryLabel('actors')).toBe('演员库');
     expect(getRestoreCategoryLabel('newWorks')).toBe('新作品');
     expect(getRestoreCategoryLabel('lists')).toBe('清单 / 系列 / 番号');
+    expect(getRestoreCategoryLabel('siteDataLibrary')).toBe('站点数据本地镜像（含待发队列）');
     expect(getRestoreCategoryLabel('logs')).toBe('日志记录');
     expect(getRestoreCategoryLabel('magnetPushLogs')).toBe('磁力推送日志');
     expect(getRestoreCategoryLabel('importStats')).toBe('导入统计');
@@ -54,6 +55,7 @@ describe('WebDAV restore execute confirm model', () => {
       newWorks: true,
       lists: false,
       sourceLibrary: true,
+      siteDataLibrary: true,
       logs: false,
       magnetPushLogs: false,
       importStats: true,
@@ -93,11 +95,35 @@ describe('WebDAV restore execute confirm model', () => {
       newWorks: 'merge',
       lists: 'merge',
       sourceLibrary: 'merge',
+      siteDataLibrary: 'merge',
       logs: 'skip',
       magnetPushLogs: 'skip',
       importStats: 'replace',
       magnets: 'skip',
     });
+  });
+
+  it('forces site data mirror restore mode to merge and honors its selection', () => {
+    const input = {
+      mergeOptions: {
+        strategy: 'smart' as const,
+        restoreSettings: false,
+        restoreRecords: true,
+        restoreUserProfile: false,
+        restoreActorRecords: false,
+        restoreLogs: false,
+        restoreImportStats: false,
+        restoreSiteDataLibrary: false,
+      },
+      restoreMagnetPushLogs: false,
+      restoreMagnets: false,
+    };
+    expect(buildRestoreCategorySelection(input).siteDataLibrary).toBe(false);
+    expect(buildRestoreCategoryModes({ ...input, explicitModes: { siteDataLibrary: 'replace' } }).siteDataLibrary).toBe('skip');
+
+    const selected = { ...input, mergeOptions: { ...input.mergeOptions, restoreSiteDataLibrary: true } };
+    expect(buildRestoreCategorySelection(selected).siteDataLibrary).toBe(true);
+    expect(buildRestoreCategoryModes({ ...selected, explicitModes: { siteDataLibrary: 'replace' } }).siteDataLibrary).toBe('merge');
   });
 
   it('builds confirm html for enabled auto backup', () => {

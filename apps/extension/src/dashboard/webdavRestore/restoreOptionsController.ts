@@ -32,6 +32,7 @@ export class WebDAVRestoreOptionsController {
 
     checkbox.disabled = viewModel.disabled;
     checkbox.checked = viewModel.checked;
+    this.applyFixedMode(container, viewModel);
     this.syncStrategyControl(container, checkbox);
     checkbox.onchange = () => this.syncStrategyControl(container, checkbox);
     container.classList.remove('available', 'warning', 'disabled', 'unavailable');
@@ -66,6 +67,22 @@ export class WebDAVRestoreOptionsController {
     if (small) {
       small.innerHTML = `<span class="${className}"><i class="fas ${iconClass}"></i> ${message}</span>`;
     }
+  }
+
+  private applyFixedMode(container: HTMLElement, viewModel: RestoreOptionViewModel): void {
+    const fixedMode = viewModel.fixedMode;
+    if (!fixedMode) return;
+
+    const select = container.querySelector<HTMLSelectElement>('.restore-strategy-control select');
+    if (!select) return;
+
+    Array.from(select.options).forEach((option) => {
+      if (option.value !== fixedMode) option.remove();
+    });
+    select.value = fixedMode;
+    select.onchange = () => {
+      select.value = fixedMode;
+    };
   }
 
   private syncStrategyControl(container: HTMLElement, checkbox: HTMLInputElement): void {

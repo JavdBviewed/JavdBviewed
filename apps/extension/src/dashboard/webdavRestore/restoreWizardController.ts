@@ -212,6 +212,7 @@ export class WebDAVRestoreWizardController {
       restoreNewWorks: this.readCheckboxValue('webdavRestoreNewWorks', false),
       restoreLists: this.readCheckboxValue('webdavRestoreLists', restoreRecords),
       restoreSourceLibrary: this.readCheckboxValue('webdavRestoreSourceLibrary', true),
+      restoreSiteDataLibrary: this.readCheckboxValue('webdavRestoreSiteDataLibrary', true),
       categoryModes: this.readCategoryModes(),
     });
   }
@@ -426,6 +427,7 @@ export class WebDAVRestoreWizardController {
       ['magnetPushLogs', 'webdavRestoreMagnetPushLogsMode'],
       ['importStats', 'webdavRestoreImportStatsMode'],
       ['magnets', 'webdavRestoreMagnetsMode'],
+      ['siteDataLibrary', 'webdavRestoreSiteDataLibraryMode'],
     ] as const;
     const modes: Partial<RestoreCategoryModes> = {};
 
