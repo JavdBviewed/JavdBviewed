@@ -1,8 +1,8 @@
 import { showConfirm } from '../components/confirmModal';
 import { buildRemoteSearchUrl, uploadImageForSearch } from './imageSearchProviders';
 import { dbViewedQuery } from '../../dashboard/dbClient';
-import { recognizeCodesFromImage } from './imageSearchRecognition';
 import {
+  extractCodes,
   filterRecords,
   paginate,
   pushRecord,
@@ -346,67 +346,57 @@ async function runSearch(): Promise<void> {
     return;
   }
 
-  // 站内识别 = 在本机读图上的文字找番号，再查**你自己的番号库**（全程不联网）。
-  // 文件名里的番号只作兜底：图上没读出番号时才回退。
-  const startButton = $('image-search-start') as HTMLButtonElement | null;
-  const startLabel = startButton?.textContent || '开始识图';
-  const setBusy = (busy: boolean): void => {
-    if (!startButton) return;
-    startButton.disabled = busy;
-    startButton.textContent = busy ? '识别中…' : startLabel;
-  };
-
-  setBusy(true);
-  const hint = $('image-search-result-hint');
-  if (hint) hint.textContent = '本机读图上的文字，不联网';
-  renderResult('识别结果', '', '识别中…正在本机读这张图上的文字。');
-
-  try {
-    const outcome = await recognizeCodesFromImage({
-      blob: selectedFile,
-      fileName: name,
-      queryLibrary: async code => {
-        const result = await dbViewedQuery({ search: code, limit: 1 });
-        const item = result.items?.[0];
-        if (!item) return undefined;
-        return { title: item.title, actors: item.actors };
-      },
-    });
-
-    const matches: ImageSearchMatch[] = outcome.matches;
-    const note = outcome.from === 'ocr'
-      ? `图上读出 ${matches.length} 个番号`
-      : outcome.from === 'filename'
-        ? (outcome.recognitionError
-          ? `图上没读出文字，按文件名识别（${outcome.recognitionError}）`
-          : '图上没读出番号，按文件名识别')
-        : '这张图里没读出番号';
-
+  const codes = extractCodes(name);
+  if (codes.length === 0) {
     const record: ImageSearchRecord = {
       id: crypto.randomUUID(),
       at: started,
       source,
-      status: matches.length > 0 ? 'success' : 'empty',
+      status: 'empty',
       imageName: name,
       thumb,
-      matches,
-      note,
+      matches: [],
+      note: '文件名里没有可识别的番号',
     };
     records = pushRecord(records, record);
     await writeHistory(records);
-
-    if (matches.length > 0) {
-      renderMatches(matches, source);
-    } else if (outcome.recognitionError) {
-      renderResult('识别结果', '', `这张图里没读出番号（本机识别没跑起来：${outcome.recognitionError}）。可以换一张更清楚的截图，或改用 Lens / Yandex。`);
-    } else {
-      renderResult('识别结果', '', '这张图里没读出番号。换一张番号更清楚的截图再试，或改用 Lens / Yandex。');
-    }
+    renderResult('识别结果', '', '文件里没有可识别的番号。站内识别只认文件名里的番号（它查的是你自己的番号库）；要真正以图搜图请换 Lens / Yandex。');
     renderHistory();
-  } finally {
-    setBusy(false);
-    if (hint) hint.textContent = '';
+    return;
   }
+
+  // 站内识别 = 查**你自己的番号库**（不联网），不是查原站。
+  // 以前这里只把文件名里的番号原样回显，等于什么都没查——搜不出东西是这个原因。
+  const matches: ImageSearchMatch[] = [];
+  for (const code of codes) {
+    let record: { title?: string; actors?: string[] } | undefined;
+    try {
+      const page = await dbViewedQuery({ search: code, limit: 1 });
+      record = page.items?.[0];
+    } catch {
+      record = undefined;
+    }
+    matches.push({
+      code,
+      title: record?.title,
+      actor: record?.actors?.join('、'),
+      inLibrary: Boolean(record),
+      siteSearchUrl: `https://javdb.com/search?q=${encodeURIComponent(code)}&f=all`,
+    });
+  }
+  const record: ImageSearchRecord = {
+    id: crypto.randomUUID(),
+    at: started,
+    source,
+    status: 'success',
+    imageName: name,
+    thumb,
+    matches,
+  };
+  records = pushRecord(records, record);
+  await writeHistory(records);
+  renderMatches(matches, source);
+  renderHistory();
 }
 
 /** 标签页初始化（重复调用安全） */

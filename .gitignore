@@ -147,7 +147,3 @@ tests/extension-e2e/_tmp*
 
 # 编辑器/工具生成的备份副本，不入库
 *.backup
-
-# 站内识别 OCR：worker 与 core 由 pnpm ocr:assets 从依赖复制（构建时自动跑），不入库
-apps/extension/src/assets/ocr/worker.min.js
-apps/extension/src/assets/ocr/tesseract-core-lstm.wasm.js

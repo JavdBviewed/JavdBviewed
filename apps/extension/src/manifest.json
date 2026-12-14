@@ -51,7 +51,7 @@
     "http://*/*"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http:;"
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http:;"
   },
   "background": {
     "service_worker": "background/background.ts",

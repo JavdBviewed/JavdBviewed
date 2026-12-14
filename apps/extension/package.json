@@ -18,8 +18,7 @@
     "idb": "^7.1.1",
     "jszip": "^3.10.1",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "tesseract.js": "^7.0.0"
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.4.0",
