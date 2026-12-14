@@ -3,6 +3,7 @@ import {
   IMAGE_SEARCH_MAX_RECORDS,
   extractCodes,
   filterRecords,
+  isImageUrl,
   paginate,
   pushRecord,
   type ImageSearchRecord,
@@ -76,5 +77,20 @@ describe('filterRecords / paginate', () => {
 
   it('空列表也有 1 页', () => {
     expect(paginate([], 1)).toMatchObject({ page: 1, pages: 1, rows: [] });
+  });
+});
+
+describe('isImageUrl', () => {
+  it('只认 http/https 且带域名的地址', () => {
+    expect(isImageUrl('https://i.imgur.com/abc.jpg')).toBe(true);
+    expect(isImageUrl('http://example.com/a.png')).toBe(true);
+  });
+
+  it('缺协议、缺域名、带空格都判不合法', () => {
+    expect(isImageUrl('i.imgur.com/abc.jpg')).toBe(false);
+    expect(isImageUrl('ftp://example.com/a.png')).toBe(false);
+    expect(isImageUrl('https://localhost/a.png')).toBe(false);
+    expect(isImageUrl('https://example.com/a b.png')).toBe(false);
+    expect(isImageUrl('')).toBe(false);
   });
 });

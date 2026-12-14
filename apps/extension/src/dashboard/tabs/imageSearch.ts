@@ -2,6 +2,7 @@ import { showConfirm } from '../components/confirmModal';
 import { buildRemoteSearchUrl, uploadImageForSearch } from './imageSearchProviders';
 import {
   filterRecords,
+  isImageUrl,
   paginate,
   pushRecord,
   IMAGE_SEARCH_MAX_RECORDS,
@@ -71,6 +72,7 @@ function readAsDataUrl(file: File): Promise<string> {
 
 let initialized = false;
 let selectedFile: File | null = null;
+let imageUrl = '';
 let records: ImageSearchRecord[] = [];
 let filter = 'all';
 let page = 1;
@@ -97,6 +99,7 @@ function renderSelected(): void {
     box.hidden = true;
     drop.hidden = false;
     if (thumb) thumb.removeAttribute('src');
+    syncUrlRow();
     return;
   }
   box.hidden = false;
@@ -106,6 +109,75 @@ function renderSelected(): void {
   void readAsDataUrl(selectedFile).then(url => {
     if (thumb && url) thumb.src = url;
   });
+  syncUrlRow();
+}
+
+
+/** 图片地址行：有本地文件时整行禁用；否则按地址是否合法决定「直搜」可不可点。 */
+function syncUrlRow(): void {
+  const input = $('image-search-url-input') as HTMLInputElement | null;
+  const start = $('image-search-url-start') as HTMLButtonElement | null;
+  const note = $('image-search-url-note');
+  const row = $('image-search-url-row');
+  if (!input || !start) return;
+
+  const blockedByFile = selectedFile !== null;
+  input.disabled = blockedByFile;
+  row?.classList.toggle('is-disabled', blockedByFile);
+
+  const text = input.value.trim();
+  const valid = text.length > 0 && isImageUrl(text);
+  const showError = !blockedByFile && text.length > 0 && !valid;
+  start.disabled = blockedByFile || !valid;
+  row?.classList.toggle('is-invalid', showError);
+
+  if (note) {
+    if (blockedByFile) {
+      note.textContent = '清空已选文件后才能用地址直搜';
+      note.classList.remove('is-error');
+    } else if (showError) {
+      note.textContent = '地址要以 http:// 或 https:// 开头';
+      note.classList.add('is-error');
+    } else {
+      note.textContent = '从任意网页右键「复制图片地址」即可；有本地文件时这一行不可用。';
+      note.classList.remove('is-error');
+    }
+  }
+}
+
+/** 用图片地址直搜：不经过图床，直接把地址拼进外站入口。 */
+async function runUrlSearch(): Promise<void> {
+  const source: import('./imageSearchProviders').RemoteSource = currentSource() === 'yandex' ? 'yandex' : 'lens';
+  const url = imageUrl.trim();
+  if (!isImageUrl(url)) {
+    renderResult('识别结果', '', '先粘贴一个以 http:// 或 https:// 开头的图片地址。');
+    return;
+  }
+  const started = Date.now();
+  const searchUrl = buildRemoteSearchUrl(source, url);
+  try {
+    await chrome.tabs.create({ url: searchUrl });
+  } catch {
+    /* 打不开也留一条记录 */
+  }
+  let name = '图片地址';
+  try {
+    const path = new URL(url).pathname;
+    name = decodeURIComponent(path.split('/').filter(Boolean).pop() || '图片地址');
+  } catch { /* 用默认名 */ }
+  const record: ImageSearchRecord = {
+    id: crypto.randomUUID(),
+    at: started,
+    source,
+    status: 'started',
+    imageName: name,
+    matches: [],
+    note: `用图片地址直搜：${name} · 已在 ${SOURCE_LABEL[source]} 打开`,
+  };
+  records = pushRecord(records, record);
+  await writeHistory(records);
+  renderResult('识别结果', '', `已用图片地址在 ${SOURCE_LABEL[source]} 打开，在新标签页里查看结果。`);
+  renderHistory();
 }
 
 function renderResult(title: string, hint: string, body: HTMLElement | string): void {
@@ -358,6 +430,7 @@ export async function initImageSearchTab(): Promise<void> {
   records = await readHistory();
   renderSelected();
   renderHistory();
+  syncUrlRow();
 
   const drop = $('image-search-drop');
   const fileInput = $('image-search-file') as HTMLInputElement | null;
@@ -412,6 +485,20 @@ export async function initImageSearchTab(): Promise<void> {
     selectedFile = null;
     renderSelected();
   });
+  const urlInput = $('image-search-url-input') as HTMLInputElement | null;
+  const urlStart = $('image-search-url-start') as HTMLButtonElement | null;
+  urlInput?.addEventListener('input', () => {
+    imageUrl = urlInput.value;
+    syncUrlRow();
+  });
+  urlInput?.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (imageUrl.trim() && isImageUrl(imageUrl) && !selectedFile) void runUrlSearch();
+    }
+  });
+  urlStart?.addEventListener('click', () => { void runUrlSearch(); });
+
   $('image-search-start')?.addEventListener('click', () => {
     void runSearch();
   });

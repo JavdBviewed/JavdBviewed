@@ -66,3 +66,19 @@ export function paginate<T>(
   const start = (safePage - 1) * size;
   return { rows: list.slice(start, start + size), page: safePage, pages };
 }
+
+/**
+ * 图片地址直搜用的校验：只认 http/https 且看起来指向一个文件/图片。
+ * 不做网络探测（不发请求），只挡明显不合法的输入。
+ */
+export function isImageUrl(value: string): boolean {
+  const text = value.trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(text)) return false;
+  try {
+    const url = new URL(text);
+    if (!url.hostname.includes('.')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}

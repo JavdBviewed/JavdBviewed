@@ -34,6 +34,22 @@
         </div>
       </div>
 
+      <div class="image-search-divider" aria-hidden="true"><span>或</span></div>
+
+      <div class="image-search-url" id="image-search-url-row">
+        <label class="image-search-url-label" for="image-search-url-input">图片地址</label>
+        <input
+          type="url"
+          id="image-search-url-input"
+          class="image-search-url-input"
+          placeholder="粘贴图片地址（https://…）"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="btn btn-secondary image-search-url-start" id="image-search-url-start" disabled>直搜</button>
+      </div>
+      <p class="image-search-url-note" id="image-search-url-note">从任意网页右键「复制图片地址」即可；有本地文件时这一行不可用。</p>
+
       <div class="image-search-source" role="radiogroup" aria-label="搜索源">
         <span class="image-search-source-label">搜索源</span>
         <label><input type="radio" name="image-search-source" value="lens" checked /> Google Lens</label>

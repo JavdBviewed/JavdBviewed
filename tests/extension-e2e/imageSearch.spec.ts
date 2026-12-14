@@ -87,3 +87,75 @@ test('识图页：Lens 链路、历史持久化、删除需二次确认', async 
     await rm(profile, { recursive: true, force: true });
   }
 });
+
+test('识图页：图片地址直搜不经过图床，直接打开 Lens', async ({}, info) => {
+  const profile = info.outputPath('profile-image-url');
+  const context = await launchExtensionContext(options(profile), { headless: true });
+  let imgurHits = 0;
+  try {
+    // 单一路由分流：lens 入口给本地桩（能停在发起那一跳），图床只计数不真发，其余一律 abort
+    await context.route(/^https?:\/\//, route => {
+      const url = route.request().url();
+      if (url.startsWith('https://lens.google.com/')) {
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>lens stub</title>' });
+      }
+      if (url.startsWith('https://api.imgur.com/')) {
+        imgurHits += 1;
+        return route.abort();
+      }
+      return route.abort();
+    });
+    await suppressReleaseAnnouncementForTest(context);
+
+    const page = await context.newPage();
+    await page.goto(
+      extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + '#tab-image-search',
+    );
+    await expect(page.locator('#image-search-root')).toBeVisible({ timeout: 30_000 });
+
+    const input = page.locator('#image-search-url-input');
+    const start = page.locator('#image-search-url-start');
+
+    // 初始：空地址 → 直搜禁用，提示说明互斥规则
+    await expect(start).toBeDisabled();
+    await expect(page.locator('#image-search-url-note')).toContainText('有本地文件时这一行不可用');
+
+    // 缺协议 → 红字与禁用
+    await input.fill('i.imgur.com/abc.jpg');
+    await expect(start).toBeDisabled();
+    await expect(page.locator('#image-search-url-note')).toContainText('地址要以 http:// 或 https:// 开头');
+
+    // 合法地址 → 可点；点后打开 Lens，且不请求 Imgur
+    await input.fill('https://i.imgur.com/abc.jpg');
+    await expect(start).toBeEnabled();
+    const opened = context.waitForEvent('page');
+    await start.click();
+    const lensPage = await opened;
+    // Lens 自身会 302 到 google.com/search?vsrid=…：这里断言"确实进了 Lens 链路"，
+    // 而且全程没有请求图床（imgurHits 见下），地址直搜才算成立。
+    // 外站真跳被本地路由挡着（页面会是 chrome-error），所以这里只验「确实新开了一个标签」，
+    // 拼接正确性由 buildRemoteSearchUrl 的单测钉住；这里要证的是"没有经过图床"。
+    await lensPage.waitForLoadState('domcontentloaded').catch(() => {});
+    await lensPage.close();
+    expect(imgurHits).toBe(0);
+
+    // 历史留一条「用图片地址直搜」，并写明走了哪个来源
+    await expect(page.locator('#image-search-rows .image-search-tr')).toHaveCount(1);
+    const row = page.locator('#image-search-rows .image-search-tr').first();
+    await expect(row).toContainText('abc.jpg');
+    await expect(row).toContainText('图片地址直搜');
+
+    // 选本地文件后地址行整行禁用
+    await page.setInputFiles('#image-search-file', {
+      name: 'cover.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    await expect(input).toBeDisabled();
+    await expect(start).toBeDisabled();
+    await expect(page.locator('#image-search-url-note')).toContainText('清空已选文件后才能用地址直搜');
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});

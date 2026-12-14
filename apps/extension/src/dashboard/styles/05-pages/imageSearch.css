@@ -328,3 +328,92 @@
     font-weight: 600;
     color: var(--text-1, #0f172a);
 }
+
+/* ---- 图片地址直搜（12-14） ---- */
+.image-search-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-secondary, #64748b);
+    font-size: 11px;
+}
+
+.image-search-divider::before,
+.image-search-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line, #e2e8f0);
+}
+
+.image-search-url {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+}
+
+.image-search-url-label {
+    font-size: 12px;
+    color: var(--text-secondary, #64748b);
+}
+
+.image-search-url-input {
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line, #e2e8f0);
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-1, #0f172a);
+    background: #fff;
+}
+
+.image-search-url-input:focus {
+    outline: none;
+    border-color: var(--primary, #0f766e);
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}
+
+.image-search-url.is-invalid .image-search-url-input {
+    border-color: var(--danger, #dc2626);
+}
+
+.image-search-url.is-disabled .image-search-url-input,
+.image-search-url.is-disabled .image-search-url-start {
+    background: #f8fafc;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.image-search-url-start {
+    height: 38px;
+    padding: 0 16px;
+    border-radius: 8px;
+    /* 设计稿：白底 + 主色描边 + 主色文字的次按钮（不用页面默认的深底次按钮） */
+    background: #fff;
+    border: 1px solid var(--primary, #0f766e);
+    color: var(--primary, #0f766e);
+    font-weight: 600;
+}
+
+.image-search-url-start:not(:disabled):hover {
+    background: rgba(15, 118, 110, 0.08);
+}
+
+.image-search-url-start:disabled {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.image-search-url-note {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-secondary, #64748b);
+}
+
+.image-search-url-note.is-error {
+    color: var(--danger, #dc2626);
+}
