@@ -57,6 +57,7 @@ import {
 } from '../embyLibrary/libraryIndexReconcile';
 import { mergeDrive115SessionForPull } from '../../shared/drive115SessionSync';
 import { mergeJavdbRoutesForPull } from '../../shared/javdbRouteSync';
+import { mergePendingRenameReviews } from '../actors/renameReviewStore';
 import { hydrateLocalIndexImages } from '../embyLibrary/domain/localIndexImages';
 import { entryCopyId } from '../embyLibrary/domain/serverIdentity';
 /* 3b site_movie 实体通道：新域行读写 + 墓碑计数（日志中心既有姿势）+ canonical key 编解码 */
@@ -803,7 +804,9 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       const mergedValue =
         key === STORAGE_KEYS.SETTINGS
           ? mergeJavdbRoutesForPull(localValue, mergeDrive115SessionForPull(localValue, mergeEmbyMediaServersForPull(localValue, value)))
-          : mergeMediaCleanupStorageValue(key, localValue, value);
+          : key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS
+            ? mergePendingRenameReviews(localValue, value)
+            : mergeMediaCleanupStorageValue(key, localValue, value);
       markCloudStorageWrite(key, mergedValue);
       await setValue(key, mergedValue);
       if (key === STORAGE_KEYS.SETTINGS) {

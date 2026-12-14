@@ -53,6 +53,12 @@ describe('assetMatrix', () => {
     expect(localAssets.has('cloud_device_tokens')).toBe(true);
   });
 
+  it('marks site_movies as aligned with WebDAV sourceLibrary backup', () => {
+    const siteMovies = ASSET_MATRIX.find((row) => row.asset === 'site_movies');
+    expect(siteMovies?.webdavAlign).toBe(true);
+    expect(siteMovies?.notes).toContain('sourceLibrary');
+  });
+
   it('syncs logs and portable cloud settings as account assets', () => {
     const accountAssets = new Set(assetsByClass('account').map((r) => r.asset));
     expect([...accountAssets]).toEqual(

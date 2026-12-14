@@ -153,4 +153,61 @@ describe('data asset registry guard', () => {
 
     expect(duplicateIds).toEqual([]);
   });
+
+  it('imageSearchHistory 仅走 WebDAV 并集恢复，不进入 Cloud', () => {
+    const policy = resolveChromeStorageAssetPolicy('imageSearchHistory');
+
+    expect(policy).toMatchObject({
+      assetClass: 'account',
+      webdav: { backup: true, restore: true, restoreMode: 'merge' },
+      cloud: { full: false, incremental: false },
+    });
+    expect(policy?.reason).toContain('识图历史含缩略图，云同步体积待评估，仅 WebDAV');
+    expect(getWebDAVRestorableStorageKeys()).toContain('imageSearchHistory');
+    expect(getCloudStorageAssetPolicy('imageSearchHistory')).toBeUndefined();
+  });
+
+  it('actorRenameReviews 开放 Cloud 同步且保留 WebDAV 设置', () => {
+    const policy = resolveChromeStorageAssetPolicy(STORAGE_KEYS.ACTOR_RENAME_REVIEWS);
+
+    expect(policy?.webdav).toEqual({ backup: true, restore: true, restoreMode: 'merge' });
+    expect(policy?.cloud).toMatchObject({
+      full: true,
+      incremental: true,
+      entityType: 'storage_item',
+    });
+    expect(getCloudStorageAssetPolicy(STORAGE_KEYS.ACTOR_RENAME_REVIEWS)).toBe(policy);
+  });
+
+  it('15 个本机运行态 / 缓存 / 诊断键显式登记但不备份、不上云', () => {
+    const keys: ReadonlyArray<readonly [string, string]> = [
+      ['records_batch_import_task_v1', 'runtime'],
+      ['resourceTagIndex', 'cache'],
+      ['site_data_replay_v1', 'runtime'],
+      ['site_data_drop_counters_v1', 'diagnostic'],
+      ['jdb.legacyInheritDisabled', 'runtime'],
+      ['jdb.legacyInheritState_v1', 'runtime'],
+      ['siteDataBackfillState_v1', 'runtime'],
+      ['siteMovieEntityBackfillState_v1', 'runtime'],
+      ['site_data_runtime_cache_v1', 'cache'],
+      ['site_data_stream_cache_v1', 'cache'],
+      ['site_data_last_purge_v1', 'diagnostic'],
+      ['source_subscription_owned_page', 'runtime'],
+      ['scout_registered_domains', 'runtime'],
+      ['settings_change_log_v1', 'diagnostic'],
+      ['newwork_local_deletes_v1', 'runtime'],
+    ];
+
+    for (const [key, assetClass] of keys) {
+      const policy = resolveChromeStorageAssetPolicy(key);
+      expect(policy, key).toBeDefined();
+      expect(policy?.assetClass, key).toBe(assetClass);
+      expect(policy?.webdav.backup, key).toBe(false);
+      expect(policy?.webdav.restore, key).toBe(false);
+      expect(policy?.cloud.full, key).toBe(false);
+      expect(policy?.cloud.incremental, key).toBe(false);
+      expect(policy?.reason.trim().length ?? 0, key).toBeGreaterThan(0);
+      expect(getCloudStorageAssetPolicy(key), key).toBeUndefined();
+    }
+  });
 });

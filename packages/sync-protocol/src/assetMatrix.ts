@@ -137,7 +137,8 @@ export const ASSET_MATRIX: readonly AssetMatrixRow[] = [
     cloudClass: 'account',
     entityType: 'site_movie',
     conflict: 'LWW-record',
-    webdavAlign: false,
+    webdavAlign: true,
+    notes: 'WebDAV 实际经 sourceLibrary 备份 movieStates/sourceHeads/sourceObservations/sourceSubscriptions/sourceWorks/nativeWriteJournal。',
   },
   {
     asset: 'storage_items',

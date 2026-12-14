@@ -401,3 +401,110 @@ describe('storage_item 未知键兼容', () => {
     expect(spies.initDB).not.toHaveBeenCalled();
   });
 });
+
+describe('storage_item actor_rename_reviews 云下行并集合并', () => {
+  const KEY = 'actor_rename_reviews';
+  let storageValues: Record<string, unknown>;
+  let storageSet: ReturnType<typeof vi.fn>;
+  let storageRemove: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    storageValues = {
+      unrelated_local_value: { preserved: true },
+      cloud_sync_pending_v1: [],
+      cloud_sync_pending_delta_v1: {},
+    };
+    storageSet = vi.fn((values: Record<string, unknown>, callback?: () => void) => {
+      Object.assign(storageValues, structuredClone(values));
+      queueMicrotask(() => callback?.());
+    });
+    storageRemove = vi.fn((keys: string | string[], callback?: () => void) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) delete storageValues[key];
+      queueMicrotask(() => callback?.());
+    });
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn((keys: string | string[], callback: (values: Record<string, unknown>) => void) => {
+            const result: Record<string, unknown> = {};
+            for (const key of Array.isArray(keys) ? keys : [keys]) {
+              if (Object.prototype.hasOwnProperty.call(storageValues, key)) {
+                result[key] = structuredClone(storageValues[key]);
+              }
+            }
+            queueMicrotask(() => callback(result));
+          }),
+          set: storageSet,
+          remove: storageRemove,
+        },
+      },
+      runtime: { lastError: undefined },
+    });
+    await import('./extensionEntityStore');
+    await import('./storageChangeGate');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const review = (actorId: string, foundAt: number, candidateName: string) => ({
+    actorId,
+    siteId: 'javdb',
+    staleName: '旧名',
+    reason: 'noCandidate' as const,
+    candidates: [{ name: candidateName }],
+    foundAt,
+  });
+
+  const remoteEntity = (value: unknown): SyncEntity => ({
+    type: 'storage_item',
+    id: KEY,
+    revision: 4,
+    updatedAt: 4,
+    payload: { key: KEY, value },
+  });
+
+  it('两条记录各占一半时合并后两边都在', async () => {
+    const local = review('actor-local', 100, '本机候选');
+    const remote = review('actor-remote', 200, '远端候选');
+    storageValues[KEY] = [local];
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([remoteEntity([remote])]);
+
+    expect(storageValues[KEY]).toEqual([local, remote]);
+    expect(storageSet).toHaveBeenCalledWith({ [KEY]: [local, remote] }, expect.any(Function));
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('同 id 取更新的一方（本地更新保留本地，远端更新采用远端）', async () => {
+    const localNewer = review('actor-1', 300, '本机新候选');
+    const localOlder = review('actor-2', 100, '本机旧候选');
+    const remoteOlder = review('actor-1', 200, '远端旧候选');
+    const remoteNewer = review('actor-2', 400, '远端新候选');
+    storageValues[KEY] = [localNewer, localOlder];
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([remoteEntity([remoteOlder, remoteNewer])]);
+
+    expect(storageValues[KEY]).toEqual([localNewer, remoteNewer]);
+  });
+
+  it('其它 storage_item 仍保持整值覆盖语义', async () => {
+    storageValues['dashboard_last_page'] = { page: 'local' };
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([{
+      type: 'storage_item',
+      id: 'dashboard_last_page',
+      revision: 4,
+      updatedAt: 4,
+      payload: { key: 'dashboard_last_page', value: { page: 'remote' } },
+    }]);
+
+    expect(storageValues['dashboard_last_page']).toEqual({ page: 'remote' });
+  });
+});

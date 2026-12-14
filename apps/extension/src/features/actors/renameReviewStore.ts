@@ -25,14 +25,35 @@ function isReviewShape(value: unknown): value is PendingRenameReview {
     && Array.isArray(review.candidates);
 }
 
-/** 读回待确认列表；结构不对的条目读不出来（不猜、不补默认值）。 */
-export async function loadPendingRenames(): Promise<PendingRenameReview[]> {
-  const stored = await getValue<unknown>(STORAGE_KEYS.ACTOR_RENAME_REVIEWS, []);
-  if (!Array.isArray(stored)) return [];
-  return stored.filter(isReviewShape).map(review => ({
+function parsePendingRenameReviews(value: unknown): PendingRenameReview[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isReviewShape).map(review => ({
     ...review,
     candidates: review.candidates.filter(candidate => candidate && typeof candidate.name === 'string'),
   }));
+}
+
+/**
+ * 两份待确认列表按条目并集合并：两边独有的条目都保留，同键（actorId:siteId:staleName）
+ * 取 foundAt 更新的一方，平局以 incoming 为准。不删除任何一边已有的条目。
+ */
+export function mergePendingRenameReviews(localValue: unknown, incomingValue: unknown): PendingRenameReview[] {
+  const byKey = new Map<string, PendingRenameReview>();
+  for (const review of parsePendingRenameReviews(localValue)) {
+    byKey.set(renameReviewKey(review), review);
+  }
+  for (const review of parsePendingRenameReviews(incomingValue)) {
+    const key = renameReviewKey(review);
+    const previous = byKey.get(key);
+    if (!previous || review.foundAt >= previous.foundAt) byKey.set(key, review);
+  }
+  return Array.from(byKey.values());
+}
+
+/** 读回待确认列表；结构不对的条目读不出来（不猜、不补默认值）。 */
+export async function loadPendingRenames(): Promise<PendingRenameReview[]> {
+  const stored = await getValue<unknown>(STORAGE_KEYS.ACTOR_RENAME_REVIEWS, []);
+  return parsePendingRenameReviews(stored);
 }
 
 /** 整表写入。调用方负责给出完整列表（确认/取消后各删一条再写回）。 */
