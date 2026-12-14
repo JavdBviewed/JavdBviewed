@@ -6,6 +6,7 @@ import { SourceSubscriptionError, type SourceDiscoveredWork } from '../../shared
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import { SOURCE_IDENTITY_BUCKET_LIMIT, type SourceWorkGroupResolver } from '../../shared/protocols/sourceMovieProjection';
 import type { SourceMovieHead } from '../../shared/protocols/sourceMovie';
+import { noteSourceDiscoveryStateChanges } from '../../features/siteData/siteDataWriteHook';
 
 type GroupMembers = Omit<SourceDiscoveryGroup, 'isRead' | 'isHidden' | 'conflicts' | 'token'>;
 type GroupState = Pick<SourceDiscoveryGroup, 'isRead' | 'isHidden' | 'conflicts'>;
@@ -106,6 +107,7 @@ export async function updateSourceDiscoveryGroup(request: Extract<SourceDiscover
     if (next.some((work, i) => work.key !== group.works[i].key)) throw new Error('发现身份不匹配');
     for (const work of next) await tx.objectStore('sourceWorks').put(work);
     await tx.done;
+    void noteSourceDiscoveryStateChanges({ changes: next.map((work, i) => ({ previous: group.works[i], next: work })) }).catch(() => {});
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已自动中止。 */ }
     await tx.done.catch(() => {}); throw error;

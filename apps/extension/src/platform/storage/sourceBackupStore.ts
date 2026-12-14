@@ -3,8 +3,10 @@ import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 import { openMultisiteDatabase } from './multisiteDatabase';
 import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
 import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import { actorKey, type SourceDiscoveredWork, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 /* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
 import { scheduleEnqueue, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
+import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
@@ -39,13 +41,15 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
     for (const row of backup.sourceObservations) if (added.has(row.headKey)) {
       await tx.objectStore('sourceObservations').add(row); summary.addedObservations++;
     }
+    const addedSubscriptionRows: SourceSubscription[] = [];
+    const addedWorkRows: SourceDiscoveredWork[] = [];
     for (const row of backup.sourceSubscriptions ?? []) {
       if (await tx.objectStore('sourceSubscriptions').getKey(row.key) !== undefined) summary.keptSubscriptions++;
-      else { await tx.objectStore('sourceSubscriptions').add(row);summary.addedSubscriptions++; }
+      else { await tx.objectStore('sourceSubscriptions').add(row);summary.addedSubscriptions++; addedSubscriptionRows.push(row); }
     }
     for (const row of backup.sourceWorks ?? []) {
       if (await tx.objectStore('sourceWorks').getKey(row.key) !== undefined) summary.keptWorks++;
-      else { await tx.objectStore('sourceWorks').add(row);summary.addedWorks++; }
+      else { await tx.objectStore('sourceWorks').add(row);summary.addedWorks++; addedWorkRows.push(row); }
     }
     for (const row of backup.nativeWriteJournal ?? []) {
       if (await tx.objectStore('nativeWriteJournal').getKey(row.id) !== undefined) summary.keptJournal = (summary.keptJournal ?? 0) + 1;
@@ -54,6 +58,21 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
     await tx.done;
     /* 3b 实体通道钩子：仅新导入行入队（保留的既有行本机早已入过，重放无意义且幂等过滤）。 */
     if (importedStates.length) scheduleEnqueue(() => enqueueSiteMovieChanges(importedStates));
+    /* site-data 通道：新导入的订阅/发现作品同样补发（保留的既有行不重发）。 */
+    for (const row of addedSubscriptionRows) void noteSourceSubscriptionChange({ next: row }).catch(() => {});
+    if (addedWorkRows.length) {
+      void (async () => {
+        const db = await openMultisiteDatabase();
+        for (const row of addedWorkRows) {
+          await noteSourceDiscoveryStateChanges({ changes: [{ next: row }] });
+          for (const source of row.sources) {
+            const sub = await db.get('sourceSubscriptions', actorKey(source.ref));
+            if (!sub || !Number.isSafeInteger(sub.revision) || sub.revision < 1) continue;
+            await noteSourceDiscoveryWorks({ changes: [{ next: row }], subscriptionRef: source.ref, subscriptionRevision: sub.revision });
+          }
+        }
+      })().catch(() => {});
+    }
     return summary;
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已中止。 */ }

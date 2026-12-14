@@ -34,16 +34,24 @@
  * @module features/siteData
  */
 import { valueFingerprint, proofFingerprint, type JcsValue } from '@javdb/sync-protocol';
-import type { SiteMovieRecord, SiteMovieRef } from '../../shared/protocols/siteMovie';
+import { siteMovieKey, type SiteMovieRecord, type SiteMovieRef } from '../../shared/protocols/siteMovie';
 import type { AutomaticMovieSnapshot } from '../../shared/protocols/automaticMovieState';
 import type { SourceEntity, SourceField, SourceMovieHead, SourceFieldName } from '../../shared/protocols/sourceMovie';
+import { actorKey, type ActorRef, type SourceDiscoveredWork, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 import { makeSiteDataLogicalKey } from '../../shared/protocols/siteDataPartition';
 import { CAPABILITY_IDENTITY_PROOF_FACTS } from './siteDataOperations';
 import { siteDataIdentityFacts, siteDataProfileName } from './siteDataProfiles';
 import { getSiteDataSenderForWrite, peekSiteDataRuntimeContext, warmSiteDataRuntime, registerSiteDataReplayFlush } from './siteDataRuntime';
 import { recordSiteDataDrop } from './siteDataDropCounters';
-import { markSiteDataReplay, requeueSiteDataReplay, takeSiteDataReplay } from './siteDataReplayQueue';
-import { getSiteDataRecord } from '../../platform/storage/siteDataDatabase';
+import {
+  markSiteDataReplay,
+  markSiteDataReplayTarget,
+  requeueSiteDataReplayEntries,
+  takeSiteDataReplayEntries,
+  type ReplayEntry,
+} from './siteDataReplayQueue';
+import { getSiteDataRecord, listSiteDataActions } from '../../platform/storage/siteDataDatabase';
+import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
 
 /**
  * 丢弃发生时顺手把运行时上下文焐起来：本次变更仍记一次丢弃（没有上下文算不出
@@ -68,6 +76,296 @@ const SOURCE_FIELD_TO_PROTOCOL: Partial<Record<SourceFieldName, string>> = {
 
 function siteRefArray(ref: { siteId: string; kind: string; externalId: string }): JcsValue[] {
   return ['site', 1, ref.siteId, ref.kind, ref.externalId];
+}
+
+/** actor SiteRef（协议数组形状）；订阅键与发现边的共同成员。 */
+function actorSiteRefArray(ref: ActorRef): JcsValue[] {
+  return siteRefArray({ ...ref, kind: 'actor' });
+}
+
+/** SubscriptionKey = ["subscription",1,actorSiteRef,"new-works"]（Go keys.go NewSubscriptionKey 逐字）。 */
+export function sourceSubscriptionKeyArray(ref: ActorRef): JcsValue[] {
+  return ['subscription', 1, actorSiteRefArray(ref), 'new-works'];
+}
+
+/** DiscoveryKey = ["discovery",1,movieSiteRef,subscriptionKey]（Go keys.go NewDiscoveryKey 逐字）。 */
+export function sourceDiscoveryKeyArray(movieRef: SiteMovieRef, actorRef: ActorRef): JcsValue[] {
+  return ['discovery', 1, siteRefArray(movieRef), sourceSubscriptionKeyArray(actorRef)];
+}
+
+/**
+ * 订阅/发现写钩子串行队列：与既有 siteMovieStore 的 fire-and-forget 写点一致，本地写先成功，
+ * 这里只串行化入队与“待发去重检查”，避免同一订阅的连续写入在异步窗口里各查一次 pending
+ * 后各入一条重复任务。任务失败不阻塞后续任务。
+ */
+let sourceCloudHookQueue: Promise<void> = Promise.resolve();
+function serializeSourceHook<T>(task: () => Promise<T>): Promise<T> {
+  const next = sourceCloudHookQueue.then(task, task);
+  sourceCloudHookQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+/** 读本地 site-data 镜像记录的当前 revision 作为服务端 CAS baseRevision（无记录=0=从未存在）。 */
+async function mirroredBaseRevision(endpoint: Parameters<typeof getSiteDataRecord>[0], kind: string, members: readonly JcsValue[]): Promise<number> {
+  const local = await getSiteDataRecord(endpoint, makeSiteDataLogicalKey(kind, members));
+  return local?.revision ?? 0;
+}
+
+/** 待发 outbox 里是否已有满足条件的同形操作；读不到队列时按“无重复”处理（仍交给入队路径）。 */
+async function hasPendingSourceOp(
+  endpoint: Parameters<typeof listSiteDataActions>[0],
+  matches: (op: Record<string, unknown>) => boolean,
+): Promise<boolean> {
+  return (await lastPendingSourceOp(endpoint, matches)) !== undefined;
+}
+
+async function lastPendingSourceOp(
+  endpoint: Parameters<typeof listSiteDataActions>[0],
+  matches: (op: Record<string, unknown>) => boolean,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const rows = await listSiteDataActions(endpoint, {});
+    let last: Record<string, unknown> | undefined;
+    for (const row of rows) {
+      let operations: unknown;
+      try {
+        operations = (JSON.parse(row.requestJson) as { operations?: unknown }).operations;
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(operations)) continue;
+      for (const op of operations) {
+        if (op && typeof op === 'object' && matches(op as Record<string, unknown>)) last = op as Record<string, unknown>;
+      }
+    }
+    return last;
+  } catch {
+    // 待发队列暂不可读：不在这里把待上云的变更当重复丢掉。
+  }
+  return undefined;
+}
+
+type SourceHookCtx = { endpoint: Parameters<typeof getSiteDataRecord>[0]; capabilities: string[] };
+type SourceHookSender = { enqueueAction: (ops: Record<string, unknown>[], preconditions: [], capabilities: string[]) => Promise<unknown> };
+
+async function enqueueSourceOps(ctx: SourceHookCtx, sender: SourceHookSender, ops: Record<string, unknown>[]): Promise<void> {
+  for (let i = 0; i < ops.length; i += SITE_DATA_MAX_OPS_PER_ACTION) {
+    const chunk = ops.slice(i, i + SITE_DATA_MAX_OPS_PER_ACTION);
+    try {
+      await sender.enqueueAction(chunk, [], ctx.capabilities);
+    } catch (error) {
+      recordSiteDataDrop('enqueue-threw', chunk.length);
+      throw error;
+    }
+  }
+}
+
+function subscriptionProtocolFields(sub: SourceSubscription): { enabled: boolean; displayName: string } {
+  // 本地 removed 已由 changeSubscription 落成 enabled=false；协议 put-subscription 只有 enabled，
+  // 没有 removed/url 字段，故只比较与协议有关的用户可改项，扫描进度/更新时间不触发回写。
+  return { enabled: sub.enabled && sub.removedAt === undefined, displayName: sub.name };
+}
+
+async function buildSourceSubscriptionOps(ctx: SourceHookCtx, sub: SourceSubscription): Promise<Record<string, unknown>[]> {
+  const { enabled, displayName } = subscriptionProtocolFields(sub);
+  const subscriptionKey = sourceSubscriptionKeyArray(sub.ref);
+  const members: JcsValue[] = [actorSiteRefArray(sub.ref), 'new-works'];
+  const baseRevision = await mirroredBaseRevision(ctx.endpoint, 'subscription', members);
+  if (await hasPendingSourceOp(ctx.endpoint, op => op['op'] === 'put-subscription'
+    && JSON.stringify(op['subscriptionKey']) === JSON.stringify(subscriptionKey)
+    && op['enabled'] === enabled && op['displayName'] === displayName)) {
+    return [];
+  }
+  return [{
+    op: 'put-subscription', subscriptionKey, enabled, displayName, baseRevision,
+  }];
+}
+
+function markSourceSubscriptionReplay(sub: SourceSubscription): void {
+  markSiteDataReplayTarget('subscription', { siteId: sub.ref.siteId, kind: 'actor', externalId: sub.ref.externalId });
+}
+
+/** 订阅本地写成功钩子（sourceSubscriptionStore.updateSourceSubscription / commitSourceDiscoveryPage）。 */
+export function noteSourceSubscriptionChange(input: { previous?: SourceSubscription; next: SourceSubscription }): Promise<void> {
+  return serializeSourceHook(async () => {
+    if (input.previous) {
+      const before = subscriptionProtocolFields(input.previous);
+      const after = subscriptionProtocolFields(input.next);
+      if (before.enabled === after.enabled && before.displayName === after.displayName) return;
+    }
+    const ctx = peekSiteDataRuntimeContext();
+    if (!ctx) {
+      recordSiteDataDrop('no-context');
+      markSourceSubscriptionReplay(input.next);
+      warmRuntimeBestEffort();
+      return;
+    }
+    const sender = getSiteDataSenderForWrite();
+    if (!sender) {
+      recordSiteDataDrop('no-sender');
+      markSourceSubscriptionReplay(input.next);
+      return;
+    }
+    try {
+      const ops = await buildSourceSubscriptionOps(ctx, input.next);
+      if (ops.length > 0) await enqueueSourceOps(ctx, sender, ops);
+    } catch (error) {
+      markSourceSubscriptionReplay(input.next);
+      throw error;
+    }
+  });
+}
+
+export interface SourceDiscoveryWorkChange {
+  previous?: SourceDiscoveredWork;
+  next: SourceDiscoveredWork;
+}
+
+function explicitStateChoices(work: SourceDiscoveredWork): Partial<Record<'isRead' | 'isHidden', boolean>> {
+  if (work.stateChoices) return work.stateChoices;
+  // 旧记录没有 stateChoices 时与 readDiscoveryChoices 一致：做过状态操作或值为 true 视为明确选择。
+  return {
+    ...(work.stateRevision > 0 || work.isRead ? { isRead: work.isRead } : {}),
+    ...(work.stateRevision > 0 || work.isHidden ? { isHidden: work.isHidden } : {}),
+  };
+}
+
+function discoveryStateChanges(previous: SourceDiscoveredWork | undefined, next: SourceDiscoveredWork): Array<{ field: 'isRead' | 'isHidden'; dimension: 'read' | 'hidden'; value: boolean }> {
+  const changes: Array<{ field: 'isRead' | 'isHidden'; dimension: 'read' | 'hidden'; value: boolean }> = [];
+  const fields: Array<{ field: 'isRead' | 'isHidden'; dimension: 'read' | 'hidden' }> = [
+    { field: 'isRead', dimension: 'read' },
+    { field: 'isHidden', dimension: 'hidden' },
+  ];
+  for (const { field, dimension } of fields) {
+    const before = previous?.[field];
+    const after = next[field];
+    const previousExplicit = previous !== undefined && Object.hasOwn(explicitStateChoices(previous), field);
+    const nextExplicit = Object.hasOwn(explicitStateChoices(next), field);
+    // 值变化必发；值相同但首次出现“明确选择”（显式 false 与 absence 不同）也发。
+    // 同值重复写（已有明确选择且值未变）不发，避免重复任务。
+    if (previous === undefined) {
+      if (nextExplicit) changes.push({ field, dimension, value: after });
+    } else if (before !== after || (!previousExplicit && nextExplicit)) {
+      changes.push({ field, dimension, value: after });
+    }
+  }
+  return changes;
+}
+
+async function buildDiscoveryStateOp(ctx: SourceHookCtx, workKey: JcsValue[], dimension: 'read' | 'hidden', value: boolean): Promise<Record<string, unknown> | null> {
+  const baseRevision = await mirroredBaseRevision(ctx.endpoint, 'discovery-state', [workKey, dimension]);
+  // 同一键在待发队列里的最后一个值已经等于目标值时不再追加重复任务；反向/不同值仍入队。
+  const pending = await lastPendingSourceOp(ctx.endpoint, op => op['op'] === 'set-discovery-state'
+    && JSON.stringify(op['workKey']) === JSON.stringify(workKey)
+    && op['dimension'] === dimension);
+  if (pending && pending['value'] === value) return null;
+  return { op: 'set-discovery-state', workKey, dimension, value, baseRevision };
+}
+
+async function buildDiscoveryStateChanges(ctx: SourceHookCtx, changes: SourceDiscoveryWorkChange[]): Promise<Record<string, unknown>[]> {
+  const ops: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (const { previous, next } of changes) {
+    for (const { dimension, value } of discoveryStateChanges(previous, next)) {
+      const workKey = workKeyArray(next.movie.ref);
+      const keySig = JSON.stringify([workKey, dimension]);
+      if (seen.has(keySig)) continue;
+      seen.add(keySig);
+      const op = await buildDiscoveryStateOp(ctx, workKey, dimension, value);
+      if (op) ops.push(op);
+    }
+  }
+  return ops;
+}
+
+function markSourceDiscoveryStateReplay(changes: SourceDiscoveryWorkChange[]): void {
+  for (const { next } of changes) {
+    markSiteDataReplayTarget('discovery-state', { siteId: next.movie.ref.siteId, kind: 'movie', externalId: next.movie.ref.externalId });
+  }
+}
+
+function markSourceDiscoveryReplay(changes: SourceDiscoveryWorkChange[]): void {
+  for (const { next } of changes) {
+    markSiteDataReplayTarget('discovery', { siteId: next.movie.ref.siteId, kind: 'movie', externalId: next.movie.ref.externalId });
+  }
+}
+
+/** 发现作品已读/隐藏状态变化钩子（sourceSubscriptionStore.updateSourceDiscovery / commitSourceDiscoveryPage、分组状态写）。 */
+export function noteSourceDiscoveryStateChanges(input: { changes: SourceDiscoveryWorkChange[] }): Promise<void> {
+  return serializeSourceHook(async () => {
+    if (input.changes.length === 0) return;
+    const ctx = peekSiteDataRuntimeContext();
+    if (!ctx) {
+      recordSiteDataDrop('no-context');
+      markSourceDiscoveryStateReplay(input.changes);
+      warmRuntimeBestEffort();
+      return;
+    }
+    const sender = getSiteDataSenderForWrite();
+    if (!sender) {
+      recordSiteDataDrop('no-sender');
+      markSourceDiscoveryStateReplay(input.changes);
+      return;
+    }
+    try {
+      const ops = await buildDiscoveryStateChanges(ctx, input.changes);
+      if (ops.length > 0) await enqueueSourceOps(ctx, sender, ops);
+    } catch (error) {
+      markSourceDiscoveryStateReplay(input.changes);
+      throw error;
+    }
+  });
+}
+
+async function buildDiscoveryWorkOps(ctx: SourceHookCtx, changes: SourceDiscoveryWorkChange[], subscriptionRef: ActorRef, subscriptionRevision: number): Promise<Record<string, unknown>[]> {
+  const subscriptionKey = sourceSubscriptionKeyArray(subscriptionRef);
+  const ops: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (const { next } of changes) {
+    const movieRef = next.movie.ref;
+    const discoveryKey = sourceDiscoveryKeyArray(movieRef, subscriptionRef);
+    const keySig = JSON.stringify(discoveryKey);
+    if (seen.has(keySig)) continue;
+    seen.add(keySig);
+    const baseRevision = await mirroredBaseRevision(ctx.endpoint, 'discovery', [siteRefArray(movieRef), subscriptionKey]);
+    if (await hasPendingSourceOp(ctx.endpoint, op => op['op'] === 'ensure-discovery'
+      && JSON.stringify(op['discoveryKey']) === keySig
+      && op['subscriptionRevision'] === subscriptionRevision)) {
+      continue;
+    }
+    ops.push({
+      op: 'ensure-discovery', discoveryKey, subscriptionRevision, baseRevision,
+    });
+  }
+  return ops;
+}
+
+/** 新增/更新发现作品钩子：为每条发现边发 ensure-discovery（附订阅 revision 与发现边镜像 revision）。 */
+export function noteSourceDiscoveryWorks(input: { changes: SourceDiscoveryWorkChange[]; subscriptionRef: ActorRef; subscriptionRevision: number }): Promise<void> {
+  return serializeSourceHook(async () => {
+    if (input.changes.length === 0) return;
+    if (!Number.isSafeInteger(input.subscriptionRevision) || input.subscriptionRevision < 1) return;
+    const ctx = peekSiteDataRuntimeContext();
+    if (!ctx) {
+      recordSiteDataDrop('no-context');
+      markSourceDiscoveryReplay(input.changes);
+      warmRuntimeBestEffort();
+      return;
+    }
+    const sender = getSiteDataSenderForWrite();
+    if (!sender) {
+      recordSiteDataDrop('no-sender');
+      markSourceDiscoveryReplay(input.changes);
+      return;
+    }
+    try {
+      const ops = await buildDiscoveryWorkOps(ctx, input.changes, input.subscriptionRef, input.subscriptionRevision);
+      if (ops.length > 0) await enqueueSourceOps(ctx, sender, ops);
+    } catch (error) {
+      markSourceDiscoveryReplay(input.changes);
+      throw error;
+    }
+  });
 }
 
 /** work 逻辑键（协议数组形状）；导出供回填器构造与实时钩子逐字同键的 discovery-state 记录键。 */
@@ -152,26 +450,62 @@ export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previ
 export async function flushSiteDataReplay(
   readStatus: (ref: SiteMovieRef) => Promise<SiteMovieRecord | undefined>,
 ): Promise<number> {
-  const refs = await takeSiteDataReplay();
-  if (refs.length === 0) return 0;
+  const entries = await takeSiteDataReplayEntries();
+  if (entries.length === 0) return 0;
   const ctx = peekSiteDataRuntimeContext();
   const sender = ctx ? getSiteDataSenderForWrite() : null;
   if (!ctx || !sender) {
-    await requeueSiteDataReplay(refs);
+    await requeueSiteDataReplayEntries(entries);
     return 0;
   }
-  const jobs: { ref: SiteMovieRef; op: Record<string, unknown> }[] = [];
-  for (const ref of refs) {
-    if (ref.kind !== 'movie') continue;
-    let record: SiteMovieRecord | undefined;
+  const jobs: { entry: ReplayEntry; op: Record<string, unknown> }[] = [];
+  const pushOps = (entry: ReplayEntry, ops: Array<Record<string, unknown> | null>): void => {
+    for (const op of ops) if (op) jobs.push({ entry, op });
+  };
+  for (const entry of entries) {
+    const movieRef: SiteMovieRef = { siteId: entry.siteId, kind: 'movie', externalId: entry.externalId };
     try {
-      record = await readStatus(ref);
+      if (entry.target === undefined) {
+        if (entry.kind !== 'movie') continue;
+        const record = await readStatus(movieRef);
+        if (!record) continue;
+        pushOps(entry, [await discoveryStateReadOps(movieRef, record.status === 'viewed')]);
+      } else if (entry.target === 'subscription') {
+        const actorRef: ActorRef = { siteId: entry.siteId, kind: 'actor', externalId: entry.externalId };
+        const db = await openMultisiteDatabase();
+        const sub = await db.get('sourceSubscriptions', actorKey(actorRef));
+        if (!sub) continue;
+        pushOps(entry, await buildSourceSubscriptionOps(ctx, sub));
+      } else {
+        const db = await openMultisiteDatabase();
+        const work = await db.get('sourceWorks', siteMovieKey(movieRef));
+        if (!work) continue;
+        if (entry.target === 'discovery-state') {
+          const choices = explicitStateChoices(work);
+          const ops: Array<Record<string, unknown> | null> = [];
+          if (choices.isRead !== undefined) ops.push(await buildDiscoveryStateOp(ctx, workKeyArray(movieRef), 'read', choices.isRead));
+          if (choices.isHidden !== undefined) ops.push(await buildDiscoveryStateOp(ctx, workKeyArray(movieRef), 'hidden', choices.isHidden));
+          pushOps(entry, ops);
+        } else {
+          for (const source of work.sources) {
+            const sub = await db.get('sourceSubscriptions', actorKey(source.ref));
+            if (!sub || !Number.isSafeInteger(sub.revision) || sub.revision < 1) continue;
+            const discoveryKey = sourceDiscoveryKeyArray(movieRef, source.ref);
+            const keySig = JSON.stringify(discoveryKey);
+            const baseRevision = await mirroredBaseRevision(ctx.endpoint, 'discovery', [siteRefArray(movieRef), sourceSubscriptionKeyArray(source.ref)]);
+            if (await hasPendingSourceOp(ctx.endpoint, op => op['op'] === 'ensure-discovery'
+              && JSON.stringify(op['discoveryKey']) === keySig
+              && op['subscriptionRevision'] === sub.revision)) continue;
+            jobs.push({ entry, op: {
+              op: 'ensure-discovery', discoveryKey, subscriptionRevision: sub.revision, baseRevision,
+            } });
+          }
+        }
+      }
     } catch {
-      continue; // 读失败当没真值，等用户下一次真实写入
+      // 读失败/构造失败的条目按无真值跳过，等用户下一次真实写入；不让单条坏数据拖垮整轮补做。
+      continue;
     }
-    if (!record) continue;
-    const op = await discoveryStateReadOps(ref, record.status === 'viewed');
-    if (op) jobs.push({ ref, op });
   }
   let enqueued = 0;
   for (let i = 0; i < jobs.length; i += SITE_DATA_MAX_OPS_PER_ACTION) {
@@ -181,7 +515,12 @@ export async function flushSiteDataReplay(
       enqueued += chunk.length;
     } catch {
       // 入队抛错：剩下的放回名单，别让补做本身变成第二次静默丢失
-      await requeueSiteDataReplay(jobs.slice(i).map(job => job.ref)); // 含正在失败的这批
+      const remaining = new Map<string, ReplayEntry>();
+      for (const job of jobs.slice(i)) {
+        const key = `${job.entry.target ?? ''}\u0000${job.entry.siteId}\u0000${job.entry.kind}\u0000${job.entry.externalId}`;
+        if (!remaining.has(key)) remaining.set(key, job.entry);
+      }
+      await requeueSiteDataReplayEntries([...remaining.values()]); // 含正在失败的这批
       break;
     }
   }

@@ -3,6 +3,7 @@ import { openMultisiteDatabase } from './multisiteDatabase';
 import { actorKey, type ActorRef, type SourceSubscription, type SourceDiscoveredWork } from '../../shared/protocols/sourceSubscription';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import type { SourceMovieInput } from '../../shared/protocols/sourceMovie';
+import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
 
 export async function readSourceSubscription(ref: ActorRef): Promise<SourceSubscription | undefined> {
   return (await openMultisiteDatabase()).get('sourceSubscriptions', actorKey(ref));
@@ -10,10 +11,13 @@ export async function readSourceSubscription(ref: ActorRef): Promise<SourceSubsc
 export async function updateSourceSubscription(ref: ActorRef, mutate: (previous: SourceSubscription | undefined) => SourceSubscription): Promise<SourceSubscription> {
   const tx = (await openMultisiteDatabase()).transaction('sourceSubscriptions', 'readwrite');
   try {
-    const next = mutate(await tx.store.get(actorKey(ref)));
+    const previous = await tx.store.get(actorKey(ref));
+    const next = mutate(previous);
     if (next.key !== actorKey(ref)) throw new Error('订阅身份不匹配');
     await tx.store.put(next);
     await tx.done;
+    // 本地写已成功；site-data 入队 fire-and-forget，云侧失败留给 outbox 重试。
+    void noteSourceSubscriptionChange({ previous, next }).catch(() => {});
     return next;
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已中止。 */ }
@@ -32,6 +36,11 @@ export async function commitSourceDiscoveryPage(ref: ActorRef, movies: SourceMov
     await tx.objectStore('sourceSubscriptions').put(result.subscription);
     for (const work of result.works) await tx.objectStore('sourceWorks').put(work);
     await tx.done;
+    const workChanges = result.works.map((work, i) => ({ previous: previous[i], next: work }));
+    // 订阅先于发现边入队，云侧按同一账号订阅 revision 记录发现来源。
+    void noteSourceSubscriptionChange({ previous: sub, next: result.subscription }).catch(() => {});
+    void noteSourceDiscoveryWorks({ changes: workChanges, subscriptionRef: ref, subscriptionRevision: result.subscription.revision }).catch(() => {});
+    void noteSourceDiscoveryStateChanges({ changes: workChanges }).catch(() => {});
     return result.subscription;
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已中止。 */ }
@@ -48,6 +57,7 @@ export async function updateSourceDiscovery(key: string, mutate: (previous: Sour
     if (next.key !== key) throw new Error('发现身份不匹配');
     await tx.store.put(next);
     await tx.done;
+    void noteSourceDiscoveryStateChanges({ changes: [{ previous: old, next }] }).catch(() => {});
   } catch (error) {
     try { tx.abort(); } catch { /* 事务可能已中止。 */ }
     await tx.done.catch(() => {});

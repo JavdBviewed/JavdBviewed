@@ -507,7 +507,7 @@ function validatePutSubscription(opBody: Record<string, unknown>, index: number)
 
 function validateEnsureDiscovery(opBody: Record<string, unknown>, index: number): void {
   const op = 'ensure-discovery';
-  checkUnknown(opBody, ['discoveryKey', 'subscriptionRevision', 'releaseDateCandidateKey'], op, index);
+  checkUnknown(opBody, ['discoveryKey', 'subscriptionRevision', 'releaseDateCandidateKey', 'baseRevision'], op, index);
   validateKeyArray(requireField(opBody, 'discoveryKey', op, index), 'discoveryKey', 'discovery', op, index);
   const dk = opBody['discoveryKey'] as unknown[];
   if (dk.length !== 4) {
@@ -520,6 +520,9 @@ function validateEnsureDiscovery(opBody: Record<string, unknown>, index: number)
   }
   const rc = opBody['releaseDateCandidateKey'];
   if (rc !== undefined) validateCandidateKey(rc, 'releaseDateCandidateKey', op, index);
+  if (opBody['baseRevision'] !== undefined && !isNonNegSafeInt(opBody['baseRevision'])) {
+    throw new SiteDataMutationError('invalid-value', 'baseRevision must be a non-negative safe integer', { operationIndex: index, field: 'baseRevision' });
+  }
 }
 
 function validateSetDiscoveryState(opBody: Record<string, unknown>, index: number): void {
@@ -1114,5 +1117,4 @@ export function isMovieCodeUndSlot(sourceSlot: readonly unknown[]): boolean {
 export function shouldOmitProofFields(capabilities: readonly string[] | undefined): boolean {
   return !capabilities?.includes(CAPABILITY_IDENTITY_PROOF_FACTS);
 }
-
 

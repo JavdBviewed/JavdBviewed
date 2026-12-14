@@ -31,14 +31,17 @@ export const SITE_DATA_REPLAY_STORAGE_KEY = 'site_data_replay_v1';
 /** 名单上限：超出挤掉最早登记的条目。 */
 export const SITE_DATA_REPLAY_MAX_REFS = 500;
 
-interface ReplayEntry { siteId: string; kind: string; externalId: string; at: number }
+/** 订阅/发现写钩子在冷窗口丢弃时登记的补做目标；缺省=既有站点影片状态补做。 */
+export type SiteDataReplayTarget = 'subscription' | 'discovery' | 'discovery-state';
+
+export interface ReplayEntry { siteId: string; kind: string; externalId: string; at: number; target?: SiteDataReplayTarget }
 
 /** 本上下文两份账：rows＝内存权威（记一下即可见），pending＝尚未合进共享存储的部分。 */
 let rows: ReplayEntry[] = [];
 let queue: Promise<void> = Promise.resolve();
 
-function refKey(ref: { siteId: string; kind: string; externalId: string }): string {
-  return `${ref.siteId}\u0000${ref.kind}\u0000${ref.externalId}`;
+function refKey(ref: { siteId: string; kind: string; externalId: string; target?: SiteDataReplayTarget }): string {
+  return `${ref.target ? `${ref.target}\u0000` : ''}${ref.siteId}\u0000${ref.kind}\u0000${ref.externalId}`;
 }
 
 function storageArea(): { area: chrome.storage.StorageArea } | null {
@@ -79,7 +82,9 @@ function normalizeEntries(value: unknown): ReplayEntry[] {
     if (typeof siteId !== 'string' || typeof kind !== 'string' || typeof externalId !== 'string') continue;
     if (!siteId || !kind || !externalId) continue;
     const at = Number((item as ReplayEntry).at);
-    out.push({ siteId, kind, externalId, at: Number.isFinite(at) ? at : 0 });
+    const rawTarget = (item as ReplayEntry).target;
+    const target: SiteDataReplayTarget | undefined = rawTarget === 'subscription' || rawTarget === 'discovery' || rawTarget === 'discovery-state' ? rawTarget : undefined;
+    out.push({ siteId, kind, externalId, at: Number.isFinite(at) ? at : 0, ...(target ? { target } : {}) });
   }
   return out;
 }
@@ -127,6 +132,15 @@ function schedulePersist(): void {
 /** 登记一条待补做引用。同步返回，落盘排队；重复登记只更新时刻。 */
 export function markSiteDataReplay(ref: SiteMovieRef): void {
   const entry: ReplayEntry = { siteId: ref.siteId, kind: ref.kind, externalId: ref.externalId, at: Date.now() };
+  markSiteDataReplayEntry(entry);
+}
+
+/** 登记一条订阅/发现补做引用（site-data 写钩子冷窗口兜底）。 */
+export function markSiteDataReplayTarget(target: SiteDataReplayTarget, ref: { siteId: string; kind: string; externalId: string }): void {
+  markSiteDataReplayEntry({ siteId: ref.siteId, kind: ref.kind, externalId: ref.externalId, at: Date.now(), target });
+}
+
+function markSiteDataReplayEntry(entry: ReplayEntry): void {
   const key = refKey(entry);
   const index = rows.findIndex(row => refKey(row) === key);
   if (index >= 0) rows[index] = entry;
@@ -135,8 +149,8 @@ export function markSiteDataReplay(ref: SiteMovieRef): void {
   schedulePersist();
 }
 
-/** 取走全部待补做引用（清空共享存储与本上下文内存）；取走即清，补做失败由调用方决定放回。 */
-export async function takeSiteDataReplay(): Promise<SiteMovieRef[]> {
+/** 取走全部待补做条目（含新域目标；清空共享存储与本上下文内存）；取走即清，补做失败由调用方决定放回。 */
+export async function takeSiteDataReplayEntries(): Promise<ReplayEntry[]> {
   await queue;
   const persisted = await readStorage();
   const merged = mergeEntries(persisted, rows);
@@ -149,13 +163,29 @@ export async function takeSiteDataReplay(): Promise<SiteMovieRef[]> {
       // 清空失败：下一轮可能重复补做，而补做用的是当前真值，重复无害
     }
   }
-  return merged.map(entry => ({ siteId: entry.siteId, kind: entry.kind as SiteMovieRef['kind'], externalId: entry.externalId }));
+  return merged;
+}
+
+/** 取走全部待补做引用（清空共享存储与本上下文内存）；取走即清，补做失败由调用方决定放回。 */
+export async function takeSiteDataReplay(): Promise<SiteMovieRef[]> {
+  const entries = await takeSiteDataReplayEntries();
+  const movieEntries = entries.filter(entry => entry.target === undefined && entry.kind === 'movie');
+  const otherEntries = entries.filter(entry => entry.target !== undefined || entry.kind !== 'movie');
+  if (otherEntries.length > 0) await requeueSiteDataReplayEntries(otherEntries);
+  return movieEntries.map(entry => ({ siteId: entry.siteId, kind: entry.kind as SiteMovieRef['kind'], externalId: entry.externalId }));
 }
 
 /** 放回（补做没成功时用），保持 FIFO 与上限。 */
 export async function requeueSiteDataReplay(refs: SiteMovieRef[]): Promise<void> {
   const at = Date.now();
   rows = mergeEntries(rows, refs.map(ref => ({ siteId: ref.siteId, kind: ref.kind, externalId: ref.externalId, at })));
+  schedulePersist();
+}
+
+/** 放回新域补做条目（补做没成功时用），保持 FIFO 与上限。 */
+export async function requeueSiteDataReplayEntries(entries: ReplayEntry[]): Promise<void> {
+  const at = Date.now();
+  rows = mergeEntries(rows, entries.map(entry => ({ ...entry, at: entry.at || at })));
   schedulePersist();
 }
 
