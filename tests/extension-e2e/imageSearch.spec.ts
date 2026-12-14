@@ -46,6 +46,12 @@ test('识图页：站内识别命中、历史持久化、删除需二次确认',
     await page.getByRole('button', { name: '开始识图' }).click();
     await expect(page.locator('.image-search-match')).toHaveCount(1);
     await expect(page.locator('.image-search-match strong')).toHaveText('SSIS-001');
+    // 站内识别查的是本地番号库：库里没有这条 → 标「未收录」，并给原站搜索兜底
+    await expect(page.locator('.image-search-match .image-search-pill')).toHaveText('未收录');
+    await expect(page.locator('.image-search-match a', { hasText: '在原站搜索' })).toHaveAttribute(
+      'href',
+      'https://javdb.com/search?q=SSIS-001&f=all',
+    );
     await expect(page.locator('#image-search-rows .image-search-tr')).toHaveCount(1);
 
     // 3) 文件名无番号 → 明确的「无结果」，不伪造

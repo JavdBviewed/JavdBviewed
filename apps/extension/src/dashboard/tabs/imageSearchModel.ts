@@ -11,6 +11,10 @@ export interface ImageSearchMatch {
   code: string;
   title?: string;
   actor?: string;
+  /** 本地番号库里有没有这一条（站内识别用；外部源不填） */
+  inLibrary?: boolean;
+  /** 这一条在原站搜索页的地址 */
+  siteSearchUrl?: string;
 }
 
 export interface ImageSearchRecord {

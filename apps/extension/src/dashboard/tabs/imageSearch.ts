@@ -1,5 +1,6 @@
 import { showConfirm } from '../components/confirmModal';
 import { buildRemoteSearchUrl, uploadImageForSearch } from './imageSearchProviders';
+import { dbViewedQuery } from '../../dashboard/dbClient';
 import {
   extractCodes,
   filterRecords,
@@ -138,14 +139,33 @@ function renderMatches(matches: ImageSearchMatch[], source: ImageSearchSource): 
     row.appendChild(codeEl);
 
     const meta = document.createElement('span');
-    meta.textContent = [m.title, m.actor].filter(Boolean).join(' · ') || SOURCE_LABEL[source];
+    meta.textContent = [m.title, m.actor].filter(Boolean).join(' · ')
+      || (source === 'local' ? (m.inLibrary ? '本地库里有这条' : '本地库里没有这条') : SOURCE_LABEL[source]);
     row.appendChild(meta);
 
-    const link = document.createElement('a');
-    link.className = 'image-search-link';
-    link.textContent = '打开番号页';
-    link.href = `#tab-records/${encodeURIComponent(m.code)}`;
-    row.appendChild(link);
+    if (source === 'local') {
+      const badge = document.createElement('span');
+      badge.className = `image-search-pill ${m.inLibrary ? 'is-success' : 'is-empty'}`;
+      badge.textContent = m.inLibrary ? '已收录' : '未收录';
+      row.appendChild(badge);
+    }
+
+    if (m.inLibrary) {
+      const open = document.createElement('a');
+      open.className = 'image-search-link';
+      open.textContent = '打开番号页';
+      open.href = `#tab-records/${encodeURIComponent(m.code)}`;
+      row.appendChild(open);
+    }
+    if (m.siteSearchUrl) {
+      const search = document.createElement('a');
+      search.className = 'image-search-link';
+      search.textContent = '在原站搜索';
+      search.href = m.siteSearchUrl;
+      search.target = '_blank';
+      search.rel = 'noopener noreferrer';
+      row.appendChild(search);
+    }
 
     wrap.appendChild(row);
   }
@@ -340,12 +360,30 @@ async function runSearch(): Promise<void> {
     };
     records = pushRecord(records, record);
     await writeHistory(records);
-    renderResult('识别结果', '', '文件里没有可识别的番号。可以改成「番号-图片名」再试，或换 Lens / Yandex。');
+    renderResult('识别结果', '', '文件里没有可识别的番号。站内识别只认文件名里的番号（它查的是你自己的番号库）；要真正以图搜图请换 Lens / Yandex。');
     renderHistory();
     return;
   }
 
-  const matches: ImageSearchMatch[] = codes.map(code => ({ code }));
+  // 站内识别 = 查**你自己的番号库**（不联网），不是查原站。
+  // 以前这里只把文件名里的番号原样回显，等于什么都没查——搜不出东西是这个原因。
+  const matches: ImageSearchMatch[] = [];
+  for (const code of codes) {
+    let record: { title?: string; actors?: string[] } | undefined;
+    try {
+      const page = await dbViewedQuery({ search: code, limit: 1 });
+      record = page.items?.[0];
+    } catch {
+      record = undefined;
+    }
+    matches.push({
+      code,
+      title: record?.title,
+      actor: record?.actors?.join('、'),
+      inLibrary: Boolean(record),
+      siteSearchUrl: `https://javdb.com/search?q=${encodeURIComponent(code)}&f=all`,
+    });
+  }
   const record: ImageSearchRecord = {
     id: crypto.randomUUID(),
     at: started,
