@@ -14,6 +14,7 @@ import { assertManifestKeyGate, loadFixedExtensionIdentity } from './extensionId
 import { EARLY_THEME_BOOT_FILE, EARLY_THEME_BOOT_SOURCE, withEarlyThemeBootEntry } from './earlyThemeBootManifest';
 import { assertSwStaticImportGate } from './swStaticImportGate';
 import { hasDevReloadContentScript } from './devReloadManifest';
+import { copyOcrAssetsToDist, summarizeOcrAssets } from './prepareOcrAssets';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -138,6 +139,11 @@ async function main() {
             await fs.copy(fontawesomeSrcDir, fontawesomeDistDir);
             console.log(`[build] Copied Font Awesome assets from: ${fontawesomeSrcDir}`);
         }
+
+        // 站内识别的本地 OCR 资源（worker / core / 英文语言包）：运行期只从包内读，构建时拷进 dist。
+        // 体积如实打日志，方便看这次产物胖了多少。
+        const ocrAssets = await copyOcrAssetsToDist(distDir);
+        console.log(`[build] OCR assets ready: ${summarizeOcrAssets(ocrAssets)}`);
 
         // Ensure external runtime assets are present in dist
         const distTemplatesDir = resolve(distDir, 'assets/templates');

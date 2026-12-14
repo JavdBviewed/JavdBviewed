@@ -36,6 +36,35 @@ describe('extractCodes', () => {
   it('多个番号去重保序', () => {
     expect(extractCodes('SSIS-001_SSIS-001_MIDE-012')).toEqual(['SSIS-001', 'MIDE-012']);
   });
+
+  it('容忍 OCR 把字母拆成单字符', () => {
+    expect(extractCodes('S S I S - 0 0 1')).toEqual(['SSIS-001']);
+    expect(extractCodes('S S I S 0 0 1')).toEqual(['SSIS-001']);
+    expect(extractCodes('M I D E - 0 1 2\nsome title')).toEqual(['MIDE-012']);
+  });
+
+  it('容忍全角字符与全角连字符', () => {
+    expect(extractCodes('ＳＳＩＳ－００１')).toEqual(['SSIS-001']);
+    expect(extractCodes('ｘｖｓｒ２１９')).toEqual(['XVSR-219']);
+  });
+
+  it('容忍无分隔符与换行断开', () => {
+    expect(extractCodes('SSIS001')).toEqual(['SSIS-001']);
+    expect(extractCodes('SSIS-\n001')).toEqual(['SSIS-001']);
+    expect(extractCodes('SSIS\n001')).toEqual(['SSIS-001']);
+    expect(extractCodes('SSIS - 001')).toEqual(['SSIS-001']);
+  });
+
+  it('容忍数字位的形近字（O/0、l/1、S/5）', () => {
+    expect(extractCodes('SSIS-OOl')).toEqual(['SSIS-001']);
+    expect(extractCodes('SSIS-OO1')).toEqual(['SSIS-001']);
+  });
+
+  it('不从长单词中间截番号，也不把长数字截成番号', () => {
+    expect(extractCodes('Screenshot2024.png')).toEqual([]);
+    expect(extractCodes('IMG_20240101.png')).toEqual([]);
+    expect(extractCodes('hello world')).toEqual([]);
+  });
 });
 
 describe('pushRecord', () => {
