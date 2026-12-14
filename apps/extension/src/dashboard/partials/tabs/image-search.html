@@ -36,12 +36,11 @@
 
       <div class="image-search-source" role="radiogroup" aria-label="搜索源">
         <span class="image-search-source-label">搜索源</span>
-        <label><input type="radio" name="image-search-source" value="lens" /> Google Lens</label>
+        <label><input type="radio" name="image-search-source" value="lens" checked /> Google Lens</label>
         <label><input type="radio" name="image-search-source" value="yandex" /> Yandex</label>
-        <label title="不联网：用文件名里的番号查你自己的番号库"><input type="radio" name="image-search-source" value="local" checked /> 站内识别</label>
       </div>
 
-      <p class="image-search-source-note">站内识别 = 用文件名里的番号查<b>你自己的番号库</b>（不联网）；要真正以图搜图请选 Lens / Yandex。</p>
+      <p class="image-search-source-note">Lens / Yandex 会把这张图交给对应站点做<b>以图搜图</b>，结果在打开的新标签页里查看；不需要填 API Key。</p>
 
       <div class="image-search-actions">
         <button type="button" class="btn btn-primary" id="image-search-start">开始识图</button>

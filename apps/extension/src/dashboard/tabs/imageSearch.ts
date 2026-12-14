@@ -1,8 +1,6 @@
 import { showConfirm } from '../components/confirmModal';
 import { buildRemoteSearchUrl, uploadImageForSearch } from './imageSearchProviders';
-import { dbViewedQuery } from '../../dashboard/dbClient';
 import {
-  extractCodes,
   filterRecords,
   paginate,
   pushRecord,
@@ -21,7 +19,8 @@ const THUMB_MAX_BYTES = 64 * 1024;
 const SOURCE_LABEL: Record<ImageSearchSource, string> = {
   lens: 'Google Lens',
   yandex: 'Yandex',
-  local: '站内',
+  // 站内识别已下线（12-14）；老记录仍按这个标签显示
+  local: '站内（已下线）',
 };
 
 const STATUS_LABEL: Record<ImageSearchStatus, string> = {
@@ -83,7 +82,7 @@ function $(id: string): HTMLElement | null {
 function currentSource(): ImageSearchSource {
   const checked = document.querySelector<HTMLInputElement>('input[name="image-search-source"]:checked');
   const value = checked?.value;
-  return value === 'lens' || value === 'yandex' ? value : 'local';
+  return value === 'yandex' ? 'yandex' : 'lens';
 }
 
 function renderSelected(): void {
@@ -298,105 +297,52 @@ async function runSearch(): Promise<void> {
     renderResult('识别结果', '', '先选一张图。');
     return;
   }
-  const source = currentSource();
+  // 站内识别已下线（用户 12-14 定：只认番号没意义），现在只有两个外站
+  const source: import('./imageSearchProviders').RemoteSource = currentSource() === 'yandex' ? 'yandex' : 'lens';
   const started = Date.now();
   const name = selectedFile.name || 'clipboard.png';
   const thumb = selectedFile.size <= THUMB_MAX_BYTES ? await readAsDataUrl(selectedFile) : undefined;
 
-  if (source !== 'local') {
-    renderResult('识别结果', '', '正在把图片传到中转图床，随后打开搜图入口…');
-    const uploaded = await uploadImageForSearch(await readAsDataUrl(selectedFile));
-    if (!uploaded.ok || !uploaded.url) {
-      const failed: ImageSearchRecord = {
-        id: crypto.randomUUID(),
-        at: started,
-        source,
-        status: 'failed',
-        imageName: name,
-        thumb,
-        matches: [],
-        note: uploaded.error || '图片上传失败',
-      };
-      records = pushRecord(records, failed);
-      await writeHistory(records);
-      renderResult('识别结果', '', `图片上传失败：${failed.note}。可以换一张再试，或改用「站内识别」。`);
-      renderHistory();
-      return;
-    }
-    const searchUrl = buildRemoteSearchUrl(source, uploaded.url);
-    try {
-      await chrome.tabs.create({ url: searchUrl });
-    } catch {
-      /* 打不开也不影响留下记录 */
-    }
-    const record: ImageSearchRecord = {
+  renderResult('识别结果', '', '正在把图片传到中转图床，随后打开搜图入口…');
+  const uploaded = await uploadImageForSearch(await readAsDataUrl(selectedFile));
+  if (!uploaded.ok || !uploaded.url) {
+    const failed: ImageSearchRecord = {
       id: crypto.randomUUID(),
       at: started,
       source,
-      status: 'started',
+      status: 'failed',
       imageName: name,
       thumb,
       matches: [],
-      note: `已在 ${SOURCE_LABEL[source]} 打开识图`,
+      note: uploaded.error || '图片上传失败',
     };
-    records = pushRecord(records, record);
+    records = pushRecord(records, failed);
     await writeHistory(records);
-    renderResult('识别结果', '', `已把图片交给 ${SOURCE_LABEL[source]}，在新标签页里查看结果。`);
+    renderResult('识别结果', '', `图片上传失败：${failed.note}。可以换一张再试。`);
     renderHistory();
     return;
   }
-
-  const codes = extractCodes(name);
-  if (codes.length === 0) {
-    const record: ImageSearchRecord = {
-      id: crypto.randomUUID(),
-      at: started,
-      source,
-      status: 'empty',
-      imageName: name,
-      thumb,
-      matches: [],
-      note: '文件名里没有可识别的番号',
-    };
-    records = pushRecord(records, record);
-    await writeHistory(records);
-    renderResult('识别结果', '', '文件里没有可识别的番号。站内识别只认文件名里的番号（它查的是你自己的番号库）；要真正以图搜图请换 Lens / Yandex。');
-    renderHistory();
-    return;
-  }
-
-  // 站内识别 = 查**你自己的番号库**（不联网），不是查原站。
-  // 以前这里只把文件名里的番号原样回显，等于什么都没查——搜不出东西是这个原因。
-  const matches: ImageSearchMatch[] = [];
-  for (const code of codes) {
-    let record: { title?: string; actors?: string[] } | undefined;
-    try {
-      const page = await dbViewedQuery({ search: code, limit: 1 });
-      record = page.items?.[0];
-    } catch {
-      record = undefined;
-    }
-    matches.push({
-      code,
-      title: record?.title,
-      actor: record?.actors?.join('、'),
-      inLibrary: Boolean(record),
-      siteSearchUrl: `https://javdb.com/search?q=${encodeURIComponent(code)}&f=all`,
-    });
+  const searchUrl = buildRemoteSearchUrl(source, uploaded.url);
+  try {
+    await chrome.tabs.create({ url: searchUrl });
+  } catch {
+    /* 打不开也不影响留下记录 */
   }
   const record: ImageSearchRecord = {
     id: crypto.randomUUID(),
     at: started,
     source,
-    status: 'success',
+    status: 'started',
     imageName: name,
     thumb,
-    matches,
+    matches: [],
+    note: `已在 ${SOURCE_LABEL[source]} 打开识图`,
   };
   records = pushRecord(records, record);
   await writeHistory(records);
-  renderMatches(matches, source);
+  renderResult('识别结果', '', `已把图片交给 ${SOURCE_LABEL[source]}，在新标签页里查看结果。`);
   renderHistory();
+  return;
 }
 
 /** 标签页初始化（重复调用安全） */
