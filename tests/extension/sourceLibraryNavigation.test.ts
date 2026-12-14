@@ -40,7 +40,7 @@ describe('来源资料页删除后的导航与外壳接线', () => {
   it('清单深链把同一份清单标识带到收藏中心的对应地址上', () => {
     const encoded = encodeURIComponent('local/作品');
     expect(buildDashboardNavHash(resolveDashboardNavState('#tab-sources/lists/' + encoded)))
-      .toBe('#tab-lists/sites/' + encoded);
+      .toBe('#tab-info-lists/sites/' + encoded);
   });
 
   // 12-07 同日补回各站的拓展收藏之后，旧收藏汇总地址的家从番号库改成收藏中心那一类。
@@ -48,6 +48,6 @@ describe('来源资料页删除后的导航与外壳接线', () => {
   it('旧收藏汇总地址落到收藏中心的「各站收藏」', () => {
     const state = resolveDashboardNavState('#tab-sources/favorites');
     expect(state.tabId).toBe('tab-lists');
-    expect(buildDashboardNavHash(state)).toBe('#tab-lists/favorites');
+    expect(buildDashboardNavHash(state)).toBe('#tab-info-lists/favorites');
   });
 });
