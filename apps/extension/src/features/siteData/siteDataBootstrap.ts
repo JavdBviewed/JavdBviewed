@@ -22,6 +22,7 @@ import { jcsCanonicalBytes, strictParse, type JcsValue } from '@javdb/sync-proto
 import type { SiteDataCloudEndpoint } from '../../shared/protocols/siteDataPartition';
 import { SiteDataPartitionError } from '../../shared/protocols/siteDataPartition';
 import { decideSiteDataReceive, siteDataKeyForReceivedRecord } from './siteDataReceive';
+import { applySiteDataDownlinkRecords } from './siteDataSourceApply';
 import {
   validateSiteDataErrorResponse,
   validateSiteDataResponseRecord,
@@ -569,6 +570,8 @@ export class SiteDataBootstrapPuller {
         bootstrapCompletion: isFinal ? { epoch: endpoint.datasetEpoch, watermark: init.watermark } : undefined,
         now: this.now(),
       });
+      // 记录已确认落库后，把云端订阅/发现记录回写到本地业务 store（不回滚已提交的记录）。
+      await applySiteDataDownlinkRecords(decision.dispositions.flatMap(d => d.status === 'save' && d.record ? [d.record] : []), this.now());
       pages += 1;
       savedCount += decision.savedCount;
       idempotentCount += decision.idempotentCount;
@@ -609,6 +612,7 @@ export class SiteDataBootstrapPuller {
       cursor: page.nextCursor,
       now: this.now(),
     });
+    await applySiteDataDownlinkRecords(decision.dispositions.flatMap(d => d.status === 'save' && d.record ? [d.record] : []), this.now());
     return {
       nextCursor: page.nextCursor,
       changeSeqs: page.changeSeqs,

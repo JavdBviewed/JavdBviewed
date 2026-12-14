@@ -26,6 +26,7 @@ import { normalizeCloudUrl, siteDataEndpointKey, type SiteDataCloudEndpoint } fr
 import { createSiteDataFetchTransport, type SiteDataFetchTransport } from './siteDataFetchTransport';
 import { SiteDataMutationSender, type SiteDataSendOutcome, type SiteDataTransportResponse } from './siteDataMutation';
 import { BUILT_IN_ADAPTED_SITE_IDS, SiteDataBootstrapError, SiteDataBootstrapPuller, classifySiteDataPullRecords, type SiteDataPullWireRecord } from './siteDataBootstrap';
+import { applySiteDataDownlinkRecords } from './siteDataSourceApply';
 import { decideSiteDataAckReceive, type SiteDataAckReceiveContext } from './siteDataReceive';
 import type { SiteDataValidatedResponse } from './siteDataOperations';
 import {
@@ -252,6 +253,7 @@ export function createAckReceiver(endpoint: SiteDataCloudEndpoint): (actionId: s
       opaque: cls.opaque,
       firstAckFenced: decision.firstAckFenced,
     });
+    await applySiteDataDownlinkRecords(decision.dispositions.flatMap(d => d.status === 'save' && d.record ? [d.record] : []));
   };
 }
 
