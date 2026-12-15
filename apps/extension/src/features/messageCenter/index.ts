@@ -1,0 +1,70 @@
+/**
+ * @file index.ts
+ * @description 消息中心统一导出
+ * @module features/messageCenter
+ */
+export type {
+  ClientMessage,
+  ClientRecallEffect,
+  MessageCenterSnapshot,
+  MessageFilterChip,
+  MessageKeyStampMap,
+  MessageSource,
+  MessageUnreadCounts,
+  RecallPolicy,
+  RemoteMessage,
+  RemoteMessageKind,
+  RemoteMessageLink,
+  RemoteMessageSeverity,
+  RemoteMessageStatus,
+  SourceCacheRecord,
+  SourceFetchOutcome,
+  SourceFetchStatus,
+  SourceMessagesPayload,
+  SourceViewStatus,
+} from './domain/types';
+export { buildMessageKey, mergeMessages, type MergeMessagesInput, type MergeMessagesResult } from './domain/mergeMessages';
+export { normalizeRemoteMessage, parseMessagesResponse } from './domain/parseMessagesResponse';
+export {
+  buildMessageSummary,
+  countForChip,
+  countUnread,
+  filterMessages,
+  formatBadgeText,
+  formatMessageTime,
+  formatPanelSubtitle,
+  getSourceLabel,
+  groupMessagesByDay,
+  isMessageRead,
+  isMessageUnread,
+  isMessageVisible,
+  resolveDayBucket,
+  splitMessageBody,
+} from './domain/messageQueries';
+export {
+  deleteMessageLocally,
+  loadMessageCenterSnapshot,
+  markAllMessagesRead,
+  markMessageRead,
+  markMessageUnread,
+  refreshMessageCenter,
+} from './application/messageCenterState';
+export {
+  buildCloudMessagesUrl,
+  fetchAllMessageSources,
+  fetchCloudMessages,
+  fetchOfficialMessages,
+} from './application/messageSources';
+export {
+  MESSAGE_CENTER_BELL_ID,
+  mountMessageCenterBell,
+  type MessageCenterBellHandle,
+  type MessageCenterBellOptions,
+} from './ui/messageCenterBell';
+export {
+  createMessageCenterPanel,
+  type MessageCenterPanelController,
+  type MessageCenterPanelDeps,
+  type MessageCenterPanelOptions,
+} from './ui/messageCenterPanel';
+export { ensureMessageCenterStyles, MESSAGE_CENTER_STYLE_ID } from './ui/messageCenterStyles';

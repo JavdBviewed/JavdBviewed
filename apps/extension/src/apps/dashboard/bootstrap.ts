@@ -37,6 +37,7 @@ import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings } from '../../utils/storage';
 // cloudflareVerification 改为消息监听内动态加载（S1-C：~14.5KB 不进 dashboard 入口闭包）
 import { mountDashboardReleaseAnnouncement } from './releaseAnnouncementBootstrap';
+import { mountDashboardMessageCenter } from './messageCenterBootstrap';
 import { reportDashboardOpenTelemetry } from './telemetryDashboardOpen';
 import { installDashboardConsoleProxy } from './consoleBootstrap';
 import { installStructureProbeConsoleEntry } from '../../dashboard/structureProbeEntry';
@@ -245,6 +246,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateSyncStatusModule();
     mountDashboardReleaseAnnouncement().catch(error => {
         console.warn('[Dashboard] 发布提示弹窗挂载失败:', error);
+    });
+    mountDashboardMessageCenter().catch(error => {
+        console.warn('[Dashboard] 消息中心挂载失败:', error);
     });
     try {
         if (!(window as any).__HOME_TAB_SHOW_BOUND__) {
