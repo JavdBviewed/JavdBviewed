@@ -267,6 +267,21 @@ describe('解析编排 resolveInlinePlay', () => {
     expect(emptySeen.length).toBe(count1);
   });
 
+  it('换源/重试的 force 解析忽略失败缓存，重新发请求', async () => {
+    const seen: string[] = [];
+    const cache = new InlinePlayCache();
+    const fetchText: InlineFetchText = async (url) => {
+      seen.push(url);
+      return { ok: true, status: 200, text: '<html><body>empty</body></html>' };
+    };
+    const first = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000 });
+    expect(first.status).toBe('fail');
+    const count = seen.length;
+    const forced = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000, force: true });
+    expect(forced.status).toBe('fail');
+    expect(seen.length).toBeGreaterThan(count);
+  });
+
   it('换下一个源跳过已试过的源；重试清缓存后重新解析', async () => {
     const seen: string[] = [];
     const cache = new InlinePlayCache();

@@ -62,11 +62,11 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
     };
   }, []);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (force = false) => {
     setBusy(true);
     setReadyUrl('');
     setCopyHint('');
-    const next = await resolveInlinePlay({ code, title, skipSourceIds: skipRef.current });
+    const next = await resolveInlinePlay({ code, title, skipSourceIds: skipRef.current, force });
     if (!mountedRef.current) return;
     setResult(next);
     if (next.status === 'ok') {
@@ -90,13 +90,13 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
     const merged = Array.from(new Set<InlineSourceId>([...skipRef.current, ...attempted]));
     // 三个源都试过仍失败 → 回到全量重来（避免永久“无源可换”的死路）
     skipRef.current = merged.length >= INLINE_SOURCE_ORDER.length ? [] : merged;
-    void run();
+    void run(true);
   };
 
   const handleRetry = () => {
     skipRef.current = [];
     inlinePlayCache.delete(inlineCacheKey(code, title));
-    void run();
+    void run(true);
   };
 
   const handleCopy = async () => {

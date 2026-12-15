@@ -30,6 +30,8 @@ export interface ResolveInlinePlayOptions {
   cache?: InlinePlayCache;
   budgetMs?: number;
   subWaitMs?: number;
+  /** 忽略缓存强制重解析（换源/重试按钮） */
+  force?: boolean;
 }
 
 function orderAttempts(attempts: readonly InlineSourceAttempt[]): InlineSourceAttempt[] {
@@ -62,14 +64,15 @@ export async function resolveInlinePlay(options: ResolveInlinePlayOptions): Prom
   const budgetMs = options.budgetMs ?? INLINE_RESOLVE_BUDGET_MS;
   const subWaitMs = options.subWaitMs ?? INLINE_SUB_WAIT_MS;
   const skipped = options.skipSourceIds ?? [];
+  const force = options.force === true;
   const key = inlineCacheKey(code, title);
 
   if (!code) {
     return { status: 'fail', code: '', diag: '空番号', attempts: [] };
   }
 
-  // 换源时跳过缓存：上一次失败结果不该拦住另一个源
-  if (skipped.length === 0) {
+  // 换源/重试一律跳过缓存：上一次失败结果不该拦住另一个源或重试
+  if (!force && skipped.length === 0) {
     const hit = cache.get(key);
     if (hit) return hit;
   }
