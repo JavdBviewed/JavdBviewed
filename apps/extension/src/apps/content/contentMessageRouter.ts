@@ -27,6 +27,7 @@ import { resyncStatusFaviconForCurrentPage, resyncStatusTitleForCurrentPage } fr
 import { resyncNavbarBadge } from './pageChrome';
 import { collectionQuickActionsManager } from '../../features/collectionQuick';
 import { isEntityQuickCollectionEnabled } from '../../shared/utils/builtinPromoteGates';
+import { inlinePlayerEntryController } from '../../features/inlinePlayer/content/entries';
 
 export function installContentMessageRouter(): void {
     try {
@@ -87,6 +88,12 @@ export function installContentMessageRouter(): void {
                     }
                 } catch (e) {
                     log('Failed to resync entity quick collection after settings update:', e as any);
+                }
+                // 页内播放：关掉后立即撤入口并关播放器；打开后补注入（幂等）
+                try {
+                    inlinePlayerEntryController.sync(settings);
+                } catch (e) {
+                    log('Failed to resync inline player after settings update:', e as any);
                 }
                 // 站点外观包入口：与页面启动同一条判定，停用期只清理痕迹（总闸见 features/siteAppearance）。
                 syncSiteAppearance(siteAppearanceManager, window.location.hostname, settings.siteAppearance);

@@ -71,6 +71,7 @@ import { extractVideoIdFromPage } from '../../platform/browser';
 import { classifyJavdbRoute } from '../../features/siteSupport';
 import { siteAppearanceManager, syncSiteAppearance } from '../../features/siteAppearance';
 import { applySiteAdRemoval } from '../../features/siteAdRemoval';
+import { inlinePlayerEntryController } from '../../features/inlinePlayer/content/entries';
 import {
     disposeContentScreenshotBlur,
     installContentScreenshotBlur,
@@ -90,6 +91,7 @@ installContentLifecycleHandlers([
     disposeContentConsoleSettingsBridge,
     disposeContentScreenshotBlur,
     () => siteAppearanceManager?.destroy(),
+    () => inlinePlayerEntryController.dispose(),
 ]);
 
 function getActorRemarksTaskTimeoutMs(settings: any): number {
@@ -182,6 +184,12 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
     const embyLibraryStatePromise = getValue<EmbyLibraryState>(STORAGE_KEYS.EMBY_LIBRARY_STATE, { entries: {}, updatedAt: 0 });
 
     STATE.settings = settings;
+    // 页内播放：开关开才注入入口（列表卡/详情封面），关掉时由控制器自己撤干净
+    try {
+        inlinePlayerEntryController.sync(settings);
+    } catch (e) {
+        log('Failed to sync inline player entries:', e as any);
+    }
     // 站点外观包入口：停用（SITE_APPEARANCE_ENABLED=false，12-02）时只做清理，不注入样式也不注册观察器；
     // 恢复只需把 features/siteAppearance/index.ts 里的该常量改回 true，本行不用动。
     syncSiteAppearance(siteAppearanceManager, window.location.hostname, settings.siteAppearance);

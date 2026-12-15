@@ -44,6 +44,7 @@ import { registerScoutDomainsOnStartup } from './scoutDomainRegister';
 import { syncDrive115DailyAlarmFromSettings } from './drive115UserRefresh';
 import { installCoversRefererDNR } from './dnrRules';
 import { installAdBlockDnr } from './adDomainDnr';
+import { registerInlinePlayerDnrRouter } from '../../features/inlinePlayer/background/inlinePlayerDnr';
 import { registerBackgroundErrorHandlers } from './errorHandlers';
 import { registerReleaseAnnouncementEvents } from './releaseAnnouncementEvents';
 import { initializeRouteAutoUpdate } from './routeAutoUpdate';
@@ -143,6 +144,8 @@ if (shouldRunBootstrapStep('site-data-sync')) {
 }
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
+// 页内播放防盗链：按解析出的 m3u8 域名动态安装 Referer/CORS 规则（规则段 22000+）
+if (shouldRunBootstrapStep('net-proxy-router')) registerInlinePlayerDnrRouter();
 
 if (shouldRunBootstrapStep('covers-referer-dnr')) installCoversRefererDNR();
 if (shouldRunBootstrapStep('ad-domain-dnr')) installAdBlockDnr();

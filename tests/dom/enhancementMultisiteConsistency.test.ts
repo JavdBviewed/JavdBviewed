@@ -50,6 +50,7 @@ const LEGACY_JAVDB_FEATURES: Array<{ feature: string; file: string; anchor: stri
     { feature: '类别快捷操作', file: 'apps/content/javdbContent.ts', anchor: 'categoryQuickActionsManager' },
     { feature: '内容过滤', file: 'apps/content/javdbContent.ts', anchor: 'contentFilterManager' },
     { feature: '磁力资源搜索', file: 'apps/content/javdbContent.ts', anchor: 'magnetSearchManager' },
+    { feature: '页内播放', file: 'apps/content/javdbContent.ts', anchor: 'inlinePlayerEntryController' },
     { feature: '去除原站广告', file: 'apps/content/javdbContent.ts', anchor: 'applySiteAdRemoval' },
     { feature: '源站存入清单集成 Jav助手清单', file: 'apps/content/javdbContent.ts', anchor: 'installSiteFavoritesSync' },
     { feature: '演员名称增强', file: 'apps/content/javdbContent.ts', anchor: 'actorEnhancementManager' },

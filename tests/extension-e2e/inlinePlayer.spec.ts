@@ -1,0 +1,220 @@
+/**
+ * @file inlinePlayer.spec.ts
+ * @description 页内播放 MVP 真浏览器验证（Chromium 加载 MV3 拓展，离线桩）：
+ *   1) veEnableInlinePlayer=false → 详情页不注入「在线播放」入口；
+ *   2) 开 → 详情页封面右下出现入口，点开弹层 → 包装层挂载现有 MediaPlayer（video 存在），
+ *      且请求走的是「按番号」的源站页面（不是这一行磁链）；
+ *   3) 全源无直链 → 弹层进入失败态，出现「换下一个源 / 重试 / 复制直链」三个出口。
+ *
+ * 源站页面与 m3u8 全部由 context.route 桩喂入（不动真实网络）；
+ * 番号 SSIS-001 的 MISSAV 页面桩里带 canonical 与 surrit playlist，可被解析选中。
+ *
+ * @module tests/extension-e2e
+ */
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import path from 'node:path';
+import {
+  launchExtensionContext,
+  readExtensionId,
+  resolveExtensionHarnessOptions,
+  seedExtensionStorage,
+  suppressReleaseAnnouncementForTest,
+} from '../../scripts/extensionHarness';
+
+const DETAIL_URL = 'https://javdb.com/v/SSIS-001';
+const SETTINGS_KEY = 'settings';
+
+function buildSettings(inlinePlayerEnabled: boolean): Record<string, unknown> {
+  return {
+    userExperience: {
+      enableListEnhancement: false,
+      enableContentFilter: false,
+      enableMagnetSearch: false,
+      enableAnchorOptimization: false,
+      enableKeyboardShortcuts: false,
+      enablePasswordHelper: false,
+      enableSuperRanking: false,
+      enableVisitRecording: false,
+    },
+    display: {
+      hideViewed: false,
+      hideBrowsed: false,
+      hideWant: false,
+      hideVR: false,
+    },
+    listEnhancement: {
+      enabled: false,
+      enableVideoPreview: false,
+    },
+    contentFilter: {
+      enabled: false,
+      keywordRules: [],
+    },
+    siteAppearance: { enabled: false },
+    videoEnhancement: {
+      enabled: true,
+      schedulingMode: 'immediate',
+      enableCoverImage: false,
+      showLoadingIndicator: false,
+      enableInlinePlayer: inlinePlayerEnabled,
+      enableActorNameMarks: false,
+      enableActorQuickActions: false,
+      enableCategoryQuickActions: false,
+      enableVideoFavoriteRating: false,
+      enableRelatedLists: false,
+      enableExternalEntryPanel: false,
+      enableReviewEnhancement: false,
+      enableFC2Breaker: false,
+      enableActorRemarks: false,
+    },
+  };
+}
+
+const DETAIL_HTML = `<!doctype html><html lang="zh-Hant"><head>
+<meta charset="utf-8">
+<title>SSIS-001 テスト作品 | JavDB</title>
+</head><body>
+<nav class="navbar"><div class="navbar-brand"><a class="navbar-item" href="/">JavDB</a></div></nav>
+<div class="container">
+  <h2 class="title is-4"><strong>SSIS-001</strong> テスト作品</h2>
+  <div class="column-video-cover"><div class="cover"><img class="video-cover" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></div></div>
+  <div class="movie-panel-info">
+    <div class="panel-block first-block"><strong>番號:</strong><span class="title is-4">SSIS-001</span></div>
+  </div>
+</div>
+</body></html>`;
+
+const MISSAV_HTML = `<!doctype html><html><head>
+<link rel="canonical" href="https://missav.ws/ssis-001">
+<title>SSIS-001 テスト作品</title>
+</head><body>
+<script>window.__playlist = "https://stub-cdn.test/ssis001/playlist.m3u8";</script>
+</body></html>`;
+
+const EMPTY_HTML = '<!doctype html><html><head><title>empty</title></head><body>no source</body></html>';
+
+const PLAYLIST = `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:1
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:1.0,
+seg0.ts
+#EXT-X-ENDLIST
+`;
+
+interface Harness {
+  context: BrowserContext;
+  page: Page;
+  requests: string[];
+}
+
+async function launchHarness(testInfo: { outputPath: (name: string) => string }, enabled: boolean): Promise<Harness> {
+  const options = resolveExtensionHarnessOptions(
+    {
+      ...process.env,
+      JAVDB_EXTENSION_USE_CHROME_DATA: '0',
+      JAVDB_EXTENSION_PROFILE: path.resolve(testInfo.outputPath('profile')),
+    },
+    process.cwd(),
+  );
+  const context = await launchExtensionContext(options, {
+    headless: false,
+    channel: 'chromium',
+    extraArgs: ['--no-proxy-server'],
+  });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('missav') || url.includes('jptt') || url.includes('javrate') || url.includes('stub-cdn')) {
+      requests.push(url);
+    }
+  });
+  await readExtensionId(context);
+  await suppressReleaseAnnouncementForTest(context);
+  await seedExtensionStorage(context, { [SETTINGS_KEY]: buildSettings(enabled) });
+  return { context, page: await context.newPage(), requests };
+}
+
+async function serveDetailPage(context: BrowserContext, page: Page): Promise<void> {
+  await page.route(DETAIL_URL, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: DETAIL_HTML }));
+  await page.goto(DETAIL_URL, { waitUntil: 'domcontentloaded' });
+}
+
+function stubSources(context: BrowserContext, missavBody: string, cdn = true): void {
+  void context.route('https://missav.ws/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: missavBody }));
+  void context.route('https://jptt.tv/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: EMPTY_HTML }));
+  void context.route('https://www.javrate.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: EMPTY_HTML }));
+  if (cdn) {
+    void context.route('https://stub-cdn.test/**', (route) => {
+      const url = route.request().url();
+      if (url.endsWith('.m3u8')) {
+        return route.fulfill({ status: 200, contentType: 'application/vnd.apple.mpegurl', body: PLAYLIST });
+      }
+      return route.fulfill({ status: 200, contentType: 'video/mp2t', body: '' });
+    });
+  }
+}
+
+test('开关关：详情页不注入在线播放入口', async ({}, testInfo) => {
+  const harness = await launchHarness(testInfo, false);
+  try {
+    stubSources(harness.context, MISSAV_HTML);
+    await serveDetailPage(harness.context, harness.page);
+    await harness.page.waitForTimeout(2500);
+    expect(await harness.page.locator('[data-jdb-inline-entry]').count()).toBe(0);
+  } finally {
+    await harness.context.close();
+  }
+});
+
+test('开关开：入口出现，点开弹层挂载播放器，且按番号去源站解析', async ({}, testInfo) => {
+  const harness = await launchHarness(testInfo, true);
+  try {
+    stubSources(harness.context, MISSAV_HTML);
+    await serveDetailPage(harness.context, harness.page);
+
+    const entry = harness.page.locator('.jdb-ip-entry--detail');
+    await expect(entry).toBeVisible({ timeout: 20_000 });
+    await expect(entry).toHaveAttribute('data-code', 'SSIS-001');
+
+    await entry.click();
+    await expect(harness.page.locator('.jdb-ip-overlay')).toBeVisible({ timeout: 10_000 });
+    // 包装层成功解析后挂现有 MediaPlayer：Artplayer 会创建 video 元素
+    await expect(harness.page.locator('.jdb-ip-overlay .ui-media-player__art video')).toHaveCount(1, { timeout: 20_000 });
+
+    // 按番号解析：请求打的是源站番号页，不是这行磁链
+    expect(harness.requests.some((url) => url === 'https://missav.ws/SSIS-001/')).toBe(true);
+    expect(harness.requests.some((url) => url.toLowerCase().includes('magnet'))).toBe(false);
+  } finally {
+    await harness.context.close();
+  }
+});
+
+test('全源无直链：失败态出现换源/重试/复制直链', async ({}, testInfo) => {
+  const harness = await launchHarness(testInfo, true);
+  try {
+    stubSources(harness.context, EMPTY_HTML, false);
+    await serveDetailPage(harness.context, harness.page);
+
+    const entry = harness.page.locator('.jdb-ip-entry--detail');
+    await expect(entry).toBeVisible({ timeout: 20_000 });
+    await entry.click();
+
+    const failed = harness.page.locator('.jdb-ip-state[data-jdb-inline-state="failed"]');
+    await expect(failed).toBeVisible({ timeout: 30_000 });
+    await expect(harness.page.locator('.jdb-ip-btn-next')).toHaveText('换下一个源');
+    await expect(harness.page.locator('.jdb-ip-btn-retry')).toHaveText('重试');
+    await expect(harness.page.locator('.jdb-ip-btn-copy')).toHaveText('复制直链');
+
+    // 换下一个源会重新发起解析（至少再打一次源站页面）
+    const before = harness.requests.length;
+    await harness.page.locator('.jdb-ip-btn-next').click();
+    await expect.poll(() => harness.requests.length, { timeout: 10_000 }).toBeGreaterThan(before);
+  } finally {
+    await harness.context.close();
+  }
+});
