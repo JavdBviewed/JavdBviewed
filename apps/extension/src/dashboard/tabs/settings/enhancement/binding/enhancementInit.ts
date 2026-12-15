@@ -54,6 +54,7 @@ export function initializeElements(host: EnhancementInitHost): void {
     ['veEnableRelatedLists', 'veEnableRelatedLists'],
     ['veEnableLocalListInSourceModal', 'veEnableLocalListInSourceModal'],
     ['veEnableExternalEntryPanel', 'veEnableExternalEntryPanel'],
+    ['veEnableInlinePlayer', 'veEnableInlinePlayer'],
     ['veEnableExternalSearch', 'veEnableExternalSearch'],
     ['veEnableOnlineAvailability', 'veEnableOnlineAvailability'],
     ['veShowOnlineAvailabilityFailures', 'veShowOnlineAvailabilityFailures'],

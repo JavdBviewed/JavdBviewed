@@ -112,6 +112,7 @@ export async function doLoadSettings(host: EnhancementLoadHost): Promise<void> {
   if (host.veEnableRelatedLists) host.veEnableRelatedLists.checked = (ve as any).enableRelatedLists !== false;
   if (host.veEnableLocalListInSourceModal) host.veEnableLocalListInSourceModal.checked = (ve as any).enableLocalListInSourceModal !== false;
   if (host.veEnableExternalEntryPanel) host.veEnableExternalEntryPanel.checked = (ve as any).enableExternalEntryPanel !== false;
+  if (host.veEnableInlinePlayer) host.veEnableInlinePlayer.checked = (ve as any).enableInlinePlayer === true;
   if (host.veEnableExternalSearch) host.veEnableExternalSearch.checked = (ve as any).enableExternalSearch !== false;
   if (host.veEnableOnlineAvailability) host.veEnableOnlineAvailability.checked = (ve as any).enableOnlineAvailability !== false;
   if (host.veShowOnlineAvailabilityFailures) host.veShowOnlineAvailabilityFailures.checked = (ve as any).showOnlineAvailabilityFailures === true;

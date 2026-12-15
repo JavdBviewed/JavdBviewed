@@ -516,6 +516,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         showOnlineAvailabilityFailures: true,
         onlineAvailabilitySites: {},
         enableSubtitleSearch: true,
+        // 页内播放（12-15 MVP）：默认关；开=JavDB 列表卡/详情封面出现「在线播放」入口
+        enableInlinePlayer: false,
     },
 
     // 新增：内容过滤默认配置

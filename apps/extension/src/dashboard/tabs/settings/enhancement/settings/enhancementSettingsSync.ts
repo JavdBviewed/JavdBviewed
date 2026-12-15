@@ -64,6 +64,7 @@ export function doGetSettings(host: EnhancementSettingsSyncHost): Partial<Extens
       enableRelatedLists: host.veEnableRelatedLists?.checked !== false,
       enableLocalListInSourceModal: host.veEnableLocalListInSourceModal?.checked !== false,
       enableExternalEntryPanel: host.veEnableExternalEntryPanel?.checked !== false,
+      enableInlinePlayer: host.veEnableInlinePlayer?.checked === true,
       enableExternalSearch: host.veEnableExternalSearch?.checked !== false,
       enableOnlineAvailability: host.veEnableOnlineAvailability?.checked !== false,
       showOnlineAvailabilityFailures: host.veShowOnlineAvailabilityFailures?.checked === true,
@@ -170,6 +171,7 @@ export function doSetSettings(host: EnhancementSettingsSyncHost, settings: Parti
       if (host.veEnableRelatedLists && typeof ve.enableRelatedLists === 'boolean') host.veEnableRelatedLists.checked = ve.enableRelatedLists;
       if (host.veEnableLocalListInSourceModal && typeof ve.enableLocalListInSourceModal === 'boolean') host.veEnableLocalListInSourceModal.checked = ve.enableLocalListInSourceModal;
       if (host.veEnableExternalEntryPanel && typeof ve.enableExternalEntryPanel === 'boolean') host.veEnableExternalEntryPanel.checked = ve.enableExternalEntryPanel;
+      if (host.veEnableInlinePlayer && typeof ve.enableInlinePlayer === 'boolean') host.veEnableInlinePlayer.checked = ve.enableInlinePlayer;
       if (host.veEnableExternalSearch && typeof ve.enableExternalSearch === 'boolean') host.veEnableExternalSearch.checked = ve.enableExternalSearch;
       if (host.veEnableOnlineAvailability && typeof ve.enableOnlineAvailability === 'boolean') host.veEnableOnlineAvailability.checked = ve.enableOnlineAvailability;
       if (host.veShowOnlineAvailabilityFailures && typeof ve.showOnlineAvailabilityFailures === 'boolean') host.veShowOnlineAvailabilityFailures.checked = ve.showOnlineAvailabilityFailures;

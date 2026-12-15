@@ -53,6 +53,7 @@ export function bindEvents(host: EnhancementBindEventsHost): void {
   host.veEnableRelatedLists?.addEventListener('change', host.handleSettingChange.bind(host));
   host.veEnableLocalListInSourceModal?.addEventListener('change', host.handleSettingChange.bind(host));
   host.veEnableExternalEntryPanel?.addEventListener('change', host.handleSettingChange.bind(host));
+  host.veEnableInlinePlayer?.addEventListener('change', host.handleSettingChange.bind(host));
   host.veEnableExternalSearch?.addEventListener('change', host.handleSettingChange.bind(host));
   host.veEnableOnlineAvailability?.addEventListener('change', host.handleSettingChange.bind(host));
   host.veShowOnlineAvailabilityFailures?.addEventListener('change', host.handleSettingChange.bind(host));

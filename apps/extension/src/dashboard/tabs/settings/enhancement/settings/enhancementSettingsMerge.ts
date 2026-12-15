@@ -32,6 +32,7 @@ type EnhancementSaveHost = {
   veEnableRelatedLists?: HTMLInputElement;
   veEnableLocalListInSourceModal?: HTMLInputElement;
   veEnableExternalEntryPanel?: HTMLInputElement;
+  veEnableInlinePlayer?: HTMLInputElement;
   veEnableExternalSearch?: HTMLInputElement;
   veEnableOnlineAvailability?: HTMLInputElement;
   veShowOnlineAvailabilityFailures?: HTMLInputElement;
@@ -85,6 +86,7 @@ export function mergeEnhancementSettingsForSave(
       enableRelatedLists: host.veEnableRelatedLists?.checked ?? existingVideoEnhancement.enableRelatedLists ?? true,
       enableLocalListInSourceModal: host.veEnableLocalListInSourceModal?.checked ?? existingVideoEnhancement.enableLocalListInSourceModal ?? true,
       enableExternalEntryPanel: host.veEnableExternalEntryPanel?.checked ?? existingVideoEnhancement.enableExternalEntryPanel ?? true,
+      enableInlinePlayer: host.veEnableInlinePlayer?.checked ?? existingVideoEnhancement.enableInlinePlayer ?? false,
       enableExternalSearch: host.veEnableExternalSearch?.checked ?? existingVideoEnhancement.enableExternalSearch ?? true,
       enableOnlineAvailability: host.veEnableOnlineAvailability?.checked ?? existingVideoEnhancement.enableOnlineAvailability ?? true,
       showOnlineAvailabilityFailures: host.veShowOnlineAvailabilityFailures?.checked ?? existingVideoEnhancement.showOnlineAvailabilityFailures ?? true,

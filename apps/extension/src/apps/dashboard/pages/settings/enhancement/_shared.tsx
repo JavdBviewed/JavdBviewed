@@ -85,6 +85,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。' },
   '破解FC2拦截': { icon: '🔓', status: '可用', tone: 'available', sites: 'JavDB', effect: '辅助打开被 FC2 拦截的影片信息。' },
   '锚点优化': { icon: '⚓', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在详情页提供稳定的预览和内容定位入口。', usage: 'JavDB 按钮顺序为：预览图、磁链下载、TOP；JavBus 为 TOP、磁力区（随详情页原生磁链表在位）；MissAV 为 TOP（评论区锚点待适配器绑定面考证）。' },
+  '页内播放': { icon: '▶️', status: '实验', tone: 'available', sites: 'JavDB', effect: '在列表卡封面左下与详情页封面右下显示「在线播放」入口，点开弹层后按番号去 MISSAV / JPTT / JavRate 找可播源，找到即用页内播放器播。', usage: '默认关闭。播放的是按番号在源站找到的版本，不是这行磁链本身；解析 10 秒预算、中字优先 4 秒窗，失败给换源、重试、复制直链。' },
   '磁力资源搜索': { icon: '🧲', status: '可用', tone: 'available', sites: 'JavDB + JavBus（详情页原生磁链工具）', effect: '聚合多个磁力来源并支持排序和并发控制。', usage: '支持 Sukebei、BTdig、BTSOW、Torrentz2 和 JavBus；并发与限流参数会影响请求压力。' },
   '演员操作按钮': { icon: '👤', status: '可用', tone: 'available', sites: 'JavDB + JavBus（JavBus 半边默认关，需演员页增强站点位；库内身份键带站点前缀，按钮位待真机转正）', effect: '为演员名称提供收藏、拉黑和订阅等快捷操作。' },
   '影片类别过滤': { icon: '🏷️', status: '可用', tone: 'available', sites: 'JavDB', effect: '浏览演员页时只显示勾选类别的影片，切换演员自动应用条件' },

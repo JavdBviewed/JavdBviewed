@@ -77,6 +77,7 @@ export class EnhancementSettings extends BaseSettingsPanel {
     private veEnableRelatedLists!: HTMLInputElement;
     private veEnableLocalListInSourceModal!: HTMLInputElement;
     private veEnableExternalEntryPanel!: HTMLInputElement;
+    private veEnableInlinePlayer!: HTMLInputElement;
     private veEnableExternalSearch!: HTMLInputElement;
     private veEnableOnlineAvailability!: HTMLInputElement;
     private veShowOnlineAvailabilityFailures!: HTMLInputElement;
@@ -459,6 +460,7 @@ export class EnhancementSettings extends BaseSettingsPanel {
                 showOnlineAvailabilityFailures: true,
                 onlineAvailabilitySites: {},
                 enableSubtitleSearch: true,
+                enableInlinePlayer: false,
             } as any;
         } else if (section === 'actor') {
             s.actorEnhancement = {
@@ -894,6 +896,7 @@ export class EnhancementSettings extends BaseSettingsPanel {
                     enableRelatedLists: this.veEnableRelatedLists?.checked !== false,
                     enableLocalListInSourceModal: this.veEnableLocalListInSourceModal?.checked !== false,
                     enableExternalEntryPanel: this.veEnableExternalEntryPanel?.checked !== false,
+                    enableInlinePlayer: this.veEnableInlinePlayer?.checked === true,
                     enableExternalSearch: this.veEnableExternalSearch?.checked !== false,
                     enableOnlineAvailability: this.veEnableOnlineAvailability?.checked !== false,
                     showOnlineAvailabilityFailures: this.veShowOnlineAvailabilityFailures?.checked === true,

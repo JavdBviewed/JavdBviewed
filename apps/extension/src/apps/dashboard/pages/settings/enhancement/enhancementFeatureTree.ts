@@ -80,6 +80,9 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   { slug: 'fc2-breaker', title: '破解FC2拦截', tabId: 'video', masterKey: 'veEnableFC2Breaker', switchMode: 'toggle' },
   { slug: 'anchor-optimization', title: '锚点优化', tabId: 'video', masterKey: 'enableAnchorOptimization', switchMode: 'toggle' },
   { slug: 'magnet-search', title: '磁力资源搜索', tabId: 'video', masterKey: 'enableMagnetSearch', switchMode: 'toggle' },
+  // 页内播放（12-15 MVP）：列表卡封面左下 / 详情封面右下的「在线播放」入口与弹层播放器；
+  // 数据侧键为 videoEnhancement.enableInlinePlayer（默认关），masterKey 只是设置表单键。
+  { slug: 'inline-player', title: '页内播放', tabId: 'video', masterKey: 'veEnableInlinePlayer', switchMode: 'toggle' },
   // —— 演员页 ——
   { slug: 'actor-action-buttons', title: '演员操作按钮', tabId: 'actor', masterKey: 'aeEnableActionButtons', switchMode: 'toggle' },
   { slug: 'actor-category-filter', title: '影片类别过滤', tabId: 'actor', masterKey: 'enableActorEnhancement', switchMode: 'toggle' },

@@ -143,6 +143,8 @@ export type EnhancementSettingsFormState = {
   veActorRemarksTTLDays: number;
   veActorRemarksTaskTimeoutSeconds: number;
   veEnableReviewEnhancement: boolean;
+  /** 页内播放：列表卡/详情封面的「在线播放」入口与弹层（videoEnhancement.enableInlinePlayer，默认关） */
+  veEnableInlinePlayer: boolean;
   veEnableReviewBreaker: boolean;
   veEnableReviewMagnetLinkify: boolean;
   veEnableReviewPush115: boolean;
@@ -403,6 +405,7 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   veActorRemarksTTLDays: 0,
   veActorRemarksTaskTimeoutSeconds: 10,
   veEnableReviewEnhancement: false,
+  veEnableInlinePlayer: false,
   veEnableReviewBreaker: false,
   veEnableReviewMagnetLinkify: true,
   veEnableReviewPush115: true,
@@ -730,6 +733,7 @@ export function mapSettingsToEnhancementForm(
       ),
     ),
     veEnableReviewEnhancement: ve.enableReviewEnhancement === true,
+    veEnableInlinePlayer: ve.enableInlinePlayer === true,
     veEnableReviewBreaker: ve.enableReviewBreaker !== false,
     veEnableReviewMagnetLinkify: ve.enableReviewMagnetLinkify !== false,
     veEnableReviewPush115: ve.enableReviewPush115 !== false,
@@ -902,6 +906,7 @@ export function applyEnhancementFormToSettings(
       enableCoverImage: form.veEnableCoverImage,
       showLoadingIndicator: form.veShowLoadingIndicator,
       enableReviewEnhancement: form.veEnableReviewEnhancement,
+      enableInlinePlayer: form.veEnableInlinePlayer,
       enableReviewBreaker: form.veEnableReviewBreaker,
       enableFC2Breaker: form.veEnableFC2Breaker,
       enableReviewMagnetLinkify: form.veEnableReviewMagnetLinkify,

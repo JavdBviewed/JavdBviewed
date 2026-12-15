@@ -36,7 +36,8 @@ export type VideoEnhancementSubKey =
     | 'enableExternalSearch'
     | 'enableOnlineAvailability'
     | 'enableSubtitleSearch'
-    | 'enableActorRemarks';
+    | 'enableActorRemarks'
+    | 'enableInlinePlayer';
 
 interface VideoEnhancementSubDef {
     /** 读语义：onByDefault = `!== false`（默认开）；offByDefault = `=== true`（默认关） */
@@ -68,6 +69,8 @@ export const VIDEO_ENHANCEMENT_SUB_SWITCHES: Record<VideoEnhancementSubKey, Vide
     enableSubtitleSearch: { style: 'onByDefault', requiresMain: true, requiresPanel: 'enableExternalEntryPanel' },
     // —— 实验功能（默认关） ——
     enableActorRemarks: { style: 'offByDefault', requiresMain: true },
+    // 页内播放（12-15 MVP）：实验功能，默认关；关掉时入口与已打开的播放器一起撤掉
+    enableInlinePlayer: { style: 'offByDefault', requiresMain: true },
 };
 
 export interface VideoEnhancementGateSettings {

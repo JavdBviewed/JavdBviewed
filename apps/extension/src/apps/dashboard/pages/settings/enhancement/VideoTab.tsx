@@ -173,6 +173,16 @@ export function VideoTab({
         ) : null}
       </SettingSection>
 
+      <SettingSection title="页内播放">
+        <SettingToggleRow
+          id="veEnableInlinePlayer"
+          label="页内播放"
+          description="在列表卡封面左下、详情页封面右下显示「在线播放」入口，点开弹层按番号去源站找可播版本（默认关）。"
+          checked={form.veEnableInlinePlayer}
+          onChange={(v) => setToggle('veEnableInlinePlayer', v)}
+        />
+      </SettingSection>
+
       <SettingSection title="影片页收藏与评分">
         <SettingToggleRow
           id="enableVideoFavoriteRating"
