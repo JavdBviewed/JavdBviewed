@@ -48,6 +48,7 @@ export const SYNC_ENTITY_TYPES = [
   'insights_report',
   'new_work_daily_stat',
   'site_movie',
+  'native_write_journal',
   'storage_item',
   'log',
   'magnet_push_log',

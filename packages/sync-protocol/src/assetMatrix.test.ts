@@ -25,6 +25,7 @@ describe('assetMatrix', () => {
         'insights_view',
         'insights_report',
         'new_work_daily_stat',
+        'native_write_journal',
         'storage_item',
         'log',
         'magnet_push_log',
@@ -57,6 +58,14 @@ describe('assetMatrix', () => {
     const siteMovies = ASSET_MATRIX.find((row) => row.asset === 'site_movies');
     expect(siteMovies?.webdavAlign).toBe(true);
     expect(siteMovies?.notes).toContain('sourceLibrary');
+  });
+
+  it('syncs native_write_journal as an account entity', () => {
+    const journal = ASSET_MATRIX.find((row) => row.asset === 'native_write_journal');
+    expect(journal?.cloudClass).toBe('account');
+    expect(journal?.entityType).toBe('native_write_journal');
+    expect(journal?.webdavAlign).toBe(true);
+    expect(accountEntityTypesFromMatrix()).toContain('native_write_journal');
   });
 
   it('syncs logs and portable cloud settings as account assets', () => {

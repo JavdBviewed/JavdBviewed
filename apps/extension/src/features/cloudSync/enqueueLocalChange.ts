@@ -7,7 +7,7 @@ import type { SyncEntity } from '@javdb/sync-protocol';
 import type { ActorRecord, ListRecord, NewWorkRecord, VideoRecord } from '../../types';
 import type { ReportMonthly, ViewsDaily } from '../../types/insights';
 import type { MagnetCacheRecord, NewWorksDailyStat } from '../../platform/storage/indexedDb';
-import type { SiteMovieRecord, SiteMovieRef } from '../../shared/protocols/siteMovie';
+import type { NativeWriteJournalEntry, SiteMovieRecord, SiteMovieRef } from '../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
 import { filterOutgoingSyncEntities } from './storageItemPolicy';
 import { upsertCloudPending } from './chromePendingStore';
@@ -19,6 +19,7 @@ import {
   magnetToSyncEntity,
   newWorkDailyStatToSyncEntity,
   newWorkToSyncEntity,
+  nativeWriteJournalToSyncEntity,
   preferenceToSyncEntity,
   siteMovieToSyncEntity,
   storageItemToSyncEntity,
@@ -61,6 +62,12 @@ export async function enqueueSiteMovieDeletion(ref: SiteMovieRef): Promise<void>
   //（payload=null + 顶层 deletedAt，updatedAt=now 保证时间戳单调，与 viewedDelete 抬 updatedAt 同语义）。
   const deletedAt = Date.now();
   await upsertCloudPending([{ ...toSyncEntity('site_movie', siteMovieKey(ref), null, deletedAt), deletedAt }]);
+}
+
+/** 原站写记录入队（本机 append 成功后调用；unknown 结果同样入队，供对端守卫重复写）。 */
+export async function enqueueNativeWriteJournalChange(entry: NativeWriteJournalEntry): Promise<void> {
+  const e = nativeWriteJournalToSyncEntity(entry);
+  if (e) await upsertCloudPending([e]);
 }
 
 export async function enqueueActorChange(record: ActorRecord): Promise<void> {

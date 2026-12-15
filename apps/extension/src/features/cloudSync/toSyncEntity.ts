@@ -7,7 +7,7 @@ import type { SyncEntity } from '@javdb/sync-protocol';
 import type { ActorRecord, ListRecord, NewWorkRecord, VideoRecord } from '../../types';
 import type { ReportMonthly, ViewsDaily } from '../../types/insights';
 import type { MagnetCacheRecord, NewWorksDailyStat } from '../../platform/storage/indexedDb';
-import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import type { NativeWriteJournalEntry, SiteMovieRecord } from '../../shared/protocols/siteMovie';
 
 export function toSyncEntity(
   type: string,
@@ -63,6 +63,26 @@ export function siteMovieToSyncEntity(row: SiteMovieRecord): SyncEntity | null {
     ),
     row as SiteMovieRecord & { deletedAt?: number },
   );
+}
+
+/**
+ * 原站写记录 → native_write_journal 实体（id 即日志 id，updatedAt 取写入时刻 at）。
+ * payload 只显式带出 9 个日志字段：不含响应体、令牌或任何账号信息（解析器本身也禁止其他键）。
+ */
+export function nativeWriteJournalToSyncEntity(entry: NativeWriteJournalEntry): SyncEntity | null {
+  if (!entry?.id) return null;
+  const payload: NativeWriteJournalEntry = {
+    id: entry.id,
+    siteId: entry.siteId,
+    origin: entry.origin,
+    ref: entry.ref,
+    target: entry.target,
+    intent: entry.intent,
+    at: entry.at,
+    result: entry.result,
+    ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+  };
+  return toSyncEntity('native_write_journal', entry.id, payload, Number(entry.at) || Date.now());
 }
 
 export function actorToSyncEntity(a: ActorRecord): SyncEntity | null {

@@ -6,10 +6,15 @@
 import { openMultisiteDatabase as open } from './multisiteDatabase';
 import { parseNativeWriteJournalEntry, type NativeWriteJournalEntry, type SiteMovieRef } from '../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
+import { enqueueNativeWriteJournalChange, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 const LIMIT = 2000;
 /** 同一目标（站点+影片）允许保留的最近日志条数；超出时只裁剪最旧的已确认条。 */
 const PER_TARGET = 20;
-export async function appendNativeWriteJournal(entry: NativeWriteJournalEntry): Promise<NativeWriteJournalEntry> {
+/** 下行回声抑制：远端应用写回时跳过实体入队，否则会再推回云端形成回环。 */
+export interface NativeWriteJournalWriteOptions {
+  skipCloudEnqueue?: boolean;
+}
+export async function appendNativeWriteJournal(entry: NativeWriteJournalEntry, options: NativeWriteJournalWriteOptions = {}): Promise<NativeWriteJournalEntry> {
   const tx = (await open()).transaction('nativeWriteJournal', 'readwrite');
   try {
     const store = tx.store;
@@ -34,7 +39,41 @@ export async function appendNativeWriteJournal(entry: NativeWriteJournalEntry): 
       for (const row of ordered.slice(0, rows.length - LIMIT + 1)) if (row.result !== 'unknown') await store.delete(row.id);
     }
     await tx.done;
+    // 本机写入成功后入队实体通道（每次写入一条，unknown 未确认项同样跨端可见）。
+    if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueNativeWriteJournalChange(entry));
     return entry;
+  } catch (error) {
+    try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
+    await tx.done.catch(() => {}); throw error;
+  }
+}
+/** 单条日志（按 id）；下行 LWW 自比对用，不存在返回 undefined。 */
+export async function readNativeWriteJournalEntry(id: string): Promise<NativeWriteJournalEntry | undefined> {
+  const tx = (await open()).transaction('nativeWriteJournal', 'readonly');
+  try {
+    const row = await tx.store.get(id);
+    await tx.done;
+    return row !== undefined && isEntry(row) ? row : undefined;
+  } catch (error) { await tx.done.catch(() => {}); throw error; }
+}
+/** 远端实体写回（下行）：只按 id 落一条，不做本机裁剪、不触发上行入队。 */
+export async function upsertNativeWriteJournalFromRemote(entry: NativeWriteJournalEntry): Promise<void> {
+  const parsed = parseNativeWriteJournalEntry(entry);
+  const tx = (await open()).transaction('nativeWriteJournal', 'readwrite');
+  try {
+    await tx.store.put(parsed);
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
+    await tx.done.catch(() => {}); throw error;
+  }
+}
+/** 远端墓碑（下行）：按 id 物理删行，不触发上行入队。 */
+export async function deleteNativeWriteJournalFromRemote(id: string): Promise<void> {
+  const tx = (await open()).transaction('nativeWriteJournal', 'readwrite');
+  try {
+    await tx.store.delete(id);
+    await tx.done;
   } catch (error) {
     try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }
     await tx.done.catch(() => {}); throw error;

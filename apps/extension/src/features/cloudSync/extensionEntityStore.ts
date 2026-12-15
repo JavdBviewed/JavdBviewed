@@ -66,7 +66,14 @@ import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase'
 import { SITE_MOVIE_MERGE_SCAN_LIMIT } from '../../platform/storage/viewedStatusSiteMerge';
 import { readSiteMovie, updateSiteMovie, deleteSiteMovieRow } from '../../platform/storage/siteMovieStore';
 import { siteMovieKey, siteMovieRefFromKey, type SiteMovieRecord } from '../../shared/protocols/siteMovie';
-import { siteMovieToSyncEntity } from './toSyncEntity';
+import { parseNativeWriteJournalEntry, type NativeWriteJournalEntry } from '../../shared/protocols/siteMovie';
+import {
+  deleteNativeWriteJournalFromRemote,
+  readNativeWriteJournal,
+  readNativeWriteJournalEntry,
+  upsertNativeWriteJournalFromRemote,
+} from '../../platform/storage/nativeWriteJournalStore';
+import { nativeWriteJournalToSyncEntity, siteMovieToSyncEntity } from './toSyncEntity';
 import { enqueuePersistentLog } from '../../platform/logging/persistentLogQueue';
 
 export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
@@ -83,6 +90,7 @@ export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
   'insights_report',
   'new_work_daily_stat',
   'site_movie',
+  'native_write_journal',
   'storage_item',
   'log',
   'magnet_push_log',
@@ -341,6 +349,17 @@ export async function collectLocalSyncEntities(): Promise<SyncEntity[]> {
   }
 
   try {
+    // 原站写记录：逐条实体（id 即日志 id）；换端后守卫「结果未确认/已确认」仍有依据
+    const journals = await readNativeWriteJournal();
+    for (const row of journals) {
+      const entity = nativeWriteJournalToSyncEntity(row);
+      if (entity) out.push(entity);
+    }
+  } catch {
+    // 忽略：多站点库可能未创建
+  }
+
+  try {
     const subs = await getValue<Record<string, unknown>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
     for (const [id, payload] of Object.entries(subs || {})) {
       out.push(toEntity('new_work_subscription', id, payload, Date.now()));
@@ -486,6 +505,13 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
     // 忽略：新库不可用/扫描异常＝不显示该类型，不阻断其余计数
   }
 
+  // 原站写记录：日志条数即实体条数（id 唯一），读取失败省略该键不阻断统计。
+  try {
+    add("native_write_journal", (await readNativeWriteJournal()).length);
+  } catch {
+    // 忽略：新库不可用＝不显示该类型，不阻断其余计数
+  }
+
   try {
     const subs = await getValue<Record<string, unknown>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
     add("new_work_subscription", Object.keys(subs || {}).length);
@@ -624,6 +650,27 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       // 否则拉回来的状态会被当成本机改动再上行一遍（真机 2026-11-27 观察到重复计数）。
       const row: SiteMovieRecord = { ...rec, ref, key: siteMovieKey(ref) };
       await updateSiteMovie(ref, () => row, { skipCloudEnqueue: true, skipSiteDataHook: true });
+      return;
+    }
+    case 'native_write_journal': {
+      // 原站写记录逐条 LWW（与 site_movie 同口径）：时间戳取 entity.updatedAt（上行＝日志 at），平手 incoming 胜。
+      // 远端墓碑无条件删行（服务端墓碑压戳语义）；两条下行出口都跳过上行入队，否则会再推回云端形成回环。
+      if (Number(entity.deletedAt) > 0) {
+        await deleteNativeWriteJournalFromRemote(entity.id);
+        return;
+      }
+      let rec: NativeWriteJournalEntry;
+      try {
+        // payload 逐键白名单校验（响应体/令牌/多余字段一律判无效）；id 以实体 id 为准防漂移
+        rec = parseNativeWriteJournalEntry({ ...asRecord(payload), id: entity.id });
+      } catch {
+        return;
+      }
+      const local = await readNativeWriteJournalEntry(entity.id);
+      const localTs = Number(local?.at) || 0;
+      const incomingTs = Number(entity.updatedAt) || Number(rec.at) || 0;
+      if (local && incomingTs < localTs) return; // LWW 自卫：平手 incoming 胜（与服务端一致）
+      await upsertNativeWriteJournalFromRemote(rec);
       return;
     }
     case 'video': {

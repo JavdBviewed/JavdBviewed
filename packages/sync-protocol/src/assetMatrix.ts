@@ -141,6 +141,16 @@ export const ASSET_MATRIX: readonly AssetMatrixRow[] = [
     notes: 'WebDAV 实际经 sourceLibrary 备份 movieStates/sourceHeads/sourceObservations/sourceSubscriptions/sourceWorks/nativeWriteJournal。',
   },
   {
+    // 原站写操作记录：逐条实体（id 即日志 id），payload 只含日志字段，不含响应体与令牌。
+    asset: 'native_write_journal',
+    storage: 'IDB javdb_multisite_v1 nativeWriteJournal',
+    cloudClass: 'account',
+    entityType: 'native_write_journal',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: '源站收藏写入结果（含未确认项），用于跨设备重复写守卫；仅随 sourceLibrary 备份与 /v1/sync 实体，不进 storage_item。',
+  },
+  {
     asset: 'storage_items',
     storage: 'chrome.storage.local keys not covered by structured entities',
     cloudClass: 'account',
