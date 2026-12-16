@@ -464,14 +464,18 @@ export function createMessageCenterPanel(
 
     const expanded = expandedKey === message.key;
     item.setAttribute('aria-expanded', String(expanded));
-    if (message.severity === 'important') item.classList.add('jdb-msgc-itemimportant');
+    const important = message.severity === 'important';
+    const downgraded = message.recall === 'void' || message.expired;
+    if (important) item.classList.add('jdb-msgc-itemimportant');
+    // 作废/过期的消息不铺重要底色，避免看起来仍然醒目
+    if (important && !downgraded) item.classList.add('jdb-msgc-itemimportantbg');
     if (message.recall === 'void') item.classList.add('jdb-msgc-itemrecall-void');
     if (message.expired) item.classList.add('jdb-msgc-itemexpired');
 
     const unread = isMessageUnread(message, context);
     if (unread) item.classList.add('jdb-msgc-itemunread');
 
-    if (message.severity === 'important') {
+    if (important) {
       const bar = document.createElement('span');
       bar.className = 'jdb-msgc-itembar';
       bar.setAttribute('aria-hidden', 'true');
@@ -496,6 +500,16 @@ export function createMessageCenterPanel(
     title.className = 'jdb-msgc-itemtitle';
     title.textContent = message.title;
     top.appendChild(title);
+
+    if (important) {
+      const badge = document.createElement('span');
+      badge.className = downgraded
+        ? 'jdb-msgc-importantbadge jdb-msgc-importantbadge-muted'
+        : 'jdb-msgc-importantbadge';
+      badge.textContent = '重要';
+      badge.setAttribute('data-msgc-important-badge', '');
+      top.appendChild(badge);
+    }
 
     const sourceTag = document.createElement('span');
     sourceTag.className = 'jdb-msgc-srctag';

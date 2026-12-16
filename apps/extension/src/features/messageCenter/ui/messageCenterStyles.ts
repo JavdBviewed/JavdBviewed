@@ -248,6 +248,12 @@ export const MESSAGE_CENTER_CSS = `
 .jdb-msgc-item:hover {
   background: var(--surface-secondary);
 }
+.jdb-msgc-itemimportantbg {
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface-primary));
+}
+.jdb-msgc-itemimportantbg:hover {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-primary));
+}
 .jdb-msgc-item:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
@@ -255,11 +261,12 @@ export const MESSAGE_CENTER_CSS = `
 }
 .jdb-msgc-itembar {
   flex: none;
-  width: 3px;
+  width: 4px;
   border-radius: 2px;
   background: var(--primary);
 }
-.jdb-msgc-itemrecall-void .jdb-msgc-itembar {
+.jdb-msgc-itemrecall-void .jdb-msgc-itembar,
+.jdb-msgc-itemexpired .jdb-msgc-itembar {
   background: var(--border-hover, #cbd5e1);
 }
 .jdb-msgc-itemmain {
@@ -292,11 +299,31 @@ export const MESSAGE_CENTER_CSS = `
 .jdb-msgc-itemimportant .jdb-msgc-itemtitle {
   font-weight: 700;
 }
+.jdb-msgc-itemrecall-void .jdb-msgc-itemtitle,
+.jdb-msgc-itemexpired .jdb-msgc-itemtitle {
+  font-weight: 500;
+}
 .jdb-msgc-itemrecall-void .jdb-msgc-itemtitle {
   color: var(--text-muted);
 }
 .jdb-msgc-itemexpired .jdb-msgc-itemtitle {
   color: var(--text-secondary);
+}
+.jdb-msgc-importantbadge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-full, 999px);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.jdb-msgc-importantbadge-muted {
+  background: var(--surface-secondary);
+  color: var(--text-muted);
 }
 .jdb-msgc-srctag {
   flex: none;

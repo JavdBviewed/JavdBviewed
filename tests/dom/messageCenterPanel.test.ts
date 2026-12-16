@@ -187,6 +187,59 @@ describe('消息中心面板', () => {
     expect(panelEl().textContent).toContain('更早');
   });
 
+  it('重要消息有色条、重要徽标和浅底色，普通消息没有', async () => {
+    harness = createHarness(snapshot({
+      messages: [
+        client({ id: 'imp1', title: '重要公告', severity: 'important', publishedAt: NOW - 60_000 }),
+        client({ id: 'nor1', title: '普通公告', severity: 'normal', publishedAt: NOW - 120_000 }),
+      ],
+    }));
+
+    await harness.panel.open();
+    await flush();
+
+    const important = q('[data-msgc-key="official:imp1"]');
+    expect(important.classList.contains('jdb-msgc-itemimportant')).toBe(true);
+    expect(important.classList.contains('jdb-msgc-itemimportantbg')).toBe(true);
+    expect(important.querySelector('.jdb-msgc-itembar')).toBeTruthy();
+    const badge = important.querySelector('[data-msgc-important-badge]');
+    expect(badge?.textContent).toBe('重要');
+    expect(badge?.classList.contains('jdb-msgc-importantbadge')).toBe(true);
+    expect(badge?.classList.contains('jdb-msgc-importantbadge-muted')).toBe(false);
+
+    const normal = q('[data-msgc-key="official:nor1"]');
+    expect(normal.classList.contains('jdb-msgc-itemimportant')).toBe(false);
+    expect(normal.classList.contains('jdb-msgc-itemimportantbg')).toBe(false);
+    expect(normal.querySelector('.jdb-msgc-itembar')).toBeNull();
+    expect(normal.querySelector('[data-msgc-important-badge]')).toBeNull();
+  });
+
+  it('重要消息作废或过期后徽标降级，且不再铺重要底色', async () => {
+    harness = createHarness(snapshot({
+      messages: [
+        client({ id: 'imp-void', severity: 'important', recall: 'void', publishedAt: NOW - 60_000 }),
+        client({
+          id: 'imp-exp',
+          severity: 'important',
+          expired: true,
+          expiresAt: NOW - 1000,
+          publishedAt: NOW - 120_000,
+        }),
+      ],
+    }));
+
+    await harness.panel.open();
+    await flush();
+
+    for (const key of ['official:imp-void', 'official:imp-exp']) {
+      const item = q(`[data-msgc-key="${key}"]`);
+      expect(item.classList.contains('jdb-msgc-itemimportantbg')).toBe(false);
+      const badge = item.querySelector('[data-msgc-important-badge]');
+      expect(badge?.textContent).toBe('重要');
+      expect(badge?.classList.contains('jdb-msgc-importantbadge-muted')).toBe(true);
+    }
+  });
+
   it('点击条目就地展开正文，并标记为已读（未读数减少）', async () => {
     harness = createHarness(snapshot({
       messages: [

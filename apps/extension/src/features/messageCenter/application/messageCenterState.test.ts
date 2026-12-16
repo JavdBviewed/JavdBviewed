@@ -138,6 +138,8 @@ describe('refreshMessageCenter', () => {
   it('官方挂了、我的云正常：云消息照常显示并给出错误', async () => {
     stubFetch((url) => {
       if (url.startsWith('https://official.test')) return null;
+      // 云转发也失败，官方来源才按失败处理
+      if (url.includes('/v1/official-messages')) return null;
       return { ok: true, body: { serverRevision: 1, messages: [remote({ id: 'c1', kind: 'cloud' })] } };
     });
 
