@@ -13,6 +13,8 @@ import {
   getWebDAVRestorableStorageKeys,
   resolveChromeStorageAssetPolicy,
   resolveIdbStoreAssetPolicy,
+  resolveIdbStoreAssetPolicyForDatabase,
+  type DataAssetDatabase,
 } from './assetRegistry';
 
 const root = process.cwd();
@@ -21,12 +23,27 @@ function readSource(relativePath: string): string {
   return fs.readFileSync(path.resolve(root, relativePath), 'utf8');
 }
 
-function collectIdbObjectStores(): string[] {
-  const source = readSource('apps/extension/src/platform/storage/indexedDbConnection.ts');
-  return Array.from(source.matchAll(/createObjectStore\(['"]([^'"]+)['"]/g))
-    .map(match => match[1])
-    .filter((store, index, stores) => stores.indexOf(store) === index)
-    .sort();
+const IDB_SCHEMA_SOURCES: ReadonlyArray<{ database: DataAssetDatabase; relativePath: string }> = [
+  { database: 'main', relativePath: 'apps/extension/src/platform/storage/indexedDbConnection.ts' },
+  { database: 'multisite', relativePath: 'apps/extension/src/platform/storage/multisiteDatabase.ts' },
+  { database: 'sitedata', relativePath: 'apps/extension/src/platform/storage/siteDataDatabase.ts' },
+];
+
+function collectIdbObjectStores(): Array<{ database: DataAssetDatabase; store: string }> {
+  const collected: Array<{ database: DataAssetDatabase; store: string }> = [];
+  const seen = new Set<string>();
+  for (const { database, relativePath } of IDB_SCHEMA_SOURCES) {
+    const source = readSource(relativePath);
+    for (const match of source.matchAll(/createObjectStore\(\s*['"]([^'"]+)['"]/g)) {
+      const store = match[1];
+      if (!store) continue;
+      const ref = `${database}/${store}`;
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      collected.push({ database, store });
+    }
+  }
+  return collected;
 }
 
 describe('data asset registry guard', () => {
@@ -38,12 +55,109 @@ describe('data asset registry guard', () => {
     expect(missing).toEqual([]);
   });
 
-  it('registers every IndexedDB object store declared by schema migrations', () => {
+  it('registers every IndexedDB object store declared by schema migrations across main / multisite / sitedata', () => {
     const missing = collectIdbObjectStores()
-      .filter(store => !resolveIdbStoreAssetPolicy(store))
+      .filter(({ database, store }) => !resolveIdbStoreAssetPolicyForDatabase(store, database))
+      .map(({ database, store }) => `${database}/${store}`)
       .sort();
 
     expect(missing).toEqual([]);
+  });
+
+  it('keeps every registered idb-store entry pointing at a schema-declared store in its own database', () => {
+    const declared = new Set(collectIdbObjectStores().map(({ database, store }) => `${database}/${store}`));
+    const stale = DATA_ASSET_REGISTRY
+      .filter(asset => asset.storage.kind === 'idb-store')
+      .filter(asset => !declared.has(`${asset.storage.database ?? 'main'}/${asset.storage.key}`))
+      .map(asset => asset.id)
+      .sort();
+
+    expect(stale).toEqual([]);
+  });
+
+  it('resolves new-database stores by store name while keeping per-database lookup exact', () => {
+    expect(resolveIdbStoreAssetPolicy('movieStates')?.storage.database).toBe('multisite');
+    expect(resolveIdbStoreAssetPolicy('records')?.storage.database).toBe('sitedata');
+    expect(resolveIdbStoreAssetPolicyForDatabase('movieStates', 'multisite')?.storage.key).toBe('movieStates');
+    expect(resolveIdbStoreAssetPolicyForDatabase('movieStates', 'main')).toBeUndefined();
+    expect(resolveIdbStoreAssetPolicyForDatabase('viewedRecords', 'main')?.storage.database).toBeUndefined();
+  });
+
+  it('registers javdb_multisite_v1 stores with the real WebDAV and Cloud channels', () => {
+    const multisiteStores = collectIdbObjectStores()
+      .filter(({ database }) => database === 'multisite')
+      .map(({ store }) => store);
+    expect(multisiteStores.sort()).toEqual([
+      'movieStates',
+      'nativeWriteJournal',
+      'sourceHeads',
+      'sourceObservations',
+      'sourceSubscriptions',
+      'sourceWorks',
+    ]);
+    for (const store of multisiteStores) {
+      const policy = resolveIdbStoreAssetPolicyForDatabase(store, 'multisite');
+      expect(policy, store).toBeDefined();
+      expect(policy?.assetClass, store).toBe('account');
+      expect(policy?.webdav, store).toEqual({ backup: true, restore: true, restoreMode: 'merge' });
+      expect(policy?.reason, store).toContain('sourceLibrary');
+    }
+
+    const movieStates = resolveIdbStoreAssetPolicyForDatabase('movieStates', 'multisite');
+    expect(movieStates?.cloud).toMatchObject({ full: true, incremental: true, entityType: 'site_movie' });
+
+    for (const store of ['sourceSubscriptions', 'sourceWorks']) {
+      const policy = resolveIdbStoreAssetPolicyForDatabase(store, 'multisite');
+      expect(policy?.cloud, store).toMatchObject({ full: true, incremental: true });
+      expect(policy?.cloud.entityType, store).toBeUndefined();
+      expect(policy?.reason, store).toContain('site-data 独立通道');
+    }
+
+    const sourceHeads = resolveIdbStoreAssetPolicyForDatabase('sourceHeads', 'multisite');
+    expect(sourceHeads?.cloud).toMatchObject({ full: false, incremental: true });
+    expect(sourceHeads?.cloud.entityType).toBeUndefined();
+    expect(sourceHeads?.reason).toContain('observe');
+
+    const sourceObservations = resolveIdbStoreAssetPolicyForDatabase('sourceObservations', 'multisite');
+    expect(sourceObservations?.cloud).toMatchObject({ full: false, incremental: false });
+    expect(sourceObservations?.cloud.entityType).toBeUndefined();
+    expect(sourceObservations?.reason).toContain('不跨端');
+
+    const journal = resolveIdbStoreAssetPolicyForDatabase('nativeWriteJournal', 'multisite');
+    expect(journal?.cloud).toMatchObject({ full: true, incremental: true, entityType: 'native_write_journal' });
+  });
+
+  it('registers all javdb_sitedata_v1 stores with siteDataLibrary WebDAV and /v1/site-data Cloud channels', () => {
+    const sitedataStores = collectIdbObjectStores()
+      .filter(({ database }) => database === 'sitedata')
+      .map(({ store }) => store);
+    expect(sitedataStores.sort()).toEqual([
+      'cursors',
+      'endpoints',
+      'observationSlots',
+      'opaque',
+      'outbox',
+      'partitions',
+      'producerStreams',
+      'receipts',
+      'records',
+    ]);
+    for (const store of sitedataStores) {
+      const policy = resolveIdbStoreAssetPolicyForDatabase(store, 'sitedata');
+      expect(policy, store).toBeDefined();
+      expect(policy?.webdav, store).toEqual({ backup: true, restore: true, restoreMode: 'merge' });
+      expect(policy?.reason, store).toContain('siteDataLibrary');
+      expect(policy?.reason, store).toContain('/v1/site-data');
+      expect(policy?.cloud.entityType, store).toBeUndefined();
+    }
+
+    const records = resolveIdbStoreAssetPolicyForDatabase('records', 'sitedata');
+    expect(records?.assetClass).toBe('account');
+    expect(records?.cloud).toMatchObject({ full: true, incremental: true });
+
+    const outbox = resolveIdbStoreAssetPolicyForDatabase('outbox', 'sitedata');
+    expect(outbox?.assetClass).toBe('account');
+    expect(outbox?.cloud).toMatchObject({ full: false, incremental: true });
   });
 
   it('classifies known dynamic storage key patterns and hard-fails unknown keys', () => {
@@ -154,17 +268,17 @@ describe('data asset registry guard', () => {
     expect(duplicateIds).toEqual([]);
   });
 
-  it('imageSearchHistory 仅走 WebDAV 并集恢复，不进入 Cloud', () => {
+  it('imageSearchHistory 按条实体走 Cloud，同时保留 WebDAV 整份并集恢复', () => {
     const policy = resolveChromeStorageAssetPolicy('imageSearchHistory');
 
     expect(policy).toMatchObject({
       assetClass: 'account',
       webdav: { backup: true, restore: true, restoreMode: 'merge' },
-      cloud: { full: false, incremental: false },
+      cloud: { full: true, incremental: true, entityType: 'image_search_record', allowDelete: true },
     });
-    expect(policy?.reason).toContain('识图历史含缩略图，云同步体积待评估，仅 WebDAV');
+    expect(policy?.reason).toContain('按条实体同步');
     expect(getWebDAVRestorableStorageKeys()).toContain('imageSearchHistory');
-    expect(getCloudStorageAssetPolicy('imageSearchHistory')).toBeUndefined();
+    expect(getCloudStorageAssetPolicy('imageSearchHistory')?.cloud.entityType).toBe('image_search_record');
   });
 
   it('actorRenameReviews 开放 Cloud 同步且保留 WebDAV 设置', () => {

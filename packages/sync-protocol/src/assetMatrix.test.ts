@@ -68,6 +68,33 @@ describe('assetMatrix', () => {
     expect(accountEntityTypesFromMatrix()).toContain('native_write_journal');
   });
 
+  it('describes source library stores with their real site-data channels', () => {
+    for (const asset of ['source_subscriptions', 'source_works', 'source_heads']) {
+      const row = ASSET_MATRIX.find((candidate) => candidate.asset === asset);
+      expect(row, asset).toBeDefined();
+      expect(row?.cloudClass, asset).toBe('account');
+      expect(row?.entityType, asset).toBe('-');
+      expect(row?.webdavAlign, asset).toBe(true);
+      expect(row?.notes, asset).toContain('/v1/site-data');
+    }
+    expect(ASSET_MATRIX.find((row) => row.asset === 'source_heads')?.notes).toContain('observe');
+
+    const observations = ASSET_MATRIX.find((row) => row.asset === 'source_observations');
+    expect(observations?.cloudClass).toBe('local');
+    expect(observations?.entityType).toBe('-');
+    expect(observations?.webdavAlign).toBe(true);
+    expect(observations?.notes).toContain('sourceLibrary');
+  });
+
+  it('describes the sitedata local mirror with WebDAV siteDataLibrary and Cloud /v1/site-data', () => {
+    const mirror = ASSET_MATRIX.find((row) => row.asset === 'site_data_local_mirror');
+    expect(mirror?.cloudClass).toBe('account');
+    expect(mirror?.entityType).toBe('-');
+    expect(mirror?.webdavAlign).toBe(true);
+    expect(mirror?.notes).toContain('siteDataLibrary');
+    expect(mirror?.notes).toContain('/v1/site-data');
+  });
+
   it('syncs logs and portable cloud settings as account assets', () => {
     const accountAssets = new Set(assetsByClass('account').map((r) => r.asset));
     expect([...accountAssets]).toEqual(

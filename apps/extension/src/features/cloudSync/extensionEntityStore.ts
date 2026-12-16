@@ -73,7 +73,7 @@ import {
   readNativeWriteJournalEntry,
   upsertNativeWriteJournalFromRemote,
 } from '../../platform/storage/nativeWriteJournalStore';
-import { nativeWriteJournalToSyncEntity, siteMovieToSyncEntity } from './toSyncEntity';
+import { imageSearchRecordToSyncEntity, nativeWriteJournalToSyncEntity, siteMovieToSyncEntity } from './toSyncEntity';
 import { enqueuePersistentLog } from '../../platform/logging/persistentLogQueue';
 
 export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
@@ -91,6 +91,7 @@ export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
   'new_work_daily_stat',
   'site_movie',
   'native_write_journal',
+  'image_search_record',
   'storage_item',
   'log',
   'magnet_push_log',
@@ -360,6 +361,18 @@ export async function collectLocalSyncEntities(): Promise<SyncEntity[]> {
   }
 
   try {
+    // 识图历史：按条实体（get 不到就跳过，不影响其余类型）
+    const got = await chrome.storage.local.get('imageSearchHistory');
+    const histories = Array.isArray(got?.['imageSearchHistory']) ? got['imageSearchHistory'] : [];
+    for (const rec of histories as Array<{ id?: string }>) {
+      const entity = rec?.id ? imageSearchRecordToSyncEntity(rec as any) : null;
+      if (entity) out.push(entity);
+    }
+  } catch {
+    // 忽略：本地资产缺失不阻断全量同步
+  }
+
+  try {
     const subs = await getValue<Record<string, unknown>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
     for (const [id, payload] of Object.entries(subs || {})) {
       out.push(toEntity('new_work_subscription', id, payload, Date.now()));
@@ -510,6 +523,14 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
     add("native_write_journal", (await readNativeWriteJournal()).length);
   } catch {
     // 忽略：新库不可用＝不显示该类型，不阻断其余计数
+  }
+
+  try {
+    const got = await chrome.storage.local.get('imageSearchHistory');
+    const histories = Array.isArray(got?.['imageSearchHistory']) ? got['imageSearchHistory'] : [];
+    add("image_search_record", histories.length);
+  } catch {
+    // 忽略：本地资产缺失不显示该类型
   }
 
   try {
@@ -671,6 +692,38 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       const incomingTs = Number(entity.updatedAt) || Number(rec.at) || 0;
       if (local && incomingTs < localTs) return; // LWW 自卫：平手 incoming 胜（与服务端一致）
       await upsertNativeWriteJournalFromRemote(rec);
+      return;
+    }
+    case 'image_search_record': {
+      // 按条 LWW：payload 为一条 ImageSearchRecord，id 以实体 id 为准；墓碑删本地同 id 记录。
+      // 下行直接写 chrome.storage.local，不走 imageSearch.ts 的写入口，因此不会回环入队。
+      const KEY = 'imageSearchHistory';
+      let list: Array<Record<string, unknown>> = [];
+      try {
+        const got = await chrome.storage.local.get(KEY);
+        if (Array.isArray(got?.[KEY])) list = got[KEY] as Array<Record<string, unknown>>;
+      } catch {
+        return;
+      }
+      if (Number(entity.deletedAt) > 0) {
+        const next = list.filter(item => String(item?.id ?? '') !== entity.id);
+        if (next.length !== list.length) await chrome.storage.local.set({ [KEY]: next });
+        return;
+      }
+      const rec = asRecord(payload) as Record<string, unknown>;
+      if (!rec || typeof rec !== 'object' || typeof rec.status !== 'string' || typeof rec.at !== 'number') return;
+      const normalized = { ...rec, id: entity.id } as Record<string, unknown> & { at?: number };
+      const idx = list.findIndex(item => String(item?.id ?? '') === entity.id);
+      if (idx >= 0) {
+        const localAt = Number(list[idx]?.at) || 0;
+        const incomingAt = Number(entity.updatedAt) || Number(normalized.at ?? 0) || 0;
+        if (incomingAt < localAt) return;
+        list = list.map((item, i) => (i === idx ? normalized : item));
+      } else {
+        list = [normalized, ...list];
+      }
+      list.sort((a, b) => (Number(b?.at) || 0) - (Number(a?.at) || 0));
+      await chrome.storage.local.set({ [KEY]: list.slice(0, 200) });
       return;
     }
     case 'video': {

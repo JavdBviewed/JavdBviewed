@@ -42,10 +42,32 @@ async function readHistory(): Promise<ImageSearchRecord[]> {
 }
 
 async function writeHistory(list: ImageSearchRecord[]): Promise<void> {
+  let previous: ImageSearchRecord[] = [];
+  try {
+    const got = await chrome.storage.local.get(STORAGE_KEY);
+    if (Array.isArray(got?.[STORAGE_KEY])) previous = got[STORAGE_KEY] as ImageSearchRecord[];
+  } catch {
+    previous = [];
+  }
   try {
     await chrome.storage.local.set({ [STORAGE_KEY]: list });
   } catch {
     /* 存不下不影响当前会话展示 */
+    return;
+  }
+  // 云同步按条入队：只推新增/变化的记录，删掉/清空的发墓碑；失败不阻塞本地写
+  try {
+    const prevById = new Map(previous.map(rec => [rec.id, JSON.stringify(rec)]));
+    const nextIds = new Set(list.map(rec => rec.id));
+    const changed = list.filter(rec => prevById.get(rec.id) !== JSON.stringify(rec));
+    const removed = previous.filter(rec => rec?.id && !nextIds.has(rec.id)).map(rec => rec.id);
+    if (changed.length || removed.length) {
+      void import('../../features/cloudSync/enqueueLocalChange')
+        .then(mod => mod.enqueueImageSearchRecords(changed, removed))
+        .catch(() => {});
+    }
+  } catch {
+    /* 同步入队失败不影响本地 */
   }
 }
 

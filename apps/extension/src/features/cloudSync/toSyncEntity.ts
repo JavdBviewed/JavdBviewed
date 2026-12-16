@@ -211,3 +211,18 @@ function simpleHash(input: string): string {
 
 /** 跨端偏好白名单（与 extensionEntityStore 采集一致） */
 export const CLOUD_PREFERENCE_KEYS = ['display', 'dataSync', 'actorLibrary'] as const;
+
+/** 识图历史一条 → image_search_record 实体（id 即记录 id，updatedAt 取记录时间 at）。 */
+export function imageSearchRecordToSyncEntity(record: {
+  id: string;
+  at: number;
+  source: string;
+  status: string;
+  imageName: string;
+  thumb?: string;
+  matches?: unknown[];
+  note?: string;
+}): SyncEntity | null {
+  if (!record?.id) return null;
+  return toSyncEntity('image_search_record', String(record.id), record, Number(record.at) || Date.now());
+}

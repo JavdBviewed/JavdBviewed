@@ -20,6 +20,7 @@ import {
   newWorkDailyStatToSyncEntity,
   newWorkToSyncEntity,
   nativeWriteJournalToSyncEntity,
+  imageSearchRecordToSyncEntity,
   preferenceToSyncEntity,
   siteMovieToSyncEntity,
   storageItemToSyncEntity,
@@ -261,4 +262,21 @@ export function scheduleEnqueue(task: () => Promise<void>): void {
   void import('./localChangeDebounce')
     .then((m) => m.scheduleCloudSyncAfterLocalChange())
     .catch(() => {});
+}
+
+/**
+ * 识图历史按条入队：records 为新增/变化的那几条；removedIds 为删除/清空的墓碑。
+ * 由 imageSearch.ts 的 writeHistory 做差量后调用，避免一次把 200 条都推上去。
+ */
+export async function enqueueImageSearchRecords(
+  records: Array<{ id: string; at: number; source: string; status: string; imageName: string; thumb?: string; matches?: unknown[]; note?: string }>,
+  removedIds: string[] = [],
+): Promise<void> {
+  const list = records.map(imageSearchRecordToSyncEntity).filter(Boolean) as SyncEntity[];
+  const ts = Date.now();
+  for (const id of removedIds) {
+    if (!id) continue;
+    list.push({ ...toSyncEntity('image_search_record', id, null, ts), deletedAt: ts });
+  }
+  if (list.length) await upsertCloudPending(list);
 }

@@ -12,6 +12,9 @@ export type DataAssetClass =
 
 export type DataAssetStorageKind = 'chrome-storage' | 'dynamic-key' | 'idb-store' | 'settings-path';
 
+/** idb-store 所属 IndexedDB 库；缺省 main（历史库 javdb_v1，向后兼容）。 */
+export type DataAssetDatabase = 'main' | 'multisite' | 'sitedata';
+
 export type RestoreMode = 'replace' | 'merge' | 'skip';
 
 export type DataAssetPolicy = {
@@ -20,6 +23,7 @@ export type DataAssetPolicy = {
     kind: DataAssetStorageKind;
     key: string;
     match?: 'exact' | 'prefix';
+    database?: DataAssetDatabase;
   };
   assetClass: DataAssetClass;
   webdav: {
@@ -150,9 +154,10 @@ const idbStore = (
   webdav: DataAssetPolicy['webdav'],
   cloud: DataAssetPolicy['cloud'],
   reason: string,
+  database?: DataAssetDatabase,
 ): DataAssetPolicy => ({
   id,
-  storage: { kind: 'idb-store', key, match: 'exact' },
+  storage: { kind: 'idb-store', key, match: 'exact', ...(database ? { database } : {}) },
   assetClass,
   webdav,
   cloud,
@@ -288,8 +293,8 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     'imageSearchHistory',
     'account',
     { backup: true, restore: true, restoreMode: 'merge' },
-    { full: false, incremental: false },
-    '识图历史含缩略图，云同步体积待评估，仅 WebDAV；WebDAV 备份恢复按并集合并。',
+    { full: true, incremental: true, entityType: 'image_search_record', allowDelete: true },
+    '识图历史按条实体同步（一条一个实体、单条 ≤ ~64KB 含缩略图）；WebDAV 仍整份备份（merge）。',
   ),
   chromeStorage(
     'storage.newWorksRecords.legacy',
@@ -848,6 +853,149 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     { full: true, incremental: true, entityType: 'new_work_daily_stat', allowDelete: true },
     '新作品每日统计快照。',
   ),
+
+  // 以下为 3.0 新增两库：javdb_multisite_v1（来源资料）与 javdb_sitedata_v1（站点数据本地镜像）。
+  // WebDAV 分别经完整备份的 sourceLibrary / siteDataLibrary 段；Cloud 通道按数据语义各自独立，
+  // 不统一的都归 storage_item，也不都走 /v1/sync 实体。
+
+  // --- javdb_multisite_v1 ---
+  idbStore(
+    'idb.multisite.movieStates',
+    'movieStates',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true, entityType: 'site_movie', allowDelete: true },
+    '站点番号状态（纯站点行）：Cloud 走 site_movie 实体（/v1/sync），带 legacyRecordId 的继承行权威在 video 实体；WebDAV 经 sourceLibrary 段备份与补充恢复。',
+    'multisite',
+  ),
+  idbStore(
+    'idb.multisite.sourceSubscriptions',
+    'sourceSubscriptions',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true },
+    '来源订阅配置：WebDAV 经 sourceLibrary 段备份恢复；云经 site-data 独立通道（/v1/site-data 的 put-subscription），不占 /v1/sync 实体，cloud.entityType 留空。',
+    'multisite',
+  ),
+  idbStore(
+    'idb.multisite.sourceWorks',
+    'sourceWorks',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true },
+    '来源发现作品及已读/隐藏状态：WebDAV 经 sourceLibrary 段备份恢复；云经 site-data 独立通道（/v1/site-data 的 ensure-discovery/set-discovery-state），不占 /v1/sync 实体，cloud.entityType 留空。',
+    'multisite',
+  ),
+  idbStore(
+    'idb.multisite.sourceHeads',
+    'sourceHeads',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: true },
+    '来源影片头：WebDAV 经 sourceLibrary 段备份恢复；云经 site-data 独立通道的 observe 通道（字段级观察），不是 /v1/sync 实体，cloud.entityType 留空。',
+    'multisite',
+  ),
+  idbStore(
+    'idb.multisite.sourceObservations',
+    'sourceObservations',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '来源字段观察历史：用户已决定不跨端，Cloud 关闭；仅 WebDAV 经 sourceLibrary 段备份恢复。',
+    'multisite',
+  ),
+  idbStore(
+    'idb.multisite.nativeWriteJournal',
+    'nativeWriteJournal',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true, entityType: 'native_write_journal', allowDelete: true },
+    '原站写操作记录（含未确认项，跨设备重复写守卫）：Cloud 走 native_write_journal 实体（/v1/sync）；WebDAV 经 sourceLibrary 段备份恢复。',
+    'multisite',
+  ),
+
+  // --- javdb_sitedata_v1 ---
+  idbStore(
+    'idb.sitedata.endpoints',
+    'endpoints',
+    'rebuildable',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '站点数据 endpoint 绑定与 outbox 计数行：可由当前 Cloud 身份重建；WebDAV 经 siteDataLibrary 段（身份由段内 source 承载）；云经 /v1/site-data 独立通道。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.partitions',
+    'partitions',
+    'rebuildable',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '站点数据分区/epoch 行：随 /v1/site-data 的 bootstrap 与 epoch 切换维护；WebDAV 经 siteDataLibrary 段备份恢复；云经 /v1/site-data 独立通道。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.records',
+    'records',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true },
+    '站点数据规范记录：Cloud 权威镜像，云经 /v1/site-data 独立通道（bootstrap/changes/mutation），不占 /v1/sync 实体；WebDAV 经 siteDataLibrary 段备份恢复。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.opaque',
+    'opaque',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: true, incremental: true },
+    '未适配站点的完整规范记录（opaque 区）：云经 /v1/site-data 独立通道同步，不占 /v1/sync 实体；WebDAV 经 siteDataLibrary 段备份恢复。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.outbox',
+    'outbox',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: true },
+    '站点数据待发变更队列：云经 /v1/site-data 独立通道上行，确认后移除；WebDAV 经 siteDataLibrary 段保全尚未送达的变更（含隔离队列）。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.cursors',
+    'cursors',
+    'rebuildable',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '站点数据同步游标/完成标记：本机进度，可经 /v1/site-data 的 bootstrap 重建；WebDAV 经 siteDataLibrary 段随镜像备份恢复。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.receipts',
+    'receipts',
+    'rebuildable',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '站点数据 action 回执：/v1/site-data 投递确认的本地留痕，非独立云端资产；WebDAV 经 siteDataLibrary 段随镜像备份恢复。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.producerStreams',
+    'producerStreams',
+    'rebuildable',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: false },
+    '站点数据生产流注册：绑定 account+device+epoch，可重新注册；WebDAV 经 siteDataLibrary 段随镜像备份恢复，云侧经 /v1/site-data 独立通道。',
+    'sitedata',
+  ),
+  idbStore(
+    'idb.sitedata.observationSlots',
+    'observationSlots',
+    'account',
+    { backup: true, restore: true, restoreMode: 'merge' },
+    { full: false, incremental: true },
+    '站点数据观察槽本地态：云经 /v1/site-data 独立通道的 observe 上行并按回执校准；WebDAV 经 siteDataLibrary 段随镜像备份恢复。',
+    'sitedata',
+  ),
 ] as const;
 
 function isPolicyForStorageKind(
@@ -890,6 +1038,20 @@ export function resolveIdbStoreAssetPolicy(storeName: string): DataAssetPolicy |
   );
 }
 
+/** 按库名 + store 名精确查询；runtime 用这个避免同名 store 跨库误命中。 */
+export function resolveIdbStoreAssetPolicyForDatabase(
+  storeName: string,
+  database: DataAssetDatabase,
+): DataAssetPolicy | undefined {
+  if (!storeName) return undefined;
+  return DATA_ASSET_REGISTRY.find(
+    asset =>
+      isPolicyForStorageKind(asset, 'idb-store') &&
+      (asset.storage.database ?? 'main') === database &&
+      matchesAssetKey(asset, storeName),
+  );
+}
+
 export function getIdbStoreAssetPolicy(storeName: string): DataAssetPolicy | undefined {
   const policy = resolveIdbStoreAssetPolicy(storeName);
   if (!policy?.cloud.full && !policy?.webdav.backup && !policy?.webdav.restore) return undefined;
@@ -912,7 +1074,7 @@ export function getWebDAVBackupStoragePolicies(): DataAssetPolicy[] {
 
 export function getWebDAVBackupIdbStoreNames(): string[] {
   return DATA_ASSET_REGISTRY
-    .filter(asset => asset.storage.kind === 'idb-store')
+    .filter(asset => asset.storage.kind === 'idb-store' && (asset.storage.database ?? 'main') === 'main')
     .filter(asset => asset.webdav.backup)
     .map(asset => asset.storage.key)
     .sort();
@@ -920,7 +1082,7 @@ export function getWebDAVBackupIdbStoreNames(): string[] {
 
 export function getWebDAVRestorableIdbStoreNames(): string[] {
   return DATA_ASSET_REGISTRY
-    .filter(asset => asset.storage.kind === 'idb-store')
+    .filter(asset => asset.storage.kind === 'idb-store' && (asset.storage.database ?? 'main') === 'main')
     .filter(asset => asset.webdav.restore)
     .map(asset => asset.storage.key)
     .sort();
@@ -928,7 +1090,7 @@ export function getWebDAVRestorableIdbStoreNames(): string[] {
 
 export function getCloudFullIdbStoreNames(): string[] {
   return DATA_ASSET_REGISTRY
-    .filter(asset => asset.storage.kind === 'idb-store')
+    .filter(asset => asset.storage.kind === 'idb-store' && (asset.storage.database ?? 'main') === 'main')
     .filter(asset => asset.cloud.full)
     .map(asset => asset.storage.key)
     .sort();
@@ -936,7 +1098,7 @@ export function getCloudFullIdbStoreNames(): string[] {
 
 export function getCloudIncrementalIdbStoreNames(): string[] {
   return DATA_ASSET_REGISTRY
-    .filter(asset => asset.storage.kind === 'idb-store')
+    .filter(asset => asset.storage.kind === 'idb-store' && (asset.storage.database ?? 'main') === 'main')
     .filter(asset => asset.cloud.incremental)
     .map(asset => asset.storage.key)
     .sort();

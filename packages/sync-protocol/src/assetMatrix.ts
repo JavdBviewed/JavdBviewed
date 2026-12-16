@@ -138,7 +138,57 @@ export const ASSET_MATRIX: readonly AssetMatrixRow[] = [
     entityType: 'site_movie',
     conflict: 'LWW-record',
     webdavAlign: true,
-    notes: 'WebDAV 实际经 sourceLibrary 备份 movieStates/sourceHeads/sourceObservations/sourceSubscriptions/sourceWorks/nativeWriteJournal。',
+    notes: 'Cloud 经 /v1/sync 的 site_movie 实体；WebDAV 经 sourceLibrary 段备份 movieStates/sourceHeads/sourceObservations/sourceSubscriptions/sourceWorks/nativeWriteJournal。',
+  },
+  {
+    // 来源订阅配置：走 site-data 独立通道，不是 /v1/sync 实体。
+    asset: 'source_subscriptions',
+    storage: 'IDB javdb_multisite_v1 sourceSubscriptions',
+    cloudClass: 'account',
+    entityType: '-',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: 'Cloud 经 /v1/site-data 独立通道（put-subscription），不进 /v1/sync 实体列表；WebDAV 经 sourceLibrary 段。',
+  },
+  {
+    // 来源发现作品及已读/隐藏状态：走 site-data 独立通道，不是 /v1/sync 实体。
+    asset: 'source_works',
+    storage: 'IDB javdb_multisite_v1 sourceWorks',
+    cloudClass: 'account',
+    entityType: '-',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: 'Cloud 经 /v1/site-data 独立通道（ensure-discovery / set-discovery-state），不进 /v1/sync 实体列表；WebDAV 经 sourceLibrary 段。',
+  },
+  {
+    // 来源影片头：走 site-data observe 通道，字段级观察，不是 /v1/sync 实体。
+    asset: 'source_heads',
+    storage: 'IDB javdb_multisite_v1 sourceHeads',
+    cloudClass: 'account',
+    entityType: '-',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: 'Cloud 经 /v1/site-data 独立通道的 observe 通道（字段级观察），不进 /v1/sync 实体列表；WebDAV 经 sourceLibrary 段。',
+  },
+  {
+    // 来源字段观察历史：仅备份，不跨端。
+    asset: 'source_observations',
+    storage: 'IDB javdb_multisite_v1 sourceObservations',
+    cloudClass: 'local',
+    entityType: '-',
+    conflict: 'n/a',
+    webdavAlign: true,
+    notes: '用户决定不跨端；仅 WebDAV 经 sourceLibrary 段备份恢复，Cloud 关闭。',
+  },
+  {
+    // 站点数据本地镜像库：Cloud 主通道是独立 /v1/site-data 协议，不是 /v1/sync 实体。
+    asset: 'site_data_local_mirror',
+    storage: 'IDB javdb_sitedata_v1 records/opaque/outbox/cursors/receipts/producerStreams/observationSlots/endpoints/partitions',
+    cloudClass: 'account',
+    entityType: '-',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: 'Cloud 经 /v1/site-data 独立通道（bootstrap/changes/mutations），不进 /v1/sync 实体列表；WebDAV 经 siteDataLibrary 段（含待发 outbox）。',
   },
   {
     // 原站写操作记录：逐条实体（id 即日志 id），payload 只含日志字段，不含响应体与令牌。
@@ -149,6 +199,17 @@ export const ASSET_MATRIX: readonly AssetMatrixRow[] = [
     conflict: 'LWW-record',
     webdavAlign: true,
     notes: '源站收藏写入结果（含未确认项），用于跨设备重复写守卫；仅随 sourceLibrary 备份与 /v1/sync 实体，不进 storage_item。',
+  },
+  {
+    // 识图历史：逐条实体（id 即记录 id），单条 ≤ ~64KB（缩略图上限），走 LWW-record；
+    // 删除/清空发墓碑，不把整份历史塞进一个 storage_item。
+    asset: 'image_search_records',
+    storage: 'chrome.storage.local imageSearchHistory',
+    cloudClass: 'account',
+    entityType: 'image_search_record',
+    conflict: 'LWW-record',
+    webdavAlign: true,
+    notes: '识图历史按条同步：一条一个实体，缩略图随条走；WebDAV 仍整份备份（merge）。',
   },
   {
     asset: 'storage_items',
