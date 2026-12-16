@@ -10,8 +10,8 @@ export type MessageSource = 'official' | 'cloud';
 /** 消息类型（与三端契约同构） */
 export type RemoteMessageKind = 'announcement' | 'system' | 'cloud';
 
-/** 重要度 */
-export type RemoteMessageSeverity = 'normal' | 'important';
+/** 严重度：普通 / 注意 / 重要 */
+export type RemoteMessageSeverity = 'normal' | 'notice' | 'important';
 
 /** 消息状态 */
 export type RemoteMessageStatus = 'active' | 'recalled';

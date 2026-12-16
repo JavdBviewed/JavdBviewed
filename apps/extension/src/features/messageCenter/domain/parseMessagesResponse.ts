@@ -14,7 +14,7 @@ import type {
 } from './types';
 
 const KIND_SET: readonly RemoteMessageKind[] = ['announcement', 'system', 'cloud'];
-const SEVERITY_SET: readonly RemoteMessageSeverity[] = ['normal', 'important'];
+const SEVERITY_SET: readonly RemoteMessageSeverity[] = ['normal', 'notice', 'important'];
 const RECALL_POLICY_SET: readonly RecallPolicy[] = ['show', 'remove', 'keep'];
 
 /**

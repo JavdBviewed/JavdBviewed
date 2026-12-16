@@ -67,4 +67,9 @@ export {
   type MessageCenterPanelDeps,
   type MessageCenterPanelOptions,
 } from './ui/messageCenterPanel';
-export { ensureMessageCenterStyles, MESSAGE_CENTER_STYLE_ID } from './ui/messageCenterStyles';
+export {
+  MESSAGE_CENTER_STYLE_ID,
+  MESSAGE_SEVERITY_META,
+  ensureMessageCenterStyles,
+  type MessageSeverityMeta,
+} from './ui/messageCenterStyles';

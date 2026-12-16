@@ -22,6 +22,7 @@ import type {
   ClientMessage,
   MessageCenterSnapshot,
   MessageFilterChip,
+  RemoteMessageSeverity,
 } from '../domain/types';
 import {
   deleteMessageLocally,
@@ -31,7 +32,7 @@ import {
   markMessageUnread,
   refreshMessageCenter,
 } from '../application/messageCenterState';
-import { ensureMessageCenterStyles } from './messageCenterStyles';
+import { MESSAGE_SEVERITY_META, ensureMessageCenterStyles } from './messageCenterStyles';
 
 export interface MessageCenterPanelDeps {
   loadSnapshot: () => Promise<MessageCenterSnapshot>;
@@ -464,23 +465,26 @@ export function createMessageCenterPanel(
 
     const expanded = expandedKey === message.key;
     item.setAttribute('aria-expanded', String(expanded));
-    const important = message.severity === 'important';
+    const severity = resolveSeverityKey(message.severity);
+    const severityMeta = MESSAGE_SEVERITY_META[severity];
+    const important = severity === 'important';
     const downgraded = message.recall === 'void' || message.expired;
+    item.setAttribute('data-msgc-severity', severity);
+    item.classList.add(`jdb-msgc-sev-${severity}`);
     if (important) item.classList.add('jdb-msgc-itemimportant');
-    // 作废/过期的消息不铺重要底色，避免看起来仍然醒目
-    if (important && !downgraded) item.classList.add('jdb-msgc-itemimportantbg');
+    // 作废/过期的消息不铺严重度浅底，避免看起来仍然醒目
+    if (!downgraded) item.classList.add('jdb-msgc-itembg');
     if (message.recall === 'void') item.classList.add('jdb-msgc-itemrecall-void');
     if (message.expired) item.classList.add('jdb-msgc-itemexpired');
 
     const unread = isMessageUnread(message, context);
     if (unread) item.classList.add('jdb-msgc-itemunread');
 
-    if (important) {
-      const bar = document.createElement('span');
-      bar.className = 'jdb-msgc-itembar';
-      bar.setAttribute('aria-hidden', 'true');
-      item.appendChild(bar);
-    }
+    const bar = document.createElement('span');
+    bar.className = 'jdb-msgc-itembar';
+    bar.setAttribute('data-msgc-severity-bar', severity);
+    bar.setAttribute('aria-hidden', 'true');
+    item.appendChild(bar);
 
     const main = document.createElement('div');
     main.className = 'jdb-msgc-itemmain';
@@ -501,15 +505,13 @@ export function createMessageCenterPanel(
     title.textContent = message.title;
     top.appendChild(title);
 
-    if (important) {
-      const badge = document.createElement('span');
-      badge.className = downgraded
-        ? 'jdb-msgc-importantbadge jdb-msgc-importantbadge-muted'
-        : 'jdb-msgc-importantbadge';
-      badge.textContent = '重要';
-      badge.setAttribute('data-msgc-important-badge', '');
-      top.appendChild(badge);
-    }
+    const badge = document.createElement('span');
+    badge.className = downgraded
+      ? `jdb-msgc-severitybadge jdb-msgc-severitybadge-${severity} jdb-msgc-severitybadge-muted`
+      : `jdb-msgc-severitybadge jdb-msgc-severitybadge-${severity}`;
+    badge.textContent = severityMeta.label;
+    badge.setAttribute('data-msgc-severity-badge', severity);
+    top.appendChild(badge);
 
     const sourceTag = document.createElement('span');
     sourceTag.className = 'jdb-msgc-srctag';
@@ -869,6 +871,12 @@ function formatExpiredDate(expiresAt: number): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${month}-${day}`;
+}
+
+/** 运行时兜底：缓存或旧数据里若混入未知严重度，按「普通」展示 */
+function resolveSeverityKey(severity: RemoteMessageSeverity): RemoteMessageSeverity {
+  if (severity === 'important' || severity === 'notice' || severity === 'normal') return severity;
+  return 'normal';
 }
 
 /** 用于 querySelector 属性值转义的兜底（key 里可能有任意字符） */

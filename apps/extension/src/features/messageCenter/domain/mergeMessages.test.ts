@@ -148,6 +148,15 @@ describe('mergeMessages', () => {
     expect(result.messages[0]?.recall).toBe('void');
     expect(result.messages[0]?.expired).toBe(true);
   });
+
+  it('notice 级别的消息原样带入合并结果', () => {
+    const result = mergeMessages({
+      official: [message({ id: 'n1', severity: 'notice' })],
+      now: NOW,
+    });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]?.severity).toBe('notice');
+  });
 });
 
 describe('parseMessagesResponse', () => {
@@ -224,5 +233,18 @@ describe('parseMessagesResponse', () => {
     expect(parsed?.kind).toBe('announcement');
     expect(parsed?.severity).toBe('normal');
     expect(parsed?.recallPolicy).toBeUndefined();
+  });
+
+  it('接受 notice 严重度并保留原值', () => {
+    const payload = parseMessagesResponse({
+      messages: [{
+        id: 'n1',
+        title: '注意公告',
+        publishedAt: NOW,
+        severity: 'notice',
+      }],
+    });
+    expect(payload?.messages).toHaveLength(1);
+    expect(payload?.messages[0]?.severity).toBe('notice');
   });
 });

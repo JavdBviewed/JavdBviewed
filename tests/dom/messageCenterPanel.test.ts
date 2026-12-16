@@ -18,6 +18,11 @@ import {
   type MessageCenterPanelController,
   type MessageCenterPanelDeps,
 } from '../../apps/extension/src/features/messageCenter/ui/messageCenterPanel';
+import {
+  MESSAGE_CENTER_CSS,
+  MESSAGE_CENTER_STYLE_ID,
+  MESSAGE_SEVERITY_META,
+} from '../../apps/extension/src/features/messageCenter/ui/messageCenterStyles';
 import { countUnread, isMessageUnread } from '../../apps/extension/src/features/messageCenter/domain/messageQueries';
 import type {
   ClientMessage,
@@ -139,6 +144,7 @@ beforeEach(() => {
 afterEach(() => {
   harness?.panel.destroy();
   harness = null;
+  document.documentElement.removeAttribute('data-theme');
   document.body.innerHTML = '';
 });
 
@@ -187,10 +193,11 @@ describe('消息中心面板', () => {
     expect(panelEl().textContent).toContain('更早');
   });
 
-  it('重要消息有色条、重要徽标和浅底色，普通消息没有', async () => {
+  it('三种严重度各有文字徽标、左侧色条与级别配色', async () => {
     harness = createHarness(snapshot({
       messages: [
         client({ id: 'imp1', title: '重要公告', severity: 'important', publishedAt: NOW - 60_000 }),
+        client({ id: 'not1', title: '注意公告', severity: 'notice', publishedAt: NOW - 90_000 }),
         client({ id: 'nor1', title: '普通公告', severity: 'normal', publishedAt: NOW - 120_000 }),
       ],
     }));
@@ -198,29 +205,42 @@ describe('消息中心面板', () => {
     await harness.panel.open();
     await flush();
 
-    const important = q('[data-msgc-key="official:imp1"]');
-    expect(important.classList.contains('jdb-msgc-itemimportant')).toBe(true);
-    expect(important.classList.contains('jdb-msgc-itemimportantbg')).toBe(true);
-    expect(important.querySelector('.jdb-msgc-itembar')).toBeTruthy();
-    const badge = important.querySelector('[data-msgc-important-badge]');
-    expect(badge?.textContent).toBe('重要');
-    expect(badge?.classList.contains('jdb-msgc-importantbadge')).toBe(true);
-    expect(badge?.classList.contains('jdb-msgc-importantbadge-muted')).toBe(false);
+    const cases = [
+      { id: 'imp1', severity: 'important', label: '重要', color: '#b91c1c' },
+      { id: 'not1', severity: 'notice', label: '注意', color: '#b45309' },
+      { id: 'nor1', severity: 'normal', label: '普通', color: '#1d4ed8' },
+    ] as const;
 
-    const normal = q('[data-msgc-key="official:nor1"]');
-    expect(normal.classList.contains('jdb-msgc-itemimportant')).toBe(false);
-    expect(normal.classList.contains('jdb-msgc-itemimportantbg')).toBe(false);
-    expect(normal.querySelector('.jdb-msgc-itembar')).toBeNull();
-    expect(normal.querySelector('[data-msgc-important-badge]')).toBeNull();
+    for (const entry of cases) {
+      const item = q(`[data-msgc-key="official:${entry.id}"]`);
+      expect(item.getAttribute('data-msgc-severity')).toBe(entry.severity);
+      expect(item.classList.contains(`jdb-msgc-sev-${entry.severity}`)).toBe(true);
+      expect(item.classList.contains('jdb-msgc-itembg')).toBe(true);
+
+      const bar = item.querySelector('.jdb-msgc-itembar');
+      expect(bar?.getAttribute('data-msgc-severity-bar')).toBe(entry.severity);
+
+      const badge = item.querySelector(`[data-msgc-severity-badge="${entry.severity}"]`);
+      expect(badge?.textContent).toBe(entry.label);
+      expect(badge?.classList.contains('jdb-msgc-severitybadge')).toBe(true);
+      expect(badge?.classList.contains(`jdb-msgc-severitybadge-${entry.severity}`)).toBe(true);
+      expect(badge?.classList.contains('jdb-msgc-severitybadge-muted')).toBe(false);
+
+      expect(MESSAGE_SEVERITY_META[entry.severity].label).toBe(entry.label);
+      expect(MESSAGE_SEVERITY_META[entry.severity].color).toBe(entry.color);
+      expect(MESSAGE_CENTER_CSS).toContain(`--jdb-msgc-sev-${entry.severity}: ${entry.color}`);
+    }
+    expect(q('[data-msgc-key="official:imp1"]').classList.contains('jdb-msgc-itemimportant')).toBe(true);
+    expect(q('[data-msgc-key="official:not1"]').classList.contains('jdb-msgc-itemimportant')).toBe(false);
   });
 
-  it('重要消息作废或过期后徽标降级，且不再铺重要底色', async () => {
+  it('作废或过期后色条与徽标降级为灰，且不再铺浅底', async () => {
     harness = createHarness(snapshot({
       messages: [
         client({ id: 'imp-void', severity: 'important', recall: 'void', publishedAt: NOW - 60_000 }),
         client({
-          id: 'imp-exp',
-          severity: 'important',
+          id: 'not-exp',
+          severity: 'notice',
           expired: true,
           expiresAt: NOW - 1000,
           publishedAt: NOW - 120_000,
@@ -231,13 +251,60 @@ describe('消息中心面板', () => {
     await harness.panel.open();
     await flush();
 
-    for (const key of ['official:imp-void', 'official:imp-exp']) {
+    for (const entry of [
+      { key: 'official:imp-void', severity: 'important', label: '重要' },
+      { key: 'official:not-exp', severity: 'notice', label: '注意' },
+    ] as const) {
+      const { key, severity, label } = entry;
       const item = q(`[data-msgc-key="${key}"]`);
-      expect(item.classList.contains('jdb-msgc-itemimportantbg')).toBe(false);
-      const badge = item.querySelector('[data-msgc-important-badge]');
-      expect(badge?.textContent).toBe('重要');
-      expect(badge?.classList.contains('jdb-msgc-importantbadge-muted')).toBe(true);
+      expect(item.getAttribute('data-msgc-severity')).toBe(severity);
+      expect(item.classList.contains('jdb-msgc-itembg')).toBe(false);
+      const bar = item.querySelector('.jdb-msgc-itembar');
+      expect(bar?.getAttribute('data-msgc-severity-bar')).toBe(severity);
+      const badge = item.querySelector(`[data-msgc-severity-badge="${severity}"]`);
+      expect(badge?.textContent).toBe(label);
+      expect(badge?.classList.contains(`jdb-msgc-severitybadge-${severity}`)).toBe(true);
+      expect(badge?.classList.contains('jdb-msgc-severitybadge-muted')).toBe(true);
     }
+    expect(MESSAGE_CENTER_CSS).toContain('.jdb-msgc-severitybadge-muted');
+    expect(MESSAGE_CENTER_CSS).toContain('background: var(--border-hover, #cbd5e1)');
+  });
+
+  it('未知严重度在展示时回落到普通', async () => {
+    harness = createHarness(snapshot({
+      messages: [
+        client({
+          id: 'unknown-sev',
+          severity: 'loud' as unknown as ClientMessage['severity'],
+          publishedAt: NOW - 60_000,
+        }),
+      ],
+    }));
+
+    await harness.panel.open();
+    await flush();
+
+    const item = q('[data-msgc-key="official:unknown-sev"]');
+    expect(item.getAttribute('data-msgc-severity')).toBe('normal');
+    expect(item.classList.contains('jdb-msgc-sev-normal')).toBe(true);
+    expect(item.querySelector('[data-msgc-severity-badge="normal"]')?.textContent).toBe('普通');
+    expect(item.querySelector('[data-msgc-severity-badge="loud"]')).toBeNull();
+  });
+
+  it('深色主题下切换为更亮的同色系配色', async () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    harness = createHarness(snapshot({
+      messages: [client({ id: 'a1', severity: 'important' })],
+    }));
+
+    await harness.panel.open();
+    await flush();
+
+    const css = document.getElementById(MESSAGE_CENTER_STYLE_ID)?.textContent ?? '';
+    expect(css).toContain('[data-theme="dark"] .jdb-msgc-panel');
+    expect(css).toContain('--jdb-msgc-sev-important: #f87171');
+    expect(css).toContain('--jdb-msgc-sev-notice: #fbbf24');
+    expect(css).toContain('--jdb-msgc-sev-normal: #93c5fd');
   });
 
   it('点击条目就地展开正文，并标记为已读（未读数减少）', async () => {

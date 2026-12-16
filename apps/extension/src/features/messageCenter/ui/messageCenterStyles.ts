@@ -3,8 +3,25 @@
  * @description 消息中心样式：只注入一次，全部类名带 jdb-msgc- 前缀，不污染其他页面
  * @module features/messageCenter
  */
+import type { RemoteMessageSeverity } from '../domain/types';
 
 export const MESSAGE_CENTER_STYLE_ID = 'jdb-msgc-style';
+
+export interface MessageSeverityMeta {
+  /** 徽标文案：重要 / 注意 / 普通 */
+  label: string;
+  /** 亮色主题配色 */
+  color: string;
+  /** 深色主题配色（同色系更亮的取值，保证深底可读） */
+  darkColor: string;
+}
+
+/** 三级严重度统一口径：徽标文案与配色，样式与组件都从这里取 */
+export const MESSAGE_SEVERITY_META: Record<RemoteMessageSeverity, MessageSeverityMeta> = {
+  important: { label: '重要', color: '#b91c1c', darkColor: '#f87171' },
+  notice: { label: '注意', color: '#b45309', darkColor: '#fbbf24' },
+  normal: { label: '普通', color: '#1d4ed8', darkColor: '#93c5fd' },
+};
 
 /** 幂等注入样式；已注入则不再重复 */
 export function ensureMessageCenterStyles(): void {
@@ -78,6 +95,9 @@ export const MESSAGE_CENTER_CSS = `
   display: none;
 }
 .jdb-msgc-panel {
+  --jdb-msgc-sev-important: ${MESSAGE_SEVERITY_META.important.color};
+  --jdb-msgc-sev-notice: ${MESSAGE_SEVERITY_META.notice.color};
+  --jdb-msgc-sev-normal: ${MESSAGE_SEVERITY_META.normal.color};
   position: fixed;
   width: 420px;
   max-width: calc(100vw - 16px);
@@ -90,6 +110,11 @@ export const MESSAGE_CENTER_CSS = `
   box-shadow: var(--shadow-xl);
   overflow: hidden;
   outline: none;
+}
+[data-theme="dark"] .jdb-msgc-panel {
+  --jdb-msgc-sev-important: ${MESSAGE_SEVERITY_META.important.darkColor};
+  --jdb-msgc-sev-notice: ${MESSAGE_SEVERITY_META.notice.darkColor};
+  --jdb-msgc-sev-normal: ${MESSAGE_SEVERITY_META.normal.darkColor};
 }
 
 /* ---------- 头部 ---------- */
@@ -239,6 +264,7 @@ export const MESSAGE_CENTER_CSS = `
   letter-spacing: 0.02em;
 }
 .jdb-msgc-item {
+  --jdb-msgc-sev: var(--jdb-msgc-sev-normal);
   display: flex;
   gap: 8px;
   padding: 10px 16px 10px 13px;
@@ -248,11 +274,20 @@ export const MESSAGE_CENTER_CSS = `
 .jdb-msgc-item:hover {
   background: var(--surface-secondary);
 }
-.jdb-msgc-itemimportantbg {
-  background: color-mix(in srgb, var(--primary) 7%, var(--surface-primary));
+.jdb-msgc-sev-important {
+  --jdb-msgc-sev: var(--jdb-msgc-sev-important);
 }
-.jdb-msgc-itemimportantbg:hover {
-  background: color-mix(in srgb, var(--primary) 14%, var(--surface-primary));
+.jdb-msgc-sev-notice {
+  --jdb-msgc-sev: var(--jdb-msgc-sev-notice);
+}
+.jdb-msgc-sev-normal {
+  --jdb-msgc-sev: var(--jdb-msgc-sev-normal);
+}
+.jdb-msgc-itembg {
+  background: color-mix(in srgb, var(--jdb-msgc-sev) 7%, var(--surface-primary));
+}
+.jdb-msgc-itembg:hover {
+  background: color-mix(in srgb, var(--jdb-msgc-sev) 13%, var(--surface-primary));
 }
 .jdb-msgc-item:focus-visible {
   outline: 2px solid var(--primary);
@@ -263,7 +298,7 @@ export const MESSAGE_CENTER_CSS = `
   flex: none;
   width: 4px;
   border-radius: 2px;
-  background: var(--primary);
+  background: var(--jdb-msgc-sev);
 }
 .jdb-msgc-itemrecall-void .jdb-msgc-itembar,
 .jdb-msgc-itemexpired .jdb-msgc-itembar {
@@ -299,6 +334,9 @@ export const MESSAGE_CENTER_CSS = `
 .jdb-msgc-itemimportant .jdb-msgc-itemtitle {
   font-weight: 700;
 }
+.jdb-msgc-sev-notice .jdb-msgc-itemtitle {
+  font-weight: 600;
+}
 .jdb-msgc-itemrecall-void .jdb-msgc-itemtitle,
 .jdb-msgc-itemexpired .jdb-msgc-itemtitle {
   font-weight: 500;
@@ -309,20 +347,29 @@ export const MESSAGE_CENTER_CSS = `
 .jdb-msgc-itemexpired .jdb-msgc-itemtitle {
   color: var(--text-secondary);
 }
-.jdb-msgc-importantbadge {
+.jdb-msgc-severitybadge {
   flex: none;
-  padding: 1px 6px;
-  border-radius: var(--radius-full, 999px);
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  color: var(--primary);
-  font-size: 10px;
-  font-weight: 600;
+  padding: 0;
+  background: transparent;
+  color: var(--jdb-msgc-sev);
+  font-size: 10.5px;
+  font-weight: 500;
   line-height: 1.5;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
-.jdb-msgc-importantbadge-muted {
-  background: var(--surface-secondary);
+.jdb-msgc-severitybadge-important {
+  color: var(--jdb-msgc-sev-important);
+}
+.jdb-msgc-severitybadge-notice {
+  color: var(--jdb-msgc-sev-notice);
+}
+.jdb-msgc-severitybadge-normal {
+  color: var(--jdb-msgc-sev-normal);
+}
+.jdb-msgc-severitybadge-muted,
+.jdb-msgc-itemrecall-void .jdb-msgc-severitybadge,
+.jdb-msgc-itemexpired .jdb-msgc-severitybadge {
   color: var(--text-muted);
 }
 .jdb-msgc-srctag {
