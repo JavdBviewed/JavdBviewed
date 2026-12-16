@@ -26,12 +26,7 @@ vi.mock('../../cloudSync', () => ({
   loadCloudSession: loadCloudSessionMock,
 }));
 
-import {
-  buildCloudMessagesUrl,
-  fetchAllMessageSources,
-  fetchCloudMessages,
-  fetchOfficialMessages,
-} from './messageSources';
+import { buildCloudMessagesUrl, fetchCloudMessages, fetchOfficialMessages } from './messageSources';
 
 const MANIFEST_VERSION = '9.8.7';
 
@@ -61,8 +56,6 @@ beforeEach(() => {
   stubChrome(MANIFEST_VERSION);
   stubFetch();
   buildServerApiUrlMock.mockClear();
-  loadCloudSettingsMock.mockClear();
-  loadCloudSessionMock.mockClear();
   loadCloudSettingsMock.mockResolvedValue({ baseUrl: 'http://cloud.test' });
   loadCloudSessionMock.mockResolvedValue({ accessToken: 'cloud-token' });
 });
@@ -112,130 +105,5 @@ describe('messageSources 版本号参数', () => {
     for (const item of requested) {
       expect(new URL(item).searchParams.get('version')).toBeNull();
     }
-  });
-});
-
-interface StubResponse {
-  ok: boolean;
-  status: number;
-  json: () => Promise<unknown>;
-}
-
-function jsonResponse(body: unknown, status = 200): StubResponse {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
-}
-
-function remoteMessage(id: string): Record<string, unknown> {
-  return {
-    id,
-    revision: 1,
-    kind: 'announcement',
-    severity: 'normal',
-    title: `标题-${id}`,
-    body: '正文',
-    publishedAt: 1_700_000_000_000,
-    status: 'active',
-  };
-}
-
-function stubFetchWith(
-  handler: (url: string, init?: RequestInit) => StubResponse,
-): void {
-  requested = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    requested.push(url);
-    return handler(url, init);
-  }));
-}
-
-describe('messageSources 官方云转发回退', () => {
-  it('直连成功时不调用云转发', async () => {
-    stubFetchWith(url => {
-      if (url.startsWith('https://official.test')) {
-        return jsonResponse({ serverRevision: 2, messages: [remoteMessage('o1')] });
-      }
-      return jsonResponse({}, 500);
-    });
-
-    const payload = await fetchOfficialMessages();
-
-    expect(payload.serverRevision).toBe(2);
-    expect(requested).toHaveLength(1);
-    expect(requested[0]).toContain('https://official.test/v1/messages');
-    expect(requested.some(url => url.includes('/v1/official-messages'))).toBe(false);
-    expect(loadCloudSettingsMock).not.toHaveBeenCalled();
-    expect(loadCloudSessionMock).not.toHaveBeenCalled();
-  });
-
-  it('直连异常时走云转发：URL 带 since/version、Bearer 用 cloud token', async () => {
-    let relayInit: RequestInit | undefined;
-    stubFetchWith((url, init) => {
-      if (url.startsWith('https://official.test')) throw new Error('network down');
-      if (url.startsWith('http://cloud.test/v1/official-messages')) {
-        relayInit = init;
-        return jsonResponse({ serverRevision: 5, messages: [remoteMessage('o-relay')] });
-      }
-      return jsonResponse({}, 500);
-    });
-
-    const payload = await fetchOfficialMessages();
-
-    expect(payload.serverRevision).toBe(5);
-    expect(payload.messages.map(message => message.id)).toEqual(['o-relay']);
-    expect(requested).toHaveLength(2);
-    const relayUrl = new URL(requested[1]);
-    expect(`${relayUrl.origin}${relayUrl.pathname}`).toBe('http://cloud.test/v1/official-messages');
-    expect(relayUrl.searchParams.get('since')).toBe('0');
-    expect(relayUrl.searchParams.get('version')).toBe(MANIFEST_VERSION);
-    const headers = relayInit?.headers as Record<string, string>;
-    expect(headers.Authorization).toBe('Bearer cloud-token');
-  });
-
-  it('转发拿到的消息来源仍标 official，不混进我的云', async () => {
-    stubFetchWith(url => {
-      if (url.startsWith('https://official.test')) return jsonResponse({}, 503);
-      if (url.startsWith('http://cloud.test/v1/official-messages')) {
-        return jsonResponse({ serverRevision: 6, messages: [remoteMessage('o-relay')] });
-      }
-      if (url.startsWith('http://cloud.test/v1/messages')) {
-        return jsonResponse({ serverRevision: 9, messages: [remoteMessage('c1')] });
-      }
-      return jsonResponse({}, 404);
-    });
-
-    const result = await fetchAllMessageSources();
-
-    expect(result.official.source).toBe('official');
-    expect(result.official.status).toBe('ok');
-    expect(result.official.payload?.messages.map(message => message.id)).toEqual(['o-relay']);
-    expect(result.cloud.source).toBe('cloud');
-    expect(result.cloud.status).toBe('ok');
-    expect(result.cloud.payload?.messages.map(message => message.id)).toEqual(['c1']);
-    expect(requested.some(url => url.includes('/v1/official-messages'))).toBe(true);
-  });
-
-  it('直连与转发都失败时官方失败，我的云不受影响', async () => {
-    stubFetchWith(url => {
-      if (url.startsWith('https://official.test')) return jsonResponse({}, 503);
-      if (url.startsWith('http://cloud.test/v1/official-messages')) return jsonResponse({}, 502);
-      if (url.startsWith('http://cloud.test/v1/messages')) {
-        return jsonResponse({ serverRevision: 9, messages: [remoteMessage('c1')] });
-      }
-      return jsonResponse({}, 404);
-    });
-
-    const result = await fetchAllMessageSources();
-
-    expect(result.official.source).toBe('official');
-    expect(result.official.status).toBe('failed');
-    expect(result.official.error).toContain('HTTP 503');
-    expect(result.cloud.status).toBe('ok');
-    expect(result.cloud.payload?.messages.map(message => message.id)).toEqual(['c1']);
-    expect(requested.some(url => url.includes('/v1/official-messages'))).toBe(true);
   });
 });

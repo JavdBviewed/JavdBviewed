@@ -9,8 +9,6 @@ import { parseMessagesResponse } from '../domain/parseMessagesResponse';
 import type { SourceFetchOutcome, SourceMessagesPayload } from '../domain/types';
 
 const MESSAGES_PATH = '/v1/messages';
-/** Cloud 提供的官方消息转发端点：鉴权与我的云相同，返回结构与官方 Server 同构 */
-const OFFICIAL_RELAY_PATH = '/v1/official-messages';
 /** 单次请求超时：超时按来源失败处理，不拖住面板 */
 export const MESSAGE_REQUEST_TIMEOUT_MS = 8000;
 
@@ -28,11 +26,12 @@ function resolveExtensionVersion(): string {
 }
 
 /**
- * 直连官方 Server：复用现有 server endpoint 解析（`buildServerApiUrl`，与 /v1/config 同一条基址/容灾链）。
+ * 官方来源：复用现有 server endpoint 解析（`buildServerApiUrl`，与 /v1/config 同一条基址/容灾链）。
  * 每次按 since=0 拉全量：服务端返回的就是权威快照，本地缓存直接替换，
  * 撤回与硬删除都能在下次刷新时立刻反映出来。
  */
-async function fetchOfficialFromServer(version: string): Promise<SourceMessagesPayload> {
+export async function fetchOfficialMessages(): Promise<SourceMessagesPayload> {
+  const version = resolveExtensionVersion();
   const query: Record<string, string | number> = { since: 0 };
   if (version) query.version = version;
   const url = await buildServerApiUrl(MESSAGES_PATH, query);
@@ -40,48 +39,6 @@ async function fetchOfficialFromServer(version: string): Promise<SourceMessagesP
   const payload = parseMessagesResponse(raw);
   if (!payload) throw new Error('官方消息格式不对');
   return payload;
-}
-
-/**
- * 官方消息的云转发：直连失败后走用户自己的 Cloud，Bearer 用 cloud session token。
- * 没配置 Cloud 地址或没登录时返回 null（调用方按直连失败处理）；请求/解析失败直接抛错。
- * 拿到的消息仍归属官方来源，不并入「我的云」。
- */
-async function fetchOfficialViaCloud(version: string): Promise<SourceMessagesPayload | null> {
-  const settings = await loadCloudSettings();
-  const session = await loadCloudSession();
-
-  const baseUrl = String(settings.baseUrl || '').trim().replace(/\/+$/, '');
-  if (!baseUrl) return null;
-  if (!session || !session.accessToken) return null;
-
-  const url = buildCloudEndpointUrl(baseUrl, OFFICIAL_RELAY_PATH, version);
-  const raw = await requestJson(url, {
-    timeoutMs: MESSAGE_REQUEST_TIMEOUT_MS,
-    token: session.accessToken,
-  });
-  const payload = parseMessagesResponse(raw);
-  if (!payload) throw new Error('官方消息格式不对');
-  return payload;
-}
-
-/**
- * 官方来源：先直连官方 Server；直连异常/超时/非 2xx 时，若已配置并登录 Cloud，
- * 改走自己 Cloud 的 `/v1/official-messages` 转发。两条都失败才按官方来源失败处理。
- */
-export async function fetchOfficialMessages(): Promise<SourceMessagesPayload> {
-  const version = resolveExtensionVersion();
-  try {
-    return await fetchOfficialFromServer(version);
-  } catch (directError) {
-    try {
-      const relayed = await fetchOfficialViaCloud(version);
-      if (relayed) return relayed;
-    } catch {
-      // 转发也失败时沿用直连的错误口径
-    }
-    throw directError;
-  }
 }
 
 /**
@@ -106,18 +63,13 @@ export async function fetchCloudMessages(): Promise<SourceMessagesPayload> {
   return payload;
 }
 
-/** 拼 `<cloudBase><path>?since=0&version=<扩展版本>`；Cloud 当前忽略 version，保留给后续版本过滤复用 */
-function buildCloudEndpointUrl(baseUrl: string, path: string, version: string): string {
+/** 拼 `<cloudBase>/v1/messages?since=0&version=<扩展版本>`；Cloud 当前忽略 version，保留给后续版本过滤复用 */
+export function buildCloudMessagesUrl(baseUrl: string, version: string = resolveExtensionVersion()): string {
   const root = baseUrl.replace(/\/+$/, '');
-  const url = new URL(`${root}${path}`);
+  const url = new URL(`${root}${MESSAGES_PATH}`);
   url.searchParams.set('since', '0');
   if (version) url.searchParams.set('version', version);
   return url.toString();
-}
-
-/** 我的云消息 URL：`<cloudBase>/v1/messages?since=0&version=<扩展版本>` */
-export function buildCloudMessagesUrl(baseUrl: string, version: string = resolveExtensionVersion()): string {
-  return buildCloudEndpointUrl(baseUrl, MESSAGES_PATH, version);
 }
 
 /** 两个来源各自 try/catch：一个挂了不影响另一个 */
