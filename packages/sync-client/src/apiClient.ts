@@ -163,6 +163,32 @@ export function createApiClient(config: SyncClientConfig): ApiClient {
     protocolVersion,
     tokens,
 
+    requestAuthed<T>(
+      path: string,
+      query?: Record<string, string | number>,
+      options?: IndexReportRequestOptions,
+    ) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query ?? {})) {
+        if (value === undefined || value === null) continue;
+        params.set(key, String(value));
+      }
+      const search = params.toString();
+      const fullPath = search
+        ? `${path}${path.includes('?') ? '&' : '?'}${search}`
+        : path;
+      return withAuthRetry(
+        (token) =>
+          transport.request<T>({
+            method: 'GET',
+            path: fullPath,
+            token,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          }),
+        options,
+      );
+    },
+
     register(body: AuthRegisterRequest) {
       return raw('POST', '/v1/auth/register', body);
     },

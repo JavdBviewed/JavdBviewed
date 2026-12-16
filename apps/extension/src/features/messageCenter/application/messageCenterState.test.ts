@@ -6,13 +6,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteMessage } from '../domain/types';
 
-const { buildServerApiUrlMock, loadCloudSettingsMock, loadCloudSessionMock } = vi.hoisted(() => ({
+const {
+  buildServerApiUrlMock,
+  loadCloudSettingsMock,
+  loadCloudSessionMock,
+  createExtensionCloudClientMock,
+} = vi.hoisted(() => ({
   buildServerApiUrlMock: vi.fn(async (path: string, query?: Record<string, unknown>) => {
     const since = query && query.since !== undefined ? String(query.since) : '';
     return `https://official.test${path}?since=${since}`;
   }),
   loadCloudSettingsMock: vi.fn(async () => ({ baseUrl: 'http://cloud.test' })),
   loadCloudSessionMock: vi.fn(async (): Promise<{ accessToken: string } | null> => ({ accessToken: 'cloud-token' })),
+  createExtensionCloudClientMock: vi.fn(),
 }));
 
 vi.mock('../../../platform/network', () => ({
@@ -22,8 +28,10 @@ vi.mock('../../../platform/network', () => ({
 vi.mock('../../cloudSync', () => ({
   loadCloudSettings: loadCloudSettingsMock,
   loadCloudSession: loadCloudSessionMock,
+  createExtensionCloudClient: createExtensionCloudClientMock,
 }));
 
+import { createApiClient, createMemoryTokenStore } from '@javdb/sync-client';
 import {
   deleteMessageLocally,
   loadMessageCenterSnapshot,
@@ -75,6 +83,19 @@ beforeEach(() => {
   buildServerApiUrlMock.mockClear();
   loadCloudSettingsMock.mockResolvedValue({ baseUrl: 'http://cloud.test' });
   loadCloudSessionMock.mockResolvedValue({ accessToken: 'cloud-token' });
+  createExtensionCloudClientMock.mockReset();
+  createExtensionCloudClientMock.mockImplementation(async (settings: { baseUrl: string }) => ({
+    api: createApiClient({
+      baseUrl: settings.baseUrl,
+      tokens: createMemoryTokenStore({
+        accessToken: 'cloud-token',
+        refreshToken: 'refresh-token',
+        userId: 'user-1',
+        deviceId: 'device-1',
+      }),
+    }),
+    settings,
+  }));
 });
 
 afterEach(() => {
@@ -93,6 +114,7 @@ function stubFetch(handler: (url: string) => { ok: boolean; body?: unknown } | n
       ok: result.ok,
       status: result.ok ? 200 : 500,
       json: async () => result.body,
+      text: async () => JSON.stringify(result.body ?? null),
     };
   }));
   return requested;

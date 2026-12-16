@@ -4,7 +4,12 @@
  * @module features/messageCenter
  */
 import { buildServerApiUrl } from '../../../platform/network';
-import { loadCloudSession, loadCloudSettings } from '../../cloudSync';
+import {
+  createExtensionCloudClient,
+  loadCloudSession,
+  loadCloudSettings,
+  type CloudConnectionSettings,
+} from '../../cloudSync';
 import { parseMessagesResponse } from '../domain/parseMessagesResponse';
 import type { SourceCursorMap, SourceFetchOutcome, SourceMessagesPayload } from '../domain/types';
 
@@ -55,11 +60,7 @@ async function fetchOfficialViaCloud(version: string, since: number): Promise<So
   if (!baseUrl) return null;
   if (!session || !session.accessToken) return null;
 
-  const url = buildCloudEndpointUrl(baseUrl, OFFICIAL_RELAY_PATH, version, since);
-  const raw = await requestJson(url, {
-    timeoutMs: MESSAGE_REQUEST_TIMEOUT_MS,
-    token: session.accessToken,
-  });
+  const raw = await requestCloudJson(settings, OFFICIAL_RELAY_PATH, version, since);
   const payload = parseMessagesResponse(raw);
   if (!payload) throw new Error('官方消息格式不对');
   return payload;
@@ -96,14 +97,41 @@ export async function fetchCloudMessages(since = 0): Promise<SourceMessagesPaylo
   if (!baseUrl) throw new Error('我的云没连上');
   if (!session || !session.accessToken) throw new Error('我的云没连上');
 
-  const url = buildCloudMessagesUrl(baseUrl, resolveExtensionVersion(), since);
-  const raw = await requestJson(url, {
-    timeoutMs: MESSAGE_REQUEST_TIMEOUT_MS,
-    token: session.accessToken,
-  });
+  const raw = await requestCloudJson(settings, MESSAGES_PATH, resolveExtensionVersion(), since);
   const payload = parseMessagesResponse(raw);
   if (!payload) throw new Error('我的云消息格式不对');
   return payload;
+}
+
+/**
+ * 走 Cloud 的带鉴权 GET：复用 `createExtensionCloudClient` 的 ApiClient，
+ * 401 时由它现有的刷新机制换新 accessToken 后重试一次；仍失败才向上抛，按来源失败处理。
+ * 超时用 AbortSignal 传给同一条请求链，刷新与重试共享这个超时。
+ */
+async function requestCloudJson(
+  settings: CloudConnectionSettings,
+  path: string,
+  version: string,
+  since: number,
+): Promise<unknown> {
+  const { api } = await createExtensionCloudClient(settings);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => {
+        controller.abort();
+      }, MESSAGE_REQUEST_TIMEOUT_MS)
+    : null;
+  try {
+    const query: Record<string, string | number> = { since };
+    if (version) query.version = version;
+    return await api.requestAuthed<unknown>(
+      path,
+      query,
+      controller ? { signal: controller.signal } : {},
+    );
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }
 
 /** 拼 `<cloudBase><path>?since=0&version=<扩展版本>`；Cloud 当前忽略 version，保留给后续版本过滤复用 */

@@ -141,6 +141,15 @@ export interface IndexReportApi {
 }
 
 export interface CloudApi extends IndexReportApi {
+  /**
+   * 带鉴权的 GET：与其它 Cloud API 共用同一条 401 刷新与重试路径
+   * （刷新锁、token 落盘、刷新失败后的 onAuthFailure 都在这一层）。
+   */
+  requestAuthed<T>(
+    path: string,
+    query?: Record<string, string | number>,
+    options?: AuthenticatedRequestOptions,
+  ): Promise<T>;
   register(body: AuthRegisterRequest): Promise<AuthLoginResponse | AuthTokenPair>;
   login(body: AuthLoginRequest): Promise<AuthLoginResponse>;
   refresh(body: AuthRefreshRequest): Promise<AuthTokenPair>;
