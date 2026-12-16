@@ -56,6 +56,11 @@ export {
   fetchOfficialMessages,
 } from './application/messageSources';
 export {
+  hasMessageCenterStorageChange,
+  MESSAGE_CENTER_RELEVANT_KEYS,
+  subscribeMessageCenterStorage,
+} from './application/messageCenterStorage';
+export {
   MESSAGE_CENTER_BELL_ID,
   mountMessageCenterBell,
   type MessageCenterBellHandle,

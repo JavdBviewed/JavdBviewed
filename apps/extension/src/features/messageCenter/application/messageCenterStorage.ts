@@ -28,6 +28,44 @@ export interface MessageCenterStorageState {
   cursors: SourceCursorMap;
 }
 
+/**
+ * 本上下文最近写出的值：chrome.storage.onChanged 也会把本页自己写的变化回送一份，
+ * 按值比对后忽略这些回响，避免刚拉到的来源状态被本地快照覆盖。
+ */
+const SELF_WRITE_ECHO_TTL_MS = 5000;
+const recentLocalWrites = new Map<string, { signature: string; at: number }>();
+
+async function writeLocal(payload: Record<string, unknown>): Promise<void> {
+  const now = Date.now();
+  for (const [key, value] of Object.entries(payload)) {
+    recentLocalWrites.set(key, { signature: stableStringify(value), at: now });
+  }
+  await chrome.storage.local.set(payload);
+}
+
+function isOwnStorageEcho(key: string, newValue: unknown): boolean {
+  const recent = recentLocalWrites.get(key);
+  if (!recent) return false;
+  if (Date.now() - recent.at > SELF_WRITE_ECHO_TTL_MS) {
+    recentLocalWrites.delete(key);
+    return false;
+  }
+  return recent.signature === stableStringify(newValue);
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    const json = JSON.stringify(value);
+    return json === undefined ? 'undefined' : json;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
+}
+
 /** 一次性读出消息中心需要的全部本地状态 */
 export async function readMessageCenterStorage(): Promise<MessageCenterStorageState> {
   const result = await chrome.storage.local.get([
@@ -45,23 +83,23 @@ export async function readMessageCenterStorage(): Promise<MessageCenterStorageSt
 }
 
 export async function saveReadKeys(readKeys: MessageKeyStampMap): Promise<void> {
-  await chrome.storage.local.set({ [MESSAGE_CENTER_READ_KEY]: readKeys });
+  await writeLocal({ [MESSAGE_CENTER_READ_KEY]: readKeys });
 }
 
 export async function saveHiddenKeys(hiddenKeys: MessageKeyStampMap): Promise<void> {
-  await chrome.storage.local.set({ [MESSAGE_CENTER_HIDDEN_KEY]: hiddenKeys });
+  await writeLocal({ [MESSAGE_CENTER_HIDDEN_KEY]: hiddenKeys });
 }
 
 /** 一次写回整份来源缓存（刷新时两个来源一起落盘，避免两次写相互覆盖） */
 export async function saveSourceCaches(
   cache: Partial<Record<MessageSource, SourceCacheRecord>>,
 ): Promise<void> {
-  await chrome.storage.local.set({ [MESSAGE_CENTER_CACHE_KEY]: cache });
+  await writeLocal({ [MESSAGE_CENTER_CACHE_KEY]: cache });
 }
 
 /** 一次写回两个来源的游标（与来源缓存同一次刷新落盘，避免两次写相互覆盖） */
 export async function saveSourceCursors(cursors: SourceCursorMap): Promise<void> {
-  await chrome.storage.local.set({ [MESSAGE_CENTER_CURSOR_KEY]: cursors });
+  await writeLocal({ [MESSAGE_CENTER_CURSOR_KEY]: cursors });
 }
 
 function normalizeStampMap(value: unknown): MessageKeyStampMap {
@@ -130,4 +168,58 @@ function normalizeNonNegativeNumber(value: unknown): number {
 /** 缓存里的消息已在写入前收敛过，这里只挡明显不是对象的条目 */
 function isPlainMessage(value: unknown): value is RemoteMessage {
   return Boolean(value) && typeof value === 'object' && typeof (value as RemoteMessage).id === 'string';
+}
+
+/** 消息中心会在多标签页间变化的四个本地存储键 */
+export const MESSAGE_CENTER_RELEVANT_KEYS: readonly string[] = [
+  MESSAGE_CENTER_READ_KEY,
+  MESSAGE_CENTER_HIDDEN_KEY,
+  MESSAGE_CENTER_CACHE_KEY,
+  MESSAGE_CENTER_CURSOR_KEY,
+];
+
+/** 本次 storage 变更是否命中消息中心自己的键 */
+export function hasMessageCenterStorageChange(changes: Record<string, unknown>): boolean {
+  return MESSAGE_CENTER_RELEVANT_KEYS.some(key =>
+    Object.prototype.hasOwnProperty.call(changes, key),
+  );
+}
+
+/**
+ * 监听 chrome.storage.local 中消息中心相关键的变化（跨标签页同步）。
+ * 返回取消监听的函数；同一监听器只会登记一次，取消可重复调用。
+ */
+export function subscribeMessageCenterStorage(listener: () => void): () => void {
+  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged?.addListener) {
+    return () => {};
+  }
+
+  let active = true;
+  const onChanged = (
+    changes: Record<string, chrome.storage.StorageChange>,
+    areaName: string,
+  ): void => {
+    if (!active) return;
+    if (areaName !== 'local') return;
+    if (!hasMessageCenterStorageChange(changes)) return;
+    // 只保留其他上下文写进来的变化；本页写出的回响不触发重读
+    const externalKeys = MESSAGE_CENTER_RELEVANT_KEYS.filter(
+      key =>
+        Object.prototype.hasOwnProperty.call(changes, key)
+        && !isOwnStorageEcho(key, changes[key]?.newValue),
+    );
+    if (!externalKeys.length) return;
+    listener();
+  };
+
+  chrome.storage.onChanged.addListener(onChanged);
+  return () => {
+    if (!active) return;
+    active = false;
+    try {
+      chrome.storage.onChanged.removeListener(onChanged);
+    } catch {
+      // 页面卸载时扩展 API 可能已失效，忽略
+    }
+  };
 }

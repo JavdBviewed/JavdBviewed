@@ -6,6 +6,7 @@
 import { formatBadgeText } from '../domain/messageQueries';
 import type { MessageCenterSnapshot } from '../domain/types';
 import { loadMessageCenterSnapshot, refreshMessageCenter } from '../application/messageCenterState';
+import { subscribeMessageCenterStorage } from '../application/messageCenterStorage';
 import {
   createMessageCenterPanel,
   type MessageCenterPanelController,
@@ -104,8 +105,44 @@ export async function mountMessageCenterBell(
   };
   void refreshOnce();
 
+  // 其他标签页改了已读/删除/缓存：只重读本地快照，不联网。
+  // 面板打开时原地换快照重绘列表，关着就只更新角标。
+  let destroyed = false;
+  let storageReloading = false;
+  let storageReloadPending = false;
+
+  const reloadFromStorage = async (): Promise<void> => {
+    if (destroyed) return;
+    if (storageReloading) {
+      // 一次重读期间又来变更：合并成最后一轮，保证读到最新值
+      storageReloadPending = true;
+      return;
+    }
+    storageReloading = true;
+    try {
+      const snapshot = await loadMessageCenterSnapshot();
+      if (destroyed) return;
+      updateBadge(snapshot);
+      if (panel.isOpen()) panel.applySnapshot(snapshot);
+    } catch {
+      // 本地读取异常时保持上一次角标与列表
+    } finally {
+      storageReloading = false;
+      if (storageReloadPending && !destroyed) {
+        storageReloadPending = false;
+        void reloadFromStorage();
+      }
+    }
+  };
+
+  const unsubscribeStorage = subscribeMessageCenterStorage(() => {
+    void reloadFromStorage();
+  });
+
   return {
     destroy: () => {
+      destroyed = true;
+      unsubscribeStorage();
       bell.removeEventListener('click', onBellClick);
       panel.destroy();
       bell.remove();

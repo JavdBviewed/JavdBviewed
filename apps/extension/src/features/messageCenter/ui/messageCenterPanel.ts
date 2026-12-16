@@ -61,6 +61,8 @@ export interface MessageCenterPanelController {
   isOpen(): boolean;
   isExpanded(key: string): boolean;
   getSnapshot(): MessageCenterSnapshot | null;
+  /** 其他标签页改了存储：原地换快照，保持开合状态与滚动位置 */
+  applySnapshot(snapshot: MessageCenterSnapshot): void;
   setFilter(chip: MessageFilterChip): void;
   setQuery(query: string): void;
   toggleExpand(key: string): Promise<void>;
@@ -850,6 +852,15 @@ export function createMessageCenterPanel(
     isOpen: () => panelOpen,
     isExpanded: (key: string) => expandedKey === key,
     getSnapshot: () => snapshot,
+    applySnapshot: (next: MessageCenterSnapshot) => {
+      if (destroyed) return;
+      snapshot = next;
+      if (!panelOpen) return;
+      // 重绘会清空列表容器，先把滚动位置记下来，重绘后再放回去
+      const scrollTop = body.scrollTop;
+      render();
+      body.scrollTop = scrollTop;
+    },
     setFilter: (next: MessageFilterChip) => {
       chip = next;
       render();
