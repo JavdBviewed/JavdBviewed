@@ -13,12 +13,28 @@ const MESSAGES_PATH = '/v1/messages';
 export const MESSAGE_REQUEST_TIMEOUT_MS = 8000;
 
 /**
+ * 取当前扩展版本号（manifest.version），供 Server 按目标版本过滤消息。
+ * 非扩展运行时（如单测环境未提供 manifest）返回空串，此时请求不带 version 参数。
+ */
+function resolveExtensionVersion(): string {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.getManifest) return '';
+    return chrome.runtime.getManifest()?.version || '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * 官方来源：复用现有 server endpoint 解析（`buildServerApiUrl`，与 /v1/config 同一条基址/容灾链）。
  * 每次按 since=0 拉全量：服务端返回的就是权威快照，本地缓存直接替换，
  * 撤回与硬删除都能在下次刷新时立刻反映出来。
  */
 export async function fetchOfficialMessages(): Promise<SourceMessagesPayload> {
-  const url = await buildServerApiUrl(MESSAGES_PATH, { since: 0 });
+  const version = resolveExtensionVersion();
+  const query: Record<string, string | number> = { since: 0 };
+  if (version) query.version = version;
+  const url = await buildServerApiUrl(MESSAGES_PATH, query);
   const raw = await requestJson(url, { timeoutMs: MESSAGE_REQUEST_TIMEOUT_MS });
   const payload = parseMessagesResponse(raw);
   if (!payload) throw new Error('官方消息格式不对');
@@ -47,11 +63,12 @@ export async function fetchCloudMessages(): Promise<SourceMessagesPayload> {
   return payload;
 }
 
-/** 拼 `<cloudBase>/v1/messages?since=0` */
-export function buildCloudMessagesUrl(baseUrl: string): string {
+/** 拼 `<cloudBase>/v1/messages?since=0&version=<扩展版本>`；Cloud 当前忽略 version，保留给后续版本过滤复用 */
+export function buildCloudMessagesUrl(baseUrl: string, version: string = resolveExtensionVersion()): string {
   const root = baseUrl.replace(/\/+$/, '');
   const url = new URL(`${root}${MESSAGES_PATH}`);
   url.searchParams.set('since', '0');
+  if (version) url.searchParams.set('version', version);
   return url.toString();
 }
 
