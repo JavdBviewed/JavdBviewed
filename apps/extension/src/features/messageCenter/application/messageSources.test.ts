@@ -31,6 +31,7 @@ import {
   fetchAllMessageSources,
   fetchCloudMessages,
   fetchOfficialMessages,
+  resolveSince,
 } from './messageSources';
 
 const MANIFEST_VERSION = '9.8.7';
@@ -237,5 +238,20 @@ describe('messageSources 官方云转发回退', () => {
     expect(result.cloud.status).toBe('ok');
     expect(result.cloud.payload?.messages.map(message => message.id)).toEqual(['c1']);
     expect(requested.some(url => url.includes('/v1/official-messages'))).toBe(true);
+  });
+});
+
+describe('resolveSince（增量游标判定）', () => {
+  const NOW = new Date('2026-12-16T12:00:00+08:00').getTime();
+
+  it('无游标 / 版本变了 / 距上次全量超 24h / 增量满 20 次 → 走全量', () => {
+    expect(resolveSince(undefined, NOW)).toBe(0);
+    expect(resolveSince({ revision: 5, version: 'x', lastFullAt: NOW - 1000, incrementalCount: 0 }, NOW)).toBe(0);
+    expect(resolveSince({ revision: 5, version: MANIFEST_VERSION, lastFullAt: NOW - 25 * 3600 * 1000, incrementalCount: 1 }, NOW)).toBe(0);
+    expect(resolveSince({ revision: 5, version: MANIFEST_VERSION, lastFullAt: NOW - 1000, incrementalCount: 20 }, NOW)).toBe(0);
+  });
+
+  it('版本一致且未到对账阈值 → 用上次 revision 做增量', () => {
+    expect(resolveSince({ revision: 5, version: MANIFEST_VERSION, lastFullAt: NOW - 1000, incrementalCount: 3 }, NOW)).toBe(5);
   });
 });

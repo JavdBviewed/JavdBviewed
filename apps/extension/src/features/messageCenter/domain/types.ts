@@ -95,6 +95,23 @@ export interface SourceCacheRecord {
   fetchedAt: number;
 }
 
+/**
+ * 单来源增量拉取游标：
+ * - revision：上次成功拉取时服务端返回的 serverRevision，下次增量作为 since；
+ * - version：上次请求用的客户端版本号，版本变化会改变服务端可见消息集合，需要重新全量；
+ * - lastFullAt：上次 since=0 全量成功的时间（Unix 毫秒），用于定时全量对账；
+ * - incrementalCount：自上次全量后已完成的增量次数，达到阈值后触发一次全量对账。
+ */
+export interface SourceCursor {
+  revision: number;
+  version: string;
+  lastFullAt: number;
+  incrementalCount: number;
+}
+
+/** 按来源各存一份游标 */
+export type SourceCursorMap = Partial<Record<MessageSource, SourceCursor>>;
+
 /** 已读记录：key -> 已读时间（Unix 毫秒） */
 export type MessageKeyStampMap = Record<string, number>;
 

@@ -262,3 +262,54 @@ describe('本地已读 / 未读 / 删除', () => {
     expect(snapshot.sourceStatus).toEqual({ official: 'unknown', cloud: 'unknown' });
   });
 });
+
+describe('refreshMessageCenter（增量拉取与全量对账）', () => {
+  it('首次全量写游标；第二次带 since=上次 revision 且合并缓存不丢旧条目', async () => {
+    let call = 0;
+    const requested = stubFetch((url) => {
+      call += 1;
+      if (url.startsWith('https://official.test')) {
+        return {
+          ok: true,
+          body: {
+            serverRevision: call === 1 ? 3 : 5,
+            messages: call === 1
+              ? [remote({ id: 'a1' })]
+              : [remote({ id: 'a2', revision: 5 })],
+          },
+        };
+      }
+      return { ok: true, body: { serverRevision: 1, messages: [] } };
+    });
+
+    await refreshMessageCenter({ now: NOW });
+    const snapshot = await refreshMessageCenter({ now: NOW + 1000 });
+
+    expect(requested[0]).toContain('since=0');
+    expect(requested.some(url => url.includes('since=3'))).toBe(true);
+    expect(snapshot.messages.map(item => item.id)).toEqual(expect.arrayContaining(['a1', 'a2']));
+  });
+
+  it('增量满 20 次后触发一次全量对账（since=0），并清掉服务端已硬删的残留', async () => {
+    store['message_center_cursor_v1'] = {
+      official: { revision: 9, version: '', lastFullAt: NOW - 1000, incrementalCount: 20 },
+      cloud: { revision: 1, version: '', lastFullAt: NOW - 1000, incrementalCount: 0 },
+    };
+    store['message_center_cache_v1'] = {
+      official: { revision: 9, messages: [remote({ id: 'stale' })], fetchedAt: NOW - 1000 },
+    };
+    const requested = stubFetch((url) => {
+      if (url.startsWith('https://official.test')) {
+        return { ok: true, body: { serverRevision: 10, messages: [remote({ id: 'fresh', revision: 10 })] } };
+      }
+      return { ok: true, body: { serverRevision: 1, messages: [] } };
+    });
+
+    const snapshot = await refreshMessageCenter({ now: NOW });
+
+    expect(requested.some(url => url.includes('since=0'))).toBe(true);
+    expect(snapshot.messages.map(item => item.id)).toEqual(['fresh']);
+    const cursors = store['message_center_cursor_v1'] as Record<string, { incrementalCount: number }>;
+    expect(cursors.official.incrementalCount).toBe(0);
+  });
+});

@@ -9,16 +9,19 @@ import type {
   MessageCenterSnapshot,
   MessageKeyStampMap,
   MessageSource,
+  RemoteMessage,
   SourceCacheRecord,
+  SourceCursorMap,
   SourceMessagesPayload,
   SourceViewStatus,
 } from '../domain/types';
-import { fetchAllMessageSources } from './messageSources';
+import { fetchAllMessageSources, MESSAGE_FULL_RESYNC_EVERY } from './messageSources';
 import {
   readMessageCenterStorage,
   saveHiddenKeys,
   saveReadKeys,
   saveSourceCaches,
+  saveSourceCursors,
   type MessageCenterStorageState,
 } from './messageCenterStorage';
 
@@ -33,9 +36,12 @@ export async function refreshMessageCenter(
 ): Promise<MessageCenterSnapshot> {
   const now = options.now ?? Date.now();
   const storage = await readMessageCenterStorage();
-  const outcomes = await fetchAllMessageSources();
+  const outcomes = await fetchAllMessageSources(storage.cursors, { now });
 
   const nextCache = { ...storage.cache };
+  const nextCursors: SourceCursorMap = { ...storage.cursors };
+  let cursorChanged = false;
+  const version = resolveClientVersion();
   const statuses: Record<MessageSource, SourceViewStatus> = { official: 'unknown', cloud: 'unknown' };
   const errors: Partial<Record<MessageSource, string>> = {};
   let cacheChanged = false;
@@ -43,9 +49,19 @@ export async function refreshMessageCenter(
   for (const source of ['official', 'cloud'] as const) {
     const outcome = outcomes[source];
     if (outcome.status === 'ok' && outcome.payload) {
-      nextCache[source] = buildCacheRecord(outcome.payload, now);
+      const previous = storage.cursors[source];
+      // 这次是全量（since=0）还是增量，由游标与本次 since 决定：since=0 时重置全量时间与计数
+      const wasFull = !previous || isFullSync(previous, now, version);
+      nextCache[source] = mergeIntoCache(storage.cache[source], outcome.payload, wasFull, now);
+      nextCursors[source] = {
+        revision: outcome.payload.serverRevision,
+        version,
+        lastFullAt: wasFull ? now : previous!.lastFullAt,
+        incrementalCount: wasFull ? 0 : (previous?.incrementalCount ?? 0) + 1,
+      };
       statuses[source] = 'ok';
       cacheChanged = true;
+      cursorChanged = true;
       continue;
     }
     statuses[source] = 'failed';
@@ -54,6 +70,9 @@ export async function refreshMessageCenter(
 
   if (cacheChanged) {
     await saveSourceCaches(nextCache);
+  }
+  if (cursorChanged) {
+    await saveSourceCursors(nextCursors);
   }
 
   const { snapshot, purgeKeys } = buildSnapshot({
@@ -224,12 +243,50 @@ function omitKeys(source: MessageKeyStampMap, keys: Set<string>): MessageKeyStam
   return next;
 }
 
-function buildCacheRecord(payload: SourceMessagesPayload, now: number): SourceCacheRecord {
+/**
+ * 把一次拉取结果并进该来源的缓存：
+ * - 全量：直接换成服务端快照（硬删除、撤回都在这一步纠正）；
+ * - 增量：按 id 合并（同 id 用新条目替换），本地已有但本次没回来的保留。
+ */
+function mergeIntoCache(
+  previous: SourceCacheRecord | undefined,
+  payload: SourceMessagesPayload,
+  full: boolean,
+  now: number,
+): SourceCacheRecord {
+  if (full || !previous) {
+    return { revision: payload.serverRevision, messages: payload.messages, fetchedAt: now };
+  }
+  const merged = new Map<string, RemoteMessage>();
+  for (const message of previous.messages) merged.set(message.id, message);
+  for (const message of payload.messages) merged.set(message.id, message);
   return {
     revision: payload.serverRevision,
-    messages: payload.messages,
+    messages: [...merged.values()],
     fetchedAt: now,
   };
+}
+
+/** 当前扩展版本号（与服务端过滤口径一致）；非扩展环境返回空串 */
+function resolveClientVersion(): string {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.getManifest) return '';
+    return chrome.runtime.getManifest()?.version || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 这次是否会走全量：与 messageSources.resolveSince 的判定保持一致 */
+function isFullSync(
+  cursor: SourceCursorMap[keyof SourceCursorMap] | undefined,
+  now: number,
+  version: string,
+): boolean {
+  if (!cursor) return true;
+  if (cursor.version !== version) return true;
+  if (now - cursor.lastFullAt >= 24 * 60 * 60 * 1000) return true;
+  return cursor.incrementalCount >= MESSAGE_FULL_RESYNC_EVERY;
 }
 
 /** 撤回 remove / 不认识的 recalled：把本地已读与删除记录一并清掉，换设备也不会回来 */
