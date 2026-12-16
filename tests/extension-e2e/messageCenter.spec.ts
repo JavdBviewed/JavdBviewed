@@ -236,6 +236,21 @@ test.describe('消息中心', () => {
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
 
+      // 面板底部「查看全部消息」→ 全屏列表 → 返回（面板保持关闭）
+      await bell.click();
+      await expect(panel).toBeVisible();
+      const openAll = page.locator('[data-msgc-panel] [data-msgc-action="open-all"]');
+      await expect(openAll).toHaveText('查看全部消息 ›');
+      await openAll.click();
+      const allView = page.locator('[data-msgc-all]');
+      await expect(allView).toBeVisible();
+      await expect(panel).toBeHidden();
+      await expect(allView.locator('[data-msgc-key]')).toHaveCount(5);
+      await expect(allView.locator('[data-msgc-all-chip="all"]')).toHaveText('全部 5');
+      await allView.locator('[data-msgc-all-action="back"]').click();
+      await expect(page.locator('#jdb-msgc-all-overlay')).toBeHidden();
+      await expect(panel).toBeHidden();
+
       // 两个来源都走 /v1/messages?since=0（官方与我的云各自一次）
       expect(requested.some(url => url.includes('/v1/messages?since=0'))).toBe(true);
       expect(requested.some(url => url.startsWith(CLOUD_BASE))).toBe(true);

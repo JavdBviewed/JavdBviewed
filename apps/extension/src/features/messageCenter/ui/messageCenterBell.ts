@@ -123,7 +123,8 @@ export async function mountMessageCenterBell(
       const snapshot = await loadMessageCenterSnapshot();
       if (destroyed) return;
       updateBadge(snapshot);
-      if (panel.isOpen()) panel.applySnapshot(snapshot);
+      // 面板关着时也会收到：内部只在面板或全部消息页打开时才重绘
+      panel.applySnapshot(snapshot);
     } catch {
       // 本地读取异常时保持上一次角标与列表
     } finally {

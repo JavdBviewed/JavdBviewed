@@ -4,25 +4,20 @@
  * @module features/messageCenter
  */
 import {
-  buildMessageSummary,
   countForChip,
   countUnread,
   filterMessages,
   formatBadgeText,
-  formatMessageTime,
   formatPanelSubtitle,
-  getSourceLabel,
   groupMessagesByDay,
   isMessageRead,
   isMessageUnread,
   isMessageVisible,
-  splitMessageBody,
 } from '../domain/messageQueries';
 import type {
   ClientMessage,
   MessageCenterSnapshot,
   MessageFilterChip,
-  RemoteMessageSeverity,
 } from '../domain/types';
 import {
   deleteMessageLocally,
@@ -32,7 +27,9 @@ import {
   markMessageUnread,
   refreshMessageCenter,
 } from '../application/messageCenterState';
-import { MESSAGE_SEVERITY_META, ensureMessageCenterStyles } from './messageCenterStyles';
+import { createMessageCenterAllView, type MessageCenterAllViewController } from './messageCenterAllView';
+import { ensureMessageCenterStyles } from './messageCenterStyles';
+import { renderMessageItem, renderMessageStateBlock } from './messageItemView';
 
 export interface MessageCenterPanelDeps {
   loadSnapshot: () => Promise<MessageCenterSnapshot>;
@@ -83,9 +80,6 @@ const DEFAULT_DEPS: MessageCenterPanelDeps = {
   now: () => Date.now(),
 };
 
-/** 正文超过这个长度（或含多段）才给「展开全文」按钮，避免短消息多一个无用按钮 */
-const COLLAPSE_THRESHOLD = 80;
-
 const CHIPS: ReadonlyArray<{ chip: MessageFilterChip; label: string }> = [
   { chip: 'all', label: '全部' },
   { chip: 'unread', label: '未读' },
@@ -109,6 +103,7 @@ export function createMessageCenterPanel(
   let expandedKey: string | null = null;
   let detailExpanded = false;
   let panelOpen = false;
+  let allView: MessageCenterAllViewController | null = null;
   let firstLoadPending = false;
   let refreshing = false;
   let destroyed = false;
@@ -188,6 +183,16 @@ export function createMessageCenterPanel(
   const body = document.createElement('div');
   body.className = 'jdb-msgc-body';
 
+  const foot = document.createElement('div');
+  foot.className = 'jdb-msgc-foot';
+  const openAllBtn = document.createElement('button');
+  openAllBtn.type = 'button';
+  openAllBtn.className = 'jdb-msgc-footbtn';
+  openAllBtn.textContent = '查看全部消息 ›';
+  openAllBtn.setAttribute('data-msgc-action', 'open-all');
+  openAllBtn.setAttribute('data-msgc-focus', 'open-all');
+  foot.appendChild(openAllBtn);
+
   panel.appendChild(head);
   panel.appendChild(chipRow);
   panel.appendChild(searchRow);
@@ -195,12 +200,17 @@ export function createMessageCenterPanel(
   panel.appendChild(banner);
   panel.appendChild(hints);
   panel.appendChild(body);
+  panel.appendChild(foot);
   overlay.appendChild(panel);
 
   // ---------- 事件 ----------
 
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) close();
+  });
+
+  openAllBtn.addEventListener('click', () => {
+    openAllMessages();
   });
 
   markAllBtn.addEventListener('click', () => {
@@ -380,13 +390,13 @@ export function createMessageCenterPanel(
     }
 
     if (allFailedWithoutCache) {
-      body.appendChild(buildStateBlock('error', '消息没取到', '检查网络后点重试', true));
+      body.appendChild(renderMessageStateBlock('error', '消息没取到', '检查网络后点重试', true));
       return;
     }
 
     const visible = visibleMessages();
     if (!visible.length) {
-      body.appendChild(buildStateBlock('empty', '暂时没有消息', '有新公告时会出现在这里', false));
+      body.appendChild(renderMessageStateBlock('empty', '暂时没有消息', '有新公告时会出现在这里', false));
       return;
     }
 
@@ -399,7 +409,7 @@ export function createMessageCenterPanel(
     });
 
     if (!filtered.length) {
-      body.appendChild(buildStateBlock('filtered-empty', '没有符合条件的消息', '', false));
+      body.appendChild(renderMessageStateBlock('filtered-empty', '没有符合条件的消息', '', false));
       return;
     }
 
@@ -412,264 +422,14 @@ export function createMessageCenterPanel(
       body.appendChild(headEl);
 
       for (const message of group.messages) {
-        body.appendChild(renderItem(message, now, context));
+        body.appendChild(renderMessageItem(message, now, {
+          readKeys: context.readKeys,
+          hiddenKeys: context.hiddenKeys,
+          expanded: expandedKey === message.key,
+          detailExpanded,
+        }));
       }
     }
-  }
-
-  function buildStateBlock(
-    state: 'empty' | 'error' | 'filtered-empty',
-    mainText: string,
-    subText: string,
-    withRetry: boolean,
-  ): HTMLElement {
-    const block = document.createElement('div');
-    block.className = 'jdb-msgc-state';
-    block.setAttribute('data-msgc-state', state);
-
-    const main = document.createElement('div');
-    main.className = 'jdb-msgc-state-main';
-    main.textContent = mainText;
-    block.appendChild(main);
-
-    if (subText) {
-      const sub = document.createElement('div');
-      sub.className = 'jdb-msgc-state-sub';
-      sub.textContent = subText;
-      block.appendChild(sub);
-    }
-
-    if (withRetry) {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'jdb-msgc-retry';
-      retry.textContent = '重试';
-      retry.setAttribute('data-msgc-action', 'retry');
-      retry.setAttribute('data-msgc-focus', 'state-retry');
-      block.appendChild(retry);
-    }
-    return block;
-  }
-
-  function renderItem(
-    message: ClientMessage,
-    now: number,
-    context: { readKeys: Record<string, number>; hiddenKeys: Record<string, number> },
-  ): HTMLElement {
-    const item = document.createElement('article');
-    item.className = 'jdb-msgc-item';
-    item.setAttribute('data-msgc-key', message.key);
-    item.setAttribute('data-msgc-source', message.source);
-    item.setAttribute('tabindex', '0');
-    item.setAttribute('role', 'group');
-    item.setAttribute('aria-label', message.title);
-    item.setAttribute('data-msgc-focus', `item:${message.key}`);
-
-    const expanded = expandedKey === message.key;
-    item.setAttribute('aria-expanded', String(expanded));
-    const severity = resolveSeverityKey(message.severity);
-    const severityMeta = MESSAGE_SEVERITY_META[severity];
-    const important = severity === 'important';
-    const downgraded = message.recall === 'void' || message.expired;
-    item.setAttribute('data-msgc-severity', severity);
-    item.classList.add(`jdb-msgc-sev-${severity}`);
-    if (important) item.classList.add('jdb-msgc-itemimportant');
-    // 作废/过期的消息不铺严重度浅底，避免看起来仍然醒目
-    if (!downgraded) item.classList.add('jdb-msgc-itembg');
-    if (message.recall === 'void') item.classList.add('jdb-msgc-itemrecall-void');
-    if (message.expired) item.classList.add('jdb-msgc-itemexpired');
-
-    const unread = isMessageUnread(message, context);
-    if (unread) item.classList.add('jdb-msgc-itemunread');
-
-    const bar = document.createElement('span');
-    bar.className = 'jdb-msgc-itembar';
-    bar.setAttribute('data-msgc-severity-bar', severity);
-    bar.setAttribute('aria-hidden', 'true');
-    item.appendChild(bar);
-
-    const main = document.createElement('div');
-    main.className = 'jdb-msgc-itemmain';
-
-    const top = document.createElement('div');
-    top.className = 'jdb-msgc-itemtop';
-
-    if (unread) {
-      const dot = document.createElement('span');
-      dot.className = 'jdb-msgc-dot';
-      dot.setAttribute('data-msgc-dot', '');
-      dot.setAttribute('aria-label', '未读');
-      top.appendChild(dot);
-    }
-
-    const title = document.createElement('span');
-    title.className = 'jdb-msgc-itemtitle';
-    title.textContent = message.title;
-    top.appendChild(title);
-
-    const badge = document.createElement('span');
-    badge.className = downgraded
-      ? `jdb-msgc-severitybadge jdb-msgc-severitybadge-${severity} jdb-msgc-severitybadge-muted`
-      : `jdb-msgc-severitybadge jdb-msgc-severitybadge-${severity}`;
-    badge.textContent = severityMeta.label;
-    badge.setAttribute('data-msgc-severity-badge', severity);
-    top.appendChild(badge);
-
-    const sourceTag = document.createElement('span');
-    sourceTag.className = 'jdb-msgc-srctag';
-    sourceTag.textContent = getSourceLabel(message.source);
-    sourceTag.setAttribute('data-msgc-source-tag', message.source);
-    top.appendChild(sourceTag);
-
-    const time = document.createElement('span');
-    time.className = 'jdb-msgc-itemtime';
-    time.textContent = formatMessageTime(message.publishedAt, now);
-    top.appendChild(time);
-
-    main.appendChild(top);
-
-    const summaryText = buildMessageSummary(message.body);
-    if (summaryText) {
-      const summary = document.createElement('p');
-      summary.className = 'jdb-msgc-summary';
-      summary.textContent = summaryText;
-      main.appendChild(summary);
-    }
-
-    const statusLabel = resolveItemStatusLabel(message);
-    if (statusLabel) {
-      const status = document.createElement('div');
-      status.className = 'jdb-msgc-itemstatus';
-      status.setAttribute('data-msgc-item-status', message.recall === 'void' ? 'void' : message.expired ? 'expired' : 'maybe-expired');
-      status.textContent = statusLabel;
-      main.appendChild(status);
-    }
-
-    if (expanded) {
-      main.appendChild(renderDetail(message));
-    }
-
-    item.appendChild(main);
-    return item;
-  }
-
-  function renderDetail(message: ClientMessage): HTMLElement {
-    const detail = document.createElement('div');
-    detail.className = 'jdb-msgc-detail';
-    detail.setAttribute('data-msgc-detail', message.key);
-
-    const linksDisabled = message.recall === 'void' || message.expired;
-    const read = isMessageRead(message, snapshot?.readKeys ?? {});
-
-    if (message.expired && message.expiresAt) {
-      const note = document.createElement('div');
-      note.className = 'jdb-msgc-expirednote';
-      note.textContent = `此消息已于 ${formatExpiredDate(message.expiresAt)} 过期`;
-      detail.appendChild(note);
-    }
-
-    const paragraphs = splitMessageBody(message.body);
-    const flatLength = paragraphs.join('').length;
-    const collapsible = paragraphs.length > 1 || flatLength > COLLAPSE_THRESHOLD;
-
-    const bodyEl = document.createElement('div');
-    bodyEl.className = 'jdb-msgc-detailbody';
-    bodyEl.setAttribute('data-collapsed', String(collapsible && !detailExpanded));
-    for (const paragraph of paragraphs) {
-      const p = document.createElement('p');
-      p.textContent = paragraph;
-      bodyEl.appendChild(p);
-    }
-    detail.appendChild(bodyEl);
-
-    if (collapsible) {
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'jdb-msgc-detailtoggle';
-      toggle.textContent = detailExpanded ? '收起' : '展开全文';
-      toggle.setAttribute('data-msgc-action', 'expand-detail');
-      toggle.setAttribute('data-msgc-focus', `expand-detail:${message.key}`);
-      detail.appendChild(toggle);
-    }
-
-    if (message.links.length) {
-      const linkRow = document.createElement('div');
-      linkRow.className = 'jdb-msgc-links';
-      for (const link of message.links) {
-        const a = document.createElement('a');
-        a.className = 'jdb-msgc-link';
-        a.setAttribute('data-msgc-link', '');
-        a.textContent = link.label;
-        if (linksDisabled) {
-          a.setAttribute('aria-disabled', 'true');
-          a.setAttribute('href', '#');
-          a.setAttribute('title', message.recall === 'void' ? '该消息已作废，链接已禁用' : '链接已禁用');
-          a.setAttribute('data-msgc-focus', `link:${message.key}`);
-        } else {
-          a.setAttribute('href', link.url);
-          a.setAttribute('target', '_blank');
-          a.setAttribute('rel', 'noopener noreferrer');
-          a.setAttribute('data-msgc-focus', `link:${message.key}`);
-        }
-        linkRow.appendChild(a);
-      }
-      detail.appendChild(linkRow);
-
-      if (linksDisabled) {
-        const hint = document.createElement('div');
-        hint.className = 'jdb-msgc-linkhint';
-        hint.textContent = '链接已禁用，不可点';
-        detail.appendChild(hint);
-      }
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'jdb-msgc-actions';
-
-    const readToggle = document.createElement('button');
-    readToggle.type = 'button';
-    readToggle.className = 'jdb-msgc-action';
-    readToggle.textContent = read ? '标记未读' : '标记已读';
-    readToggle.setAttribute('data-msgc-action', 'toggle-read');
-    readToggle.setAttribute('data-msgc-focus', `toggle-read:${message.key}`);
-    actions.appendChild(readToggle);
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'jdb-msgc-action';
-    copyBtn.textContent = '复制链接';
-    copyBtn.setAttribute('data-msgc-action', 'copy-link');
-    copyBtn.setAttribute('data-msgc-focus', `copy-link:${message.key}`);
-    if (!message.links.length || linksDisabled) {
-      copyBtn.disabled = true;
-    }
-    actions.appendChild(copyBtn);
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'jdb-msgc-action jdb-msgc-action-danger';
-    deleteBtn.textContent = '删除本地';
-    deleteBtn.setAttribute('data-msgc-action', 'delete');
-    deleteBtn.setAttribute('data-msgc-focus', `delete:${message.key}`);
-    actions.appendChild(deleteBtn);
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'jdb-msgc-action';
-    closeBtn.textContent = '关闭';
-    closeBtn.setAttribute('data-msgc-action', 'close');
-    closeBtn.setAttribute('data-msgc-focus', `close:${message.key}`);
-    actions.appendChild(closeBtn);
-
-    detail.appendChild(actions);
-    return detail;
-  }
-
-  function resolveItemStatusLabel(message: ClientMessage): string {
-    if (message.recall === 'void') return '该消息已作废';
-    if (message.expired) return '已过期';
-    if (message.recall === 'possibly-expired') return '可能已过期';
-    return '';
   }
 
   function render(): void {
@@ -780,6 +540,30 @@ export function createMessageCenterPanel(
     }
   }
 
+  /** 打开「查看全部消息」全屏视图：面板先收起，返回后保持收起 */
+  function openAllMessages(): void {
+    if (destroyed) return;
+    if (panelOpen) close();
+    const view = ensureAllView();
+    void view.open();
+  }
+
+  function ensureAllView(): MessageCenterAllViewController {
+    if (!allView) {
+      allView = createMessageCenterAllView({
+        deps,
+        onSnapshot: (next) => {
+          onSnapshot?.(next);
+        },
+        onClose: () => {
+          anchor?.focus();
+        },
+        returnFocus: anchor,
+      });
+    }
+    return allView;
+  }
+
   function positionPanel(): void {
     const rect = anchor?.getBoundingClientRect();
     if (rect && rect.width > 0) {
@@ -842,6 +626,8 @@ export function createMessageCenterPanel(
   function destroy(): void {
     destroyed = true;
     close();
+    allView?.destroy();
+    allView = null;
     overlay.remove();
   }
 
@@ -855,6 +641,7 @@ export function createMessageCenterPanel(
     applySnapshot: (next: MessageCenterSnapshot) => {
       if (destroyed) return;
       snapshot = next;
+      allView?.applySnapshot(next);
       if (!panelOpen) return;
       // 重绘会清空列表容器，先把滚动位置记下来，重绘后再放回去
       const scrollTop = body.scrollTop;
@@ -874,20 +661,6 @@ export function createMessageCenterPanel(
     refresh,
     destroy,
   };
-}
-
-/** 过期日期：MM-DD */
-function formatExpiredDate(expiresAt: number): string {
-  const date = new Date(expiresAt);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${month}-${day}`;
-}
-
-/** 运行时兜底：缓存或旧数据里若混入未知严重度，按「普通」展示 */
-function resolveSeverityKey(severity: RemoteMessageSeverity): RemoteMessageSeverity {
-  if (severity === 'important' || severity === 'notice' || severity === 'normal') return severity;
-  return 'normal';
 }
 
 /** 用于 querySelector 属性值转义的兜底（key 里可能有任意字符） */

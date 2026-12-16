@@ -554,6 +554,124 @@ export const MESSAGE_CENTER_CSS = `
   outline-offset: 2px;
 }
 
+/* ---------- 面板底部：查看全部消息 ---------- */
+.jdb-msgc-foot {
+  flex: none;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-primary);
+  text-align: center;
+}
+.jdb-msgc-footbtn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jdb-msgc-footbtn:hover {
+  background: var(--surface-secondary);
+}
+.jdb-msgc-footbtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ---------- 全部消息全屏视图 ---------- */
+.jdb-msgc-alloverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  background: var(--surface-secondary, #f8fafc);
+  overflow: auto;
+}
+.jdb-msgc-alloverlay[hidden] {
+  display: none;
+}
+.jdb-msgc-allview {
+  --jdb-msgc-sev-important: ${MESSAGE_SEVERITY_META.important.color};
+  --jdb-msgc-sev-notice: ${MESSAGE_SEVERITY_META.notice.color};
+  --jdb-msgc-sev-normal: ${MESSAGE_SEVERITY_META.normal.color};
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+  outline: none;
+}
+[data-theme="dark"] .jdb-msgc-allview {
+  --jdb-msgc-sev-important: ${MESSAGE_SEVERITY_META.important.darkColor};
+  --jdb-msgc-sev-notice: ${MESSAGE_SEVERITY_META.notice.darkColor};
+  --jdb-msgc-sev-normal: ${MESSAGE_SEVERITY_META.normal.darkColor};
+}
+.jdb-msgc-allhead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px 10px;
+}
+.jdb-msgc-allhead .jdb-msgc-head-main {
+  flex: 1;
+  min-width: 0;
+}
+.jdb-msgc-allback {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jdb-msgc-allback:hover {
+  background: var(--surface-secondary);
+  color: var(--text-primary);
+}
+.jdb-msgc-allback:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.jdb-msgc-allview .jdb-msgc-chiprow,
+.jdb-msgc-allview .jdb-msgc-searchrow {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+.jdb-msgc-allview .jdb-msgc-body {
+  padding-bottom: 16px;
+}
+.jdb-msgc-allview .jdb-msgc-grouphead,
+.jdb-msgc-allview .jdb-msgc-item {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+.jdb-msgc-allview .jdb-msgc-state {
+  padding: 64px 20px;
+}
+@media (max-width: 520px) {
+  .jdb-msgc-alloverlay {
+    padding: 8px;
+  }
+  .jdb-msgc-allview {
+    max-height: calc(100vh - 16px);
+  }
+  .jdb-msgc-allhead {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 520px) {
   .jdb-msgc-panel {
     width: calc(100vw - 16px);
