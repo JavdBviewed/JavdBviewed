@@ -36,6 +36,11 @@
       "id": "javdb-live-proxy",
       "pattern": "JAVDB_E2E_PROXY",
       "why": "javdb 真站代理链路"
+    },
+    {
+      "id": "capture-shots",
+      "pattern": "JAVDB_CAPTURE_",
+      "why": "设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过）"
     }
   ],
   "files": {
@@ -60,16 +65,16 @@
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
     "captureContentScriptShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+      "layer": "live",
+      "why": "capture-shots（设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过））"
     },
     "captureDesignShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+      "layer": "live",
+      "why": "capture-shots（设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过））"
     },
     "capturePopupShots.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+      "layer": "live",
+      "why": "capture-shots（设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过））"
     },
     "cloud-selfhost-sync.spec.ts": {
       "layer": "live",

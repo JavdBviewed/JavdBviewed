@@ -80,6 +80,8 @@ export function defaultGateRules(): GateRule[] {
     { id: 'javdb-live-fetch', pattern: 'siteFetchText\\(', why: 'javdb 真站抓取（node 侧预检）' },
     { id: 'javdb-live-host', pattern: 'JAVDB_E2E_HOST', why: 'javdb 真站页面（浏览器侧）' },
     { id: 'javdb-live-proxy', pattern: 'JAVDB_E2E_PROXY', why: 'javdb 真站代理链路' },
+    // 设计稿实采（capture*）默认跳过，需要 JAVDB_CAPTURE_* 环境变量显式开启，不属合成夹具层的必跑用例。
+    { id: 'capture-shots', pattern: 'JAVDB_CAPTURE_', why: '设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过）' },
   ];
 }
 
