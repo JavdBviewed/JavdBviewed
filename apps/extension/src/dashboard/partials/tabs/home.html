@@ -75,10 +75,21 @@
         </div>
 
         <div class="home-kpi-hero">
-          <div class="home-kpi-main">
-            <div class="home-kpi-main-label">总记录</div>
-            <div id="homeHeroTotal" class="home-kpi-main-value">0</div>
-            <div id="homeHeroSnapshot" class="home-kpi-main-note">演员 0 · 新作品 0</div>
+          <div class="home-kpi-left">
+            <div class="home-kpi-main">
+              <div class="home-kpi-main-label">总记录</div>
+              <div id="homeHeroTotal" class="home-kpi-main-value">0</div>
+              <div id="homeHeroSnapshot" class="home-kpi-main-note">演员 0 · 新作品 0</div>
+            </div>
+            <div class="home-kpi-vault">
+              <div class="home-kpi-main-label">入库率</div>
+              <div id="homeVaultRate" class="home-kpi-vault-value">—</div>
+              <div id="homeVaultNote" class="home-kpi-vault-note">已入库 — · 未入库 — · 全库 — 部</div>
+              <div class="home-vault-bar" role="img" aria-label="已入库占比">
+                <div id="homeVaultBar" class="home-vault-bar-fill"></div>
+              </div>
+              <div id="homeVaultSource" class="home-kpi-vault-source">来源：Emby/Jellyfin · 115 网盘 · 本机文件</div>
+            </div>
           </div>
           <div class="home-kpi-side">
             <div class="home-kpi-side-item">

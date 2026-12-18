@@ -4,6 +4,7 @@
 import { ensureBackgroundReady } from '../dbClient';
 import { loadHomeStatsSnapshot } from './homeStatsSnapshot';
 import { homeActorSiteItems, homeActorSiteSummary } from './homeActorSites';
+import { loadHomeVaultStats, type HomeVaultStats } from './homeVaultStats';
 
 export async function initStatsOverview(): Promise<void> {
   const container = document.getElementById('stats-overview');
@@ -71,6 +72,30 @@ export async function initHomeSectionsOverview(): Promise<void> {
     const actorsTotal = a.total ?? 0;
     const actorsBySite = a.bySite ?? { javdb: actorsTotal };
     const worksTotal = w.total ?? 0;
+
+    const vaultRateEl = document.getElementById('homeVaultRate');
+    const vaultNoteEl = document.getElementById('homeVaultNote');
+    const vaultBarEl = document.getElementById('homeVaultBar');
+    const vaultSourceEl = document.getElementById('homeVaultSource');
+
+    const renderVault = (stats: HomeVaultStats): void => {
+      if (vaultRateEl) vaultRateEl.textContent = `${stats.rate}%`;
+      if (vaultNoteEl) {
+        vaultNoteEl.textContent = `已入库 ${stats.inLibrary} · 未入库 ${stats.notInLibrary} · 全库 ${stats.total} 部`;
+      }
+      if (vaultBarEl) vaultBarEl.style.width = `${Math.max(0, Math.min(100, stats.rate))}%`;
+      if (vaultSourceEl) {
+        const parts = stats.sources.map(s => `${s.label} ${s.count}`);
+        vaultSourceEl.textContent = `来源：${parts.join(' · ')}`;
+      }
+    };
+
+    const renderVaultUnavailable = (): void => {
+      if (vaultRateEl) vaultRateEl.textContent = '—';
+      if (vaultNoteEl) vaultNoteEl.textContent = '已入库 — · 未入库 — · 全库 — 部';
+      if (vaultBarEl) vaultBarEl.style.width = '0%';
+      if (vaultSourceEl) vaultSourceEl.textContent = '来源：未知';
+    };
 
     const heroTotalEl = document.getElementById('homeHeroTotal');
     const heroSnapshotEl = document.getElementById('homeHeroSnapshot');
@@ -153,6 +178,15 @@ export async function initHomeSectionsOverview(): Promise<void> {
       }
     }
     syncHero();
+
+    // 入库率：与总记录同一栏位；数据读不到时显示 —，不影响其它概览。
+    if (vaultRateEl || vaultNoteEl) {
+      try {
+        renderVault(await loadHomeVaultStats(recordsTotal));
+      } catch (e) {
+        renderVaultUnavailable();
+      }
+    }
   } catch (e) {
     // 忽略首页缺失容器的情况
   }
