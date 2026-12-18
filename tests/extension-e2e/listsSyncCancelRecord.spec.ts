@@ -93,7 +93,8 @@ test('清单同步被用户取消：结果条与同步记录都不许写成跑�
     });
     await expect.poll(async () => {
       const seen = await page.evaluate(() => {
-        const box = document.querySelector('.list-sync-confirm-modal');
+        const boxes = Array.from(document.querySelectorAll('.list-sync-confirm-modal'));
+        const box = boxes[boxes.length - 1];
         return box ? (box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
       });
       return seen;
@@ -102,7 +103,9 @@ test('清单同步被用户取消：结果条与同步记录都不许写成跑�
 
   const clickConfirmButton = async (page: import('@playwright/test').Page, want: '取消' | '确认同步'): Promise<void> => {
     const clicked = await page.evaluate((text: string) => {
-      const scope = document.querySelector('.list-sync-confirm-modal')?.closest('.modal, [class*="modal"]') || document;
+      const modals = Array.from(document.querySelectorAll('.list-sync-confirm-modal'));
+      const currentModal = modals[modals.length - 1];
+      const scope = currentModal?.closest('.modal, [class*="modal"]') || document;
       const btn = Array.from(scope.querySelectorAll('button'))
         .filter(b => (b.textContent || '').trim() === text).pop();
       if (btn) (btn as HTMLElement).click();
@@ -161,6 +164,8 @@ test('清单同步被用户取消：结果条与同步记录都不许写成跑�
     expect(readings.listsAfterCancel, '用户点了取消，本机清单却被动过').toEqual(['L-local-1', 'L-local-2']);
 
     // —— 确认那一笔：既有语义不许被这次修复碰坏
+    // 取消后弹窗 300ms 才从 DOM 移除；等它退净再开第二场，避免把上一场的节点当成新弹窗。
+    await expect(page.locator('.list-sync-confirm-modal')).toHaveCount(0);
     await page.evaluate(() => {
       const box = document.getElementById('syncResult');
       if (box) box.style.display = 'none';

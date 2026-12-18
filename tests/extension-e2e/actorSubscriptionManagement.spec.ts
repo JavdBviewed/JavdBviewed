@@ -18,7 +18,7 @@ test('pausing a subscription on the actors page removes the device alarm', async
     await suppressReleaseAnnouncementForTest(context);
     // 这一段落在用户导航得到的页面上：信息库 → 演员库。
     const page = await dashboard(context);
-    expect(page.url()).toContain('#tab-actors');
+    expect(page.url()).toContain('#tab-info-actors');
     expect((await send(page, { type: 'SOURCE_SUBSCRIPTION:SET', ref: actor, name: 'Synthetic actor', url: actorUrl, enabled: true, removed: false, expectedRevision: 0 })).success).toBe(true);
     await page.getByRole('button', { name: '刷新列表', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'JavBus · 1 位演员' })).toBeVisible();
@@ -42,7 +42,7 @@ test('pausing a subscription on the actors page removes the device alarm', async
     expect(resumed).toMatchObject({ periodInMinutes: 1 });
     // 三格读数原样落盘：后台侧 chrome.alarms.get 的真实返回值，不是推断。
     await writeFile(info.outputPath('safe-actors-alarm.json'), JSON.stringify({
-      kind: 'synthetic-page-real-mv3-alarm', landing: '#tab-actors', alarmName: alarm,
+      kind: 'synthetic-page-real-mv3-alarm', landing: '#tab-info-actors', alarmName: alarm,
       alarmBeforePause: before ?? null, entriesAfterPause, alarmAfterPause: after ?? null, alarmAfterResume: resumed ?? null,
       nativeProviderAcceptance: false,
     }, null, 2));

@@ -36,7 +36,7 @@ test('uses existing lists from content and Dashboard, preserves independent choi
   await dash.reload();
   await dash.getByRole('button',{name:'查看全部影片 Synthetic list',exact:true}).click();await expect(dash.locator('[data-source-lists] article')).toHaveCount(2);
   // 落点是收藏中心的「按站点」：这一站的清单里有哪些片，在这页就能看完并逐条撤出。
-  expect(dash.url()).toContain('#tab-lists/sites/local-test');await expect(dash.locator('[data-source-lists] [data-site-group]')).toHaveCount(2);
+  expect(dash.url()).toContain('#tab-info-lists/sites/local-test');await expect(dash.locator('[data-source-lists] [data-site-group]')).toHaveCount(2);
   await expect(dash.locator('[data-source-lists] [data-site-group="javbus"]')).toContainText('JavBus · 1 部');
   await expect(dash.locator('[data-source-lists] [data-site-group="番号库"]')).toContainText('Old synthetic movie');
   await expect(dash.locator('[data-source-lists] [data-site-group="javbus"]')).toContainText('javbus · ABC-001');
@@ -50,7 +50,7 @@ test('uses existing lists from content and Dashboard, preserves independent choi
   await dash.getByRole('button',{name:'刷新清单',exact:true}).click();await expect(dash.locator('[data-source-lists] article')).toHaveCount(1);await expect(dash.locator('[data-source-lists]')).toContainText('javbus');
   await dash.setViewportSize({width:390,height:844});await dash.screenshot({path:info.outputPath('members-mobile.png'),fullPage:true});expect(await dash.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await context.close();context=await launchExtensionContext(options(profile),{headless:true});dash=await setup(context);
-  await dash.goto(`${extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')}#tab-lists/sites/local-test`);await expect(dash.locator('[data-source-lists] article')).toHaveCount(1);
+  await dash.goto(`${extensionPageUrl(await readExtensionId(context),'dashboard/dashboard.html')}#tab-info-lists/sites/local-test`);await expect(dash.locator('[data-source-lists] article')).toHaveCount(1);
   await dash.getByRole('button',{name:'移出清单 ABC-001',exact:true}).click();await expect(dash.locator('[data-source-lists] article')).toHaveCount(0);
   expect((await send(dash,{type:'SITE_MOVIE:GET',ref})).movie.status).toBe('untracked');
   const failurePage=await context.newPage();await failurePage.goto('https://www.javbus.com/ABC-001');const failurePicker=failurePage.locator('[data-site-movie-lists]');await failurePicker.getByRole('button',{name:'本地清单',exact:true}).click();

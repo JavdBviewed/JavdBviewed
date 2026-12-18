@@ -96,7 +96,7 @@ test('the collection center lists site favorites and cancels them across the who
 
     // 从旧地址进：地址应被改写成收藏中心那一类，并且真的把这块画出来。
     const page = await openLists(context, '#tab-sources/favorites');
-    await expect.poll(() => new URL(page.url()).hash, { timeout: 15_000 }).toBe('#tab-lists/favorites');
+    await expect.poll(() => new URL(page.url()).hash, { timeout: 15_000 }).toBe('#tab-info-lists/favorites');
     await expect(block(page)).toBeVisible({ timeout: 30_000 });
     await expect(block(page)).toContainText('XYZ-002');
     // 组语义要在界面上说人话：这一组有几个来源、取消会一起生效。

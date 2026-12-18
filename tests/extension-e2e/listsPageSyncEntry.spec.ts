@@ -122,7 +122,7 @@ test('收藏中心每一屏的重新拉取入口：派发到本屏那一份，�
     // 接收端接上了：进度节点与取消按钮都该存在（这是"点了没动静"那一条的反面证据）
     expect(readings.afterTopClick.hasProgress, '派发后数据同步页的进度节点仍不存在').toBe(true);
     expect(readings.afterTopClick.hasCancelBtn, '派发后取消按钮不存在，跑起来停不掉').toBe(true);
-    expect(String(readings.afterTopClick.hash), '派发后没把人带到看得见进度的那一页').toContain('tab-sync');
+    expect(String(readings.afterTopClick.hash), '派发后没把人带到看得见进度的那一页').toContain('tab-tasks-sync');
 
     // —— 3. 四个收藏面板各自那一枚：派发各自那一份
     // 每点一枚都会真的把人带到 #tab-sync（这是本用例要的行为），
