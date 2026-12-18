@@ -618,6 +618,7 @@ describe('WebDAV backup and restore baseline', () => {
           importStats: false,
           lists: false,
           sourceLibrary: false,
+          siteDataLibrary: false,
         },
         categoryModes: {
           viewed: 'replace',
