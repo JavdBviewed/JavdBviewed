@@ -148,14 +148,17 @@ describe('release announcement state', () => {
     expect(highlightsFor('2.1.5')).toHaveLength(7);
     expect(highlightsFor('2.1.5')).toContain('媒体影片资料支持批次确认补全，跳过的历史批次可重新同步。');
     expect(highlightsFor('2.1.5')?.every(item => item.length >= 12 && item.length <= 42)).toBe(true);
-    // 3.0.0 多站点首发：7 条用户可见摘要 + 1 条 JavBus 去广告增补（11-15），数据锁随数据先例
-    expect(highlightsFor('3.0.0')).toHaveLength(8);
-    expect(highlightsFor('3.0.0')).toEqual(expect.arrayContaining([
+    // 3.0.0 预备发布：7 条用户可见摘要（多站点 + 12 月新增能力），数据锁随数据先例
+    expect(highlightsFor('3.0.0')).toHaveLength(7);
+    expect(highlightsFor('3.0.0')).toEqual([
       '支持多站并行：JavBus 与 MissAV 可以和 JavDB 一起使用，已看、收藏、隐藏状态跨站共享。',
       '跨站身份：同一作品证据充分才跨站自动归组，矛盾显式暴露，不凭同号误合并。',
-      '多站点数据采用独立存储域，支持本地备份与恢复，既有数据不受影响。',
-      'JavBus 纳入去原站广告：论坛广告框、jads.co 横幅与轮播广告随 JavDB 同一开关隐藏。',
-    ]));
+      '云端跨站数据同步：新增跨站数据可同步到云端，其他设备无需站点登录即可接收。',
+      '新增消息中心：官方公告与我的云消息集中查看，支持来源筛选、重要程度与撤回提示。',
+      '以图搜图支持 Google Lens 与 Yandex，并可粘贴图片地址直接搜索。',
+      '源站详情与列表支持页内播放，可在增强设置中单独开启。',
+      '首页数据概览新增入库率，本地备份与云同步覆盖多站点数据与识图历史。',
+    ]);
     expect(highlightsFor('2.1.4')).toHaveLength(7);
     expect(highlightsFor('2.1.4')).toEqual(expect.arrayContaining([
       '跨线路登录支持提示与手动同步，无需退出后重新登录。',
