@@ -362,9 +362,8 @@ export async function collectLocalSyncEntities(): Promise<SyncEntity[]> {
 
   try {
     // 识图历史：按条实体（get 不到就跳过，不影响其余类型）
-    const got = await chrome.storage.local.get('imageSearchHistory');
-    const histories = Array.isArray(got?.['imageSearchHistory']) ? got['imageSearchHistory'] : [];
-    for (const rec of histories as Array<{ id?: string }>) {
+    const histories = await getValue<unknown[]>('imageSearchHistory', []);
+    for (const rec of (Array.isArray(histories) ? histories : []) as Array<{ id?: string }>) {
       const entity = rec?.id ? imageSearchRecordToSyncEntity(rec as any) : null;
       if (entity) out.push(entity);
     }
@@ -526,9 +525,8 @@ export async function countLocalSyncEntities(): Promise<{ total: number; byType:
   }
 
   try {
-    const got = await chrome.storage.local.get('imageSearchHistory');
-    const histories = Array.isArray(got?.['imageSearchHistory']) ? got['imageSearchHistory'] : [];
-    add("image_search_record", histories.length);
+    const histories = await getValue<unknown[]>('imageSearchHistory', []);
+    add("image_search_record", Array.isArray(histories) ? histories.length : 0);
   } catch {
     // 忽略：本地资产缺失不显示该类型
   }
