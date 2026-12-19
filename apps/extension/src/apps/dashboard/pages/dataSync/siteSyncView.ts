@@ -390,6 +390,15 @@ export class SiteSyncView {
       // 没有单独拉取能力时改说"为什么没有"（siteActionHint）：那一刻页面里并没有那一枚按钮，
       // 再讲"这一枚会带回什么"就是一句指向空处的话。
       `<p class="sync-site-container-hint">${escapeHtml(canSync ? this.deps.actions.sitePullHint(siteId) : hint)}</p>`,
+      `<div class="sync-site-account" data-site-account="${escapeHtml(siteId)}">`,
+      `<div class="sync-site-account-title">站点账号</div>`,
+      `<div class="sync-site-account-grid">`,
+      `<div><span>账号</span><strong>${escapeHtml(card.accountText)}</strong></div>`,
+      `<div><span>邮箱</span><strong>${escapeHtml(card.emailText)}</strong></div>`,
+      `<div><span>登录态</span><strong data-site-login-state="${escapeHtml(siteId)}" data-active="${card.loginActive ? 'true' : 'false'}">${card.loginActive ? '● ' : '○ '}${escapeHtml(card.loginStateText)}</strong></div>`,
+      `<div><span>来源</span><strong>${escapeHtml(card.sourceText)}</strong></div>`,
+      `<div><span>有效期</span><strong>${escapeHtml(card.validUntilText)}</strong></div>`,
+      `</div></div>`,
       `<div class="sync-site-container-rows">${rowHtml}</div>`,
       `<div class="sync-site-container-actions">`,
       `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,

@@ -1,22 +1,22 @@
 /**
  * @file dashboardUserMenu.test.ts
- * @description Dashboard 右上角账号菜单 DOM 行为测试
+ * @description Dashboard 右上角胶囊菜单 DOM 行为测试（多站点登录态版）
  * @module tests/dom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const userProfileMocks = vi.hoisted(() => ({
-  initUserProfileSection: vi.fn(() => {
-    const section = document.getElementById('user-profile-section');
-    if (section) {
-      section.innerHTML = '<div data-testid="profile-mounted">profile mounted</div>';
-    }
-  }),
+const vaultMocks = vi.hoisted(() => ({
+  readLocalSiteSessionPresence: vi.fn(async () => ({ siteId: 'x', checkable: true, present: false, expiresAt: null })),
 }));
 
-vi.mock('../../apps/extension/src/dashboard/userProfile', () => ({
-  initUserProfileSection: userProfileMocks.initUserProfileSection,
+vi.mock('../../apps/extension/src/features/cloudSync/siteSessionVault', () => ({
+  readLocalSiteSessionPresence: vaultMocks.readLocalSiteSessionPresence,
 }));
+
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe('Dashboard user menu', () => {
   beforeEach(() => {
@@ -24,6 +24,12 @@ describe('Dashboard user menu', () => {
     document.body.innerHTML = '<div id="dashboard-user-menu-root"></div><button id="outside">outside</button>';
     window.history.replaceState({}, '', '/dashboard/dashboard.html');
     vi.spyOn(window, 'open').mockImplementation(() => null);
+    vaultMocks.readLocalSiteSessionPresence.mockImplementation(async (siteId: string) => ({
+      siteId,
+      checkable: true,
+      present: siteId === 'javdb',
+      expiresAt: null,
+    }));
   });
 
   afterEach(() => {
@@ -32,33 +38,45 @@ describe('Dashboard user menu', () => {
     window.history.replaceState({}, '', '/dashboard/dashboard.html');
   });
 
-  it('renders the trigger, popover and reused user profile section', async () => {
+  it('renders the four site rows, trigger summary, and no old single-site profile block', async () => {
     const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
-
     initDashboardUserMenu();
+    await flush();
 
     expect(document.getElementById('dashboard-user-menu-trigger')).toBeTruthy();
     expect(document.getElementById('dashboard-user-menu-popover')).toBeTruthy();
-    expect(document.getElementById('user-profile-section')).toBeTruthy();
+    expect(document.getElementById('user-profile-section')).toBeNull();
+    expect(document.querySelectorAll('.dashboard-user-menu-site')).toHaveLength(4);
 
-    // S1-C：用户资料区懒加载——首次打开菜单时才加载 userProfile 模块并挂载
-    const trigger = document.getElementById('dashboard-user-menu-trigger') as HTMLButtonElement;
-    trigger.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(document.querySelector('[data-testid="profile-mounted"]')).toBeTruthy();
-    expect(userProfileMocks.initUserProfileSection).toHaveBeenCalledTimes(1);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.dashboard-user-menu-site'));
+    expect(rows.find(r => r.dataset.siteId === 'javdb')?.dataset.active).toBe('true');
+    expect(rows.find(r => r.dataset.siteId === 'javbus')?.dataset.active).toBe('false');
+    expect(document.getElementById('dashboard-user-menu-name')?.textContent).toBe('已登录 1/4');
+    expect(document.getElementById('dashboard-user-menu-sites-summary')?.textContent).toBe('1 / 4 生效');
+    expect(document.body.textContent).not.toContain('邮箱');
   });
 
-  it('toggles the popover from the avatar trigger and closes with Escape', async () => {
+  it('shows 未登录 and all 未生效 when no site session is present', async () => {
+    vaultMocks.readLocalSiteSessionPresence.mockImplementation(async (siteId: string) => ({
+      siteId, checkable: true, present: false, expiresAt: null,
+    }));
+    const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
+    initDashboardUserMenu();
+    await flush();
+
+    expect(document.getElementById('dashboard-user-menu-name')?.textContent).toBe('未登录');
+    expect(document.getElementById('dashboard-user-menu-sites-summary')?.textContent).toBe('0 / 4 生效');
+    expect(Array.from(document.querySelectorAll<HTMLElement>('.dashboard-user-menu-site'))
+      .every(r => r.dataset.active === 'false')).toBe(true);
+  });
+
+  it('toggles the popover from the capsule trigger and closes with Escape', async () => {
     const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
     initDashboardUserMenu();
 
     const trigger = document.getElementById('dashboard-user-menu-trigger') as HTMLButtonElement;
     const popover = document.getElementById('dashboard-user-menu-popover') as HTMLElement;
-
     expect(popover.hidden).toBe(true);
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     trigger.click();
     expect(popover.hidden).toBe(false);
@@ -69,48 +87,27 @@ describe('Dashboard user menu', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('navigates to about settings and closes the menu', async () => {
+  it('sync CTA jumps to the data sync page and closes the menu', async () => {
     const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
     initDashboardUserMenu();
-
     const trigger = document.getElementById('dashboard-user-menu-trigger') as HTMLButtonElement;
     const popover = document.getElementById('dashboard-user-menu-popover') as HTMLElement;
-    const aboutButton = document.querySelector('[data-user-menu-action="about"]') as HTMLButtonElement;
+    const syncButton = document.getElementById('dashboard-user-menu-sync-btn') as HTMLButtonElement;
 
     trigger.click();
-    aboutButton.click();
+    syncButton.click();
 
-    // 「版本与关于」统一入口为 update-settings（about-settings 兼容旧路由）
-    expect(window.location.hash).toBe('#tab-settings/update-settings');
+    expect(window.location.hash).toBe('#tab-tasks-sync');
     expect(popover.hidden).toBe(true);
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('keeps the menu open when an internal profile action updates its own DOM', async () => {
+  it('navigates to about settings and opens external links in a new tab', async () => {
     const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
     initDashboardUserMenu();
-
     const trigger = document.getElementById('dashboard-user-menu-trigger') as HTMLButtonElement;
-    const popover = document.getElementById('dashboard-user-menu-popover') as HTMLElement;
-    const profileSection = document.getElementById('user-profile-section') as HTMLElement;
-    const internalButton = document.createElement('button');
-    internalButton.type = 'button';
-    internalButton.textContent = '刷新账号';
-    internalButton.addEventListener('click', () => {
-      internalButton.remove();
-    });
-    profileSection.appendChild(internalButton);
-
     trigger.click();
-    internalButton.click();
-
-    expect(popover.hidden).toBe(false);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('opens external help and project links in a new tab', async () => {
-    const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
-    initDashboardUserMenu();
+    (document.querySelector('[data-user-menu-action="about"]') as HTMLButtonElement).click();
+    expect(window.location.hash).toBe('#tab-settings/update-settings');
 
     (document.querySelector('[data-user-menu-action="help"]') as HTMLButtonElement).click();
     (document.querySelector('[data-user-menu-action="github"]') as HTMLButtonElement).click();

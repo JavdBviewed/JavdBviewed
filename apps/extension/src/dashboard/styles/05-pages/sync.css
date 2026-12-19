@@ -2811,3 +2811,13 @@
     font-size: 12.5px;
     line-height: 1.55;
 }
+
+/* 站点账号与登录态明细（数据同步站点容器展开后） */
+.sync-site-account { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--border-primary); border-radius: 10px; background: var(--surface-secondary); }
+.sync-site-account-title { margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.sync-site-account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.sync-site-account-grid > div { display: flex; gap: 8px; min-width: 0; font-size: 12px; }
+.sync-site-account-grid span { flex: 0 0 44px; color: var(--text-muted); }
+.sync-site-account-grid strong { font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
+.sync-site-account-grid strong[data-active="true"] { color: #059669; }
+.sync-site-account-grid strong[data-active="false"] { color: var(--text-muted); }

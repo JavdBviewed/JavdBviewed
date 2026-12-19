@@ -19,6 +19,7 @@ import { loadCloudAutoSyncFailure } from '../../../../features/cloudSync/autoSyn
 import { readSiteLastSync } from '../../../../platform/storage/siteLastSync';
 import { readSyncHistory, type SyncRunRecord } from '../../../../platform/storage/syncHistory';
 import { dbActorsStats } from '../../../../dashboard/dbClient';
+import { getUserProfile } from '../../../../dashboard/services/userService';
 import { fetchSiteMovieCountsBySite } from '../../../../dashboard/tabs/records/siteRecordsClient';
 import type { LocalSessionPresence, SiteSyncEntryInput, SiteSyncModelInput } from './siteSyncModel';
 
@@ -66,13 +67,14 @@ async function probeSession(siteId: string): Promise<LocalSessionPresence | null
 export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
   const now = Date.now();
 
-  const [autoSync, lastFailure, lastSyncBySite, actors, movieCountsBySite, history] = await Promise.all([
+  const [autoSync, lastFailure, lastSyncBySite, actors, movieCountsBySite, history, profile] = await Promise.all([
     loadCloudAutoSyncSettings().catch(() => ({ enabled: false, intervalMinutes: 0 })),
     loadCloudAutoSyncFailure().catch(() => null),
     readSiteLastSync().catch((): Record<string, number> => ({})),
     dbActorsStats().catch(() => null),
     fetchSiteMovieCountsBySite().catch(() => null),
     readSyncHistory().catch((): SyncRunRecord[] => []),
+    getUserProfile().catch(() => null),
   ]);
 
   const bySite = actors ? actors.bySite : {};
@@ -107,6 +109,8 @@ export async function collectSiteSyncSources(): Promise<SiteSyncSources> {
       sessionPresence: uploadable ? await probeSession(siteId) : null,
       lineLabel: lineLabelOf(siteId),
       actorSourceLabel: actorLabelOf(siteId),
+      account: siteId === 'javdb' && profile?.isLoggedIn ? (profile.username?.trim() || null) : null,
+      email: siteId === 'javdb' && profile?.isLoggedIn ? (profile.email?.trim() || null) : null,
     });
   }
 

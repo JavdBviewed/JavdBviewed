@@ -1171,6 +1171,101 @@ html[data-dashboard-images="off"] img[data-dash-remote-src] {
     height: 16px;
 }
 
+.dashboard-user-menu-sites {
+    padding: 2px 0 8px;
+}
+
+.dashboard-user-menu-sites-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.dashboard-user-menu-sites-summary {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+.dashboard-user-menu-site-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.dashboard-user-menu-site {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 4px;
+    border-radius: 8px;
+}
+
+.dashboard-user-menu-site-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.dashboard-user-menu-site-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.dashboard-user-menu-site-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.dashboard-user-menu-site-state .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #CBD5E1;
+}
+
+.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state {
+    color: #059669;
+}
+
+.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state .dot {
+    background: #10B981;
+}
+
+.dashboard-user-menu-sync-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 36px;
+    margin-top: 2px;
+    border: 1px solid #BFDBFE;
+    border-radius: 9px;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dashboard-user-menu-sync-btn:hover {
+    background: #DBEAFE;
+}
+
 .dashboard-user-menu-popover .user-profile-container {
     margin-bottom: 8px;
     padding: 12px;

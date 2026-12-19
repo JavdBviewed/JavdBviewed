@@ -55,6 +55,14 @@ export interface SiteSyncCardModel {
   noteText: string;
   /** 这一站最近一次同步完成的时间文案；没记过就是"从未同步" */
   lastSyncText: string;
+  /** 站点账号 / 邮箱（取不到为 '—'） */
+  accountText: string;
+  emailText: string;
+  /** 本机登录态是否生效（存有未过期的会话）；以及展示文案 */
+  loginActive: boolean;
+  loginStateText: string;
+  sourceText: string;
+  validUntilText: string;
 }
 
 /** 单站视图里"这个站点能同步什么"的一行。 */
@@ -106,6 +114,9 @@ export interface SiteSyncEntryInput {
   lastSyncAt?: number | null;
   /** 本机登录态探针；查不到传 null */
   sessionPresence?: LocalSessionPresence | null;
+  /** 站点账号 / 邮箱（能取到才传） */
+  account?: string | null;
+  email?: string | null;
   /** 线路管理表里的展示名（JavDB / JavBus / MissAV）；没有就留空 */
   lineLabel?: string;
   /** 演员来源表里的展示名（如 StripChat）；没有就留空 */
@@ -269,7 +280,27 @@ export function buildSiteCard(
     noteText: noteCopy,
     // 没记过就说"从未同步"，不拿别的数字顶
     lastSyncText: lastSync ? `上次同步 ${lastSync}` : '从未同步',
+    accountText: entry.account?.trim() || '—',
+    emailText: entry.email?.trim() || '—',
+    loginActive: isLoginActive(entry.sessionPresence, options.now),
+    loginStateText: isLoginActive(entry.sessionPresence, options.now) ? '生效' : '未生效',
+    sourceText: channel === 'cloud-session'
+      ? '已上传到云端'
+      : channel === 'no-session-upload'
+        ? '本机浏览器，不传云端'
+        : '只在数据里见过这一站',
+    validUntilText: entry.sessionPresence?.expiresAt
+      ? `到 ${formatClockTime(entry.sessionPresence.expiresAt, options.now) ?? '—'} 过期`
+      : isLoginActive(entry.sessionPresence, options.now)
+        ? '浏览器会话期间有效'
+        : '—',
   };
+}
+
+/** 本机存有该站登录态且未过期时算「生效」。 */
+function isLoginActive(presence: LocalSessionPresence | null | undefined, now: number): boolean {
+  if (!presence?.checkable || !presence.present) return false;
+  return presence.expiresAt == null || presence.expiresAt > now;
 }
 
 /** 总览页：站点卡片列表。 */

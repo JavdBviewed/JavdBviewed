@@ -1,14 +1,20 @@
-import type { UserProfile } from '../../types';
-import { userService } from '../services/userService';
-
 const HELP_URL = 'https://docs.we-together.club/';
 const GITHUB_URL = 'https://github.com/JavdBviewed/JavdBviewed';
 const TELEGRAM_URL = 'https://t.me/javdbviewed';
+const SYNC_HASH = '#tab-tasks-sync';
+
+const MENU_SITES = [
+  { id: 'javdb', name: 'JavDB', letter: 'J', bg: '#DBEAFE', fg: '#1D4ED8' },
+  { id: 'javbus', name: 'JavBus', letter: 'B', bg: '#DCFCE7', fg: '#15803D' },
+  { id: 'missav', name: 'MissAV', letter: 'M', bg: '#FFEDD5', fg: '#C2410C' },
+  { id: 'stripchat', name: 'StripChat', letter: 'S', bg: '#F3E8FF', fg: '#7C3AED' },
+] as const;
 
 let boundRoot: HTMLElement | null = null;
 let cleanupMenuEvents: (() => void) | null = null;
-// S1-C：用户资料区懒加载标记（userProfile 及依赖子树 ~62KB，首次打开菜单时加载）
-let userProfileSectionLoaded = false;
+let siteStatuses: Record<string, boolean> = {};
+let refreshToken = 0;
+let presenceBound = false;
 
 export function initDashboardUserMenu(): void {
   const root = document.getElementById('dashboard-user-menu-root');
@@ -23,14 +29,29 @@ export function initDashboardUserMenu(): void {
 
   root.innerHTML = `
     <div class="dashboard-user-menu" data-open="false">
-      <button id="dashboard-user-menu-trigger" class="dashboard-user-menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="账号与信息：未登录">
+      <button id="dashboard-user-menu-trigger" class="dashboard-user-menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="站点登录态：未登录">
         <span class="dashboard-user-menu-avatar" aria-hidden="true"><i class="fas fa-user-circle"></i></span>
         <span id="dashboard-user-menu-name" class="dashboard-user-menu-name">未登录</span>
         <span class="dashboard-user-menu-caret" aria-hidden="true"><i class="fas fa-chevron-down"></i></span>
       </button>
       <div id="dashboard-user-menu-popover" class="dashboard-user-menu-popover" role="menu" aria-labelledby="dashboard-user-menu-trigger" hidden>
         <div class="dashboard-user-menu-scroll">
-          <div id="user-profile-section"></div>
+          <div class="dashboard-user-menu-sites">
+            <div class="dashboard-user-menu-sites-head">
+              <span>站点登录态</span>
+              <span id="dashboard-user-menu-sites-summary" class="dashboard-user-menu-sites-summary">0 / ${MENU_SITES.length} 生效</span>
+            </div>
+            <div id="dashboard-user-menu-site-list" class="dashboard-user-menu-site-list">
+              ${MENU_SITES.map(site => `
+                <div class="dashboard-user-menu-site" data-site-id="${site.id}" data-active="false">
+                  <span class="dashboard-user-menu-site-badge" style="background:${site.bg};color:${site.fg}">${site.letter}</span>
+                  <span class="dashboard-user-menu-site-name">${site.name}</span>
+                  <span class="dashboard-user-menu-site-state"><span class="dot"></span>未生效</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <button id="dashboard-user-menu-sync-btn" type="button" class="dashboard-user-menu-sync-btn" data-user-menu-action="sync">去数据同步登录站点 ›</button>
           <div class="dashboard-user-menu-actions" aria-label="快捷入口">
             <button type="button" class="dashboard-user-menu-action" data-user-menu-action="settings">
               <i class="fas fa-cog"></i><span>设置中心</span>
@@ -61,6 +82,70 @@ export function initDashboardUserMenu(): void {
   cleanupMenuEvents = bindMenuEvents(root);
   root.dataset.userMenuInitialized = 'true';
   boundRoot = root;
+  applySiteStatuses();
+  void refreshSiteStatuses();
+  bindPresenceChanges();
+}
+
+function bindPresenceChanges(): void {
+  if (presenceBound) return;
+  const cookies = (globalThis as unknown as { chrome?: { cookies?: { onChanged?: { addListener?: (cb: () => void) => void } } } }).chrome?.cookies;
+  if (!cookies?.onChanged?.addListener) return;
+  presenceBound = true;
+  try {
+    cookies.onChanged.addListener(() => {
+      if (!boundRoot) return;
+      void refreshSiteStatuses();
+    });
+  } catch {
+    presenceBound = false;
+  }
+}
+
+async function refreshSiteStatuses(): Promise<void> {
+  const token = ++refreshToken;
+  try {
+    const vault = await import('../../features/cloudSync/siteSessionVault');
+    const now = Date.now();
+    const entries = await Promise.all(MENU_SITES.map(async (site) => {
+      try {
+        const found = await vault.readLocalSiteSessionPresence(site.id);
+        const active = Boolean(found.checkable && found.present && (found.expiresAt == null || found.expiresAt > now));
+        return [site.id, active] as const;
+      } catch {
+        return [site.id, false] as const;
+      }
+    }));
+    if (token !== refreshToken) return;
+    siteStatuses = Object.fromEntries(entries);
+    applySiteStatuses();
+  } catch {
+    // 读不到登录态时保持“未生效”，不阻断菜单其它入口。
+  }
+}
+
+function applySiteStatuses(): void {
+  const activeCount = MENU_SITES.filter(site => siteStatuses[site.id]).length;
+  const label = activeCount === 0 ? '未登录' : `已登录 ${activeCount}/${MENU_SITES.length}`;
+  const nameEl = document.getElementById('dashboard-user-menu-name');
+  if (nameEl) nameEl.textContent = label;
+  const trigger = document.getElementById('dashboard-user-menu-trigger');
+  if (trigger) {
+    trigger.title = `站点登录态：${label}`;
+    trigger.dataset.loggedIn = activeCount > 0 ? 'true' : 'false';
+  }
+  const summary = document.getElementById('dashboard-user-menu-sites-summary');
+  if (summary) summary.textContent = `${activeCount} / ${MENU_SITES.length} 生效`;
+  const list = document.getElementById('dashboard-user-menu-site-list');
+  if (!list) return;
+  for (const site of MENU_SITES) {
+    const row = list.querySelector<HTMLElement>(`[data-site-id="${site.id}"]`);
+    if (!row) continue;
+    const active = Boolean(siteStatuses[site.id]);
+    row.dataset.active = active ? 'true' : 'false';
+    const state = row.querySelector<HTMLElement>('.dashboard-user-menu-site-state');
+    if (state) state.innerHTML = `<span class="dot"></span>${active ? '生效' : '未生效'}`;
+  }
 }
 
 function bindMenuEvents(root: HTMLElement): () => void {
@@ -78,17 +163,9 @@ function bindMenuEvents(root: HTMLElement): () => void {
   const handleTriggerClick = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (popover.hidden && !userProfileSectionLoaded) {
-      // S1-C：用户资料区懒加载——首次打开菜单时再加载 userProfile 模块
-      userProfileSectionLoaded = true;
-      void import('../userProfile')
-        .then(({ initUserProfileSection }) => { initUserProfileSection(); })
-        .catch((error) => {
-          userProfileSectionLoaded = false; // 失败允许下次打开重试
-          console.error('[UserMenu] 加载用户资料模块失败:', error);
-        });
-    }
-    setOpen(popover.hidden);
+    const opening = popover.hidden;
+    setOpen(opening);
+    if (opening) void refreshSiteStatuses();
   };
 
   const handleDocumentClick = (event: MouseEvent) => {
@@ -106,14 +183,17 @@ function bindMenuEvents(root: HTMLElement): () => void {
   };
 
   const handleRootClick = (event: MouseEvent) => {
-    // 菜单内的刷新、退出等操作可能会同步重绘自身 DOM。
-    // 先截断冒泡，避免 document click 在目标节点被移除后误判为外部点击并关闭菜单。
     event.stopPropagation();
 
     const actionElement = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-user-menu-action]');
     const action = actionElement?.dataset.userMenuAction;
     if (!action) return;
 
+    if (action === 'sync') {
+      window.location.hash = SYNC_HASH;
+      setOpen(false);
+      return;
+    }
     if (action === 'settings') {
       window.location.hash = '#tab-settings';
       setOpen(false);
@@ -145,64 +225,16 @@ function bindMenuEvents(root: HTMLElement): () => void {
     }
   };
 
-  const userName = root.querySelector<HTMLElement>('#dashboard-user-menu-name');
-  const updateTriggerProfile = (profile: UserProfile | null) => {
-    applyTriggerProfileState(trigger, userName, profile);
-  };
-  const unsubscribeProfile = userService.subscribe(updateTriggerProfile);
-  updateTriggerProfile(userService.getCurrentUserProfile());
-  userService.getUserProfile()
-    .then(updateTriggerProfile)
-    .catch(() => updateTriggerProfile(null));
-
   trigger.addEventListener('click', handleTriggerClick);
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleDocumentKeydown);
   root.addEventListener('click', handleRootClick);
 
   return () => {
-    unsubscribeProfile();
     trigger.removeEventListener('click', handleTriggerClick);
     document.removeEventListener('click', handleDocumentClick);
     document.removeEventListener('keydown', handleDocumentKeydown);
     root.removeEventListener('click', handleRootClick);
+    refreshToken += 1;
   };
-}
-
-function applyTriggerProfileState(
-  trigger: HTMLButtonElement,
-  nameElement: HTMLElement | null,
-  profile: UserProfile | null
-): void {
-  const label = getTriggerProfileLabel(profile);
-  const isLoggedIn = profile?.isLoggedIn === true;
-
-  trigger.title = `账号与信息：${label}`;
-  trigger.dataset.loggedIn = isLoggedIn ? 'true' : 'false';
-
-  if (!nameElement) return;
-  nameElement.textContent = label;
-  if (isLoggedIn) {
-    nameElement.setAttribute('data-sensitive', '');
-  } else {
-    nameElement.removeAttribute('data-sensitive');
-  }
-}
-
-function getTriggerProfileLabel(profile: UserProfile | null): string {
-  if (profile?.isLoggedIn !== true) {
-    return '未登录';
-  }
-
-  const username = profile.username?.trim();
-  if (username) {
-    return username;
-  }
-
-  const email = profile.email?.trim();
-  if (email) {
-    return email;
-  }
-
-  return '已登录';
 }
