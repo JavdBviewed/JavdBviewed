@@ -43,8 +43,6 @@ import {
 } from '../../apps/extension/src/dashboard/dataSync/ui';
 import { MEDIA_METADATA_SYNC_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches';
 import { SITE_FAVORITES_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountSiteFavorites';
-import { SITE_FIELD_COMPARISON_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountSiteFieldComparison';
-import { MEDIA_STATE_DIAG_RECORDS_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountMediaStateDiag';
 
 const root = process.cwd();
 
@@ -84,20 +82,6 @@ const OWN_HOSTS: ReadonlyArray<{
     constant: 'SITE_FAVORITES_MOUNT_ID',
     host: 'apps/extension/src/dashboard/partials/tabs/lists.html',
   },
-  {
-    name: '番号库各站对照',
-    id: SITE_FIELD_COMPARISON_MOUNT_ID,
-    definer: 'apps/extension/src/apps/dashboard/components/mountSiteFieldComparison.tsx',
-    constant: 'SITE_FIELD_COMPARISON_MOUNT_ID',
-    host: 'apps/extension/src/dashboard/partials/tabs/records.html',
-  },
-  {
-    name: '这条为什么没算已看（番号库页那一处）',
-    id: MEDIA_STATE_DIAG_RECORDS_MOUNT_ID,
-    definer: 'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
-    constant: 'MEDIA_STATE_DIAG_RECORDS_MOUNT_ID',
-    host: 'apps/extension/src/dashboard/partials/tabs/records.html',
-  },
 ];
 
 /** 表 B：随改版删掉的宿主标识，谁再引用谁红。 */
@@ -119,8 +103,6 @@ const SCAN_TARGETS: string[] = [
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
   'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
   'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
-  'apps/extension/src/apps/dashboard/components/mountSiteFieldComparison.tsx',
-  'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
 ];
 
 const TEMPLATES = 'apps/extension/src/dashboard/partials/tabs';
@@ -261,8 +243,6 @@ describe('宿主节点同源 · 通用扫描', () => {
     const mountFiles = [
       'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
       'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
-      'apps/extension/src/apps/dashboard/components/mountSiteFieldComparison.tsx',
-      'apps/extension/src/apps/dashboard/components/mountMediaStateDiag.tsx',
     ];
     for (const file of mountFiles) {
       const source = readSource(file);

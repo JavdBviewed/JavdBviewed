@@ -64,21 +64,6 @@ import {
 } from './records/batchImportTaskStore';
 import { fetchHtml, parseDetailPage, parseSearchResults } from '../../features/records';
 import { dashboardTabLifecycle } from './tabLifecycle';
-// 各站对照这块 12-07 落在本页底部：跨站取值只允许扩展自己的 Dashboard 顶层页面读，
-// 接在原站详情页上第一条消息就被发送方挡下（见 mountSiteFieldComparison 头部说明）。
-import {
-    hideSiteFieldComparison,
-    mountSiteFieldComparison,
-    unmountSiteFieldComparison,
-} from '../../apps/dashboard/components/mountSiteFieldComparison';
-// 「这条为什么没算已看」12-08 也落在本页：用户是在这里看见那枚牌子才发现"这条没算已看"的，
-// 入口要摆在起疑的那一页。挂的是媒体库页那同一个组件，判定与文案不在这里重写第二份
-// （同源口径见 mountMediaStateDiag.tsx 头部说明与 tests/regression/mediaStateDiagRecordsMount.test.ts）。
-import {
-    hideMediaStateDiag,
-    mountMediaStateDiag,
-    unmountMediaStateDiag,
-} from '../../apps/dashboard/components/mountMediaStateDiag';
 
 // 防重复初始化（避免多次绑定事件导致重复行为）
 let RECORDS_TAB_INITIALIZED = false;
@@ -1129,16 +1114,9 @@ export function initRecordsTab(): void {
             recordsActive = true;
             // 10-24 state-dict：解除门控（无条件 ensureLoaded；runtime 单飞+版本键缓存，已载零成本）
             void mediaStateFilterRuntime?.ensureLoaded();
-            // 各站对照这块跟着页面进眼前：它只在点查询时读，挂上不会多发一条消息。
-            mountSiteFieldComparison();
-            // 取证这块同理：只在点「查这条」时才读，挂上不多发一条消息。
-            mountMediaStateDiag();
         },
         onRestore: () => {
             recordsActive = true;
-            // 切回本页时重新挂上：上一次查到的对照直接回显，不再发一遍消息。
-            mountSiteFieldComparison();
-            mountMediaStateDiag();
             if (shouldRenderRecordsOnRestore({
                 hasRenderedPage: hasRenderedRecordsPage,
                 stale: recordsRenderStale,
@@ -1157,10 +1135,6 @@ export function initRecordsTab(): void {
             const recordsRoot = videoList.closest('.records-page') as HTMLElement | null;
             if (recordsRoot) recordRecordsLifecycleSnapshot('before-hidden', recordsRoot, videoList);
             recordsActive = false;
-            // 切走就收起这块：不在眼前时留着一片没人看的对照没有意义（读取本来就只在点查询时发生）。
-            hideSiteFieldComparison();
-            // 取证入口同理收起：不在眼前时不该留一枚随时可点的按钮，也避免与媒体库页那份同时在 DOM 里。
-            hideMediaStateDiag();
             queryRuntime.invalidate();
             batchSelectionController.clearAllSelection();
             filterRuntime.clearRenderedOptions();
@@ -1176,9 +1150,6 @@ export function initRecordsTab(): void {
             coverRuntimeController.teardownObserver();
             siteRecordsController?.dispose();
             siteRecordsController = null;
-            // 这块由 React 自己维护，节点还留在模板里，必须在这里拆干净，别把 root 挂在已废弃的页面上。
-            unmountSiteFieldComparison();
-            unmountMediaStateDiag();
             recordsLifecycleUnregister?.();
             recordsLifecycleUnregister = null;
         },
