@@ -29,15 +29,15 @@ describe('home tags chart config', () => {
     expect(options.xAxis.grid.line.style.stroke).toBe('rgba(148, 163, 184, 0.25)');
   });
 
-  it('formats status donut labels from each datum value', async () => {
+  it('formats status donut outer labels with value, percent, and name', async () => {
     const { buildHomeStatusDonutOptions } = await import('../../apps/extension/src/dashboard/home/charts');
     const options = buildHomeStatusDonutOptions({
       muted: '#94a3b8',
       text: '#e5e7eb',
-    });
+    }, 42);
 
-    expect(options.label.content).toBeUndefined();
-    expect(options.label.formatter({ value: 42 })).toBe('42');
-    expect(options.label.formatter({ value: 0 })).toBe('0');
+    expect(options.label.type).toBe('outer');
+    expect(options.label.formatter({ name: '已观看', value: 42 })).toBe('42  100%\n已观看');
+    expect(options.label.formatter({ name: '想看', value: 0 })).toBe('0  0%\n想看');
   });
 });

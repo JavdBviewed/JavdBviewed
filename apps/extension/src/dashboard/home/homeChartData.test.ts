@@ -79,8 +79,11 @@ describe('buildHomeTagsBarOptions / buildHomeStatusDonutOptions', () => {
     expect(opts.label.style.fill).toBe('#111');
     expect(opts.color({ name: 'a', value: 1, color: '#abc' })).toBe('#abc');
 
-    const donut = buildHomeStatusDonutOptions({ text: '#111', muted: '#666' });
+    const donut = buildHomeStatusDonutOptions({ text: '#111', muted: '#666' }, 6);
     expect(donut.statistic.title.style.fill).toBe('#666');
-    expect(donut.label.style.fill).toBe('#fff');
+    expect(donut.label.type).toBe('outer');
+    expect(donut.label.style.fill).toBe('#111');
+    expect(donut.labelLine.style).toEqual({ stroke: '#666', lineWidth: 1 });
+    expect(donut.label.formatter({ name: '已观看', value: 3 })).toBe('3  50%\n已观看');
   });
 });

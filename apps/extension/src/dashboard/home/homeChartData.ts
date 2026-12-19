@@ -157,14 +157,22 @@ export function buildHomeTagsBarOptions(data: HomeTagsBarDatum[], theme: HomeTag
   };
 }
 
-export function buildHomeStatusDonutOptions(theme: Pick<HomeTagsBarTheme, 'text' | 'muted'>): any {
+export function buildHomeStatusDonutOptions(
+  theme: Pick<HomeTagsBarTheme, 'text' | 'muted'>,
+  total: number = 0,
+): any {
+  const sum = Number(total) || 0;
   return {
     label: {
-      type: 'inner',
-      offset: '-50%',
-      formatter: (datum: any) => String(Number(datum?.value) || 0),
-      style: { fill: '#fff', fontWeight: 700 },
+      type: 'outer',
+      formatter: (datum: any) => {
+        const value = Number(datum?.value) || 0;
+        const percent = sum > 0 ? Math.round((value / sum) * 100) : 0;
+        return `${value}  ${percent}%\n${String(datum?.name ?? '')}`;
+      },
+      style: { fill: theme.text, fontSize: 12, fontWeight: 600 },
     },
+    labelLine: { style: { stroke: theme.muted, lineWidth: 1 } },
     statistic: {
       title: { content: '总数', style: { fill: theme.muted, fontSize: 12 } },
     },

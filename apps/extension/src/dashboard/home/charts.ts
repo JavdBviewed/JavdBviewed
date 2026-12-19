@@ -1137,22 +1137,28 @@ async function renderHomeCharts(): Promise<void> {
           const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
           const data = buildHomeStatusData(s, COLORS, isDark);
           const total = data.reduce((sum, datum) => sum + Number(datum.value || 0), 0);
-          const statusOptions = buildHomeStatusDonutOptions(COLORS);
+          const statusOptions = buildHomeStatusDonutOptions(COLORS, total);
+          // 扇区顺序固定为 已观看→想看→已浏览（数据本身仍按 已观看→已浏览→想看 供其它消费方使用）：
+          // 配合 startAngle/endAngle 让 已观看 落左半、想看 右上、已浏览 右下，与设计稿的标注位一致。
+          const chartData = data.length === 3 ? [data[0], data[2], data[1]] : data;
           updateG2Plot(HC, 'statusDonut', Pie, statusEl, {
             angleField: 'value',
             colorField: 'name',
             autoFit: false,
             radius: 0.72,
             innerRadius: 0.46,
-            legend: { position: 'bottom', itemName: { style: { fill: COLORS.muted, fontSize: 12 } } },
+            startAngle: Math.PI / 2,
+            endAngle: Math.PI * 5 / 2,
+            legend: false,
             label: statusOptions.label,
+            labelLine: statusOptions.labelLine,
             statistic: {
               title: statusOptions.statistic.title,
               content: { content: String(total), style: { fill: COLORS.text, fontSize: 16, fontWeight: 700 } },
             },
             tooltip: { showTitle: false },
-            color: data.map((datum) => datum.color),
-          }, data);
+            color: chartData.map((datum) => datum.color),
+          }, chartData);
           // 首渲补色：statistic 为 HTML 节点且首渲颜色不跟主题，统一走就地改色 op 修正（幂等）。
           paintHomeG2PlotChart(HC, lastHomeChartsRecolorContext, 'statusDonut');
         });
