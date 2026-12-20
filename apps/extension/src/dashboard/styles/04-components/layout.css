@@ -1196,7 +1196,8 @@ html[data-dashboard-images="off"] img[data-dash-remote-src] {
     flex-direction: column;
 }
 
-.dashboard-user-menu-site {
+.dashboard-user-menu-site,
+.dashboard-user-menu-drive {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1238,11 +1239,13 @@ html[data-dashboard-images="off"] img[data-dash-remote-src] {
     background: #CBD5E1;
 }
 
-.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state {
+.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state,
+.dashboard-user-menu-drive[data-active="true"] .dashboard-user-menu-site-state {
     color: #059669;
 }
 
-.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state .dot {
+.dashboard-user-menu-site[data-active="true"] .dashboard-user-menu-site-state .dot,
+.dashboard-user-menu-drive[data-active="true"] .dashboard-user-menu-site-state .dot {
     background: #10B981;
 }
 

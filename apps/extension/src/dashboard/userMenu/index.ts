@@ -13,6 +13,7 @@ const MENU_SITES = [
 let boundRoot: HTMLElement | null = null;
 let cleanupMenuEvents: (() => void) | null = null;
 let siteStatuses: Record<string, boolean> = {};
+let drive115Active = false;
 let refreshToken = 0;
 let presenceBound = false;
 
@@ -49,6 +50,11 @@ export function initDashboardUserMenu(): void {
                   <span class="dashboard-user-menu-site-state"><span class="dot"></span>未生效</span>
                 </div>
               `).join('')}
+            </div>
+            <div class="dashboard-user-menu-drive" id="dashboard-user-menu-drive" data-active="false">
+              <span class="dashboard-user-menu-site-badge" style="background:#E0F2FE;color:#0369A1;font-size:9.5px;">115</span>
+              <span class="dashboard-user-menu-site-name">115 网盘</span>
+              <span class="dashboard-user-menu-site-state"><span class="dot"></span>未登录</span>
             </div>
           </div>
           <button id="dashboard-user-menu-sync-btn" type="button" class="dashboard-user-menu-sync-btn" data-user-menu-action="sync">去数据同步登录站点 ›</button>
@@ -119,6 +125,21 @@ async function refreshSiteStatuses(): Promise<void> {
     if (token !== refreshToken) return;
     siteStatuses = Object.fromEntries(entries);
     applySiteStatuses();
+    try {
+      const [{ getSettings }, runtime] = await Promise.all([
+        import('../../utils/storage'),
+        import('../../features/drive115/app/runtime'),
+      ]);
+      const settings = await getSettings();
+      const drive = runtime.normalizeDrive115Settings((settings as { drive115?: unknown })?.drive115 || {});
+      const cached = (drive as { v2UserInfo?: Record<string, unknown> }).v2UserInfo;
+      const expired = Boolean((drive as { v2UserInfoExpired?: boolean }).v2UserInfoExpired);
+      drive115Active = Boolean(runtime.isDrive115EnabledState(drive) && cached && Object.keys(cached).length > 0 && !expired);
+    } catch {
+      drive115Active = false;
+    }
+    if (token !== refreshToken) return;
+    applySiteStatuses();
   } catch {
     // 读不到登录态时保持“未生效”，不阻断菜单其它入口。
   }
@@ -136,6 +157,12 @@ function applySiteStatuses(): void {
   }
   const summary = document.getElementById('dashboard-user-menu-sites-summary');
   if (summary) summary.textContent = `${activeCount} / ${MENU_SITES.length} 生效`;
+  const driveRow = document.getElementById('dashboard-user-menu-drive');
+  if (driveRow) {
+    driveRow.dataset.active = drive115Active ? 'true' : 'false';
+    const state = driveRow.querySelector<HTMLElement>('.dashboard-user-menu-site-state');
+    if (state) state.innerHTML = `<span class="dot"></span>${drive115Active ? '已登录' : '未登录'}`;
+  }
   const list = document.getElementById('dashboard-user-menu-site-list');
   if (!list) return;
   for (const site of MENU_SITES) {
