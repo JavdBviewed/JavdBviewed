@@ -356,12 +356,12 @@ export class ActorSelector {
                 if (actorId) {
                     this.selectedActors.delete(actorId);
 
-                    // 更新复选框状态
-                    const checkbox = this.modal?.querySelector(`#actor-${actorId}`) as HTMLInputElement;
+                    // 更新复选框状态：actorId 可能带冒号（site:username），不拼 #id 选择器
+                    const row = this.modal?.querySelector(`.actor-selector-item[data-actor-id="${actorId}"]`);
+                    const checkbox = row?.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
                     if (checkbox) {
                         checkbox.checked = false;
                     }
-                    const row = this.modal?.querySelector(`.actor-selector-item[data-actor-id="${actorId}"]`);
                     row?.classList.remove('is-selected');
                     row?.setAttribute('aria-pressed', 'false');
 

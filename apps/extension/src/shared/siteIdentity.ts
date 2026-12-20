@@ -29,6 +29,9 @@ import { SITE_LINE_TYPES, SITE_LINE_TYPE_META } from './siteLines';
  */
 const NON_LINE_SITE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   stripchat: 'StripChat',
+  chaturbate: 'Chaturbate',
+  bongacams: 'BongaCams',
+  camsoda: 'CamSoda',
 };
 
 /**

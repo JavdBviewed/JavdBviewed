@@ -150,4 +150,25 @@ describe('actor list runtime', () => {
     expect(container.textContent).toContain('newbie');
     expect(container.textContent).toContain('曾用 ID：oldbie');
   });
+
+  it('handles actor ids containing a colon (cloud-imported live sites)', () => {
+    const container = document.createElement('div');
+    const actorWithColon = actor({ id: 'bongacams:Lenamuti', name: 'Lenamuti', source: 'bongacams' });
+
+    expect(() => renderActorListRuntime(container, result([actorWithColon]), {
+      currentQuery: '',
+      currentViewMode: 'list',
+      selectedActorIds: new Set(),
+      subscribedActorIds: new Set(),
+      showBlacklistBadge: false,
+      openActorWorks: vi.fn(),
+      selectActor: vi.fn(),
+      setupActorCard: vi.fn(),
+      updateBatchUi: vi.fn(),
+    })).not.toThrow();
+
+    expect(container.querySelector('.actor-card[data-actor-id="bongacams:Lenamuti"]')).toBeTruthy();
+    expect(container.querySelector('[id="actor-avatar-bongacams:Lenamuti"]')).toBeTruthy();
+  });
+
 });

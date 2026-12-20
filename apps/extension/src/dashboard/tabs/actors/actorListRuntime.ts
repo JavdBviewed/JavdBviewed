@@ -62,7 +62,8 @@ export function renderActorListRuntime(
 
   result.actors.forEach(actor => {
     const actorCard = container.querySelector(`[data-actor-id="${actor.id}"].actor-card`) as HTMLElement | null;
-    const avatarContainer = container.querySelector(`#actor-avatar-${actor.id}`) as HTMLElement | null;
+    // actor.id 可能是 `site:username` 这类带冒号的值，不能直接拼进 #id 选择器；按 id 精确取。
+    const avatarContainer = document.getElementById(`actor-avatar-${actor.id}`) as HTMLElement | null;
 
     if (options.selectedActorIds.has(actor.id)) {
       actorCard?.classList.add('selected');
