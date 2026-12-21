@@ -190,6 +190,14 @@ describe('e4. 与备份校验器口径互校', () => {
     expect(result.exportSelfCheck.located).toContain('影片状态');
     expect(result.exportSelfCheck.located).toContain('第 1 行');
   });
+  it('e4d 重复类别和不合规继承标题经导出归一后，自检与实际备份一致', async () => {
+    const db = fakeDb([inheritedRow({ categories: ['g1', 'g1'], title: `${'x'.repeat(5000)}\u0001` })]);
+    holder.db = db;
+    const result = await diagnoseSourceLibraryBackup();
+    holder.db = null;
+    expect(result.totalBadRows).toBeGreaterThan(0);
+    expect(result.exportSelfCheck).toEqual({ passed: true, located: null });
+  });
 });
 
 describe('e5. 控制台入口挂载与只读自证', () => {
