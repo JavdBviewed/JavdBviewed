@@ -21,8 +21,8 @@ const options = (profile: string) => resolveExtensionHarnessOptions(
 /** 旧地址 → 新家 hash 片段 + 那一页独有的界面特征。 */
 const CASES: ReadonlyArray<{ legacy: string; expectHash: string; marker: string }> = [
   { legacy: '#tab-sources', expectHash: '#tab-info-records', marker: '.records-page' },
-  { legacy: '#tab-sources/subscriptions', expectHash: '#tab-info-actors', marker: '[data-source-subscriptions="subscriptions"]' },
-  { legacy: '#tab-sources/discoveries', expectHash: '#tab-info-new-works', marker: '[data-source-subscriptions="discoveries"]' },
+  { legacy: '#tab-sources/subscriptions', expectHash: '#tab-info-actors', marker: '.actors-page' },
+  { legacy: '#tab-sources/discoveries', expectHash: '#tab-info-new-works', marker: '.new-works-page' },
   { legacy: '#tab-sources/lists/one', expectHash: '#tab-info-lists/sites/one', marker: '[data-source-lists]' },
   // 12-07 同日补回各站的拓展收藏：这一支的家从"就近落在番号库"改成收藏中心那一类，
   // 断言跟着改准（原来指番号库是因为彼时收藏汇总没有界面落点）。

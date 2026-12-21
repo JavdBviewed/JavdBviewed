@@ -56,10 +56,6 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
-    "automaticSourceDiscoveries.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
-    },
     "captureContentScriptShots.spec.ts": {
       "layer": "live",
       "why": "capture-shots（设计稿实采（需 JAVDB_CAPTURE_* 环境变量显式开启，默认跳过））"
@@ -312,14 +308,6 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
-    "sourceDiscoveryFixedTarget.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
-    },
-    "sourceDiscoveryGroups.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
-    },
     "sourceFullBackup.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
@@ -333,14 +321,6 @@
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
     "sourceProjection.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
-    },
-    "sourceSubscriptionScheduling.spec.ts": {
-      "layer": "synthetic",
-      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
-    },
-    "sourceSubscriptions.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },

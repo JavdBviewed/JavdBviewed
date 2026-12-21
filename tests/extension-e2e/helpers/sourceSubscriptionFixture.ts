@@ -1,7 +1,7 @@
-import { expect, type Page, type BrowserContext } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import path from 'node:path';
 import { createServer, type ServerResponse } from 'node:http';
-import { resolveExtensionHarnessOptions, readExtensionId, extensionPageUrl } from '../../../scripts/extensionHarness';
+import { resolveExtensionHarnessOptions } from '../../../scripts/extensionHarness';
 export const origin = 'http://www.javbus.com';
 export async function fixtureProxy(handler: (url: URL, response: ServerResponse) => void) {
   const server = createServer((request, response) => {
@@ -27,18 +27,6 @@ const cards = (codes: string[]) => codes.map(code => `<div class="item"><a class
 function html(url: URL) {
   const second = url.pathname.endsWith('/2');
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div class="container"><h3>Synthetic actor</h3></div><div id="waterfall">${cards(second ? ['ABC-002', 'ABC-003'] : ['ABC-001', 'ABC-002'])}</div>${second ? '' : `<a id="next" href="${url.pathname}/2">Next</a>`}</body></html>`;
-}
-/**
- * 打开扩展自己的界面并等到要看的那一段出现。
- * 12-06：演员订阅的管理控件搬到演员库页（信息库 → 演员库），这一段只能在导航得到的页面上改；
- * 同一天新站发现合并卡搬到新作品页（信息库 → 新作品）——这页的入口已按用户要求撤下，
- * 每天检订阅攒下的新发现不该没人看得见。落点变了，等到的仍是同一段界面与同一批消息。
- */
-export async function dashboard(context: BrowserContext, view: 'subscriptions' | 'discoveries' = 'subscriptions') {
-  const page = await context.newPage();
-  const hash = view === 'subscriptions' ? '#tab-actors' : '#tab-new-works';
-  await page.goto(extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html') + hash);
-  await expect(page.locator(`[data-source-subscriptions="${view}"]`)).toBeVisible();return page;
 }
 /**
  * 回读本机来源资料。12-07「来源资料」页的独立导出入口随页删除后，
