@@ -92,6 +92,8 @@ export interface SiteSessionSpec {
   cookiePatterns: readonly RegExp[];
   /** 本地「已有会话」判定核心键：任一在家族域存在则下行恢复跳过（本机新于云端，不覆写） */
   coreCookieNames: readonly string[];
+  /** 本地「已有会话」判定核心键模式（随机前缀登录键，如 JavBus 的 Discuz `_auth`） */
+  coreCookiePatterns?: readonly RegExp[];
   /** 下行永不注入键：CF 挑战/传输绑定类跨机器无效率 100%，注入只会干扰新挑战 */
   neverRestoreNames: readonly string[];
   /** 域家族基线（builtin ∪ 用户配置线路 host 由 readSiteFamilyHosts 合并） */
@@ -151,6 +153,8 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     // Discuz 登录键 = 随机前缀 + sid/auth/saltok（前缀实例各异，后缀模式匹配；待实勘核实）
     cookiePatterns: [/_(?:sid|auth|saltok)$/],
     coreCookieNames: ['PHPSESSID'],
+    // Discuz 登录会话真正的凭证是随机前缀的 `*_auth`；只有 PHPSESSID 的访客态不算登录
+    coreCookiePatterns: [/_auth$/],
     neverRestoreNames: ['cf_clearance'],
     builtinHosts: JAVBUS_SESSION_HOSTS,
     hostFamilyRules: siteHostFamilyRules('javbus'),
@@ -626,6 +630,15 @@ export async function fetchSiteSessionOnDemand(
   if (!spec) {
     return { siteId, outcome: 'unlisted', reconQuestions: siteSessionCookiePolicy(siteId)?.reconQuestions ?? [] };
   }
+  // 只有年龄门、CF 通行证这类辅助 cookie 时不算"有登录态"：不把这类 cookie 当成功上传，
+  // 否则界面会一边提示"已获取 N 项登录态"一边又说"本地没有该站登录态"。
+  const presence = await readLocalSiteSessionPresence(siteId);
+  if (!presence.checkable) {
+    return { siteId, outcome: 'unlisted', reconQuestions: siteSessionCookiePolicy(siteId)?.reconQuestions ?? [] };
+  }
+  if (!presence.present) {
+    return { siteId, outcome: 'absent' };
+  }
   const result = await pushSiteSessionVault(siteId, 'manual-fetch', options);
   if (result.ok) return { siteId, outcome: 'fetched', cookieCount: result.cookieCount, host: result.host };
   // 清单已确认登记，所以这一路只会是"浏览器里没有这些名字"
@@ -669,14 +682,17 @@ export function pickLocalCoreSessionCookies(
   cookies: ReadonlyArray<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
   coreCookieNames: readonly string[],
   family: readonly string[] | SiteHostFamily,
-  options: { requireUnexpired?: boolean; now?: number } = {},
+  options: { requireUnexpired?: boolean; now?: number; coreCookiePatterns?: readonly RegExp[] } = {},
 ): { present: boolean; expiresAt: number | null } {
   const nowMs = options.now ?? Date.now();
   const { hosts, rules } = familyArgs(family);
   let present = false;
   let expiresAt: number | null = null;
   for (const cookie of cookies || []) {
-    if (!coreCookieNames.includes(cookie.name || '')) continue;
+    const name = cookie.name || '';
+    const matchesCore = coreCookieNames.includes(name)
+      || (options.coreCookiePatterns ?? []).some((re) => re.test(name));
+    if (!matchesCore) continue;
     if (!cookie.value) continue;
     if (!hostMatchesSiteFamily(cookie.domain || '', hosts, rules)) continue;
     const expiry = typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0
@@ -699,7 +715,7 @@ export async function readLocalSiteSessionPresence(
   siteId: string,
 ): Promise<{ siteId: string; checkable: boolean; present: boolean; expiresAt: number | null }> {
   const spec = resolveSiteSessionSpec(siteId);
-  if (!spec || spec.coreCookieNames.length === 0) {
+  if (!spec || (spec.coreCookieNames.length === 0 && (spec.coreCookiePatterns?.length ?? 0) === 0)) {
     return { siteId, checkable: false, present: false, expiresAt: null };
   }
   try {
@@ -708,6 +724,7 @@ export async function readLocalSiteSessionPresence(
       cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
       spec.coreCookieNames,
       family,
+      { coreCookiePatterns: spec.coreCookiePatterns },
     );
     return { siteId, checkable: true, present: found.present, expiresAt: found.expiresAt };
   } catch {
@@ -804,7 +821,7 @@ export async function restoreSiteSessionVaultCookies(
       cookies as Array<{ name?: string; value?: string; domain?: string; expirationDate?: number }>,
       spec.coreCookieNames,
       family,
-      { requireUnexpired: true },
+      { requireUnexpired: true, coreCookiePatterns: spec.coreCookiePatterns },
     ).present;
     if (hasLocalCore) return { ok: true, sets: 0, origin: activeOriginFor(siteType, routes, spec), skipped: 'local-present' };
     const api = options.vaultApi ?? (await createExtensionCloudClient(settings)).api;

@@ -147,6 +147,13 @@ describe('数据同步页探针 · 按域族判', () => {
     }
   });
 
+  it('JavBus 登录会话认 Discuz 的随机前缀 auth 键：只有 _auth 也算有登录态，只有 age 不算', async () => {
+    makeChromeStub([{ name: 'wpBB3_auth', value: SENTINEL, domain: '.javbus.com' }]);
+    expect((await readLocalSiteSessionPresence('javbus')).present).toBe(true);
+    makeChromeStub([{ name: 'age', value: '1', domain: '.javbus.com' }]);
+    expect((await readLocalSiteSessionPresence('javbus')).present).toBe(false);
+  });
+
   it('只登记了域名清单的站点（missav）不跟着放宽：镜像域外的写法照样判不出', async () => {
     makeChromeStub([{ name: 'PHPSESSID', value: SENTINEL, domain: '.missav998.ws' }]);
     const found = await readLocalSiteSessionPresence('missav');
@@ -214,6 +221,22 @@ describe('fetchSiteSessionOnDemand（点一次取一次）', () => {
     expect(putVault).toHaveBeenCalledTimes(1);
     expect(putVault.mock.calls[0]?.[0]).toBe('javdb-session');
     expect(JSON.stringify(putVault.mock.calls[0])).not.toContain(SENTINEL);
+  });
+
+  it('只有年龄门这类辅助 cookie 时不算获取到登录态：报 absent，不上传', async () => {
+    makeChromeStub([{ name: 'age', value: '1', domain: '.javbus.com' }]);
+    const { api, putVault } = makeVaultApi();
+    const result = await fetchSiteSessionOnDemand('javbus', { vaultApi: api });
+    expect(result).toEqual({ siteId: 'javbus', outcome: 'absent' });
+    expect(putVault).not.toHaveBeenCalled();
+  });
+
+  it('JavBus 有 Discuz auth 键时按登录态上传并报 fetched', async () => {
+    makeChromeStub([{ name: 'wpBB3_auth', value: SENTINEL, domain: '.javbus.com' }]);
+    const { api, putVault } = makeVaultApi();
+    const result = await fetchSiteSessionOnDemand('javbus', { vaultApi: api });
+    expect(result.outcome).toBe('fetched');
+    expect(putVault).toHaveBeenCalledTimes(1);
   });
 
   it('浏览器里确实没有这些名字：报 absent，一次 vault 都不碰', async () => {
