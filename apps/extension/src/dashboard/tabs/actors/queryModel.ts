@@ -1,6 +1,7 @@
 import type { ActorPagedSearchResult, ActorRecord, ActorSubscription } from '../../../types';
 import { matchesActorSourceFilter } from '../../../shared/records/actorSiteGroup';
 import { actorMatchesQuery } from '../../../shared/records/actorSearch';
+import { isActorTimestampRecent } from '../../../shared/records/actorRecency';
 
 export type ActorBlacklistFilter = 'all' | 'exclude' | 'only';
 export type ActorStatusFilterValue = ActorBlacklistFilter | 'sub_only' | 'sub_exclude';
@@ -27,6 +28,8 @@ export interface BuildSubscribedActorSearchResultInput {
   blacklistFilter: ActorBlacklistFilter;
   /** 演员库的筛选值：类别（jp-av / av-live）或站点名；缺省不过滤 */
   site?: string;
+  /** 只保留最近 7 天创建的演员 */
+  recentlyAddedOnly?: boolean;
 }
 
 export function buildActorStatusFilterValue(state: ActorStatusFilterState): ActorStatusFilterValue {
@@ -61,6 +64,7 @@ export function buildSubscribedActorSearchResult(input: BuildSubscribedActorSear
 
   let actors = (input.actors || []).filter(actor => subscribedActorIds.has(actor.id));
   if (input.site) actors = actors.filter(actor => matchesActorSourceFilter(actor, input.site));
+  if (input.recentlyAddedOnly) actors = actors.filter(actor => isActorTimestampRecent(actor.createdAt));
   if ((input.query || '').trim()) {
     // 与列表查询、选择器共用同一套匹配口径
     actors = actors.filter(actor => actorMatchesQuery(actor, input.query));

@@ -116,6 +116,20 @@ describe('演员查询按来源站点筛', () => {
     expect(javdb.total).toBe(2);
     expect(streamer.total).toBe(1);
   });
+
+  it('recentlyAddedOnly 只返回最近 7 天创建的记录，分页总数也一致', async () => {
+    const now = Date.now();
+    initDB.mockResolvedValue(makeFakeDb([
+      { ...JAVDB_ACTOR, id: 'recent-a', createdAt: now - 1_000 },
+      { ...JAVDB_ACTOR, id: 'recent-b', source: 'stripchat', createdAt: now - 2_000 },
+      { ...JAVDB_ACTOR, id: 'old', createdAt: now - 8 * 24 * 60 * 60 * 1000 },
+    ]));
+    const { actorsQuery } = await import('./indexedDb');
+    const recent = await actorsQuery({ recentlyAddedOnly: true, offset: 0, limit: 1 });
+    expect(recent.total).toBe(2);
+    expect(recent.items).toHaveLength(1);
+    expect(recent.items[0]?.id).toBe('recent-a');
+  });
 });
 
 describe('演员概览按站点分', () => {

@@ -1,18 +1,20 @@
 /**
  * @file statsFilterModel.ts
- * @description 演员库概览统计卡 → 列表筛选条件：站点卡切站点视图，属性卡保持原样
+ * @description 演员库概览统计卡 → 列表筛选条件：数字是哪一批人，点下去就筛出同一批人
  * @module dashboard/tabs/actors
  */
 import type { ActorBlacklistFilter, ActorSortOrder } from './queryModel';
-import { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE } from '../../../shared/records/actorSource';
+import { LOCAL_ACTOR_SOURCE } from '../../../shared/records/actorSource';
 
 export interface ActorStatsCardFilterState {
   query: string;
   genderFilter: string;
   categoryFilter: string;
   blacklistFilter: ActorBlacklistFilter;
-  /** 点统计卡时一起切的来源站点（值是站点名） */
+  /** 站点名就只看该站；空字符串表示不限站点 */
   site: string;
+  /** 「本周新增」卡只看最近 7 天创建的记录 */
+  recentlyAddedOnly: boolean;
   sortBy?: 'updatedAt';
   order?: ActorSortOrder;
 }
@@ -40,7 +42,7 @@ export function resolveActorStatsCardFilter(filterType: string | null): ActorSta
     case 'blacklisted':
       return { ...base, blacklistFilter: 'only' };
     case 'recentlyAdded':
-      return { ...base, sortBy: 'updatedAt', order: 'desc' };
+      return { ...base, recentlyAddedOnly: true, sortBy: 'updatedAt', order: 'desc' };
     default:
       break;
   }
@@ -55,7 +57,9 @@ function createBaseState(): ActorStatsCardFilterState {
     query: '',
     genderFilter: '',
     categoryFilter: '',
-    blacklistFilter: 'exclude',
-    site: JAVDB_ACTOR_SOURCE,
+    // 概览数字统计的是全库；点卡片时不能被默认的“排除拉黑”或默认类别再砍一刀。
+    blacklistFilter: 'all',
+    site: '',
+    recentlyAddedOnly: false,
   };
 }

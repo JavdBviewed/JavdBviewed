@@ -29,8 +29,7 @@ describe('actors stats view model', () => {
   it('每个来源站点一张卡、一个数', () => {
     const html = buildActorStatsHtml(stats({ total: 12, bySite: { javdb: 10, stripchat: 2 } }));
 
-    // 多站并排后每张卡写来源站点名，避免多个 AV-LIVE 卡同名分不清数字是谁的；
-    // 点下去看的仍是它所属的类别（悬停说明里写清）。
+    // 多站并排后每张卡写来源站点名，数字和点下去的筛选范围都是这一站。
     expect(html).toContain('JavDB 演员');
     expect(html).toContain('StripChat 演员');
     expect(html).toContain('data-filter="stripchat"');
@@ -64,13 +63,12 @@ describe('actors stats view model', () => {
 
   // 统计卡的数字来自 countActorsBySourceSite（已经把 local 折进 javdb），这里补一条兜底：
   // 万一进来带 local 键的计数，也不能多出一张点了没反应的卡
-  it('卡片说明写清点下去看的是哪一档（数字是本站的，筛的是整档）', () => {
+  it('站点卡说明写清点下去只看该站，不再把点卡筛成整个类别', () => {
     const html = buildActorStatsHtml(stats({ total: 8, bySite: { javdb: 6, stripchat: 2 } }));
     const stripchatCard = html.match(/<div class="stat-card[^"]*actor-site-stat-card"[^>]*data-filter="stripchat"[^>]*>/);
     expect(stripchatCard, 'StripChat 那张卡').toBeTruthy();
-    expect(stripchatCard?.[0]).toContain('StripChat 有 2 位');
-    expect(stripchatCard?.[0]).toContain('点下去看的是AV-LIVE这一档的全部演员');
-    expect(stripchatCard?.[0]).not.toContain('点击查看 StripChat 的演员');
+    expect(stripchatCard?.[0]).toContain('点击只看 StripChat 的 2 位演员');
+    expect(stripchatCard?.[0]).not.toContain('AV-LIVE');
   });
 
   it('local 计数并进 JavDB 那张卡，不多出一张点不动的卡', () => {

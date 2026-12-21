@@ -1,6 +1,6 @@
 import { resolveActorStatsCardFilter, type ActorStatsCardFilterState } from './statsFilterModel';
 import { buildActorStatsHtml, type ActorStatsSnapshot } from './statsViewModel';
-import { normalizeActorSiteFilter } from './actorSiteFilterModel';
+import { resolveActorSiteGroupFilter } from './actorSiteFilterModel';
 import { syncActorSiteGroupSwitch } from './actorControlsRuntime';
 
 export interface ActorStatsRuntimeHandlers {
@@ -51,10 +51,9 @@ function syncActorStatsFilterControls(filterState: ActorStatsCardFilterState, do
   if (statusFilter) {
     statusFilter.value = filterState.blacklistFilter;
   }
-  // 点统计卡也要把类别切换对齐，否则界面显示着一档、列表是另一档。
-  // 统计卡是按站点分的数字，站点折成它所属的类别（JP-AV 的站点点出来还是 JP-AV）
-  syncActorSiteGroupSwitch(normalizeActorSiteFilter(filterState.site), doc);
+  // 点具体站点卡时精确筛该站，类别按钮只标出它属于哪一档；属性卡不限站点，两档都不选中。
+  syncActorSiteGroupSwitch(resolveActorSiteGroupFilter(filterState.site), doc);
   if (filterState.sortBy && sortSelect) {
-    sortSelect.value = filterState.sortBy;
+    sortSelect.value = `${filterState.sortBy}_${filterState.order || 'desc'}`;
   }
 }

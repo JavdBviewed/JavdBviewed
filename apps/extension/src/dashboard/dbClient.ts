@@ -454,6 +454,8 @@ export interface ActorsQueryParams {
   limit?: number;
   /** 按演员库的筛选值筛：值是类别（'jp-av'、'av-live'），也兼容早先的站点名；缺省不过滤 */
   site?: string;
+  /** 只保留最近 7 天创建的演员 */
+  recentlyAddedOnly?: boolean;
   /** 走 SW 共享 slim 索引快照（仅 id/name/aliases/blacklisted/favorited），内容侧列表用 */
   sharedIndex?: boolean;
 }

@@ -8,7 +8,8 @@ import {
 } from './queryModel';
 import {
   buildActorSiteGroupSwitchHtml,
-  normalizeActorSiteFilter,
+  DEFAULT_ACTOR_SITE_FILTER,
+  resolveActorSiteGroupFilter,
   type ActorSiteFilter,
 } from './actorSiteFilterModel';
 
@@ -33,14 +34,14 @@ export interface ActorControlsRuntimeHandlers {
 }
 
 /** 画出两段式类别切换（JP-AV / AV-LIVE），默认选中传进来的那一档。 */
-export function renderActorSiteGroupSwitch(selected: ActorSiteFilter, doc: Document = document): void {
+export function renderActorSiteGroupSwitch(selected: ActorSiteFilter | null, doc: Document = document): void {
   const host = doc.getElementById('actorSiteGroupSwitch');
   if (!host) return;
   host.innerHTML = buildActorSiteGroupSwitchHtml(selected);
 }
 
 /** 让切换控件对齐当前类别；控件还没画出来就顺手画一次。 */
-export function syncActorSiteGroupSwitch(group: ActorSiteFilter, doc: Document = document): void {
+export function syncActorSiteGroupSwitch(group: ActorSiteFilter | null, doc: Document = document): void {
   const host = doc.getElementById('actorSiteGroupSwitch');
   if (!host) return;
   const buttons = host.querySelectorAll<HTMLButtonElement>('.actor-site-group-btn');
@@ -64,7 +65,9 @@ export function setupActorControlsRuntime(
   // 类别切换：两段式按钮，选中态由 syncActorSiteGroupSwitch 统一维护
   const siteGroupSwitch = doc.getElementById('actorSiteGroupSwitch');
   if (siteGroupSwitch) {
-    const selected = normalizeActorSiteFilter(state.siteFilter);
+    const selected = state.siteFilter
+      ? resolveActorSiteGroupFilter(state.siteFilter)
+      : DEFAULT_ACTOR_SITE_FILTER;
     if (!siteGroupSwitch.querySelector('.actor-site-group-btn')) {
       renderActorSiteGroupSwitch(selected, doc);
     } else {

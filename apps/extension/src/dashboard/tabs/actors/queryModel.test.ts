@@ -96,4 +96,25 @@ describe('actors query model', () => {
     expect(result.total).toBe(3);
     expect(result.hasMore).toBe(true);
   });
+
+  it('keeps only actors created in the last seven days when recentlyAddedOnly is set', () => {
+    const now = Date.now();
+    const result = buildSubscribedActorSearchResult({
+      actors: [
+        actor({ id: 'new', name: 'New', createdAt: now - 1_000 }),
+        actor({ id: 'old', name: 'Old', createdAt: now - 8 * 24 * 60 * 60 * 1000 }),
+      ],
+      subscriptions: [subscription('new'), subscription('old')],
+      query: '',
+      page: 1,
+      pageSize: 20,
+      sortBy: 'updatedAt',
+      order: 'desc',
+      blacklistFilter: 'all',
+      recentlyAddedOnly: true,
+    });
+
+    expect(result.actors.map(item => item.id)).toEqual(['new']);
+    expect(result.total).toBe(1);
+  });
 });

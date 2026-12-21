@@ -35,6 +35,12 @@ function handlers(overrides: Partial<ActorEditModalRuntimeHandlers> = {}): Actor
   };
 }
 
+function requireElement<T extends Element>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`缺少元素: ${selector}`);
+  return element;
+}
+
 describe('actor edit modal runtime', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
@@ -96,5 +102,41 @@ describe('actor edit modal runtime', () => {
     expect(updatedActor.updatedAt).toEqual(expect.any(Number));
     expect(context.originalActor.id).toBe('actor-1');
     expect(typeof context.closeModal).toBe('function');
+  });
+
+  it('shows site and account separately and keeps internal key in sync when source changes', async () => {
+    const imported = actor({
+      id: 'bongacams:Lenamuti',
+      name: 'Lenamuti',
+      source: 'bongacams',
+      identities: [{ siteId: 'bongacams', current: 'Lenamuti', former: [], currentUrl: 'https://bongacams.com/Lenamuti', confirmedAt: 1 }],
+    });
+    const h = handlers();
+    showActorEditModalRuntime(imported, h);
+
+    const idInput = requireElement<HTMLInputElement>('#edit-actor-id');
+    const sourceInput = requireElement<HTMLInputElement>('#edit-actor-source');
+    const jsonTextarea = requireElement<HTMLTextAreaElement>('#edit-actor-json');
+    expect(idInput.value).toBe('Lenamuti');
+    expect(sourceInput.value).toBe('bongacams');
+
+    sourceInput.value = 'stripchat';
+    sourceInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const synced = JSON.parse(jsonTextarea.value);
+    expect(synced.id).toBe('stripchat:Lenamuti');
+    expect(synced.source).toBe('stripchat');
+    expect(synced.identities[0].siteId).toBe('stripchat');
+
+    jsonTextarea.value = JSON.stringify(synced);
+    jsonTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(idInput.value).toBe('Lenamuti');
+    expect(sourceInput.value).toBe('stripchat');
+
+    requireElement<HTMLButtonElement>('#save-actor').click();
+    await vi.waitFor(() => expect(h.saveActor).toHaveBeenCalledTimes(1));
+    const [updated] = vi.mocked(h.saveActor).mock.calls[0];
+    expect(updated.id).toBe('stripchat:Lenamuti');
+    expect(updated.source).toBe('stripchat');
+    expect(updated.identities?.[0]?.siteId).toBe('stripchat');
   });
 });

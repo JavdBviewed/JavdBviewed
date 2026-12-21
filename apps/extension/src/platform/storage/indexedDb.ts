@@ -14,6 +14,7 @@ import { normalizeListRecordForUse } from '../../shared/utils/listRecordHelpers'
 import { cleanVideoRecordInjectedSourceTags } from '../../shared/utils/tagFilter';
 import { matchesActorSourceFilter } from '../../shared/records/actorSiteGroup';
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
+import { isActorTimestampRecent } from '../../shared/records/actorRecency';
 import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 // 3a 防复活桥：**必须静态 import**。运行时 `import()` 在 MV3 service worker 里被直接拒绝
 // （容器实测 Chromium 156：`import() is disallowed on ServiceWorkerGlobalScope by the HTML
@@ -1774,6 +1775,8 @@ export interface ActorsQueryParams {
   limit?: number;
   /** 按演员库的筛选值筛：值是类别（'jp-av'、'av-live'），也兼容早先的站点名（'javdb'、'stripchat'…）；缺省不过滤 */
   site?: string;
+  /** 只保留最近 7 天创建的演员 */
+  recentlyAddedOnly?: boolean;
 }
 
 export async function actorsPut(record: ActorRecord): Promise<void> {
@@ -1923,14 +1926,16 @@ export async function actorsGetAllRecords(): Promise<ActorRecord[]> {
 }
 
 export async function actorsQuery(params: ActorsQueryParams): Promise<{ items: ActorRecord[]; total: number; }> {
-  const { query = '', gender, category, blacklist = 'all', site, sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
+  const { query = '', gender, category, blacklist = 'all', site, recentlyAddedOnly = false, sortBy = 'name', order = 'asc', offset = 0, limit = 20 } = params || {} as any;
   const db = await initDB();
   const all = await db.getAll('actors');
   const q = (query || '').trim().toLowerCase();
+  const recentCutoff = Date.now();
   let filtered = all.filter((a) => {
     if (a.deletedAt) return false; // 排除已删除记录
     // 按演员库的筛选值筛：值是类别（jp-av / av-live），也兼容早先传站点名的调用方
     if (!matchesActorSourceFilter(a, site)) return false;
+    if (recentlyAddedOnly && !isActorTimestampRecent(a.createdAt, recentCutoff)) return false;
     if (q) {
       // 匹配口径与其它入口共用一份实现（含各平台当前用户名与曾用 ID）
       if (!actorMatchesQuery(a, q)) return false;

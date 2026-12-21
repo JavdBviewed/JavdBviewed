@@ -71,7 +71,7 @@ describe('actors edit modal model', () => {
     );
 
     expect(record).toMatchObject({
-      id: 'actor-2',
+      id: 'bongacams:actor-2',
       source: 'bongacams',
       name: 'Alice New',
       aliases: ['A', 'B'],
@@ -111,5 +111,51 @@ describe('actors edit modal model', () => {
     expect(shouldAutoLockActorField(source, 'aliases', ['A', 'B'], new Set(['aliases']))).toBe(false);
     expect(shouldAutoLockActorField(source, 'avatarUrl', undefined, new Set())).toBe(false);
     expect(shouldAutoLockActorField(source, 'avatarUrl', 'https://example.com/new.jpg', new Set())).toBe(true);
+  });
+
+  it('站点演员的编辑框把站点前缀拆出去，只显示账号 ID，站点有独立输入框', () => {
+    const imported = actor({
+      id: 'bongacams:Lenamuti',
+      name: 'Lenamuti',
+      source: 'bongacams',
+      identities: [{ siteId: 'bongacams', current: 'Lenamuti', former: [], currentUrl: 'https://bongacams.com/Lenamuti', confirmedAt: 1 }],
+    });
+    const html = buildActorEditModalHtml(imported);
+    expect(html).toMatch(/id="edit-actor-id" value="Lenamuti"/);
+    expect(html).toMatch(/id="edit-actor-source" value="bongacams"/);
+    expect(html).not.toContain('id="edit-actor-id" value="bongacams:Lenamuti"');
+    expect(getActorEditFormValuesFromRecord(imported)).toMatchObject({
+      id: 'Lenamuti',
+      source: 'bongacams',
+    });
+  });
+
+  it('不改站点和账号时保留导入记录原来的库内主键', () => {
+    const imported = actor({
+      id: 'bongacams:Lenamuti',
+      name: 'Lenamuti',
+      source: 'bongacams',
+      identities: [{ siteId: 'bongacams', current: 'Lenamuti', former: [], currentUrl: 'https://bongacams.com/Lenamuti', confirmedAt: 1 }],
+    });
+    const record = buildActorRecordFromEditFormValues(imported, getActorEditFormValuesFromRecord(imported), new Set(), 123);
+    expect(record.id).toBe('bongacams:Lenamuti');
+    expect(record.source).toBe('bongacams');
+    expect(record.identities?.[0]?.siteId).toBe('bongacams');
+  });
+
+  it('单独修改站点时同步更新库内主键与身份所属站点', () => {
+    const imported = actor({
+      id: 'bongacams:Lenamuti',
+      name: 'Lenamuti',
+      source: 'bongacams',
+      identities: [{ siteId: 'bongacams', current: 'Lenamuti', former: [], currentUrl: 'https://bongacams.com/Lenamuti', confirmedAt: 1 }],
+    });
+    const record = buildActorRecordFromEditFormValues(imported, {
+      ...getActorEditFormValuesFromRecord(imported),
+      source: 'stripchat',
+    }, new Set(), 123);
+    expect(record.id).toBe('stripchat:Lenamuti');
+    expect(record.source).toBe('stripchat');
+    expect(record.identities?.[0]?.siteId).toBe('stripchat');
   });
 });

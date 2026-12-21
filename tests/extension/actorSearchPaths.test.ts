@@ -203,4 +203,20 @@ describe('演员搜索的各条入口', () => {
   it('空查询不过滤，三类记录都按原样返回', async () => {
     expect(idsOf((await actorsQuery({ query: '', offset: 0, limit: 50 })).items)).toEqual(['javdb-1', 'javdb-2', 'live-1']);
   });
+
+  it('最近新增筛选在内存回落路径也只保留 7 天内的记录', async () => {
+    const now = Date.now();
+    const fresh = { ...JAVDB_ACTOR, id: 'fresh', createdAt: now - 1_000 };
+    const old = { ...JAVDB_ACTOR, id: 'old', createdAt: now - 8 * 24 * 60 * 60 * 1000 };
+    storageMap.current = { actor_records: { fresh, old } };
+    const manager = await managerWithCache();
+    dbClientDelegate.query = async () => {
+      throw new Error('IDB 查询失败');
+    };
+
+    const result = await manager.searchActors('', 1, 50, 'name', 'asc', undefined, undefined, 'all', undefined, true);
+
+    expect(idsOf(result.actors)).toEqual(['fresh']);
+    expect(result.total).toBe(1);
+  });
 });

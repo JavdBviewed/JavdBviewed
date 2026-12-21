@@ -71,7 +71,7 @@ describe('演员库按类别筛', () => {
     expect(normalizeActorSiteFilter('')).toBe('jp-av');
     expect(normalizeActorSiteFilter('   ')).toBe('jp-av');
     expect(normalizeActorSiteFilter('av-live')).toBe('av-live');
-    // 统计概览的卡片是按站点分的数字，点哪张卡都要落到它所属的类别
+    // 类别按钮的选中态仍由站点所属类别决定
     expect(normalizeActorSiteFilter('stripchat')).toBe('av-live');
     expect(normalizeActorSiteFilter('javbus')).toBe('jp-av');
     expect(actorSiteFilterLabel('av-live')).toBe('AV-LIVE');

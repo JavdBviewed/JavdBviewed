@@ -45,7 +45,7 @@ export function buildActorSiteFilterOptions(): ActorSiteFilterOption[] {
  * 两段式切换的按钮组。观感与操作区的按钮一致（同一个 `.batch-btn` 底座），
  * 选中那一档由 `:class` 与 `aria-pressed` 同时标出来。
  */
-export function buildActorSiteGroupSwitchHtml(selected: ActorSiteFilter = DEFAULT_ACTOR_SITE_FILTER): string {
+export function buildActorSiteGroupSwitchHtml(selected: ActorSiteFilter | null = DEFAULT_ACTOR_SITE_FILTER): string {
   return buildActorSiteFilterOptions().map(option => {
     const active = option.value === selected;
     return `<button type="button" class="batch-btn actor-site-group-btn${active ? ' actor-site-group-btn-active' : ''}" data-site-group="${option.value}" aria-pressed="${active ? 'true' : 'false'}" title="${option.title}">${option.label}</button>`;
@@ -54,12 +54,22 @@ export function buildActorSiteGroupSwitchHtml(selected: ActorSiteFilter = DEFAUL
 
 /**
  * 把外面传进来的值收敛成合法类别。
- * 统计概览的卡片是按站点分的数字，点哪张卡传进来的是站点名——那就是"这个人属于哪一档"，
- * 折成它所属的类别；空值或认不出的值回落到默认类别。
+ * 空值或认不出的值回落到默认类别，用于普通筛选入口。
  */
 export function normalizeActorSiteFilter(value: string | null | undefined): ActorSiteFilter {
   const raw = typeof value === 'string' ? value.trim() : '';
   if (!raw) return DEFAULT_ACTOR_SITE_FILTER;
+  if (isActorSiteGroupId(raw)) return raw;
+  return actorSiteGroupOf(raw);
+}
+
+/**
+ * 当前筛选值在类别按钮上对应哪一档。
+ * 空值表示正在看全部站点，两个类别按钮都不高亮。
+ */
+export function resolveActorSiteGroupFilter(value: string | null | undefined): ActorSiteFilter | null {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return null;
   if (isActorSiteGroupId(raw)) return raw;
   return actorSiteGroupOf(raw);
 }

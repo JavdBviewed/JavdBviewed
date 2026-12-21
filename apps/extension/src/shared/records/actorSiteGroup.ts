@@ -76,8 +76,8 @@ export function matchesActorSiteGroup(
 /**
  * 按演员库的筛选值判断一条记录算不算命中：值可以是类别名，也可以是站点名。
  *
- * 之所以还认站点名：统计概览的卡片是按站点分的一个个数字，点哪张卡都要落到它所属的类别上，
- * 早先存的筛选值也可能是站点名。类别判断本身只有 `actorSiteGroupOf` 一处。
+ * 类别按钮传 `jp-av` / `av-live`；统计概览的站点卡传具体站点名，只看该站记录。
+ * 类别判断本身只有 `actorSiteGroupOf` 一处。
  */
 export function matchesActorSourceFilter(
   actor: { source?: ActorSource } | null | undefined,

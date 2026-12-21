@@ -11,7 +11,7 @@
  * 一个都没少，卡片正文照旧取它们。
  */
 import type { ActorIdentity, ActorRecord } from '../../../types';
-import { actorSourceLabel, findActorIdentity } from '../../../features/actors';
+import { actorSourceLabel, findActorIdentity, resolveActorSource } from '../../../features/actors';
 
 export interface IdentityFormerName {
   name: string;
@@ -52,7 +52,7 @@ export interface ActorSiteCardDetail {
 export function buildActorSiteIdentity(actor: ActorRecord, siteId?: string): ActorSiteCardDetail {
   const identity: ActorIdentity | undefined = siteId
     ? findActorIdentity(actor, siteId)
-    : (actor.identities ?? [])[0];
+    : (findActorIdentity(actor, resolveActorSource(actor)) ?? (actor.identities ?? [])[0]);
   const followed = actor.favorited !== false;
   const fallbackPlatform = actorSourceLabel(actor.source);
 

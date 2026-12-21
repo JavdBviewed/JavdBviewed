@@ -6,6 +6,7 @@
 import { initDB } from './indexedDbConnection';
 
 import { countActorsBySourceSite } from '../../shared/records/actorSource';
+import { isActorTimestampRecent } from '../../shared/records/actorRecency';
 
 export interface ActorsStats {
   total: number;
@@ -22,36 +23,33 @@ export async function actorsStats(): Promise<ActorsStats> {
   const db = await initDB();
   const tx = db.transaction('actors');
   const store = tx.store;
-  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-
-  const countIndexed = (indexName: 'by_gender' | 'by_category' | 'by_createdAt' | 'by_updatedAt', key: IDBValidKey | IDBKeyRange): Promise<number> => (
-    store.index(indexName).count(key as any).catch(() => 0)
-  );
-  // IndexedDB does not support boolean index keys, so legacy `blacklisted`
-  // values are absent from `by_blacklisted` and must be counted directly.
-  // 同一份全量顺带按来源站点分组：站点名没有索引，也不必为它升库版本。
+  const now = Date.now();
+  // 概览和列表读同一批未删除记录，直接按字段归类；不再混用可能包含已删除记录的总数/索引计数。
   const allActors = await store.getAll();
-  const [
-    total, female, male, unknownGender, censored, uncensored, western, unknownCategory, recentlyAdded, recentlyUpdated,
-  ] = await Promise.all([
-    store.count(),
-    countIndexed('by_gender', IDBKeyRange.only('female')),
-    countIndexed('by_gender', IDBKeyRange.only('male')),
-    countIndexed('by_gender', IDBKeyRange.only('unknown')),
-    countIndexed('by_category', IDBKeyRange.only('censored')),
-    countIndexed('by_category', IDBKeyRange.only('uncensored')),
-    countIndexed('by_category', IDBKeyRange.only('western')),
-    countIndexed('by_category', IDBKeyRange.only('unknown')),
-    countIndexed('by_createdAt', IDBKeyRange.lowerBound(weekAgo, true)),
-    countIndexed('by_updatedAt', IDBKeyRange.lowerBound(weekAgo, true)),
-  ]);
+  const actors = allActors.filter(actor => !actor?.deletedAt);
+  const byGender: Record<string, number> = { female: 0, male: 0, unknown: 0 };
+  const byCategory: Record<string, number> = { censored: 0, uncensored: 0, western: 0, unknown: 0 };
+  let recentlyAdded = 0;
+  let recentlyUpdated = 0;
+
+  for (const actor of actors) {
+    const gender = actor?.gender === 'female' || actor?.gender === 'male' ? actor.gender : 'unknown';
+    byGender[gender] += 1;
+    const category = actor?.category;
+    const categoryKey = category === 'censored' || category === 'uncensored' || category === 'western'
+      ? category
+      : 'unknown';
+    byCategory[categoryKey] += 1;
+    if (isActorTimestampRecent(actor?.createdAt, now)) recentlyAdded += 1;
+    if (isActorTimestampRecent(actor?.updatedAt, now)) recentlyUpdated += 1;
+  }
 
   return {
-    total,
-    bySite: countActorsBySourceSite(allActors as Array<{ source?: string }>),
-    byGender: { female, male, unknown: unknownGender },
-    byCategory: { censored, uncensored, western, unknown: unknownCategory },
-    blacklisted: allActors.filter((actor: any) => actor?.blacklisted === true).length,
+    total: actors.length,
+    bySite: countActorsBySourceSite(actors as Array<{ source?: string }>),
+    byGender,
+    byCategory,
+    blacklisted: actors.filter((actor: any) => actor?.blacklisted === true).length,
     recentlyAdded,
     recentlyUpdated,
   };

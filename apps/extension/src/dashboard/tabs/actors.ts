@@ -15,6 +15,7 @@ import {
 import {
     DEFAULT_ACTOR_SITE_FILTER,
     normalizeActorSiteFilter,
+    resolveActorSiteGroupFilter,
 } from './actors/actorSiteFilterModel';
 import {
     claimSiteRound,
@@ -67,8 +68,10 @@ export class ActorsTab {
     private currentGenderFilter = '';
     private currentCategoryFilter = '';
     private currentBlacklistFilter: 'all' | 'exclude' | 'only' = 'all';
-    /** 当前来源站点视图：默认只看 JavDB 演员，别的站点要切过去 */
-    private currentSiteFilter = DEFAULT_ACTOR_SITE_FILTER;
+    /** 当前来源筛选：类别按钮传 jp-av / av-live，统计卡可传具体站点名；空值表示全部站点 */
+    private currentSiteFilter: string = DEFAULT_ACTOR_SITE_FILTER;
+    /** 是否只看最近 7 天新增的演员；点击其他统计卡或手动筛选时退出该视图 */
+    private recentlyAddedOnly = false;
     private subscribedOnly: boolean = false;
     private isLoading = false;
     public isInitialized = false;
@@ -125,51 +128,60 @@ export class ActorsTab {
             siteFilter: this.currentSiteFilter,
         }, {
             changeQuery: query => {
+                this.resetStatsCardFilter();
                 this.currentQuery = query;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeSort: (sortBy, order) => {
+                this.resetStatsCardFilter();
                 this.currentSort = sortBy;
                 this.currentOrder = order;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeGenderFilter: value => {
+                this.resetStatsCardFilter();
                 this.currentGenderFilter = value;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeCategoryFilter: value => {
+                this.resetStatsCardFilter();
                 this.currentCategoryFilter = value;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeSiteFilter: value => {
+                this.resetStatsCardFilter();
                 this.currentSiteFilter = normalizeActorSiteFilter(value);
                 // 12-13 修：选中态以前只在 updateStats() 里同步，而点按钮走的是 loadActors()，
                 // 结果按钮外观不动、看着像"切换动画坏了"。这里立即更新两段，再拉数据。
-                syncActorSiteGroupSwitch(this.currentSiteFilter);
+                syncActorSiteGroupSwitch(resolveActorSiteGroupFilter(this.currentSiteFilter));
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeStatusFilter: nextState => {
+                this.resetStatsCardFilter();
                 this.subscribedOnly = nextState.subscribedOnly;
                 this.currentBlacklistFilter = nextState.blacklistFilter;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeBlacklistFilter: value => {
+                this.resetStatsCardFilter();
                 this.currentBlacklistFilter = value;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changeSubscribedOnly: value => {
+                this.resetStatsCardFilter();
                 this.subscribedOnly = value;
                 this.currentPage = 1;
                 this.loadActors();
             },
             changePageSize: value => {
+                this.resetStatsCardFilter();
                 this.pageSize = value;
                 this.currentPage = 1;
                 this.loadActors();
@@ -246,7 +258,8 @@ export class ActorsTab {
                     this.currentGenderFilter || undefined,
                     this.currentCategoryFilter || undefined,
                     this.currentBlacklistFilter,
-                    this.currentSiteFilter
+                    this.currentSiteFilter,
+                    this.recentlyAddedOnly
                 );
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -269,6 +282,7 @@ export class ActorsTab {
                     categoryFilter: this.currentCategoryFilter || undefined,
                     blacklistFilter: this.currentBlacklistFilter,
                     site: this.currentSiteFilter,
+                    recentlyAddedOnly: this.recentlyAddedOnly,
                 });
                 if (!this.active || generation !== this.loadGeneration) return;
                 await this.renderActorList(result);
@@ -408,7 +422,7 @@ export class ActorsTab {
             selectedActorIds: this.selectedActors,
             subscribedActorIds: subscribedSet,
             showBlacklistBadge: !!this.settings?.actorLibrary.blacklist.showBadge,
-            siteFilter: this.currentSiteFilter,
+            siteFilter: this.currentSiteFilter ? normalizeActorSiteFilter(this.currentSiteFilter) : undefined,
             openActorWorks: actorId => this.openActorWorks(actorId),
             selectActor: (actorId, isSelected) => this.handleActorSelection(actorId, isSelected),
             setupActorCard: actor => this.setupActorCardEventListeners(actor),
@@ -514,7 +528,7 @@ export class ActorsTab {
         try {
             const stats = await actorManager.getStats();
             if (!this.active) return;
-            syncActorSiteGroupSwitch(this.currentSiteFilter);
+            syncActorSiteGroupSwitch(resolveActorSiteGroupFilter(this.currentSiteFilter));
             const statsEl = document.getElementById('actorStatsContainer');
 
             if (statsEl) {
@@ -524,8 +538,10 @@ export class ActorsTab {
                         this.currentGenderFilter = nextFilterState.genderFilter;
                         this.currentCategoryFilter = nextFilterState.categoryFilter;
                         this.currentBlacklistFilter = nextFilterState.blacklistFilter;
-                        // 统计卡是按站点分的数字，点哪张卡就落到它所属的类别（JP-AV / AV-LIVE）
-                        this.currentSiteFilter = normalizeActorSiteFilter(nextFilterState.site);
+                        // 站点卡精确筛该站；属性卡不限站点。类别按钮只反映当前站点所属的档位。
+                        this.currentSiteFilter = nextFilterState.site;
+                        this.subscribedOnly = false;
+                        this.recentlyAddedOnly = nextFilterState.recentlyAddedOnly;
 
                         if (nextFilterState.sortBy) {
                             this.currentSort = 'updatedAt';
@@ -542,6 +558,14 @@ export class ActorsTab {
         } catch (error) {
             console.error('[Actor] Failed to update actor stats:', error);
         }
+    }
+
+    /** 手动改筛选后退出统计卡快捷视图；「本周新增」是隐藏条件，不跟着留下。 */
+    private resetStatsCardFilter(): void {
+        this.recentlyAddedOnly = false;
+        document.querySelectorAll('#actorStatsContainer .stat-card.active').forEach(card => {
+            card.classList.remove('active');
+        });
     }
 
     /**

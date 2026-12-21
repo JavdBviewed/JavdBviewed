@@ -13,7 +13,7 @@ function renderControls() {
     <select id="actorCategoryFilter"><option value=""></option><option value="censored"></option><option value="uncensored"></option></select>
     <select id="actorStatusFilter"><option value="all"></option><option value="exclude"></option><option value="only"></option></select>
     <div id="actorSiteGroupSwitch"></div>
-    <select id="actorSortSelect"><option value="name"></option><option value="updatedAt"></option></select>
+    <select id="actorSortSelect"><option value="name_asc"></option><option value="updatedAt_desc"></option></select>
     <div id="actorStatsContainer"></div>
   `;
   return document.getElementById('actorStatsContainer')!;
@@ -42,19 +42,23 @@ describe('actor stats runtime', () => {
 
     expect((document.getElementById('actorSearchInput') as HTMLInputElement).value).toBe('');
     expect((document.getElementById('actorGenderFilter') as HTMLSelectElement).value).toBe('female');
-    expect((document.getElementById('actorStatusFilter') as HTMLSelectElement).value).toBe('exclude');
+    expect((document.getElementById('actorStatusFilter') as HTMLSelectElement).value).toBe('all');
     expect(onFilterSelected).toHaveBeenCalledWith({
       query: '',
       genderFilter: 'female',
       categoryFilter: '',
-      blacklistFilter: 'exclude',
-      site: 'javdb',
+      blacklistFilter: 'all',
+      site: '',
+      recentlyAddedOnly: false,
     });
     expect(loadActors).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-filter="female"]')?.classList.contains('active')).toBe(true);
+    // 属性卡的 690 是全库女性，点下去不再偷偷保留 JP-AV 或排除拉黑。
+    expect(document.querySelector('#actorSiteGroupSwitch [data-site-group="jp-av"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('#actorSiteGroupSwitch [data-site-group="av-live"]')?.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('applies recently added sort state', () => {
+  it('applies recently added filter and sort state', () => {
     const container = renderControls();
     const onFilterSelected = vi.fn();
 
@@ -68,13 +72,14 @@ describe('actor stats runtime', () => {
 
     container.querySelector<HTMLElement>('[data-filter="recentlyAdded"]')?.click();
 
-    expect((document.getElementById('actorSortSelect') as HTMLSelectElement).value).toBe('updatedAt');
+    expect((document.getElementById('actorSortSelect') as HTMLSelectElement).value).toBe('updatedAt_desc');
     expect(onFilterSelected).toHaveBeenCalledWith({
       query: '',
       genderFilter: '',
       categoryFilter: '',
-      blacklistFilter: 'exclude',
-      site: 'javdb',
+      blacklistFilter: 'all',
+      site: '',
+      recentlyAddedOnly: true,
       sortBy: 'updatedAt',
       order: 'desc',
     });

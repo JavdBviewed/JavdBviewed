@@ -1,8 +1,10 @@
 import type { ActorRecord } from '../../../types';
+import { JAVDB_ACTOR_SOURCE, LOCAL_ACTOR_SOURCE } from '../../../shared/records/actorSource';
 
 export type ActorEditableField = 'name' | 'aliases' | 'gender' | 'category' | 'avatarUrl';
 
 export interface ActorEditFormValues {
+  /** 编辑框中的演员 ID：具体站点的记录不带“站点:”前缀，站点由 source 单独填写 */
   id: string;
   source: string;
   name: string;
@@ -32,13 +34,13 @@ export function buildActorEditModalHtml(actor: ActorRecord): string {
                                 <h4><i class="fas fa-id-card"></i> 基本信息</h4>
                                 <div class="form-group">
                                     <label for="edit-actor-id">演员ID: <span class="required">*</span></label>
-                                    <input type="text" id="edit-actor-id" value="${escapeAttribute(actor.id)}" />
-                                    <small class="form-hint">修改ID后会创建新记录，原记录将被删除</small>
+                                    <input type="text" id="edit-actor-id" value="${escapeAttribute(getActorAccountIdForEdit(actor))}" />
+                                    <small class="form-hint">只填演员 ID，站点单独填写；修改后会按新标识迁移记录</small>
                                 </div>
                                 <div class="form-group" data-field-name="source">
                                     <label for="edit-actor-source">站点:</label>
                                     <input type="text" id="edit-actor-source" value="${escapeAttribute(actor.source || 'javdb')}" placeholder="例如 javdb、stripchat、bongacams" />
-                                    <small class="form-hint">来源站点标识；云端导入的站点名原样保留</small>
+                                    <small class="form-hint">演员所属站点，例如 javdb、stripchat、bongacams</small>
                                 </div>
                                 ${buildLockedFormGroupHtml(actor, 'name', '姓名', `<input type="text" id="edit-actor-name" value="${escapeAttribute(actor.name)}" />`, true)}
                                 ${buildLockedFormGroupHtml(actor, 'aliases', '别名 (用逗号分隔)', `<textarea id="edit-actor-aliases" rows="2" placeholder="别名1, 别名2">${escapeTextareaValue((actor.aliases || []).join(', '))}</textarea>`)}
@@ -132,11 +134,20 @@ export function buildActorRecordFromEditFormValues(
   updatedAt = Date.now(),
 ): ActorRecord {
   const manuallyEditedFields = Array.isArray(lockedFields) ? lockedFields : Array.from(lockedFields);
+  const previousSource = (actor.source || JAVDB_ACTOR_SOURCE).trim();
+  const source: string = values.source.trim() || previousSource;
+  const id = buildActorRecordIdForEdit(actor, values.id, source);
+  const identities = source === previousSource
+    ? actor.identities
+    : actor.identities?.map(identity => identity.siteId === previousSource
+      ? { ...identity, siteId: source }
+      : identity);
 
   return {
     ...actor,
-    id: values.id.trim(),
-    source: values.source.trim() || actor.source,
+    id,
+    source,
+    identities,
     name: values.name.trim(),
     aliases: parseActorAliases(values.aliases),
     gender: values.gender,
@@ -150,8 +161,8 @@ export function buildActorRecordFromEditFormValues(
 
 export function getActorEditFormValuesFromRecord(record: Partial<ActorRecord>): ActorEditFormValues {
   return {
-    id: record.id || '',
-    source: record.source || 'javdb',
+    id: getActorAccountIdForEdit({ id: record.id || '', source: record.source }),
+    source: record.source || JAVDB_ACTOR_SOURCE,
     name: record.name || '',
     aliases: record.aliases ? record.aliases.join(', ') : '',
     gender: record.gender || 'unknown',
@@ -159,6 +170,52 @@ export function getActorEditFormValuesFromRecord(record: Partial<ActorRecord>): 
     avatarUrl: record.avatarUrl || '',
     blacklisted: !!record.blacklisted,
   };
+}
+
+/**
+ * 编辑框里显示的演员 ID。
+ * 具体站点导入的记录内部主键是 `站点:账号`，表单把站点拆出去，账号单独编辑。
+ */
+export function getActorAccountIdForEdit(actor: Pick<ActorRecord, 'id' | 'source'>): string {
+  return stripActorSourcePrefix(actor.id || '', actor.source || JAVDB_ACTOR_SOURCE);
+}
+
+function stripActorSourcePrefix(id: string, source: string): string {
+  const trimmedId = id.trim();
+  const normalizedSource = (source || JAVDB_ACTOR_SOURCE).trim();
+  if (normalizedSource === JAVDB_ACTOR_SOURCE || normalizedSource === LOCAL_ACTOR_SOURCE) {
+    return trimmedId;
+  }
+  const prefix = `${normalizedSource}:`;
+  return trimmedId.startsWith(prefix) ? trimmedId.slice(prefix.length) : trimmedId;
+}
+
+/**
+ * 表单里的「站点 + 演员 ID」换回库内主键。
+ * 没改动时保留原主键（兼容历史上带连字符等不同格式的内部编号）；
+ * 改了站点或 ID 后，具体站点使用 `站点:账号` 作为新的库内标识。
+ */
+export function buildActorRecordIdForEdit(
+  actor: Pick<ActorRecord, 'id' | 'source'>,
+  rawId: string,
+  rawSource: string,
+): string {
+  const accountId = rawId.trim();
+  const previousSource = (actor.source || JAVDB_ACTOR_SOURCE).trim();
+  const source = (rawSource.trim() || previousSource) as ActorRecord['source'];
+  if (source === previousSource && accountId === getActorAccountIdForEdit(actor)) {
+    return actor.id;
+  }
+  if (!source || source === JAVDB_ACTOR_SOURCE || source === LOCAL_ACTOR_SOURCE) {
+    return accountId;
+  }
+  const withoutPreviousPrefix = previousSource && previousSource !== source
+    ? stripActorSourcePrefix(accountId, previousSource)
+    : accountId;
+  const prefix = `${source}:`;
+  return withoutPreviousPrefix.startsWith(prefix)
+    ? withoutPreviousPrefix
+    : `${prefix}${withoutPreviousPrefix}`;
 }
 
 export function parseActorAliases(value: string): string[] {

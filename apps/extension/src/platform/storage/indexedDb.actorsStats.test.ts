@@ -20,43 +20,24 @@ describe('actorsStats', () => {
     });
   });
 
-  it('uses actor indexes for group counts and tolerates boolean blacklist fields', async () => {
-    const count = vi.fn(async (range?: { value?: unknown; type?: string }) => {
-      if (!range) return 100;
-      if (range.type === 'lowerBound') return 11;
-      if (range.value === true) return 9;
-      return 0;
-    });
-    const index = vi.fn((name: string) => ({
-      count: async (range?: { value?: unknown; type?: string }) => {
-        if (range?.type === 'lowerBound') return 11;
-        if (name === 'by_gender') {
-          return ({ female: 70, male: 25, unknown: 5 } as Record<string, number>)[String(range?.value)] ?? 0;
-        }
-        if (name === 'by_category') {
-          return ({ censored: 60, uncensored: 30, western: 7, unknown: 3 } as Record<string, number>)[String(range?.value)] ?? 0;
-        }
-        if (name === 'by_blacklisted') return 0;
-        return 0;
-      },
-    }));
+  it('counts live actors from one consistent snapshot instead of mixing total and index counters', async () => {
+    const now = 604_801_000;
     const getAll = vi.fn(async () => Array.from({ length: 100 }, (_, index) => ({
+      id: `actor-${index}`,
       gender: index < 70 ? 'female' : index < 95 ? 'male' : 'unknown',
       category: index < 60 ? 'censored' : index < 90 ? 'uncensored' : index < 97 ? 'western' : 'unknown',
       blacklisted: index < 9,
-      createdAt: index < 11 ? 1_001 : 0,
-      updatedAt: index < 11 ? 1_001 : 0,
+      createdAt: index < 11 ? now - 1_000 : now - 8 * 24 * 60 * 60 * 1000,
+      updatedAt: index < 11 ? now - 1_000 : now - 8 * 24 * 60 * 60 * 1000,
     })));
     initDB.mockResolvedValue({
       transaction: () => ({
         store: {
-          count,
           getAll,
-          index,
         },
       }),
     });
-    vi.spyOn(Date, 'now').mockReturnValue(604_801_000);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
 
     const { actorsStats } = await import('./indexedDb');
     const result = await actorsStats();
@@ -72,6 +53,32 @@ describe('actorsStats', () => {
       recentlyUpdated: 11,
     });
     expect(getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores deleted actors and keeps group totals equal to the visible library total', async () => {
+    const now = 604_801_000;
+    const rows = [
+      { id: 'a', gender: 'female', category: 'censored', createdAt: now, updatedAt: now },
+      { id: 'b', source: 'stripchat', gender: undefined, category: undefined, blacklisted: true, createdAt: now, updatedAt: now },
+      { id: 'deleted', gender: 'male', category: 'uncensored', blacklisted: true, createdAt: now, updatedAt: now, deletedAt: now - 1 },
+    ];
+    initDB.mockResolvedValue({
+      transaction: () => ({ store: { getAll: async () => rows } }),
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+
+    const { actorsStats } = await import('./indexedDb');
+    const result = await actorsStats();
+
+    expect(result.total).toBe(2);
+    expect(result.bySite).toEqual({ javdb: 1, stripchat: 1 });
+    expect(result.byGender).toEqual({ female: 1, male: 0, unknown: 1 });
+    expect(result.byCategory).toEqual({ censored: 1, uncensored: 0, western: 0, unknown: 1 });
+    expect(result.blacklisted).toBe(1);
+    expect(result.recentlyAdded).toBe(2);
+    expect(Object.values(result.byGender).reduce((sum, count) => sum + count, 0)).toBe(result.total);
+    expect(Object.values(result.byCategory).reduce((sum, count) => sum + count, 0)).toBe(result.total);
+    expect(Object.values(result.bySite).reduce((sum, count) => sum + count, 0)).toBe(result.total);
   });
 });
 

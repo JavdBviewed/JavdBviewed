@@ -13,6 +13,7 @@ import { dbActorsQuery, dbActorsQueryIndex, dbActorsGet, dbActorsPut, dbActorsDe
 import { actorMatchesQuery } from '../../shared/records/actorSearch';
 import { countActorsBySourceSite } from '../../shared/records/actorSource';
 import { matchesActorSourceFilter } from '../../shared/records/actorSiteGroup';
+import { isActorTimestampRecent } from '../../shared/records/actorRecency';
 
 export class ActorManager {
     private cache: Map<string, ActorRecord> = new Map();
@@ -118,7 +119,8 @@ export class ActorManager {
         genderFilter?: string,
         categoryFilter?: string,
         blacklistFilter: 'all' | 'exclude' | 'only' = 'all',
-        site?: string
+        site?: string,
+        recentlyAddedOnly: boolean = false
     ): Promise<ActorPagedSearchResult> {
         await this.initialize();
         // 优先使用 IDB 查询
@@ -129,6 +131,7 @@ export class ActorManager {
                 category: categoryFilter as any,
                 blacklist: blacklistFilter,
                 site,
+                recentlyAddedOnly,
                 sortBy,
                 order: sortOrder,
                 offset: (page - 1) * pageSize,
@@ -144,6 +147,7 @@ export class ActorManager {
         } catch (e) {
             // 回退：使用内存缓存进行过滤
             let actors = Array.from(this.cache.values());
+            if (recentlyAddedOnly) actors = actors.filter(actor => isActorTimestampRecent(actor.createdAt));
             if (query.trim()) {
                 actors = actors.filter(actor => actorMatchesQuery(actor, query));
             }

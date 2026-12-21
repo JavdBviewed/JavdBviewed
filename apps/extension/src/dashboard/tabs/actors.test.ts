@@ -8,6 +8,7 @@ const getStats = vi.fn();
 const getSettings = vi.fn();
 const getSubscriptions = vi.fn();
 const renderActorListRuntime = vi.fn();
+const renderActorStats = vi.fn();
 
 // 只替换演员管理这一块，其余的（类别登记表、来源名等纯函数）用真实实现：
 // 页面装配依赖它们，整块 mock 会让真实口径失去覆盖
@@ -54,7 +55,7 @@ vi.mock('./actors/actorListRuntime', () => ({
 }));
 
 vi.mock('./actors/statsRuntime', () => ({
-  renderActorStats: vi.fn(),
+  renderActorStats,
 }));
 
 describe('ActorsTab initialization', () => {
@@ -77,6 +78,7 @@ describe('ActorsTab initialization', () => {
     });
     getSubscriptions.mockReset().mockResolvedValue([]);
     renderActorListRuntime.mockReset();
+    renderActorStats.mockReset();
   });
 
   it('defers actor stats until the first actor page is available', async () => {
@@ -179,5 +181,41 @@ describe('ActorsTab initialization', () => {
     await Promise.resolve();
     expect(searchActors).toHaveBeenCalledTimes(searchCallsAfterInitialLoad + 1);
     dashboardTabLifecycle.notify('dispose', 'tab-actors');
+  });
+
+  it('clicks through the real stats handler keeping the exact site, all statuses, and clearing the default category filter', async () => {
+    searchActors.mockResolvedValue({ actors: [], total: 0, page: 1, pageSize: 20, hasMore: false });
+    getStats.mockResolvedValue({
+      total: 2,
+      bySite: { bongacams: 2 },
+      byGender: {},
+      byCategory: {},
+      recentlyAdded: 2,
+      recentlyUpdated: 2,
+      blacklisted: 0,
+    });
+
+    const { ActorsTab } = await import('./actors');
+    const tab = new ActorsTab();
+    await tab.initActorsTab();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const handlers = renderActorStats.mock.calls.at(-1)?.[2] as { onFilterSelected(state: unknown): void; loadActors(): void } | undefined;
+    expect(handlers).toBeTruthy();
+
+    searchActors.mockClear();
+    handlers?.onFilterSelected({
+      query: '',
+      genderFilter: '',
+      categoryFilter: '',
+      blacklistFilter: 'all',
+      site: 'bongacams',
+      recentlyAddedOnly: false,
+    });
+    handlers?.loadActors();
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(searchActors).toHaveBeenCalledWith(
+      '', 1, 20, 'updatedAt', 'desc', undefined, undefined, 'all', 'bongacams', false,
+    );
   });
 });
