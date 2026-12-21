@@ -2358,7 +2358,7 @@
 .sync-site-nav {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 8px;
 }
 
 .sync-site-nav-item {
@@ -2367,7 +2367,8 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 10px 10px;
+    min-height: 70px;
+    padding: 16px 12px;
     border: 1px solid transparent;
     border-radius: 12px;
     background: transparent;
@@ -2419,7 +2420,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 5px;
 }
 
 .sync-site-name {
@@ -2471,8 +2472,8 @@
 }
 
 .sync-sidebar-hint {
-    margin: auto 2px 0;
-    padding-top: 12px;
+    margin: 12px 2px 0;
+    padding-top: 0;
     font-size: 11px;
     line-height: 1.6;
     color: var(--text-secondary);
