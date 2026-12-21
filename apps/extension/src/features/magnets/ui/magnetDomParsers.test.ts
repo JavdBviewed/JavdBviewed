@@ -64,6 +64,39 @@ describe('collectJavdbMagnetsFromContent', () => {
     const results = collectJavdbMagnetsFromContent(document.querySelector('#magnets-content')!);
     expect(results).toHaveLength(0);
   });
+
+  it('collects current SSR item[data-rank] rows and ignores ad/sort/placeholder nodes', () => {
+    document.body.innerHTML = `<div id="magnets-content">
+      <div class="sda-content"><a href="https://ad.example/">ad</a></div>
+      <div class="magnet-sort"></div>
+      <div class="item odd" data-rank="0">
+        <div class="magnet-name">
+          <a href="${MAGNET_URL}">
+            <span class="name">ABC-123 SSR 1080P</span>
+            <span class="meta">3.59GB, 2 file(s)</span>
+            <div class="tags"><span class="tag">1080P</span><span class="tag">中文字幕</span></div>
+          </a>
+        </div>
+        <div class="date"><span class="time">2026-09-20</span></div>
+      </div>
+      <div class="item odd" data-rank="1">
+        <div class="magnet-name"><span class="name">ABC-123 SSR 720P</span></div>
+        <a href="${ED2K_URL}">ed2k</a>
+        <span class="meta">447MB, 1 file(s)</span>
+      </div>
+      <div class="item">此影片暫無網友分享磁鏈, 請耐心等待。</div>
+    </div>`;
+    const results = collectJavdbMagnetsFromContent(document.querySelector('#magnets-content')!);
+    expect(results).toHaveLength(2);
+    expect(results[0].name).toBe('ABC-123 SSR 1080P');
+    expect(results[0].magnet).toContain('btih');
+    expect(results[0].size).toBe('3.59 GB');
+    expect(results[0].fileCount).toBe(2);
+    expect(results[0].quality).toBe('1080P');
+    expect(results[0].hasSubtitle).toBe(true);
+    expect(results[1].magnet).toBe('');
+    expect(results[1].ed2k).toBe(ED2K_URL);
+  });
 });
 
 describe('parseSukebeiMagnetRows', () => {

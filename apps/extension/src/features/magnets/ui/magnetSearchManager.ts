@@ -84,6 +84,12 @@ interface MagnetSearchRunOptions {
 
 type MagnetSearchSource = { name: string; key: MagnetSourceKey; fn: () => Promise<MagnetResult[]> };
 
+function isJavdbNativeResult(result: MagnetResult): boolean {
+  return getResultSources(result).some(
+    (source) => source.toLowerCase().replace(/[^a-z0-9]/g, '') === 'javdb',
+  );
+}
+
 export type {
   MagnetExternalSearchResult,
   MagnetResult,
@@ -98,6 +104,7 @@ export class MagnetSearchManager {
   private baseMagnetWidth = 0;
   private currentMagnetResults: MagnetResult[] = [];
   private currentMagnetDisplayResults: MagnetResult[] = [];
+  private nativeMagnetResults: MagnetResult[] = [];
   private currentMagnetPage = 1;
   private currentMagnetSourceFilter = 'all';
   private magnetFusionState: MagnetFusionState = { groupMode: 'none', sortMode: 'default', subtitleOnly: false, query: '', sourceFilter: 'all', page: 1 };
@@ -213,12 +220,25 @@ export class MagnetSearchManager {
       injectUnifiedMagnetListStyles();
       injectMagnetFusionStyles();
       this.selectedMagnetKeys.clear();
+
+      // 先读取原页磁力再交给融合列表展示，避免异步设置刷新用空结果覆盖原生行
+      const nativeMagnets = this.collectJavdbMagnets();
       void this.loadOpenListConfigured();
 
       // 添加搜索源标签
       this.addSearchSourceTags();
 
       this.applyNativeMagnetPresentation();
+
+      if (nativeMagnets.length > 0) {
+        this.processAndDisplayAllMagnets(nativeMagnets, {
+          notify: false,
+          discoveredCount: nativeMagnets.length,
+        });
+      } else if (!this.hasNativeMagnetRows()) {
+        // 确实没有读到任何原生磁力行时才渲染空态
+        this.processAndDisplayAllMagnets([], { notify: false, discoveredCount: 0 });
+      }
 
       // 检查影片是否已看
       const isViewed = await this.checkIfVideoViewed();
@@ -238,6 +258,10 @@ export class MagnetSearchManager {
       }
 
       this.isInitialized = true;
+      // 设置读取可能在初始化完成前返回；这里再按最终结果刷新一次，保证 OpenList 等动作入口一致
+      if (this.currentMagnetResults.length > 0) {
+        this.displayAllMagnets(this.currentMagnetDisplayResults);
+      }
       log('Magnet search functionality initialized');
     } catch (error) {
       log('Error initializing magnet search:', error);
@@ -789,18 +813,32 @@ export class MagnetSearchManager {
   private collectJavdbMagnets(): MagnetResult[] {
     try {
       const magnetContent = document.querySelector('#magnets-content');
-      if (!magnetContent) {
-        log('No magnet content area found');
-        return [];
+      if (magnetContent) {
+        const results = collectJavdbMagnetsFromContent(magnetContent);
+        if (results.length > 0) {
+          this.nativeMagnetResults = results;
+          log(`Successfully collected ${results.length} JavDB native magnets`);
+          return results;
+        }
       }
 
-      const results = collectJavdbMagnetsFromContent(magnetContent);
-      log(`Successfully collected ${results.length} JavDB native magnets`);
-      return results;
+      // 融合面板已经替换原生行后，仍保留初始化/上次扫描读到的原生磁力
+      if (this.nativeMagnetResults.length > 0) {
+        log(`Reusing ${this.nativeMagnetResults.length} previously collected JavDB native magnets`);
+        return this.nativeMagnetResults;
+      }
+
+      log(magnetContent ? 'No JavDB native magnets found' : 'No magnet content area found');
+      return [];
     } catch (error) {
       log('Error collecting JavDB magnets:', error);
-      return [];
+      return this.nativeMagnetResults;
     }
+  }
+
+  private hasNativeMagnetRows(): boolean {
+    const magnetContent = document.querySelector('#magnets-content');
+    return Boolean(magnetContent && selectNativeMagnetRows(magnetContent).length > 0);
   }
 
   /**
@@ -825,7 +863,10 @@ export class MagnetSearchManager {
       const uniqueResults = deduplicateMagnetResults(allResults);
       const sortedResults = sortMagnetResultsByMode(uniqueResults, this.config.sortMode);
       const displayLimit = sortedResults.length > 30 ? sortedResults.length : this.config.maxResults;
-      const limitedResults = sortedResults.slice(0, displayLimit);
+      // 原站自带磁力不跟随外部搜索的条数上限，避免把源站已有结果截掉
+      const limitedResults = sortedResults.filter(
+        (result, index) => index < displayLimit || isJavdbNativeResult(result),
+      );
       const duplicateCount = Math.max(0, discoveredCount - uniqueResults.length);
 
       log(`After processing: ${discoveredCount} discovered, ${uniqueResults.length} unique, ${duplicateCount} deduplicated, displaying ${limitedResults.length}`);
@@ -886,6 +927,11 @@ export class MagnetSearchManager {
   private renderFusionPanel(scrollToTop = false): void {
     const container = document.querySelector('#magnets-content');
     if (!container) return;
+    // 空结果重绘不得冲掉仍在页面上的原生磁力行
+    if (this.currentMagnetResults.length === 0 && selectNativeMagnetRows(container).length > 0) {
+      log('Skip empty fusion panel render to preserve native magnet rows');
+      return;
+    }
     injectMagnetFusionStyles();
     const rendered = renderMagnetFusionPanel(
       container,

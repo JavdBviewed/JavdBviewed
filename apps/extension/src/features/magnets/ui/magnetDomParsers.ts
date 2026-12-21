@@ -12,6 +12,7 @@ import {
 } from '../application/resultMetadata';
 import { parseFileCount } from '../application/magnetFusionModel';
 import type { MagnetResult } from '../domain/types';
+import { selectNativeMagnetRows } from './nativeMagnetRows';
 
 /** 读取非特殊协议链接（ed2k 等），避免浏览器/ jsdom 对 href 的规范化差异 */
 function getRawHref(element: Element | null | undefined): string {
@@ -19,13 +20,14 @@ function getRawHref(element: Element | null | undefined): string {
 }
 
 /**
- * 收集 JavDB 原生磁力区块条目（#magnets-content 内 .item.columns）。
+ * 收集 JavDB 原生磁力区块条目（与原生行选择器共用同一套命中规则，
+ * 同时覆盖历史 .item.columns.is-desktop 与现行 SSR .item[data-rank] 形态）。
  * 条目有效性：有名称且有磁力链接或 ed2k 链接之一。
  */
 export function collectJavdbMagnetsFromContent(magnetContent: Element): MagnetResult[] {
   const results: MagnetResult[] = [];
 
-  magnetContent.querySelectorAll('.item.columns').forEach((item) => {
+  selectNativeMagnetRows(magnetContent).forEach((item) => {
     try {
       const nameElement = item.querySelector('.magnet-name .name');
       const magnetLink = item.querySelector('a[href^="magnet:"]');
