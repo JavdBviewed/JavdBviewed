@@ -58,6 +58,7 @@ describe('actors edit modal model', () => {
       actor({ updatedAt: 10 }),
       {
         id: ' actor-2 ',
+        source: ' bongacams ',
         name: ' Alice New ',
         aliases: ' A, B ,, ',
         gender: 'female',
@@ -71,6 +72,7 @@ describe('actors edit modal model', () => {
 
     expect(record).toMatchObject({
       id: 'actor-2',
+      source: 'bongacams',
       name: 'Alice New',
       aliases: ['A', 'B'],
       gender: 'female',
@@ -91,6 +93,7 @@ describe('actors edit modal model', () => {
 
     expect(getActorEditFormValuesFromRecord(actor({ aliases: ['A', 'B'], avatarUrl: undefined }))).toEqual({
       id: 'actor-1',
+      source: 'javdb',
       name: 'Alice "Queen"',
       aliases: 'A, B',
       gender: 'female',

@@ -4,6 +4,7 @@ export type ActorEditableField = 'name' | 'aliases' | 'gender' | 'category' | 'a
 
 export interface ActorEditFormValues {
   id: string;
+  source: string;
   name: string;
   aliases: string;
   gender: ActorRecord['gender'];
@@ -33,6 +34,11 @@ export function buildActorEditModalHtml(actor: ActorRecord): string {
                                     <label for="edit-actor-id">演员ID: <span class="required">*</span></label>
                                     <input type="text" id="edit-actor-id" value="${escapeAttribute(actor.id)}" />
                                     <small class="form-hint">修改ID后会创建新记录，原记录将被删除</small>
+                                </div>
+                                <div class="form-group" data-field-name="source">
+                                    <label for="edit-actor-source">站点:</label>
+                                    <input type="text" id="edit-actor-source" value="${escapeAttribute(actor.source || 'javdb')}" placeholder="例如 javdb、stripchat、bongacams" />
+                                    <small class="form-hint">来源站点标识；云端导入的站点名原样保留</small>
                                 </div>
                                 ${buildLockedFormGroupHtml(actor, 'name', '姓名', `<input type="text" id="edit-actor-name" value="${escapeAttribute(actor.name)}" />`, true)}
                                 ${buildLockedFormGroupHtml(actor, 'aliases', '别名 (用逗号分隔)', `<textarea id="edit-actor-aliases" rows="2" placeholder="别名1, 别名2">${escapeTextareaValue((actor.aliases || []).join(', '))}</textarea>`)}
@@ -130,6 +136,7 @@ export function buildActorRecordFromEditFormValues(
   return {
     ...actor,
     id: values.id.trim(),
+    source: values.source.trim() || actor.source,
     name: values.name.trim(),
     aliases: parseActorAliases(values.aliases),
     gender: values.gender,
@@ -144,6 +151,7 @@ export function buildActorRecordFromEditFormValues(
 export function getActorEditFormValuesFromRecord(record: Partial<ActorRecord>): ActorEditFormValues {
   return {
     id: record.id || '',
+    source: record.source || 'javdb',
     name: record.name || '',
     aliases: record.aliases ? record.aliases.join(', ') : '',
     gender: record.gender || 'unknown',

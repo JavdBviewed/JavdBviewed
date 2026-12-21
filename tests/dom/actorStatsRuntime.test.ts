@@ -11,7 +11,7 @@ function renderControls() {
     <input id="actorSearchInput" value="keyword">
     <select id="actorGenderFilter"><option value=""></option><option value="female"></option><option value="male"></option></select>
     <select id="actorCategoryFilter"><option value=""></option><option value="censored"></option><option value="uncensored"></option></select>
-    <select id="actorBlacklistFilter"><option value="exclude"></option><option value="only"></option></select>
+    <select id="actorStatusFilter"><option value="all"></option><option value="exclude"></option><option value="only"></option></select>
     <div id="actorSiteGroupSwitch"></div>
     <select id="actorSortSelect"><option value="name"></option><option value="updatedAt"></option></select>
     <div id="actorStatsContainer"></div>
@@ -42,6 +42,7 @@ describe('actor stats runtime', () => {
 
     expect((document.getElementById('actorSearchInput') as HTMLInputElement).value).toBe('');
     expect((document.getElementById('actorGenderFilter') as HTMLSelectElement).value).toBe('female');
+    expect((document.getElementById('actorStatusFilter') as HTMLSelectElement).value).toBe('exclude');
     expect(onFilterSelected).toHaveBeenCalledWith({
       query: '',
       genderFilter: 'female',

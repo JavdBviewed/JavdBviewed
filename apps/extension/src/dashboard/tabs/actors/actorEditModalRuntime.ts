@@ -33,6 +33,7 @@ export function showActorEditModalRuntime(
   doc.body.appendChild(modal);
 
   const idInput = modal.querySelector('#edit-actor-id') as HTMLInputElement;
+  const sourceInput = modal.querySelector('#edit-actor-source') as HTMLInputElement;
   const nameInput = modal.querySelector('#edit-actor-name') as HTMLInputElement;
   const aliasesInput = modal.querySelector('#edit-actor-aliases') as HTMLTextAreaElement;
   const genderSelect = modal.querySelector('#edit-actor-gender') as HTMLSelectElement;
@@ -72,6 +73,7 @@ export function showActorEditModalRuntime(
       actor,
       {
         id: idInput.value,
+        source: sourceInput.value,
         name: nameInput.value,
         aliases: aliasesInput.value,
         gender: genderSelect.value as ActorRecord['gender'],
@@ -94,6 +96,7 @@ export function showActorEditModalRuntime(
       const jsonData = JSON.parse(jsonTextarea.value);
       const formValues = getActorEditFormValuesFromRecord(jsonData);
       idInput.value = formValues.id;
+      sourceInput.value = formValues.source;
       nameInput.value = formValues.name;
       aliasesInput.value = formValues.aliases;
       genderSelect.value = formValues.gender;
@@ -120,7 +123,7 @@ export function showActorEditModalRuntime(
     avatarUrl: avatarInput,
   });
 
-  [idInput, nameInput, aliasesInput, genderSelect, categorySelect, avatarInput, blacklistedCheckbox].forEach(element => {
+  [idInput, sourceInput, nameInput, aliasesInput, genderSelect, categorySelect, avatarInput, blacklistedCheckbox].forEach(element => {
     element.addEventListener('input', formToJson);
     element.addEventListener('change', formToJson);
   });
