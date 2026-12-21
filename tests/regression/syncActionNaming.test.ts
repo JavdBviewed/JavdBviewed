@@ -63,11 +63,11 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
     expect(siteLabel.includes(cloudLabel)).toBe(false);
   });
 
-  it('站点那一枚在卡片与单站视图里取同一个来源（同一动作不许两个名字）', () => {
-    // 12-09：文案改成按站点给了，不再是字面量；两处必须都走 sitePullActionLabel，谁写死一处就红
+  it('站点同步区那一枚的名字从 sitePullActionLabel 取，不写死一站的说法', () => {
+    // 12-21：右侧只剩一块站点同步区（左侧只是站点列表），名字仍按站点来自 sitePullActionLabel
     const view = readSource(VIEW_SOURCE);
     const hits = view.match(/sitePullActionLabel\(/g) ?? [];
-    expect(hits.length, '卡片与单站视图两处都要取 sitePullActionLabel').toBeGreaterThanOrEqual(2);
+    expect(hits.length, '站点同步区要取 sitePullActionLabel').toBeGreaterThanOrEqual(1);
     for (const label of siteLabels) expect(label).toContain('sitePullActionLabel');
   });
 

@@ -127,18 +127,13 @@ test('media scan creates one consent batch and enriches the same records without
     const single = await page.evaluate(async recordId => chrome.runtime.sendMessage({ type: 'refresh-record', videoId: recordId }), later.id);
     expect(single.success).toBe(true); expect(single.record.id).toBe(later.id); expect(single.record.status).toBe('viewed');
     await page.goto(extensionPageUrl(id, 'dashboard/dashboard.html#tab-sync'));
-    await expect(page.locator('#media-metadata-sync-tasks')).toContainText('本批处理结束');
-    // 12-13：这一页不再整页切到单站视图——点卡片是在卡片行下方展开那一站的容器，
-    // 总览与这块全局批次任务都在原位。所以开合容器都不该让它消失或藏起来。
-    const firstCardHint = page.locator('#sync-site-overview .sync-site-card .sync-card-hint').first();
-    await expect(firstCardHint).toBeVisible();
-    await firstCardHint.click();
-    await expect(page.locator('#sync-site-container')).toHaveClass(/is-open/);
-    await expect(page.locator('#media-metadata-sync-tasks')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#sync-site-container')).not.toHaveClass(/is-open/);
-    await expect(page.locator('#sync-site-overview')).toBeVisible();
-    await expect(page.locator('#media-metadata-sync-tasks')).toBeVisible();
+    // 12-21：媒体影片资料同步只在「设置 → 资料库设置」显示，数据同步页不再重复摆一份。
+    // 这一页改成左侧站点 + 右侧同步区：点左侧站点只切右边，页面不整页切换。
+    await expect(page.locator('[data-media-metadata-batches]')).toHaveCount(0);
+    await expect(page.locator('#sync-site-overview .sync-site-nav-item').first()).toBeVisible();
+    await page.locator('#sync-site-overview [data-site-card="javbus"]').click();
+    await expect(page.locator('#sync-site-container')).toHaveAttribute('data-open-site', 'javbus');
+    await expect(page.locator('#sync-history')).toBeVisible();
     await testInfo.attach('metadata-result.json', { body: JSON.stringify({ records: 4, firstBatchItems: 3, metadataSuccess: 2, unidentified: 1, sourceBeforeConsent: 0, onlyGet: true, metadataWriteFailureKeepsRecordAndRetry: true, realWatched: 1, inLibraryBeforeLater: 3, concurrentFieldsPreserved: true, singleRefreshSameId: true, laterBatchRequiresConsent: true, skippedBatchResumesAfterReload: true, completedItemsNotRepeated: true }), contentType: 'application/json' });
   } finally { await context?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

@@ -155,8 +155,9 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     // 采集返回"跑完一轮"，并预置采集完成后要取回来的新时刻
     stripchatMock.mockResolvedValueOnce({ ok: true, applied: true, written: 2, plan: { trusted: true } });
     queueModel(makeModel({ lastSyncAt: NOW - 2000 }));
-    const button = document.querySelector('[data-site-card="stripchat"] [data-sync-action="sync-site"]') as HTMLElement | null;
-    expect(button, 'StripChat 卡上应有可点的「立即同步」').toBeTruthy();
+    (document.querySelector('[data-site-card="stripchat"]') as HTMLElement).click();
+    const button = document.querySelector('#sync-site-container [data-sync-action="sync-site"]') as HTMLElement | null;
+    expect(button, 'StripChat 同步区应有可点的站点同步按钮').toBeTruthy();
 
     button?.click();
     await flush();

@@ -73,14 +73,15 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     const cloudButton = page.locator('#sync-site-overview [data-sync-action="sync-all"]');
     await expect(cloudButton).toBeVisible({ timeout: 40_000 });
     const cloudLabel = (await cloudButton.innerText()).trim();
-    const fetchAllLabel = (await page.locator('#sync-site-overview [data-sync-action="fetch-all"]').innerText()).trim();
+    const fetchAllLabel = (await page.locator('#sync-site-overview [data-sync-action="fetch-all"]').first().innerText()).trim();
     readings.overviewLabels = [cloudLabel, fetchAllLabel];
     expect(cloudLabel).toContain('云端');
     expect(cloudLabel).not.toContain('立即同步');
 
     const javdbCard = page.locator('[data-site-card="javdb"]');
     await expect(javdbCard).toBeVisible();
-    const cardButton = javdbCard.locator('[data-sync-action="sync-site"]');
+    // 12-21：站点同步按钮在右侧同步区里（左侧站点项只是入口）
+    const cardButton = page.locator('#sync-site-container [data-sync-action="sync-site"]');
     const cardLabel = (await cardButton.innerText()).trim();
     readings.cardLabel = cardLabel;
     // 12-09（35192a05a）起 JavDB 卡按钮改成写清"这一趟带回什么"：「同步已观看与想看」。
@@ -93,10 +94,7 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     expect(cloudLabel.includes(cardLabel)).toBe(false);
     expect(cardLabel.includes(cloudLabel)).toBe(false);
 
-    // —— 2. 点整张卡，在卡片行下方展开那一站的容器，逐行看形状
-    // 12-13：整张卡就是入口（卡上的「进入该站点」按钮已删），点开的容器在卡片行下方 16px
-    await javdbCard.locator('.sync-card-hint').click();
-    await expect(page.locator('#sync-site-container')).toHaveClass(/is-open/);
+    // —— 2. 默认选中第一站 JavDB，右侧同步区逐行看形状
     await expect(page.locator('#sync-site-container')).toHaveAttribute('data-open-site', 'javdb');
 
     const rowNames = await page.locator('#sync-site-container .sync-row').evaluateAll(
@@ -141,11 +139,8 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     readings.siteDispatch = siteDispatched;
     expect(siteDispatched.map(entry => entry.type)).toEqual(['all']);
 
-    // —— 5. 那一趟真跑到了执行者：收起容器，同步记录里落下的是演员那一笔（不是「同步全部」）。
-    //     这一页本来就不再整页切换，按 Esc 收起容器即可——它监听同步结束事件重画，
-    //     不用刷新，刷新反而把探针与在飞的流程一起清掉。
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#sync-site-container')).not.toHaveClass(/is-open/);
+    // —— 5. 那一趟真跑到了执行者：同步记录里落下的是演员那一笔（不是「同步全部」）。
+    //     这一页监听同步结束事件重画，不用刷新；刷新反而把探针与在飞的流程一起清掉。
     await expect.poll(async () => page.locator('#sync-site-overview .sync-history-row').count(), { timeout: 40_000 })
       .toBeGreaterThan(0);
     const historyLabels = await page.locator('#sync-site-overview .sync-history-label').evaluateAll(

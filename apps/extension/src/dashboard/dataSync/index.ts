@@ -2,7 +2,6 @@
  * 数据同步模块主入口文件
  */
 
-import { mountMediaMetadataBatches, unmountMediaMetadataBatches } from '../../apps/dashboard/components/mountMediaMetadataBatches';
 import { logAsync } from '../logger';
 import { recordSyncRun, type SyncRunOutcome } from '../../platform/storage/syncHistory';
 import { log } from '../../utils/logController';
@@ -41,7 +40,6 @@ export async function initDataSyncSection(): Promise<void> {
         // 初始化UI
         const ui = SyncUI.getInstance();
         await ui.init();
-        mountMediaMetadataBatches();
 
         // 绑定同步事件
         bindSyncEvents();
@@ -434,7 +432,6 @@ export async function checkSyncAvailability(): Promise<{
  * 清理资源
  */
 function cleanup(): void {
-    unmountMediaMetadataBatches();
     try {
         // 移除事件监听器
         document.removeEventListener('sync-requested', handleSyncRequest as EventListener);

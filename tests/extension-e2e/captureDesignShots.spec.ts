@@ -1186,12 +1186,12 @@ test.describe('设计稿实采 · 扩展真实界面整页截图', () => {
 
       // 5. 任务与备份 · 数据同步（站点总览：站点卡 + 今天 + 同步记录，都来自种子）
       await go('tab-sync');
-      await expect(page.locator('#sync-site-overview .sync-site-card').first()).toBeVisible({ timeout: 30_000 });
-      await expect.poll(async () => page.locator('#sync-site-overview .sync-site-card').count()).toBeGreaterThanOrEqual(3);
+      await expect(page.locator('#sync-site-overview .sync-site-nav-item').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#sync-site-overview .sync-site-nav-item').count()).toBeGreaterThanOrEqual(3);
       await expect.poll(async () => page.locator('#sync-history .sync-history-row').count()).toBeGreaterThanOrEqual(4, { timeout: 30_000 });
       const syncOverviewPath = path.join(OUT_DIR, 'sync-overview.png');
       report.push(await captureFullPage(page, syncOverviewPath, {
-        siteCards: '#sync-site-overview .sync-site-card',
+        siteCards: '#sync-site-overview .sync-site-nav-item',
         todayMetrics: '#sync-site-overview .sync-metric',
         historyRows: '#sync-history .sync-history-row',
       }));
@@ -1694,11 +1694,11 @@ test.describe('设计稿实采 · 1920×1080（1080P 显示器口径）', () => 
 
       // 5. 任务与备份 · 数据同步
       await go('tab-sync');
-      await expect(page.locator('#sync-site-overview .sync-site-card').first()).toBeVisible({ timeout: 30_000 });
-      await expect.poll(async () => page.locator('#sync-site-overview .sync-site-card').count()).toBeGreaterThanOrEqual(3);
+      await expect(page.locator('#sync-site-overview .sync-site-nav-item').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => page.locator('#sync-site-overview .sync-site-nav-item').count()).toBeGreaterThanOrEqual(3);
       await expect.poll(async () => page.locator('#sync-history .sync-history-row').count()).toBeGreaterThanOrEqual(4, { timeout: 30_000 });
       report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'sync-overview.png'), {
-        siteCards: '#sync-site-overview .sync-site-card',
+        siteCards: '#sync-site-overview .sync-site-nav-item',
         todayMetrics: '#sync-site-overview .sync-metric',
         historyRows: '#sync-history .sync-history-row',
       }));
@@ -1706,7 +1706,7 @@ test.describe('设计稿实采 · 1920×1080（1080P 显示器口径）', () => 
         container: '.dashboard-container',
         mainContent: '.main-content',
         topbar: '.topbar',
-        firstSiteCard: '#sync-site-overview .sync-site-card',
+        firstSiteCard: '#sync-site-overview .sync-site-nav-item',
       }));
 
       // 6. 任务与备份 · 备份与恢复

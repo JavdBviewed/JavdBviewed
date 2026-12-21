@@ -77,50 +77,46 @@ describe('数据同步页 · 界面只说事实', () => {
   });
 
   it('界面文案里没有写死的站点数量', () => {
-    const view = readSource('apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts');
-    expect(view).toContain('站点（${this.cards.length}）');
-    expect(view).not.toMatch(/站点（\d/);
+    const view = readSource(VIEW_SOURCE);
+    expect(view).toContain('${this.cards.length} 个');
+    expect(view).not.toMatch(/\d+ 个站点/);
   });
 });
 
 /**
- * 12-13：这一页从"整页切到单站视图"改成"整卡入口 + 卡片行下方通用容器"。
- * 下面这几条钉的是新形状本身——它最容易被改回去的地方不是某句文案，而是又冒出一个整页切换。
+ * 12-21：数据同步页改成左侧站点栏 + 右侧站点同步区，右侧默认显示第一站。
+ * 下面这几条钉住新形状，防止又退回"卡片行 + 下方折叠容器"或"整页切换"。
  */
-describe('数据同步页 · 整卡入口与卡片下方的容器', () => {
-  it('不再整页切换到单站视图：总览一直是那一块', () => {
+describe('数据同步页 · 左侧站点栏与右侧同步区', () => {
+  it('不是整页切换，也不是卡片行下方的折叠容器：右侧同步区一直在', () => {
     const view = readSource(VIEW_SOURCE);
     expect(view, '整页切换用的那个视图块已经删了，不许写回来').not.toContain('sync-site-detail');
-    expect(view, '不许再把总览整块藏起来（那就是整页切换）').not.toMatch(/overview\.hidden\s*=/);
-    // 容器插在卡片网格之后：位置就在卡片行下方
-    const gridIndex = view.indexOf('sync-site-grid');
-    const shellIndex = view.indexOf('sync-site-container-shell');
-    expect(gridIndex).toBeGreaterThan(-1);
-    expect(shellIndex, '容器没有画在卡片网格之后').toBeGreaterThan(gridIndex);
+    expect(view, '不许再把总览整块藏起来').not.toMatch(/overview\.hidden\s*=/);
+    expect(view, '折叠容器的写法已经删除，不许写回来').not.toContain('sync-site-container-shell');
+    expect(view, '右侧同步区按常量写 id').toContain('id="${SITE_SYNC_CONTAINER_ID}"');
+    expect(view, '页面布局用左右两列').toContain('sync-layout');
   });
 
-  it('整张卡可点：带 open-site 动作、role=button、tabindex=0，并接住 Enter 与空格', () => {
+  it('左侧每一项是原生按钮，选中走 select-site 而不是展开/收起', () => {
     const view = readSource(VIEW_SOURCE);
-    expect(view).toContain('data-sync-action="open-site"');
-    expect(view).toContain('role="button"');
-    expect(view).toContain('tabindex="0"');
-    expect(view, '键盘 Enter/空格要能打开容器').toMatch(/event\.key !== 'Enter'[\s\S]{0,80}' '/);
+    expect(view).toContain('data-sync-action="select-site"');
+    expect(view).toContain('role="tab"');
+    expect(view).toContain('aria-selected=');
+    expect(view, '旧的整卡展开动作已经删除').not.toContain('data-sync-action="open-site"');
+    expect(view, '不再有收起/关闭站点的手势').not.toContain('closeSite()');
   });
 
-  it('同一时间只开一个：开与收都只改这一处状态，收起时把全局监听解掉', () => {
+  it('默认选第一站：选中状态只由这一个字段记，没选过或选中的站不在了就回落到第一站', () => {
     const view = readSource(VIEW_SOURCE);
-    expect(view, '开哪一站只由这一个字段记').toContain('private openSiteId: string | null = null');
-    expect(view).toContain('openSite(siteId: string)');
-    expect(view).toContain('closeSite()');
-    expect(view, 'Esc 要能收起').toContain("event.key === 'Escape'");
-    expect(view, '点外部要能收起，且收起后解绑，不在页面上攒监听').toContain('unbindDismissers');
+    expect(view, '选中的站只由这一个字段记').toContain('private selectedSiteId: string | null = null');
+    expect(view).toContain('this.selectedSiteId = this.cards[0]?.siteId ?? null');
+    expect(view).toContain('selectSite(siteId: string)');
   });
 
-  it('页头那句说清"点卡片"这件事', () => {
+  it('页头那句说清"左边选站点，右边看这一站能做什么"', () => {
     const view = readSource(VIEW_SOURCE);
-    expect(view).toContain('点卡片看这一站能同步什么');
-    expect(view, '旧那句"新增站点适配器后会自动出现在下方"已经与这一版无关')
-      .not.toContain('新增站点适配器后会自动出现在下方');
+    expect(view).toContain('左边选站点，右边看这一站能做什么');
+    expect(view, '旧那句已经与这一版无关').not.toContain('新增站点适配器后会自动出现在下方');
   });
 });
 

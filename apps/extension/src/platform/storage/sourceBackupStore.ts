@@ -1,14 +1,13 @@
 import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
-import { normalizeSourceBackupMovieStates, type SourceLibraryBackup, type SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
+import type { SourceLibraryBackup, SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
 import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import { actorKey, type SourceDiscoveredWork, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 /* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
 import { scheduleEnqueue, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
 import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
-
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readonly');
   try {
@@ -17,7 +16,7 @@ export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
       tx.objectStore('sourceSubscriptions').getAll(), tx.objectStore('sourceWorks').getAll(), tx.objectStore('nativeWriteJournal').getAll(),
     ]);
     await tx.done;
-    return { format: 'javdb-source-library', version: 6, exportedAt: Date.now(), movieStates: normalizeSourceBackupMovieStates(movieStates), sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks, nativeWriteJournal };
+    return { format: 'javdb-source-library', version: 6, exportedAt: Date.now(), movieStates, sourceHeads, sourceObservations, sourceSubscriptions, sourceWorks, nativeWriteJournal };
   } catch (error) { await tx.done.catch(() => {}); throw error; }
 }
 /** 调用者先完整验证；本机已存在的键整条/整链保留，不比较跨设备采集版本。 */

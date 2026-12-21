@@ -28,20 +28,3 @@ export interface SourceBackupImportSummary {
   addedJournal?: number;
   keptJournal?: number;
 }
-
-/** 备份快照按集合语义去类别重项；旧库继承行的超长/含控制字符标题省略，正文仍随旧库完整备份。 */
-export function normalizeSourceBackupMovieStates(rows: readonly SiteMovieRecord[]): SiteMovieRecord[] {
-  return rows.map(row => {
-    let next = row;
-    if (Array.isArray(row.categories) && row.categories.every(item => typeof item === 'string')) {
-      const categories = [...new Set(row.categories)];
-      if (categories.length !== row.categories.length) next = { ...next, categories };
-    }
-    if (next.schemaVersion === 2 && typeof next.legacyRecordId === 'string' && typeof next.title === 'string'
-      && (next.title.trim().length === 0 || next.title.length > 4096 || /[\u0000-\u001f\u007f]/.test(next.title))) {
-      next = { ...next };
-      delete next.title;
-    }
-    return next;
-  });
-}

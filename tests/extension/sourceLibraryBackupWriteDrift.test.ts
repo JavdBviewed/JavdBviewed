@@ -79,12 +79,6 @@ describe('d1. movieStates 写入点键面 ⊆ 放行清单', () => {
   it('d1b 继承行产出的键全部被 sv2 档放行', () => {
     expect(drift(inherited, stateAllowed(2))).toEqual([]);
   });
-  it('d1b.1 继承旧库重复类别时只保留首次出现项，且不修改旧记录', () => {
-    const legacy = { ...maximalLegacy(), categories: ['VR', '巨乳', 'VR', '美臀'] };
-    const row = buildInheritedRow(legacy, 'ABC-001', 1600000900000);
-    expect(row.categories).toEqual(['VR', '巨乳', '美臀']);
-    expect(legacy.categories).toEqual(['VR', '巨乳', 'VR', '美臀']);
-  });
   it('d1c 跑真实函数产出的行能被备份接受（不是拿夹具自证）', () => {
     const rows = [
       changeLocalMovieChoice(previous, { type: 'SITE_MOVIE:SET_LIST', ref: refBus, listId: 'L1', included: true, expectedBindingRevision: 0, title: '甲', categories: ['g1'] }, 1700000000001),

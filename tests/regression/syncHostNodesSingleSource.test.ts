@@ -41,7 +41,6 @@ import {
   SYNC_RESULT_BANNER_ID,
   SYNC_RESULT_TEXT_ID,
 } from '../../apps/extension/src/dashboard/dataSync/ui';
-import { MEDIA_METADATA_SYNC_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches';
 import { SITE_FAVORITES_MOUNT_ID } from '../../apps/extension/src/apps/dashboard/components/mountSiteFavorites';
 
 const root = process.cwd();
@@ -66,13 +65,6 @@ const OWN_HOSTS: ReadonlyArray<{
     id: SYNC_RESULT_TEXT_ID,
     definer: 'apps/extension/src/dashboard/dataSync/ui.ts',
     constant: 'SYNC_RESULT_TEXT_ID',
-    host: 'apps/extension/src/dashboard/partials/tabs/sync.html',
-  },
-  {
-    name: '媒体影片资料同步面板',
-    id: MEDIA_METADATA_SYNC_MOUNT_ID,
-    definer: 'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
-    constant: 'MEDIA_METADATA_SYNC_MOUNT_ID',
     host: 'apps/extension/src/dashboard/partials/tabs/sync.html',
   },
   {
@@ -101,7 +93,6 @@ const SCAN_TARGETS: string[] = [
   'apps/extension/src/dashboard/dataSync/index.ts',
   'apps/extension/src/dashboard/tabs/sync.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
-  'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
   'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
 ];
 
@@ -196,8 +187,7 @@ describe('宿主节点同源 · 卡片行下方那块容器', () => {
     const view = readSource(VIEW_SOURCE);
     const definitions = view.match(/export const SITE_SYNC_CONTAINER_ID\s*=\s*'[^']+'/g) ?? [];
     expect(definitions, 'SITE_SYNC_CONTAINER_ID 应当在渲染层里定义一次').toHaveLength(1);
-    expect(view, '渲染外壳时要按常量写 id，不许再抄一份字面量').toContain('id="${SITE_SYNC_CONTAINER_ID}"');
-    expect(view, '查找外壳时也要按常量找').toContain('getElementById(SITE_SYNC_CONTAINER_ID)');
+    expect(view, '渲染右侧同步区时要按常量写 id，不许再抄一份字面量').toContain('id="${SITE_SYNC_CONTAINER_ID}"');
     // 定义处那一次之外，字面量不许再出现：抄第二份就等于回到两处手工对齐
     expect(view.match(/'sync-site-container'/g) ?? [], '标识在渲染层里只该在定义处出现一次').toHaveLength(1);
   });
@@ -241,8 +231,7 @@ describe('宿主节点同源 · 通用扫描', () => {
 
   it('每个挂载函数缺节点时留下指回模板的告警，不许静默 return', () => {
     const mountFiles = [
-      'apps/extension/src/apps/dashboard/components/mountMediaMetadataBatches.tsx',
-      'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
+          'apps/extension/src/apps/dashboard/components/mountSiteFavorites.tsx',
     ];
     for (const file of mountFiles) {
       const source = readSource(file);

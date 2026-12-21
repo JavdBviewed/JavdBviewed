@@ -1,12 +1,10 @@
 /**
  * @file siteSyncView.ts
- * @description 数据同步页的渲染层：站点总览 + 卡片行下方那块通用站点容器
+ * @description 数据同步页的渲染层：左侧站点栏 + 右侧站点同步区、今天、同步记录
  * @module apps/dashboard/pages/dataSync
  *
- * 12-13 起这一页不再"整页切到单站视图"：整张站点卡就是入口，点一下在卡片行下方
- * 16px 处滑出一块站点容器（同一时间只开一个，换站只换内容、外壳不重建）。
- * 容器是通用于所有站点的：头行（站点名 + 这一站能同步什么 + 关闭）、一句按站点给的说明、
- * 动态行列表、底部动作条——站点之间只有文案与行不同，形状是同一个。
+ * 页面布局（12-21 改版）：站点列在左侧，右侧默认显示第一站的同步区，点左侧任意一站
+ * 就切到那一站；站点区始终在，不再有"收起一块容器"的状态。
  *
  * 渲染本身不做任何"自动"的事：不排定时器、不开页即同步。所有动作都要用户点一下才发生。
  */
@@ -27,13 +25,13 @@ export interface SiteSyncActions {
   syncSite: (siteId: string) => Promise<string> | string;
   /** 某一站这一趟按钮上的字：按真跑的流程给，不用一句通用话 */
   sitePullActionLabel: (siteId: string) => string;
-  /** 这一站的站点级那一趟到底会带回什么：一句人话，摆在容器那一枚按钮上方与行尾说明里 */
+  /** 这一站的站点级那一趟到底会带回什么：一句人话，摆在同步区说明里 */
   sitePullHint: (siteId: string) => string;
-  /** 容器里某一行的「同步」 */
+  /** 同步区里某一行的「同步」 */
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
-  /** 容器底部与卡片上的「获取登录态」：点一次就从本机浏览器取一次并传上云 */
+  /** 「获取登录态」：点一次就从本机浏览器取一次并传上云 */
   fetchSession: (siteId: string) => Promise<string> | string;
-  /** 总览顶部「全部获取」：把这一页列出的站点逐站取一次 */
+  /** 总览顶部「逐站取登录态」：把这一页列出的站点逐站取一次 */
   fetchAllSessions: () => Promise<string> | string;
   /** 这一站现在有没有可点的单独动作 */
   canSyncSite: (siteId: string) => boolean;
@@ -50,13 +48,22 @@ export interface SiteSyncViewDeps {
 
 const OVERVIEW_ID = 'sync-site-overview';
 
-/**
- * 卡片行下方那块容器外壳的宿主标识。
- *
- * 外壳一直留在总览里（收起时高度 0），内容由 `renderSiteContainer` 写进它的内层；
- * 换站只换内层，外壳不重建——否则每换一次站，滑出动画都会从头再来一遍。
- */
+/** 右侧站点同步区的宿主标识（左侧点选时切的就是这一块）。 */
 export const SITE_SYNC_CONTAINER_ID = 'sync-site-container';
+
+const SITE_BADGES: Readonly<Record<string, { letter: string; bg: string; fg: string }>> = {
+  javdb: { letter: 'J', bg: '#DBEAFE', fg: '#1D4ED8' },
+  javbus: { letter: 'B', bg: '#DCFCE7', fg: '#15803D' },
+  missav: { letter: 'M', bg: '#FFEDD5', fg: '#C2410C' },
+  stripchat: { letter: 'S', bg: '#F3E8FF', fg: '#7C3AED' },
+};
+
+function siteBadge(card: SiteSyncCardModel): { letter: string; bg: string; fg: string } {
+  const known = SITE_BADGES[card.siteId.toLowerCase()];
+  if (known) return known;
+  const first = card.name.trim().charAt(0).toUpperCase() || '?';
+  return { letter: first, bg: '#F1F5F9', fg: '#64748B' };
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -66,59 +73,45 @@ function escapeHtml(value: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-/** 站点总览与站点容器的控制器：只管渲染与点击转接，不持有数据。 */
+/** 页面上统一的帮助图标：浅灰圆底 + 问号，悬浮看说明。 */
+function helpIcon(label: string, tone: 'muted' | 'teal' = 'muted'): string {
+  const cls = tone === 'teal' ? 'sync-help sync-help-teal' : 'sync-help';
+  return `<span class="${cls}" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">?</span>`;
+}
+
+/** 站点总览与右侧同步区的控制器：只管渲染与点击转接，不持有数据。 */
 export class SiteSyncView {
   private model: SiteSyncModelInput | null = null;
   private history: readonly SyncRunRecord[] = [];
   private cards: SiteSyncCardModel[] = [];
-  /** 现在打开的是哪一站的容器；null = 都收着。同一时间只会有一个值，所以同时只开一个 */
-  private openSiteId: string | null = null;
+  /** 左侧当前选中的站点；右侧同步区显示这一站。没选过时默认第一站。 */
+  private selectedSiteId: string | null = null;
   private bound = false;
-  /** 容器开着时才挂上的两个全局监听（点外部 / Esc）；收起即解绑，不在页面上攒监听 */
-  private onDocumentClick: ((event: MouseEvent) => void) | null = null;
-  private onDocumentKeydown: ((event: KeyboardEvent) => void) | null = null;
 
   constructor(private readonly deps: SiteSyncViewDeps) {}
 
-  /** 换一份数据重画；已经开着的那一站如果还在清单里就照旧开着。 */
+  /** 换一份数据重画；选中的站点如果还在清单里就保持选中，否则回到第一站。 */
   render(model: SiteSyncModelInput, history: readonly SyncRunRecord[] = []): void {
     this.model = model;
     this.history = history;
     this.cards = buildSiteCards(model);
-    if (this.openSiteId && !this.cards.some(card => card.siteId === this.openSiteId)) {
-      this.openSiteId = null;
+    if (!this.selectedSiteId || !this.cards.some(card => card.siteId === this.selectedSiteId)) {
+      this.selectedSiteId = this.cards[0]?.siteId ?? null;
     }
     this.bindOnce();
     this.paint();
   }
 
-  /**
-   * 点开某一站的容器。已经开着别的站时只换内容：
-   * 外壳与滑出动画不重来，用户看到的还是同一块地方换了字。
-   */
-  openSite(siteId: string): void {
+  /** 左侧点了一站：只切右侧同步区。 */
+  selectSite(siteId: string): void {
     if (!this.cards.some(card => card.siteId === siteId)) return;
-    this.openSiteId = siteId;
-    this.paintContainer();
-    this.paintCardState();
-    this.bindDismissers();
-  }
-
-  /** 收起容器：点外部、按 Esc、点容器右上角那个 × 都走这里。 */
-  closeSite(): void {
-    if (this.openSiteId === null) return;
-    this.openSiteId = null;
-    this.paintContainer();
-    this.paintCardState();
-    this.unbindDismissers();
+    if (this.selectedSiteId === siteId) return;
+    this.selectedSiteId = siteId;
+    this.paint();
   }
 
   private overviewRoot(): HTMLElement | null {
     return document.getElementById(OVERVIEW_ID);
-  }
-
-  private containerShell(): HTMLElement | null {
-    return document.getElementById(SITE_SYNC_CONTAINER_ID);
   }
 
   private bindOnce(): void {
@@ -130,6 +123,10 @@ export class SiteSyncView {
       if (!target) return;
       const action = target.getAttribute('data-sync-action');
       const siteId = target.getAttribute('data-site') || '';
+      if (action === 'select-site') {
+        this.selectSite(siteId);
+        return;
+      }
       if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
       if (action === 'fetch-all') void this.run(this.deps.actions.fetchAllSessions());
       if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
@@ -137,46 +134,7 @@ export class SiteSyncView {
       if (action === 'sync-content') {
         void this.run(this.deps.actions.syncContent(siteId, target.getAttribute('data-row') || ''));
       }
-      // 整张卡就是入口：卡里的按钮各自带 data-sync-action，closest 先命中按钮，
-      // 所以点「同步」「获取登录态」不会顺手把容器也打开。
-      if (action === 'open-site') this.openSite(siteId);
-      if (action === 'close-site') this.closeSite();
     });
-    // 卡片可聚焦，键盘 Enter / 空格与点一下等价（卡里按钮自己处理键，见下面那句 return）。
-    overview?.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
-      const target = event.target as HTMLElement | null;
-      if (!target || target.closest('button')) return;
-      const card = target.closest('[data-sync-action="open-site"]');
-      if (!card) return;
-      event.preventDefault();
-      this.openSite(card.getAttribute('data-site') || '');
-    });
-  }
-
-  /** 容器开着的时候才需要"点外部"与 Esc：收起时这两条监听一律不在。 */
-  private bindDismissers(): void {
-    if (this.onDocumentClick) return;
-    this.onDocumentClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      // 容器里面、站点卡上面都算"里面"：点卡是换内容，点容器是在用容器
-      if (target.closest(`#${SITE_SYNC_CONTAINER_ID}`)) return;
-      if (target.closest('[data-site-card]')) return;
-      this.closeSite();
-    };
-    this.onDocumentKeydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') this.closeSite();
-    };
-    document.addEventListener('click', this.onDocumentClick);
-    document.addEventListener('keydown', this.onDocumentKeydown);
-  }
-
-  private unbindDismissers(): void {
-    if (this.onDocumentClick) document.removeEventListener('click', this.onDocumentClick);
-    if (this.onDocumentKeydown) document.removeEventListener('keydown', this.onDocumentKeydown);
-    this.onDocumentClick = null;
-    this.onDocumentKeydown = null;
   }
 
   private async run(task: string | Promise<string>): Promise<void> {
@@ -193,94 +151,100 @@ export class SiteSyncView {
     const overview = this.overviewRoot();
     if (!overview) return;
     overview.innerHTML = this.renderOverview();
-    this.paintContainer();
-    this.paintCardState();
-    if (this.openSiteId !== null) this.bindDismissers();
-    else this.unbindDismissers();
-  }
-
-  /** 把这一站的内容写进容器内层；外壳、空位与动画都不重建。 */
-  private paintContainer(): void {
-    const shell = this.containerShell();
-    if (!shell) return;
-    const inner = shell.querySelector('[data-site-container]') as HTMLElement | null;
-    if (!inner) return;
-    const siteId = this.openSiteId;
-    if (!siteId) {
-      inner.innerHTML = '';
-      shell.removeAttribute('data-open-site');
-      shell.classList.remove('is-open');
-      shell.setAttribute('aria-hidden', 'true');
-      return;
-    }
-    inner.innerHTML = this.renderSiteContainer(siteId);
-    shell.setAttribute('data-open-site', siteId);
-    shell.setAttribute('aria-hidden', 'false');
-    shell.classList.add('is-open');
-  }
-
-  /** 被点开的那张卡描边主色：同一时间只有一张（`aria-expanded` 也跟着这张走）。 */
-  private paintCardState(): void {
-    const overview = this.overviewRoot();
-    if (!overview) return;
-    for (const card of Array.from(overview.querySelectorAll('[data-site-card]'))) {
-      const isOpen = card.getAttribute('data-site-card') === this.openSiteId;
-      card.classList.toggle('is-open', isOpen);
-      card.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    }
   }
 
   private renderOverview(): string {
-    const cards = this.cards.map(card => this.renderCard(card)).join('');
+    const selectedId = this.selectedSiteId;
     const metrics = buildTodayMetrics(this.model as SiteSyncModelInput)
       .map(metric => this.renderMetric(metric)).join('');
     return [
-      // 这一页整体还在测试中（多站点融合 + 同步通道都在开发），与「功能增强」同款 Beta 高亮块
-      `<div class="sync-beta-notice" role="note">`,
-      `<span class="sync-beta-badge">Beta</span>`,
-      `<div class="sync-beta-body">`,
-      `<p class="sync-beta-title">数据同步与多站点融合仍在测试中</p>`,
-      `<p class="sync-beta-text">JavDB / JavBus / MissAV / StripChat 的登录态、清单与记录同步还在开发：可能出现取不全、重复，或要重新取一次登录态。遇到问题请带上页面截图与同步记录反馈。</p>`,
-      `</div>`,
-      `</div>`,
+      `<div class="sync-shell">`,
       `<div class="sync-hero">`,
       `<div class="sync-hero-text">`,
       `<span class="sync-eyebrow">DATA SYNC · 多站点</span>`,
+      `<div class="sync-title-row">`,
       `<h3 class="sync-title">数据同步中心</h3>`,
-      `<p class="sync-desc">各站点的登录状态、可同步内容与最近一次同步集中在这里。点卡片看这一站能同步什么。</p>`,
+      helpIcon('这里只报本机查得到的事实：有没有存着登录态、什么时候登记过会话通道。'),
+      `</div>`,
+      `<p class="sync-desc">各站的登录状态、可同步内容与最近一次同步集中在这里。左边选站点，右边看这一站能做什么。</p>`,
       `</div>`,
       `<div class="sync-hero-actions">`,
       // 12-08：这一枚走的是云端那一趟（把本机的与云端的互相比一遍），
-      // 站点卡上那一枚走的是「把这一站账号里的记录拉回来」——两件事以前都叫「立即同步」，
+      // 站点同步区里那一枚走的是「把这一站账号里的记录拉回来」——两件事以前都叫「立即同步」，
       // 现在两个名字各自说清做哪件事，不再共用一个「全部」。
       `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">把全部数据与云端核对一遍</button>`,
       `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-all">逐站取登录态</button>`,
       `</div>`,
       `</div>`,
-      `<div class="sync-section-label">站点（${this.cards.length}）</div>`,
-      `<div class="sync-site-grid">${cards}</div>`,
-      // 通用站点容器：卡片行下方 16px。外壳一直在、收起时高度 0，
-      // 点卡片才把这一站的内容写进来；换站只换内层，外壳不重建。
-      `<div class="sync-site-container-shell" id="${SITE_SYNC_CONTAINER_ID}" aria-hidden="true">`,
-      `<div class="sync-site-container-clip"><div class="sync-site-container" data-site-container></div></div>`,
+      `<div class="sync-layout">`,
+      `<aside class="sync-sidebar" aria-label="站点列表">`,
+      `<div class="sync-sidebar-head">`,
+      `<span class="sync-sidebar-title">站点</span>`,
+      helpIcon('站点随扩展版本内置；点一个站点，在右边看这一站能同步什么。'),
+      `<span class="sync-sidebar-count">${this.cards.length} 个</span>`,
       `</div>`,
+      `<div class="sync-site-nav" role="tablist" aria-label="站点">`,
+      `${this.cards.map(card => this.renderSiteNavItem(card)).join('')}`,
+      `</div>`,
+      `<button type="button" class="sync-sidebar-fetch" data-sync-action="fetch-all">逐站取登录态</button>`,
+      `<p class="sync-sidebar-hint">站点随扩展版本内置；登录态是否有效，要真去站点试一次才知道。</p>`,
+      `</aside>`,
+      `<section class="sync-site-workspace" id="${SITE_SYNC_CONTAINER_ID}" role="tabpanel" data-open-site="${escapeHtml(selectedId ?? '')}">`,
+      selectedId ? this.renderSiteWorkspace(selectedId) : `<p class="sync-empty">清单里还没有站点：站点随扩展版本内置，装好后会出现在左侧。</p>`,
+      `</section>`,
+      `</div>`,
+      `<section class="sync-today-block" aria-label="今天">`,
       `<div class="sync-section-label sync-today-label">今天</div>`,
       `<div class="sync-today-grid">${metrics}</div>`,
-      `<div class="sync-section-label sync-history-heading">同步记录</div>`,
+      `</section>`,
+      `<section class="sync-history-block" aria-label="同步记录">`,
+      `<div class="sync-section-label sync-history-heading">同步记录${helpIcon('这里只记录跑过的同步、结果与耗时。')}</div>`,
       this.renderHistory(),
+      `</section>`,
       this.renderExplainCard(),
+      `</div>`,
     ].join('');
   }
 
-  /**
-   * 同步记录：一条一行，新的在上。
-   *
-   * 这一块只回答"什么时候同步过、什么状态、进度到哪"——不加筛选、不分页、不做开关。
-   */
+  private renderSiteNavItem(card: SiteSyncCardModel): string {
+    const badge = siteBadge(card);
+    const active = card.siteId === this.selectedSiteId;
+    return [
+      `<button type="button" class="sync-site-nav-item${active ? ' is-active' : ''}" role="tab" aria-selected="${active ? 'true' : 'false'}" aria-controls="${SITE_SYNC_CONTAINER_ID}" data-site-card="${escapeHtml(card.siteId)}" data-sync-action="select-site" data-site="${escapeHtml(card.siteId)}" title="${escapeHtml(card.stateText)}">`,
+      `<span class="sync-site-nav-badge" style="background:${badge.bg};color:${badge.fg}">${escapeHtml(badge.letter)}</span>`,
+      `<span class="sync-site-nav-body">`,
+      `<span class="sync-site-name">${escapeHtml(card.name)}</span>`,
+      `<span class="sync-site-nav-state">${escapeHtml(card.stateText)}</span>`,
+      `</span>`,
+      `<span class="sync-site-nav-chevron" aria-hidden="true">›</span>`,
+      `</button>`,
+    ].join('');
+  }
+
+  private renderMetric(metric: TodayMetricModel): string {
+    return [
+      `<div class="sync-metric">`,
+      `<div class="sync-metric-head">`,
+      `<div class="sync-metric-label">${escapeHtml(metric.label)}</div>`,
+      helpIcon(metric.noteText),
+      `</div>`,
+      `<div class="sync-metric-value">${escapeHtml(metric.valueText)}</div>`,
+      `<div class="sync-metric-note">${escapeHtml(metric.noteText)}</div>`,
+      `</div>`,
+    ].join('');
+  }
+
   private renderHistory(): string {
     const rows = buildSyncHistoryRows(this.history, this.model?.now ?? Date.now());
     if (rows.length === 0) {
-      return `<div class="sync-history" id="sync-history"><div class="sync-history-empty">还没有同步记录：跑过一次同步之后，这里会一条一条记下来</div></div>`;
+      return [
+        `<div class="sync-history" id="sync-history">`,
+        `<div class="sync-history-empty">`,
+        `<span class="sync-history-empty-icon" aria-hidden="true">↻</span>`,
+        `<span class="sync-history-empty-text"><strong>还没有同步记录</strong><small>跑过一次同步之后，这里会一条一条记下来</small></span>`,
+        `</div>`,
+        `</div>`,
+      ].join('');
     }
     const items = rows.map(row => [
       `<div class="sync-history-row" data-sync-history="${escapeHtml(row.id)}">`,
@@ -294,71 +258,29 @@ export class SiteSyncView {
     return `<div class="sync-history" id="sync-history">${items}</div>`;
   }
 
-  private renderCard(card: SiteSyncCardModel): string {
-    // 空标签时那句话由模型给：分得清"这一站本来就没有影片类内容"与"这一站没登记"。
-    const chips = card.kindChips.length
-      ? card.kindChips.map(chip => `<span class="sync-chip">${escapeHtml(chip)}</span>`).join('')
-      : `<span class="sync-chip sync-chip-muted">${escapeHtml(card.kindChipsNote)}</span>`;
-    const canSync = this.deps.actions.canSyncSite(card.siteId);
-    // 卡片这一枚 = 站点级那一趟 = 把这一站账号里的记录拉回来，名字里带上"这一站"，
-    // 不再与顶部那一枚共用「立即同步」这个说法（12-08 重名不同事）。
-    const syncButton = canSync
-      ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-site" data-site="${escapeHtml(card.siteId)}">${escapeHtml(this.deps.actions.sitePullActionLabel(card.siteId))}</button>`
-      // 设计稿口径（12-14）：没有单独拉取的站不放灰按钮——灰按钮读起来像"权限不够"，
-      // 改用一行淡字说明这一站的能力边界。
-      : `<span class="sync-card-no-pull" title="${escapeHtml(this.deps.actions.siteActionHint(card.siteId))}">这一站还没有单独拉取流程</span>`;
-    // 「获取登录态」不置灰：这一站到底登记没登记，点了要听得到回话（三种结果分开说）。
-    // 摆一个灰按钮什么信息都不给，等于把"还没登记要取哪些登录态"糊成"不能点"。
-    const fetchButton = `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(card.siteId)}">获取登录态</button>`;
-    return [
-      // 整张卡就是入口：卡里的按钮各自带 data-sync-action，点它们不会顺手打开容器。
-      `<div class="sync-site-card" data-site-card="${escapeHtml(card.siteId)}" data-sync-action="open-site" data-site="${escapeHtml(card.siteId)}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHtml(`点开看 ${card.name} 能同步什么`)}">`,
-      `<div class="sync-site-head"><span class="sync-site-name">${escapeHtml(card.name)}</span>`,
-      `<span class="sync-site-session">${escapeHtml(card.sessionText)}</span></div>`,
-      `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(card.siteId)}">${escapeHtml(card.stateText)}</span>`,
-      `<div class="sync-last" data-site-last-sync="${escapeHtml(card.siteId)}">${escapeHtml(card.lastSyncText)}</div>`,
-      `<div class="sync-kinds-label">可同步内容</div>`,
-      `<div class="sync-chips">${chips}</div>`,
-      `<div class="sync-note">${escapeHtml(card.noteText)}</div>`,
-      `<div class="sync-card-actions">`,
-      syncButton,
-      fetchButton,
-      `</div>`,
-      `<span class="sync-card-hint">点击卡片看这一站能同步什么</span>`,
-      `</div>`,
-    ].join('');
-  }
-
-  private renderMetric(metric: TodayMetricModel): string {
-    return [
-      `<div class="sync-metric">`,
-      `<div class="sync-metric-label">${escapeHtml(metric.label)}</div>`,
-      `<div class="sync-metric-value">${escapeHtml(metric.valueText)}</div>`,
-      `<div class="sync-metric-note">${escapeHtml(metric.noteText)}</div>`,
-      `</div>`,
-    ].join('');
-  }
-
   private renderExplainCard(): string {
     return [
-      `<div class="sync-explain">`,
+      `<section class="sync-explain">`,
+      `<div class="sync-explain-head">`,
+      helpIcon('上云用的是 Jav 助手自己的账号；站点登录态只决定这一站能不能取数据。', 'teal'),
       `<h4 class="sync-explain-title">两种"登录"不是一回事</h4>`,
-      `<p class="sync-explain-body">上云用的是 Jav 助手自己的账号；上面每个站点的登录态只决定"这个站点能不能取数据"。某个站点取不到数据时，其它站点照常同步。</p>`,
-      `<p class="sync-explain-body">这一页只说本机查得到的事实：有没有存着这一站的登录态、什么时候存的通道登记。登录态到底还有没有效，要真去站点试一次才知道，那一页在云端管理台。</p>`,
-      `<p class="sync-explain-body">浏览器采集的站点不需要把登录态传到云端：数据在你已打开的页面里读取后进入演员库。</p>`,
       `</div>`,
+      `<ul class="sync-explain-list">`,
+      `<li>上云用的是 Jav 助手自己的账号；每个站点的登录态只决定「这个站点能不能取数据」。某个站点取不到数据时，其它站点照常同步。</li>`,
+      `<li>这一页只说本机查得到的事实：有没有存着这一站的登录态、什么时候登记过会话通道。登录态到底还有没有效，要真去站点试一次才知道，那一页在云端管理台。</li>`,
+      `<li>浏览器采集的站点不需要把登录态传到云端：数据在你已打开的页面里读取后进入演员库。</li>`,
+      `</ul>`,
+      `</section>`,
     ].join('');
   }
 
   /**
-   * 站点容器：通用于所有站点，站点之间只有文案与行不同。
+   * 右侧站点同步区：站点头 + 这一站能同步什么 + 账号与登录态明细 + 可同步内容 + 底部动作。
    *
-   * 形状照设计稿：头行（站点名 + 这一站能同步什么 + 关闭 ×）→ 一句说明（按站点给）
-   * → 动态行列表 → 底部动作条。行列表继续读 `buildSiteContentRows`，
-   * 每一行画不画按钮由 `syncRowExecutors` 那张表决定——
+   * 行列表继续读 `buildSiteContentRows`，每一行画不画按钮由 `syncRowExecutors` 那张表决定——
    * 没有现成执行者的行不画按钮（连灰的都不画），行尾写一句它在哪儿做。
    */
-  private renderSiteContainer(siteId: string): string {
+  private renderSiteWorkspace(siteId: string): string {
     const card = this.cards.find(item => item.siteId === siteId);
     if (!card) return '';
     const model = this.model as SiteSyncModelInput;
@@ -366,11 +288,11 @@ export class SiteSyncView {
     const rows = entry ? buildSiteContentRows(entry, model) : [];
     const canSync = this.deps.actions.canSyncSite(siteId);
     const hint = this.deps.actions.siteActionHint(siteId);
+    const badge = siteBadge(card);
 
     const rowHtml = rows.map(row => [
-      `<div class="sync-row" data-row="${escapeHtml(row.name)}">`,
+      `<div class="sync-row" data-row="${escapeHtml(row.name)}"${row.description ? ` title="${escapeHtml(row.description)}"` : ''}>`,
       `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
-      `<span class="sync-row-desc">${escapeHtml(row.description)}</span>`,
       `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
       row.hasOwnSync && canSync
         ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
@@ -381,30 +303,42 @@ export class SiteSyncView {
     ].join('')).join('');
 
     return [
-      `<div class="sync-site-container-head">`,
+      `<div class="sync-site-head">`,
+      `<span class="sync-site-badge" style="background:${badge.bg};color:${badge.fg}">${escapeHtml(badge.letter)}</span>`,
+      `<div class="sync-site-head-main">`,
+      `<div class="sync-site-head-title">`,
       `<span class="sync-site-container-name">${escapeHtml(card.name)}</span>`,
-      `<span class="sync-site-container-sub">这一站能同步什么</span>`,
-      `<button type="button" class="sync-site-container-close" data-sync-action="close-site" aria-label="收起这一站">×</button>`,
+      `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(siteId)}">${escapeHtml(card.stateText)}</span>`,
+      `</div>`,
+      `</div>`,
+      `<button type="button" class="sync-btn sync-btn-secondary sync-site-head-fetch" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       `</div>`,
       // 说明句按站点给：与站点级那一枚按钮同一份出处（sitePullHint），渲染层不写死某一站的说法。
       // 没有单独拉取能力时改说"为什么没有"（siteActionHint）：那一刻页面里并没有那一枚按钮，
       // 再讲"这一枚会带回什么"就是一句指向空处的话。
       `<p class="sync-site-container-hint">${escapeHtml(canSync ? this.deps.actions.sitePullHint(siteId) : hint)}</p>`,
       `<div class="sync-site-account" data-site-account="${escapeHtml(siteId)}">`,
-      `<div class="sync-site-account-title">站点账号</div>`,
+      `<div class="sync-site-account-head">`,
+      `<span class="sync-site-account-title">站点账号</span>`,
+      `<span class="sync-site-account-status" data-active="${card.loginActive ? 'true' : 'false'}"><span class="sync-site-account-dot"></span>${escapeHtml(card.loginStateText)}</span>`,
+      `</div>`,
       `<div class="sync-site-account-grid">`,
       `<div><span>账号</span><strong>${escapeHtml(card.accountText)}</strong></div>`,
       `<div><span>邮箱</span><strong>${escapeHtml(card.emailText)}</strong></div>`,
-      `<div><span>登录态</span><strong data-site-login-state="${escapeHtml(siteId)}" data-active="${card.loginActive ? 'true' : 'false'}">${card.loginActive ? '● ' : '○ '}${escapeHtml(card.loginStateText)}</strong></div>`,
       `<div><span>来源</span><strong>${escapeHtml(card.sourceText)}</strong></div>`,
+      `<div><span>登录态</span><strong data-site-login-state="${escapeHtml(siteId)}" data-active="${card.loginActive ? 'true' : 'false'}">${card.loginActive ? '● ' : '○ '}${escapeHtml(card.loginStateText)}</strong></div>`,
       `<div><span>有效期</span><strong>${escapeHtml(card.validUntilText)}</strong></div>`,
-      `</div></div>`,
+      `<div><span>上次同步</span><strong data-site-last-sync="${escapeHtml(siteId)}">${escapeHtml(card.lastSyncText)}</strong></div>`,
+      `</div>`,
+      `</div>`,
+      `<div class="sync-site-rows-title">可同步内容${helpIcon('只有存在单独执行流程的项目才显示「同步」按钮，其它项目在行尾写明在哪里做。')}</div>`,
       `<div class="sync-site-container-rows">${rowHtml}</div>`,
       `<div class="sync-site-container-actions">`,
+      `<span class="sync-site-actions-note">登录态没生效时，同步会提示你先去站点登录。</span>`,
       `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       canSync
         ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">${escapeHtml(this.deps.actions.sitePullActionLabel(siteId))}</button>`
-        // 这一站没有单独拉取能力时，底部只留「获取登录态」+ 一句淡字说明它为什么没有，
+        // 这一站没有单独拉取能力时，动作条只留「获取登录态」+ 一句淡字说明它为什么没有，
         // 不画一枚灰按钮冒充能力。
         : `<span class="sync-site-container-note"${hint ? ` title="${escapeHtml(hint)}"` : ''}>这一站还没有单独拉取流程</span>`,
       `</div>`,
