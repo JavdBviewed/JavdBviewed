@@ -142,6 +142,9 @@ async function serveDetailPage(context: BrowserContext, page: Page): Promise<voi
 }
 
 function stubSources(context: BrowserContext, missavBody: string, cdn = true): void {
+  // MISSAV 优先镜像 missav123.com，失败才落 missav.ws；两域都喂同一份页面桩
+  void context.route('https://missav123.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: missavBody }));
   void context.route('https://missav.ws/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: missavBody }));
   void context.route('https://jptt.tv/**', (route) =>
@@ -186,9 +189,14 @@ test('开关开：入口出现，点开弹层挂载播放器，且按番号去�
     // 包装层成功解析后挂现有 MediaPlayer：Artplayer 会创建 video 元素
     await expect(harness.page.locator('.jdb-ip-overlay .ui-media-player__art video')).toHaveCount(1, { timeout: 20_000 });
 
-    // 按番号解析：请求打的是源站番号页，不是这行磁链
-    expect(harness.requests.some((url) => url === 'https://missav.ws/SSIS-001/')).toBe(true);
+    // 按番号解析：请求打的是镜像源站番号页，不是这行磁链
+    expect(harness.requests.some((url) => url === 'https://missav123.com/cn/ssis-001/')).toBe(true);
     expect(harness.requests.some((url) => url.toLowerCase().includes('magnet'))).toBe(false);
+    // 详情入口「3 个源可播」徽标为横向胶囊（不被源列表 22px 徽标规则压成竖向）
+    const badgeBox = await harness.page.locator('.jdb-ip-detail-actions .jdb-ip-entry-badge').boundingBox();
+    expect(badgeBox).toBeTruthy();
+    expect(badgeBox!.width).toBeGreaterThan(badgeBox!.height);
+    expect(badgeBox!.width).toBeGreaterThan(60);
   } finally {
     await harness.context.close();
   }
@@ -206,9 +214,12 @@ test('全源无直链：失败态出现换源/重试/复制直链', async ({}, t
 
     const failed = harness.page.locator('.jdb-ip-state[data-jdb-inline-state="failed"]');
     await expect(failed).toBeVisible({ timeout: 30_000 });
+    await expect(failed.locator('.jdb-ip-state-title')).toHaveText('未找到可播放源');
+    await expect(failed.locator('.jdb-ip-state-title')).not.toContainText('防盗链');
     await expect(harness.page.locator('.jdb-ip-btn-next')).toHaveText('换下一个源');
     await expect(harness.page.locator('.jdb-ip-btn-retry')).toHaveText('重试');
     await expect(harness.page.locator('.jdb-ip-btn-copy')).toHaveText('复制直链');
+    await expect(harness.page.locator('.jdb-ip-btn-pot')).toHaveText('用 PotPlayer 打开');
 
     // 换下一个源会重新发起解析（至少再打一次源站页面）
     const before = harness.requests.length;

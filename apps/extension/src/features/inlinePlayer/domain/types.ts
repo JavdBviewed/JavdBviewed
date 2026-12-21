@@ -14,6 +14,8 @@ export interface InlineSourceSuccess {
   sourceId: InlineSourceId;
   /** 可播放的 m3u8；JavRate 为带 token 的签名地址 */
   url: string;
+  /** JavRate 未签名原始 m3u8（供 120s 重新换 token；其它源不带） */
+  signSourceUrl?: string;
   /** 是否中字（MISSAV/JPTT 首版不判定，恒 false） */
   hasSub: boolean;
   /** 源站页面地址，用于 DNR 注入 Referer */

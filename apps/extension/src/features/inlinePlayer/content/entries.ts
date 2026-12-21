@@ -187,7 +187,7 @@ function scanDetail(): void {
     event.stopPropagation();
     void launchPotPlayerFor(snapshot);
   });
-  const badge = createSourceCountBadge('3 个源可播', 'jdb-ip-source-badge');
+  const badge = createSourceCountBadge('3 个源可播', 'jdb-ip-entry-badge');
   row.append(play, pot, badge);
 
   // 标题行下方优先；找不到标题结构时回落到原封面容器，保证仍可用
@@ -278,7 +278,7 @@ class InlinePlayerEntryController {
     }
     this.installed = false;
     document.querySelectorAll(`[${ENTRY_ATTR}]`).forEach((el) => el.remove());
-    document.querySelectorAll('.jdb-ip-detail-actions, .jdb-ip-source-count, .jdb-ip-source-badge').forEach((el) => el.remove());
+    document.querySelectorAll('.jdb-ip-detail-actions, .jdb-ip-source-count, .jdb-ip-entry-badge').forEach((el) => el.remove());
     document.querySelectorAll('.jdb-ip-hovering').forEach((el) => el.classList.remove('jdb-ip-hovering'));
     if (hasRegisteredOverlay()) {
       closeRegisteredOverlay();

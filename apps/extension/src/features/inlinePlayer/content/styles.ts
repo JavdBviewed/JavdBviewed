@@ -67,9 +67,10 @@ export const INLINE_PLAYER_CSS = `
 }
 .jdb-ip-pot-btn:hover { background: #f0f9ff; }
 .jdb-ip-pot-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.jdb-ip-source-badge {
+.jdb-ip-entry-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   padding: 3px 9px;
   border-radius: 999px;
   background: #dcfce7;
@@ -77,6 +78,10 @@ export const INLINE_PLAYER_CSS = `
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.5;
+  white-space: nowrap;
+  flex-shrink: 0;
+  width: auto;
+  height: auto;
 }
 
 .jdb-ip-overlay {

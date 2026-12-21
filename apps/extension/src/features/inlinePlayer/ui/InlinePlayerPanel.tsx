@@ -9,9 +9,14 @@ import { inlineCacheKey, inlinePlayCache } from '../domain/cache';
 import type { InlinePlayResolveResult, InlineSourceAttempt, InlineSourceId, InlineSourceSuccess } from '../domain/types';
 import { resolveInlinePlay, resolveSingleInlineSource } from '../application/resolve';
 import { clearInlinePlayerDnr, installInlinePlayerDnr } from '../content/dnrClient';
-import { clearHlsSigner, installHlsSigner } from '../content/hlsSigner';
+import { clearHlsSigner, installHlsSigner, INLINE_PLAYER_PLAYBACK_ERROR_EVENT } from '../content/hlsSigner';
 import { launchPotPlayer } from '../content/potplayer';
 import { INLINE_SOURCE_ORDER } from '../domain/types';
+import {
+  playbackFailurePresentation,
+  resolutionFailureHeadline,
+  RESOLUTION_FAILURE_HINT,
+} from '../domain/failureMessage';
 
 export interface InlinePlayerPanelProps {
   code: string;
@@ -19,7 +24,9 @@ export interface InlinePlayerPanelProps {
   onClose: () => void;
 }
 
-type Phase = 'loading' | 'selecting' | 'playing' | 'failed';
+type Phase = 'loading' | 'selecting' | 'playing' | 'failed' | 'playback-failed';
+
+const PLAYBACK_START_TIMEOUT_MS = 20_000;
 
 interface SourceState {
   state: 'pending' | 'probing' | 'ok' | 'fail';
@@ -86,10 +93,12 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
   const [readyUrl, setReadyUrl] = useState('');
   const [copyHint, setCopyHint] = useState('');
   const [potHint, setPotHint] = useState('');
+  const [playbackError, setPlaybackError] = useState('');
   const skipRef = useRef<InlineSourceId[]>([]);
   const lastUrlRef = useRef('');
   const mountedRef = useRef(true);
   const runTokenRef = useRef(0);
+  const playerWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -114,7 +123,8 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
     if (!attempt.ok) return;
     await installInlinePlayerDnr(attempt.url, attempt.referer);
     if (!mountedRef.current) return;
-    installHlsSigner(attempt.url);
+    installHlsSigner(attempt.url, attempt.signSourceUrl ? { originalUrl: attempt.signSourceUrl } : undefined);
+    setPlaybackError('');
     lastUrlRef.current = attempt.url;
     setActiveId(attempt.sourceId);
     setActiveAttempt(attempt);
@@ -132,7 +142,11 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
     setSourceStates(initialSourceStates());
     setCopyHint('');
     setPotHint('');
+    setPlaybackError('');
     setResult(null);
+    lastUrlRef.current = '';
+    clearHlsSigner();
+    void clearInlinePlayerDnr();
 
     // 短延迟后切到「选源中」，让加载中的播放器准备态可见
     const selectingTimer = window.setTimeout(() => {
@@ -171,6 +185,49 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
     setPhase('failed');
   }, [code, title, applyAttempts, activateAttempt]);
 
+  // 播放阶段才判定 403/黑屏：解析阶段无源不再误报“被防盗链拦下”
+  useEffect(() => {
+    if (phase !== 'playing' || !readyUrl) return undefined;
+    let done = false;
+    const failPlayback = (reason: string) => {
+      if (done || !mountedRef.current) return;
+      done = true;
+      clearHlsSigner();
+      setPlaybackError(reason);
+      setPhase('playback-failed');
+    };
+    const onHlsError = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: number; url?: string }>).detail;
+      const status = Number(detail?.status) || 0;
+      if (status === 401 || status === 403) failPlayback(`HTTP ${status}`);
+    };
+    window.addEventListener(INLINE_PLAYER_PLAYBACK_ERROR_EVENT, onHlsError as EventListener);
+    const wrap = playerWrapRef.current;
+    let observer: MutationObserver | null = null;
+    if (wrap) {
+      const checkBanner = () => {
+        if (wrap.querySelector('.ui-media-player__error-banner')) failPlayback('媒体加载失败');
+      };
+      observer = new MutationObserver(checkBanner);
+      observer.observe(wrap, { childList: true, subtree: true });
+      checkBanner();
+    }
+    const startTimer = window.setTimeout(() => {
+      const video = wrap?.querySelector('video');
+      if (!video) {
+        failPlayback('播放器未就绪');
+        return;
+      }
+      if (video.readyState >= 1 || video.currentTime > 0) return;
+      failPlayback('403/黑屏拦截（长时间无法起播）');
+    }, PLAYBACK_START_TIMEOUT_MS);
+    return () => {
+      window.removeEventListener(INLINE_PLAYER_PLAYBACK_ERROR_EVENT, onHlsError as EventListener);
+      observer?.disconnect();
+      window.clearTimeout(startTimer);
+    };
+  }, [phase, readyUrl, activeId]);
+
   useEffect(() => {
     skipRef.current = [];
     void run();
@@ -196,10 +253,22 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
   }, [sourceStates, activateAttempt, code]);
 
   const handleNextSource = () => {
-    const attempted = result?.attempts.map((a) => a.sourceId) ?? [];
-    const merged = Array.from(new Set<InlineSourceId>([...skipRef.current, ...attempted]));
-    // 三个源都试过仍失败 → 回到全量重来（避免永久“无源可换”的死路）
-    skipRef.current = merged.length >= INLINE_SOURCE_ORDER.length ? [] : merged;
+    const base = new Set<InlineSourceId>(skipRef.current);
+    if (phase === 'playback-failed') {
+      // 播放阶段失败：明确跳过当前起播源，换到下一个源
+      if (activeId) base.add(activeId);
+      if (result?.status === 'ok') base.add(result.sourceId);
+      if (base.size >= INLINE_SOURCE_ORDER.length) {
+        base.clear();
+        if (activeId) base.add(activeId);
+      }
+    } else {
+      const attempted = result?.attempts.map((a) => a.sourceId) ?? [];
+      for (const id of attempted) base.add(id);
+      // 三个源都试过仍失败 → 回到全量重来（避免永久“无源可换”的死路）
+      if (base.size >= INLINE_SOURCE_ORDER.length) base.clear();
+    }
+    skipRef.current = Array.from(base);
     void run(true);
   };
 
@@ -230,11 +299,17 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
   };
 
   const okCount = INLINE_SOURCE_ORDER.filter((id) => sourceStates[id].state === 'ok').length;
+  const isPlaybackFailure = phase === 'playback-failed';
+  const failurePresentation = isPlaybackFailure
+    ? playbackFailurePresentation(playbackError)
+    : { title: resolutionFailureHeadline(result), hint: RESOLUTION_FAILURE_HINT };
   const headerSubtitle = activeAttempt && activeAttempt.ok
     ? [activeAttempt.hasSub ? '中文字幕' : '', '直连', SOURCE_LABELS[activeAttempt.sourceId]].filter(Boolean).join(' · ')
-    : phase === 'failed'
-      ? '未找到可播源'
-      : '中文字幕优先 · 多源试播';
+    : isPlaybackFailure
+      ? '播放被拦截'
+      : phase === 'failed'
+        ? resolutionFailureHeadline(result)
+        : '中文字幕优先 · 多源试播';
 
   const sourceRows = (
     <div className="jdb-ip-sources">
@@ -301,7 +376,7 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
 
       {phase === 'playing' && readyUrl ? (
         <div className="jdb-ip-body jdb-ip-body--playing">
-          <div className="jdb-ip-player-wrap">
+          <div className="jdb-ip-player-wrap" ref={playerWrapRef}>
             <MediaPlayer
               key={`${activeId || 'source'}:${readyUrl}`}
               title={code}
@@ -313,11 +388,13 @@ export function InlinePlayerPanel({ code, title, onClose }: InlinePlayerPanelPro
           </div>
           {sourceRows}
         </div>
-      ) : phase === 'failed' ? (
-        <div className="jdb-ip-state" data-jdb-inline-state="failed">
-          <div className="jdb-ip-state-title">播放失败（被防盗链拦下）</div>
-          <div className="jdb-ip-state-diag">{result && result.status === 'fail' ? result.diag : ''}</div>
-          <div className="jdb-ip-state-hint">可以换下一个源；PotPlayer 会挑不校验 Referer 的源，通常能直接放。</div>
+      ) : phase === 'failed' || phase === 'playback-failed' ? (
+        <div className="jdb-ip-state" data-jdb-inline-state={isPlaybackFailure ? 'playback-failed' : 'failed'}>
+          <div className="jdb-ip-state-title">{failurePresentation.title}</div>
+          <div className="jdb-ip-state-diag">
+            {isPlaybackFailure ? playbackError : (result && result.status === 'fail' ? result.diag : '')}
+          </div>
+          <div className="jdb-ip-state-hint">{failurePresentation.hint}</div>
           {copyHint ? <div className="jdb-ip-state-diag">{copyHint}</div> : null}
           <div className="jdb-ip-actions">
             <button type="button" className="jdb-ip-btn jdb-ip-btn-next" onClick={handleNextSource}>换下一个源</button>

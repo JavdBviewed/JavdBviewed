@@ -10,11 +10,20 @@ export interface SelectableResult {
   hasSub?: boolean;
 }
 
+export interface BudgetExtension {
+  /** 触发延长的信号（如某源进入 Cloudflare 真实标签回退） */
+  signal: Promise<unknown>;
+  /** 延长后的总预算（从选源开始计时） */
+  budgetMs: number;
+}
+
 export interface PickOptions {
   /** 中字优先：中字成功者立即终选；无中字领先者等中字窗关闭或全落定 */
   subPrefer?: boolean;
   /** 中字等待窗口（毫秒）；窗过立即用最快的已成功源 */
   subWaitMs?: number;
+  /** 预算延时：Cloudflare 回退触发后把整体预算从 budgetMs 放宽到 budgetMs 字段 */
+  extendBudget?: BudgetExtension;
 }
 
 /**
@@ -38,11 +47,14 @@ export function pickByPriority<T extends SelectableResult>(
     let settled = false;
     let subWindowOver = false;
     const timers: Array<ReturnType<typeof setTimeout>> = [];
+    let budgetTimer: ReturnType<typeof setTimeout> | null = null;
+    const startedAt = Date.now();
 
     const finish = (val: T | null) => {
       if (settled) return;
       settled = true;
       timers.forEach((t) => clearTimeout(t));
+      if (budgetTimer) clearTimeout(budgetTimer);
       resolve(val);
     };
     const firstOk = (): T | null => {
@@ -105,11 +117,26 @@ export function pickByPriority<T extends SelectableResult>(
       );
     });
 
-    if (budgetMs > 0) {
-      timers.push(setTimeout(() => {
+    const armBudget = (ms: number) => {
+      if (budgetTimer) clearTimeout(budgetTimer);
+      budgetTimer = setTimeout(() => {
         if (settled) return;
         finish(pickWinner());
-      }, budgetMs));
+      }, Math.max(0, ms));
+    };
+    if (budgetMs > 0) {
+      armBudget(budgetMs);
+      const extension = opts.extendBudget;
+      if (extension) {
+        Promise.resolve(extension.signal).then(
+          () => {
+            if (settled) return;
+            const remaining = extension.budgetMs - (Date.now() - startedAt);
+            armBudget(remaining > 0 ? remaining : 0);
+          },
+          () => undefined,
+        );
+      }
     }
   });
 }

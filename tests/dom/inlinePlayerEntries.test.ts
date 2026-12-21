@@ -46,6 +46,20 @@ describe('页内播放入口注入', () => {
     expect(entry?.querySelector('.jdb-ip-entry__label')?.textContent).toBe('播放');
   });
 
+  it('详情入口「3 个源可播」徽标使用独立横向胶囊类，不被弹层源列表 22px 徽标规则压成竖向', () => {
+    inlinePlayerEntryController.sync({ videoEnhancement: { enabled: true, enableInlinePlayer: true } });
+    const badge = document.querySelector('.jdb-ip-detail-actions .jdb-ip-entry-badge');
+    expect(badge?.textContent).toBe('3 个源可播');
+    // 弹层专用的窄徽标类不出现在详情入口
+    expect(document.querySelector('.jdb-ip-detail-actions .jdb-ip-source-badge')).toBeNull();
+    const styleText = document.getElementById('jdb-inline-player-style')?.textContent || '';
+    const entryRule = styleText.match(/\.jdb-ip-entry-badge\s*\{[^}]*\}/)?.[0] || '';
+    expect(entryRule).toContain('white-space: nowrap');
+    expect(entryRule).not.toMatch(/width:\s*22px/);
+    // 弹层源列表徽标规则仍在，互不覆盖
+    expect(styleText).toMatch(/\.jdb-ip-source-badge\s*\{[^}]*width:\s*22px/);
+  });
+
   it('关掉后立即撤掉入口与样式', () => {
     inlinePlayerEntryController.sync({ videoEnhancement: { enabled: true, enableInlinePlayer: true } });
     expect(document.querySelectorAll('.jdb-ip-entry').length).toBe(1);

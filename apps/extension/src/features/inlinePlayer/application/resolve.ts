@@ -13,13 +13,15 @@ import {
   type InlineSourceAttempt,
   type InlineSourceId,
 } from '../domain/types';
-import { resolveInlineSource } from '../sources/resolveSource';
+import { resolveInlineSource, type ResolveInlineSourceOptions } from '../sources/resolveSource';
 import { inlinePlayerFetchText } from './fetchAdapter';
 
 /** 整体解析预算（照搬参考实现：普通番号 10s） */
 export const INLINE_RESOLVE_BUDGET_MS = 10_000;
 /** 中字优先等待窗（窗过用最快成功源，不回头） */
 export const INLINE_SUB_WAIT_MS = 4_000;
+/** 源进入 Cloudflare 过验/真实标签回退后放宽的整体预算（对齐参考实现 26s） */
+export const INLINE_CF_RESOLVE_BUDGET_MS = 26_000;
 
 export interface ResolveInlinePlayOptions {
   code: string;
@@ -34,6 +36,14 @@ export interface ResolveInlinePlayOptions {
   force?: boolean;
   /** 每个源落定时回调（供弹层实时显示源列表状态：可播 / 不可用） */
   onAttempt?: (attempt: InlineSourceAttempt) => void;
+  /** 网络类失败重试延迟（默认 1500ms） */
+  retryDelayMs?: number;
+  /** 测试注入：覆盖 Cloudflare 后台过验 */
+  ensurePassed?: (url: string) => Promise<boolean>;
+  /** 测试注入：覆盖真实标签抓 HTML */
+  fetchViaTab?: (url: string) => Promise<string | null>;
+  /** Cloudflare 回退触发后的总预算（默认 26s） */
+  cfBudgetMs?: number;
 }
 
 function orderAttempts(attempts: readonly InlineSourceAttempt[]): InlineSourceAttempt[] {
@@ -54,10 +64,14 @@ function buildDiag(attempts: readonly InlineSourceAttempt[], skipped: readonly I
 }
 
 /** 手动切源：只解析指定的一个源（弹层源列表点击“选择/重试”时用），异常折成失败结果 */
-export async function resolveSingleInlineSource(sourceId: InlineSourceId, code: string): Promise<InlineSourceAttempt> {
+export async function resolveSingleInlineSource(
+  sourceId: InlineSourceId,
+  code: string,
+  options: ResolveInlineSourceOptions = {},
+): Promise<InlineSourceAttempt> {
   const normalized = String(code || '').trim().toUpperCase();
   try {
-    return await resolveInlineSource(sourceId, normalized, inlinePlayerFetchText);
+    return await resolveInlineSource(sourceId, normalized, inlinePlayerFetchText, options);
   } catch (error) {
     return { ok: false, sourceId, reason: error instanceof Error ? error.message : '解析异常' };
   }
@@ -91,10 +105,20 @@ export async function resolveInlinePlay(options: ResolveInlinePlayOptions): Prom
 
   const sourceIds = INLINE_SOURCE_ORDER.filter((id) => !skipped.includes(id));
   const attempts: InlineSourceAttempt[] = [];
+  let notifyCfFallback: () => void = () => undefined;
+  const cfFallbackSignal = new Promise<void>((resolve) => {
+    notifyCfFallback = resolve;
+  });
+  const sourceOptions: ResolveInlineSourceOptions = {
+    retryDelayMs: options.retryDelayMs,
+    ensurePassed: options.ensurePassed,
+    fetchViaTab: options.fetchViaTab,
+    onCfFallback: () => notifyCfFallback(),
+  };
   const tasks = sourceIds.map(async (id) => {
     let attempt: InlineSourceAttempt;
     try {
-      attempt = await resolveInlineSource(id, code, fetchText);
+      attempt = await resolveInlineSource(id, code, fetchText, sourceOptions);
     } catch (error) {
       attempt = {
         ok: false,
@@ -111,7 +135,14 @@ export async function resolveInlinePlay(options: ResolveInlinePlayOptions): Prom
     return attempt;
   });
 
-  const winner = await pickByPriority(tasks, budgetMs, { subPrefer: true, subWaitMs });
+  const winner = await pickByPriority(tasks, budgetMs, {
+    subPrefer: true,
+    subWaitMs,
+    extendBudget: {
+      signal: cfFallbackSignal,
+      budgetMs: Math.max(budgetMs, options.cfBudgetMs ?? INLINE_CF_RESOLVE_BUDGET_MS),
+    },
+  });
 
   if (winner && winner.ok) {
     const result: InlinePlayResolveResult = {

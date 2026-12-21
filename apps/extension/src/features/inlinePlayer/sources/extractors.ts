@@ -6,17 +6,38 @@
  */
 import { pageCodeOk } from '../domain/pageGuard';
 
-/** MISSAV 详情页地址（标准番号直链；FC2 走站内搜索两跳） */
-export function missavPageUrl(code: string): string {
-  if (/^FC2[-_]?/i.test(code)) {
-    return `https://missav.ws/cn/search/${encodeURIComponent(
-      code.toUpperCase().replace(/^FC2[-_]?(PPV[-_]?)?/i, 'FC2-PPV-'),
-    )}`;
-  }
-  return `https://missav.ws/${code}/`;
+/** MISSAV 镜像域：GM/后台直连不吃 CF 盾且快一个量级，优先使用 */
+export const MISSAV_MIRROR_ORIGIN = 'https://missav123.com';
+/** MISSAV 本域：镜像失败后的回落地址 */
+export const MISSAV_FALLBACK_ORIGIN = 'https://missav.ws';
+
+function missavFc2SearchUrl(origin: string, code: string): string {
+  return `${origin}/cn/search/${encodeURIComponent(
+    code.toUpperCase().replace(/^FC2[-_]?(PPV[-_]?)?/i, 'FC2-PPV-'),
+  )}`;
 }
 
+/** MISSAV 详情页地址（优先 missav123.com 镜像；标准番号直链，FC2 走站内搜索两跳） */
+export function missavPageUrl(code: string): string {
+  if (/^FC2[-_]?/i.test(code)) return missavFc2SearchUrl(MISSAV_MIRROR_ORIGIN, code);
+  return `${MISSAV_MIRROR_ORIGIN}/cn/${String(code).toLowerCase()}/`;
+}
+
+/** MISSAV 本域兜底地址（镜像失败后使用） */
+export function missavFallbackPageUrl(code: string): string {
+  if (/^FC2[-_]?/i.test(code)) return missavFc2SearchUrl(MISSAV_FALLBACK_ORIGIN, code);
+  return `${MISSAV_FALLBACK_ORIGIN}/${code}/`;
+}
+
+/** 按优先级返回 MISSAV 页面地址：镜像在前，本域在后 */
+export function missavPageUrls(code: string): string[] {
+  return [missavPageUrl(code), missavFallbackPageUrl(code)];
+}
+
+/** 兼容旧导出：MISSAV 本域 Referer */
 export const MISSAV_REFERER = 'https://missav.ws/';
+/** MISSAV 镜像域 Referer */
+export const MISSAV_MIRROR_REFERER = 'https://missav123.com/';
 
 /**
  * 从 MISSAV 页面提取 m3u8；FC2 首跳（搜索页）返回 `{ __next }` 指向详情页，

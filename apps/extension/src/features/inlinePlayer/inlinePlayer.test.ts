@@ -13,9 +13,13 @@ import {
   extractJpttM3u8,
   extractMissavM3u8,
   jpttPageUrl,
+  missavFallbackPageUrl,
   missavPageUrl,
 } from './sources/extractors';
+import { resolveInlineSource } from './sources/resolveSource';
+import { buildInlinePlayerDnrRules, registrableDomainOf } from './background/inlinePlayerDnr';
 import { pageCodeOk } from './domain/pageGuard';
+import { resolutionFailureHeadline, playbackFailurePresentation } from './domain/failureMessage';
 import type { InlineFetchText, InlineSourceAttempt, InlineSourceId } from './domain/types';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -208,7 +212,7 @@ describe('解析编排 resolveInlinePlay', () => {
       expect(result.sourceId).toBe('MISSAV');
       expect(result.url).toBe('https://abc.surrit.com/xyz/playlist.m3u8');
     }
-    expect(seen.some((line) => line.includes('https://missav.ws/SSIS-001/'))).toBe(true);
+    expect(seen.some((line) => line.includes('https://missav123.com/cn/ssis-001/'))).toBe(true);
     expect(seen.some((line) => line.toLowerCase().includes('magnet'))).toBe(false);
   });
 
@@ -217,7 +221,7 @@ describe('解析编排 resolveInlinePlay', () => {
       [missavPageUrl('SSIS-001')]: '<html><body>404</body></html>',
       'https://www.javrate.com/search/ssis-001': JAVRATE_EMPTY,
     });
-    const result = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache: new InlinePlayCache(), budgetMs: 2000 });
+    const result = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache: new InlinePlayCache(), budgetMs: 2000, retryDelayMs: 0 });
     expect(result.status).toBe('ok');
     if (result.status === 'ok') {
       expect(result.sourceId).toBe('JPTT');
@@ -231,7 +235,7 @@ describe('解析编排 resolveInlinePlay', () => {
       [missavPageUrl('SSIS-001')]: noHtml,
       [jpttPageUrl('SSIS-001')]: noHtml,
     });
-    const result = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache: new InlinePlayCache(), budgetMs: 2000 });
+    const result = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache: new InlinePlayCache(), budgetMs: 2000, retryDelayMs: 0 });
     expect(result.status).toBe('ok');
     if (result.status === 'ok') {
       expect(result.sourceId).toBe('JavRate');
@@ -244,10 +248,10 @@ describe('解析编排 resolveInlinePlay', () => {
     const seen: string[] = [];
     const cache = new InlinePlayCache();
     const fetchText = fakeFetch({ 'https://www.javrate.com/search/ssis-001': JAVRATE_EMPTY }, seen);
-    const firstResolve = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000 });
+    const firstResolve = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000, retryDelayMs: 0 });
     expect(firstResolve.status === 'ok' && firstResolve.sourceId).toBe('MISSAV');
     const before = seen.length;
-    const second = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000 });
+    const second = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000, retryDelayMs: 0 });
     expect(second.status).toBe('ok');
     expect(seen.length).toBe(before);
 
@@ -258,11 +262,11 @@ describe('解析编排 resolveInlinePlay', () => {
       return { ok: true, status: 200, text: '<html><body>empty</body></html>' };
     };
     const failCache = new InlinePlayCache();
-    const failed1 = await resolveInlinePlay({ code: 'ABC-123', fetchText: emptyFetch, cache: failCache, budgetMs: 2000 });
+    const failed1 = await resolveInlinePlay({ code: 'ABC-123', fetchText: emptyFetch, cache: failCache, budgetMs: 2000, retryDelayMs: 0 });
     expect(failed1.status).toBe('fail');
     if (failed1.status === 'fail') expect(failed1.diag).toContain('MISSAV:页面无直链');
     const count1 = emptySeen.length;
-    const failed2 = await resolveInlinePlay({ code: 'ABC-123', fetchText: emptyFetch, cache: failCache, budgetMs: 2000 });
+    const failed2 = await resolveInlinePlay({ code: 'ABC-123', fetchText: emptyFetch, cache: failCache, budgetMs: 2000, retryDelayMs: 0 });
     expect(failed2.status).toBe('fail');
     expect(emptySeen.length).toBe(count1);
   });
@@ -274,10 +278,10 @@ describe('解析编排 resolveInlinePlay', () => {
       seen.push(url);
       return { ok: true, status: 200, text: '<html><body>empty</body></html>' };
     };
-    const first = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000 });
+    const first = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000, retryDelayMs: 0 });
     expect(first.status).toBe('fail');
     const count = seen.length;
-    const forced = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000, force: true });
+    const forced = await resolveInlinePlay({ code: 'ABC-123', fetchText, cache, budgetMs: 2000, retryDelayMs: 0, force: true });
     expect(forced.status).toBe('fail');
     expect(seen.length).toBeGreaterThan(count);
   });
@@ -289,7 +293,7 @@ describe('解析编排 resolveInlinePlay', () => {
       [missavPageUrl('SSIS-001')]: '<html><body>404</body></html>',
       'https://www.javrate.com/search/ssis-001': JAVRATE_EMPTY,
     }, seen);
-    const first = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000 });
+    const first = await resolveInlinePlay({ code: 'SSIS-001', fetchText, cache, budgetMs: 2000, retryDelayMs: 0 });
     expect(first.status).toBe('ok');
     const next = await resolveInlinePlay({
       code: 'SSIS-001',
@@ -297,10 +301,14 @@ describe('解析编排 resolveInlinePlay', () => {
       cache,
       skipSourceIds: ['MISSAV'],
       budgetMs: 2000,
+      retryDelayMs: 0,
     });
     expect(next.status).toBe('ok');
     if (next.status === 'ok') expect(next.sourceId).toBe('JPTT');
-    expect(seen.filter((l) => l.includes('missav.ws/SSIS-001/')).length).toBe(1);
+    expect(seen.filter((l) => l.includes('missav123.com/cn/ssis-001/')).length).toBe(1);
+    // 镜像 200 无直链不重试；本域 404 属网络/HTTP 失败，重试一次共 2 次
+    expect(seen.filter((l) => l.includes('missav123.com/cn/ssis-001/')).length).toBe(1);
+    expect(seen.filter((l) => l.includes('missav.ws/SSIS-001/')).length).toBe(2);
   });
 });
 
@@ -313,6 +321,7 @@ describe('页内播放弹层源状态回调与 PotPlayer 文本', () => {
       fetchText,
       cache: new InlinePlayCache(),
       budgetMs: 2000,
+      retryDelayMs: 0,
       onAttempt: (attempt) => seen.push(`${attempt.sourceId}:${attempt.ok ? 'ok' : 'fail'}`),
     });
     expect(result.status).toBe('ok');
@@ -325,5 +334,151 @@ describe('页内播放弹层源状态回调与 PotPlayer 文本', () => {
       'https://cdn.example/a.m3u8\nReferer: https://jptt.tv/\nTitle: ABC-123',
     );
     expect(POTPLAYER_CLIPBOARD_PROTOCOL).toBe('potplayer:///current/clipboard');
+  });
+});
+
+
+describe('MISSAV 镜像优先 / 重试 / Cloudflare 回退', () => {
+  it('优先请求 missav123.com 镜像并带 Referer/Origin；失败落 missav.ws 并换 Referer', async () => {
+    const calls: Array<{ url: string; headers?: Record<string, string> }> = [];
+    const fetchText: InlineFetchText = async (url, init) => {
+      calls.push({ url, headers: init?.headers });
+      if (url === missavPageUrl('SSIS-001')) {
+        return { ok: true, status: 200, text: MISSAV_HTML.replace('https://abc.surrit.com/xyz/playlist.m3u8', 'https://mirror.surrit.com/xyz/playlist.m3u8') };
+      }
+      return { ok: false, status: 404, text: '' };
+    };
+    const result = await resolveInlineSource('MISSAV', 'SSIS-001', fetchText, { retryDelayMs: 0 });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.url).toContain('mirror.surrit.com');
+      expect(result.referer).toBe('https://missav123.com/');
+    }
+    expect(calls[0].url).toBe('https://missav123.com/cn/ssis-001/');
+    expect(calls[0].headers?.Referer).toBe('https://missav123.com/');
+    expect(calls[0].headers?.Origin).toBe('https://missav123.com');
+
+    // 镜像失败 → 回落 missav.ws
+    const fallbackCalls: string[] = [];
+    const fallbackFetch: InlineFetchText = async (url, init) => {
+      fallbackCalls.push(url);
+      if (url === missavPageUrl('SSIS-001')) return { ok: false, status: 404, text: '' };
+      if (url === missavFallbackPageUrl('SSIS-001')) {
+        expect(init?.headers?.Referer).toBe('https://missav.ws/');
+        expect(init?.headers?.Origin).toBe('https://missav.ws');
+        return { ok: true, status: 200, text: MISSAV_HTML };
+      }
+      return { ok: false, status: 404, text: '' };
+    };
+    const fallback = await resolveInlineSource('MISSAV', 'SSIS-001', fallbackFetch, { retryDelayMs: 0 });
+    expect(fallback.ok).toBe(true);
+    if (fallback.ok) expect(fallback.referer).toBe('https://missav.ws/');
+    expect(fallbackCalls).toContain('https://missav.ws/SSIS-001/');
+  });
+
+  it('网络失败重试一次（同 URL 再发一次）', async () => {
+    let calls = 0;
+    const fetchText: InlineFetchText = async (url) => {
+      calls += 1;
+      if (url === jpttPageUrl('SSIS-001')) {
+        if (calls === 1) throw new Error('network');
+        return { ok: true, status: 200, text: JPTT_HTML };
+      }
+      return { ok: false, status: 404, text: '' };
+    };
+    const result = await resolveInlineSource('JPTT', 'SSIS-001', fetchText, { retryDelayMs: 0 });
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('403/CF 优先复用过验；过验后重发成功；仍被拦则回退真实标签 HTML', async () => {
+    const challenge = '<html><head><title>Just a moment...</title></head><body>checking your browser</body></html>';
+    let fetchCalls = 0;
+    let cfSignal = 0;
+    const fetchText: InlineFetchText = async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) return { ok: false, status: 403, text: challenge };
+      return { ok: true, status: 200, text: MISSAV_HTML };
+    };
+    const passed = await resolveInlineSource('MISSAV', 'SSIS-001', fetchText, {
+      retryDelayMs: 0,
+      onCfFallback: () => { cfSignal += 1; },
+      ensurePassed: async () => true,
+    });
+    expect(passed.ok).toBe(true);
+    expect(fetchCalls).toBe(2);
+    expect(cfSignal).toBeGreaterThan(0);
+
+    let tabCalled = 0;
+    const blockedFetch: InlineFetchText = async () => ({ ok: false, status: 403, text: '' });
+    const viaTab = await resolveInlineSource('MISSAV', 'SSIS-001', blockedFetch, {
+      retryDelayMs: 0,
+      ensurePassed: async () => false,
+      fetchViaTab: async () => {
+        tabCalled += 1;
+        return MISSAV_HTML;
+      },
+    });
+    expect(viaTab.ok).toBe(true);
+    expect(tabCalled).toBe(1);
+  });
+
+  it('解析阶段失败按真实原因给标题，不写防盗链；播放阶段 403 才提示防盗链', async () => {
+    const result = await resolveInlinePlay({
+      code: 'ABC-123',
+      fetchText: async () => ({ ok: false, status: 0, text: '' }),
+      cache: new InlinePlayCache(),
+      budgetMs: 2000,
+      retryDelayMs: 0,
+      ensurePassed: async () => false,
+      fetchViaTab: async () => null,
+    });
+    expect(result.status).toBe('fail');
+    if (result.status === 'fail') {
+      expect(result.diag).toContain('MISSAV:页面不可达');
+      expect(result.diag).toContain('JPTT:页面不可达');
+      expect(result.diag).toContain('JavRate:搜索页不可达');
+      expect(resolutionFailureHeadline(result)).toBe('源页面不可达');
+    }
+    const mixed = await resolveInlinePlay({
+      code: 'ABC-124',
+      fetchText: async (url) => {
+        if (url.includes('surrit') || url.includes('jptt') || url.includes('missav') || url.includes('search')) {
+          return { ok: true, status: 200, text: '<html><body>empty</body></html>' };
+        }
+        return { ok: false, status: 404, text: '' };
+      },
+      cache: new InlinePlayCache(),
+      budgetMs: 2000,
+      retryDelayMs: 0,
+    });
+    expect(mixed.status).toBe('fail');
+    if (mixed.status === 'fail') expect(resolutionFailureHeadline(mixed)).toBe('未找到可播放源');
+    expect(resolutionFailureHeadline(null)).toBe('未找到可播放源');
+    expect(playbackFailurePresentation('HTTP 403').title).toContain('防盗链');
+    expect(playbackFailurePresentation('媒体加载失败').title).not.toContain('防盗链');
+  });
+});
+
+describe('DNR 规则覆盖子清单/分片域名', () => {
+  it('按 m3u8 host + 可注册域生成规则，覆盖同族子域并落在 22000-22031 段', () => {
+    expect(registrableDomainOf('videocdn.avking.xyz')).toBe('avking.xyz');
+    expect(registrableDomainOf('cdn.example.com.cn')).toBe('example.com.cn');
+    const rules = buildInlinePlayerDnrRules({
+      url: 'https://videocdn.avking.xyz/ssis001/master.m3u8',
+      referer: 'https://www.javrate.com/',
+    });
+    const filters = rules.map((rule) => (rule.condition as { urlFilter?: string }).urlFilter);
+    expect(filters).toContain('||videocdn.avking.xyz^');
+    expect(filters).toContain('||avking.xyz^');
+    expect(rules.every((rule) => rule.id >= 22000 && rule.id <= 22031)).toBe(true);
+    expect(rules.filter((rule) => (rule.action as { type?: string }).type === 'modifyHeaders').length).toBe(4);
+    // 额外发现的分片域名也被覆盖
+    const extra = buildInlinePlayerDnrRules({
+      url: 'https://abc.surrit.com/xyz/playlist.m3u8',
+      referer: 'https://missav.ws/',
+      extraHosts: ['https://cdn2.example-cdn.net/seg'],
+    });
+    expect(extra.map((rule) => (rule.condition as { urlFilter?: string }).urlFilter)).toContain('||example-cdn.net^');
   });
 });
