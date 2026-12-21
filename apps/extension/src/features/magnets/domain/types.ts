@@ -14,6 +14,7 @@ export interface MagnetResult {
   sources?: string[];                                 // 多源合并时的来源列表
   quality?: string;                                   // 画质标签
   hasSubtitle: boolean;                               // 是否有字幕
+  fileCount?: number;                                 // 文件数（源站 meta 给出时）
 }
 
 /** 磁力结果排序策略 */

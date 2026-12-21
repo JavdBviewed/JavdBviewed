@@ -48,7 +48,7 @@ describe('列表卡页内播放入口', () => {
     const entry = cardA?.querySelector('.cover .jdb-ip-entry--list');
     expect(entry).toBeTruthy();
     expect(entry?.getAttribute('data-code')).toBe('SSIS-001');
-    expect(entry?.querySelector('.jdb-ip-entry__label')?.textContent).toBe('在线播放');
+    expect(entry?.querySelector('.jdb-ip-entry__label')?.textContent).toBe('播放');
     expect(document.querySelectorAll('.jdb-ip-entry--list').length).toBe(2);
   });
 

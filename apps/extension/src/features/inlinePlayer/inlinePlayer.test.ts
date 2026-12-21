@@ -303,3 +303,27 @@ describe('解析编排 resolveInlinePlay', () => {
     expect(seen.filter((l) => l.includes('missav.ws/SSIS-001/')).length).toBe(1);
   });
 });
+
+describe('页内播放弹层源状态回调与 PotPlayer 文本', () => {
+  it('onAttempt 在每个源落定后回调，供弹层实时显示可播源', async () => {
+    const seen: string[] = [];
+    const fetchText = fakeFetch({ 'https://www.javrate.com/search/ssis-001': JAVRATE_EMPTY });
+    const result = await resolveInlinePlay({
+      code: 'SSIS-001',
+      fetchText,
+      cache: new InlinePlayCache(),
+      budgetMs: 2000,
+      onAttempt: (attempt) => seen.push(`${attempt.sourceId}:${attempt.ok ? 'ok' : 'fail'}`),
+    });
+    expect(result.status).toBe('ok');
+    expect(seen).toEqual(expect.arrayContaining(['MISSAV:ok', 'JPTT:ok', 'JavRate:fail']));
+  });
+
+  it('PotPlayer 剪贴板文本首行为直链并带 Referer/Title', async () => {
+    const { buildPotPlayerClipboardText, POTPLAYER_CLIPBOARD_PROTOCOL } = await import('./content/potplayer');
+    expect(buildPotPlayerClipboardText('https://cdn.example/a.m3u8', 'https://jptt.tv/', 'ABC-123')).toBe(
+      'https://cdn.example/a.m3u8\nReferer: https://jptt.tv/\nTitle: ABC-123',
+    );
+    expect(POTPLAYER_CLIPBOARD_PROTOCOL).toBe('potplayer:///current/clipboard');
+  });
+});

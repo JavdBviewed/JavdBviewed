@@ -1,10 +1,9 @@
 /**
  * @file entries.ts
- * @description 页内播放入口注入与生命周期：
- *              - 详情页封面右下 148×44 胶囊（挂 .enhanced-cover-container，缺失时回落原封面容器）；
- *              - 列表卡封面左下 56×25 胶囊（挂 .movie-list .item 的 .cover）；
+ * @description 页内播放入口注入与生命周期（javbuddy 融合定稿 · 页内播放）：
+ *              - 列表卡：封面左下「播放」胶囊 + 右上角「3 源」角标；
+ *              - 详情页：标题行下方操作条（播放 / 用 PotPlayer 打开 / 3 个源可播）；
  *              - 由 veEnableInlinePlayer 开关控制，关掉立即撤掉入口并关闭播放器。
- *              按番号触发「在线播放」，不劫持卡片/封面其它区域的点击。
  * @module features/inlinePlayer
  */
 import { extractVideoId, extractVideoIdFromPage } from '../../../platform/browser';
@@ -61,7 +60,7 @@ function setCapsuleState(button: HTMLElement, state: 'idle' | 'playing' | 'disab
     button.title = '未能识别番号，暂不可播';
     return;
   }
-  if (label) label.textContent = state === 'playing' ? '播放中' : '在线播放';
+  if (label) label.textContent = state === 'playing' ? '播放中' : '播放';
   button.title = state === 'playing' ? '页内播放中' : '在线播放：去源站找可播版本';
   if (icon) icon.innerHTML = state === 'playing' ? PAUSE_ICON : PLAY_ICON;
   else {
@@ -81,19 +80,20 @@ function createCapsule(kind: 'list' | 'detail', snapshot: EntrySnapshot): HTMLBu
 
   const icon = document.createElement('span');
   icon.className = 'jdb-ip-entry__icon';
-  icon.innerHTML = PLAY_ICON; // 样式条目（列表版）需要 SVG 尺寸
+  icon.innerHTML = PLAY_ICON;
   const label = document.createElement('span');
   label.className = 'jdb-ip-entry__label';
-  label.textContent = '在线播放';
-  // 基础样式里 .jdb-ip-entry--list 的图标是 12×12，这里把 SVG 也设成 100%
+  label.textContent = '播放';
   button.append(icon, label);
 
-  const markHover = (hovering: boolean) => {
-    const card = button.closest('.item, .enhanced-cover-container, .column-video-cover');
-    if (card) card.classList.toggle('jdb-ip-hovering', hovering);
-  };
-  button.addEventListener('mouseenter', () => markHover(true));
-  button.addEventListener('mouseleave', () => markHover(false));
+  if (kind === 'list') {
+    const markHover = (hovering: boolean) => {
+      const card = button.closest('.item, .enhanced-cover-container, .column-video-cover');
+      if (card) card.classList.toggle('jdb-ip-hovering', hovering);
+    };
+    button.addEventListener('mouseenter', () => markHover(true));
+    button.addEventListener('mouseleave', () => markHover(false));
+  }
 
   if (!snapshot.code) {
     setCapsuleState(button, 'disabled', kind);
@@ -107,6 +107,37 @@ function createCapsule(kind: 'list' | 'detail', snapshot: EntrySnapshot): HTMLBu
     openOverlayFor(snapshot);
   });
   return button;
+}
+
+function createSourceCountBadge(text: string, className: string): HTMLSpanElement {
+  const badge = document.createElement('span');
+  badge.className = className;
+  badge.textContent = text;
+  return badge;
+}
+
+async function launchPotPlayerFor(snapshot: EntrySnapshot): Promise<void> {
+  if (!snapshot.code) return;
+  const [{ resolveInlinePlay }, { launchPotPlayer }, { showToast }] = await Promise.all([
+    import('../application/resolve'),
+    import('./potplayer'),
+    import('../../../platform/browser/toast'),
+  ]);
+  const result = await resolveInlinePlay({ code: snapshot.code, title: snapshot.title });
+  // PotPlayer 优先不校验 Referer 的 JPTT，其次任意已解析成功的源
+  const success = result.attempts.filter((attempt) => attempt.ok);
+  const preferred = success.find((attempt) => attempt.sourceId === 'JPTT') || success[0];
+  if (!preferred) {
+    if (result.status === 'ok') {
+      const fallback = await launchPotPlayer(result.url, result.referer, snapshot.title);
+      if (!fallback) showToast('PotPlayer 唤起失败，请检查本机协议处理程序', 'error');
+      return;
+    }
+    showToast('未找到可交给 PotPlayer 的播放源', 'error');
+    return;
+  }
+  const launched = await launchPotPlayer(preferred.url, preferred.referer, snapshot.title);
+  if (!launched) showToast('PotPlayer 唤起失败，请检查本机协议处理程序', 'error');
 }
 
 function syncPlayingState(code: string, playing: boolean): void {
@@ -133,20 +164,42 @@ function openOverlayFor(snapshot: EntrySnapshot): void {
 // —— 详情页 ——
 
 function readDetailTitle(): string {
-  const el = document.querySelector('h2.current-title strong') || document.querySelector('.video-title strong');
+  const el = document.querySelector('h2.current-title strong') || document.querySelector('.video-title strong') || document.querySelector('h2.title strong');
   const raw = el?.textContent?.trim() || document.title.replace(/\s*[|｜]\s*JavDB[\s\S]*$/i, '').trim();
   return raw.slice(0, 140);
 }
 
 function scanDetail(): void {
-  const target = (document.querySelector('.enhanced-cover-container') ||
-    document.querySelector('.column-video-cover')) as HTMLElement | null;
-  if (!target) return;
-  if (target.querySelector(`[${ENTRY_ATTR}="detail"]`)) return;
-  ensurePositioned(target);
+  if (document.querySelector('.jdb-ip-detail-actions')) return;
   const code = extractVideoIdFromPage() || '';
   const snapshot: EntrySnapshot = { code, title: readDetailTitle(), kind: 'detail' };
-  target.appendChild(createCapsule('detail', snapshot));
+
+  const row = document.createElement('div');
+  row.className = 'jdb-ip-detail-actions';
+  const play = createCapsule('detail', snapshot);
+  const pot = document.createElement('button');
+  pot.type = 'button';
+  pot.className = 'jdb-ip-pot-btn';
+  pot.textContent = '用 PotPlayer 打开';
+  pot.disabled = !snapshot.code;
+  pot.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void launchPotPlayerFor(snapshot);
+  });
+  const badge = createSourceCountBadge('3 个源可播', 'jdb-ip-source-badge');
+  row.append(play, pot, badge);
+
+  // 标题行下方优先；找不到标题结构时回落到原封面容器，保证仍可用
+  const titleHost = document.querySelector<HTMLElement>('.video-title, h2.current-title, h2.title.is-4, h2.title, .title.is-4');
+  if (titleHost && titleHost.parentElement) {
+    titleHost.insertAdjacentElement('afterend', row);
+    return;
+  }
+  const fallback = (document.querySelector('.enhanced-cover-container') || document.querySelector('.column-video-cover')) as HTMLElement | null;
+  if (!fallback) return;
+  ensurePositioned(fallback);
+  fallback.appendChild(row);
 }
 
 // —— 列表卡 ——
@@ -162,6 +215,9 @@ function scanList(): void {
     const titleText = item.querySelector('div.video-title')?.textContent?.trim().slice(0, 140) || '';
     const snapshot: EntrySnapshot = { code, title: titleText, kind: 'list' };
     cover.appendChild(createCapsule('list', snapshot));
+    if (!cover.querySelector('.jdb-ip-source-count')) {
+      cover.appendChild(createSourceCountBadge('3 源', 'jdb-ip-source-count'));
+    }
   });
 }
 
@@ -222,6 +278,7 @@ class InlinePlayerEntryController {
     }
     this.installed = false;
     document.querySelectorAll(`[${ENTRY_ATTR}]`).forEach((el) => el.remove());
+    document.querySelectorAll('.jdb-ip-detail-actions, .jdb-ip-source-count, .jdb-ip-source-badge').forEach((el) => el.remove());
     document.querySelectorAll('.jdb-ip-hovering').forEach((el) => el.classList.remove('jdb-ip-hovering'));
     if (hasRegisteredOverlay()) {
       closeRegisteredOverlay();

@@ -38,30 +38,10 @@ export function openInlinePlayerOverlay(
   const panel = document.createElement('div');
   panel.className = 'jdb-ip-panel';
 
-  const header = document.createElement('div');
-  header.className = 'jdb-ip-header';
-  const codeEl = document.createElement('span');
-  codeEl.className = 'jdb-ip-code';
-  codeEl.textContent = options.code || '';
-  const titleEl = document.createElement('span');
-  titleEl.className = 'jdb-ip-title';
-  titleEl.textContent = options.title || '';
-  header.append(codeEl, titleEl);
-
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'jdb-ip-close';
-  closeBtn.setAttribute('aria-label', '关闭页内播放');
-  closeBtn.textContent = '✕';
-
-  const body = document.createElement('div');
-  body.className = 'jdb-ip-body';
-
-  panel.append(header, body, closeBtn);
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
-  const root: Root = createRoot(body);
+  const root: Root = createRoot(panel);
 
   const close = () => {
     root.unmount();
@@ -83,7 +63,6 @@ export function openInlinePlayerOverlay(
     if (event.target === overlay) close();
   };
 
-  closeBtn.addEventListener('click', close);
   overlay.addEventListener('click', onBackdropClick);
   document.addEventListener('keydown', onKeydown, true);
 
@@ -104,12 +83,6 @@ export function openInlinePlayerOverlay(
 }
 
 export function closeInlinePlayerOverlay(): void {
-  const handle = closerSnapshot();
-  if (!handle) return;
-  handle.close();
-}
-
-/** 单例关闭器快照：registerOverlayCloser 持有真实句柄，这里只做一次性转发 */
-function closerSnapshot(): InlinePlayerOverlayHandle | null {
-  return hasRegisteredOverlay() ? { close: () => { closeRegisteredOverlay(); } } : null;
+  if (!hasRegisteredOverlay()) return;
+  closeRegisteredOverlay();
 }

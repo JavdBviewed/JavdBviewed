@@ -32,6 +32,8 @@ export interface ResolveInlinePlayOptions {
   subWaitMs?: number;
   /** 忽略缓存强制重解析（换源/重试按钮） */
   force?: boolean;
+  /** 每个源落定时回调（供弹层实时显示源列表状态：可播 / 不可用） */
+  onAttempt?: (attempt: InlineSourceAttempt) => void;
 }
 
 function orderAttempts(attempts: readonly InlineSourceAttempt[]): InlineSourceAttempt[] {
@@ -49,6 +51,16 @@ function buildDiag(attempts: readonly InlineSourceAttempt[], skipped: readonly I
     }
   }
   return parts.join(' / ');
+}
+
+/** 手动切源：只解析指定的一个源（弹层源列表点击“选择/重试”时用），异常折成失败结果 */
+export async function resolveSingleInlineSource(sourceId: InlineSourceId, code: string): Promise<InlineSourceAttempt> {
+  const normalized = String(code || '').trim().toUpperCase();
+  try {
+    return await resolveInlineSource(sourceId, normalized, inlinePlayerFetchText);
+  } catch (error) {
+    return { ok: false, sourceId, reason: error instanceof Error ? error.message : '解析异常' };
+  }
 }
 
 /**
@@ -91,6 +103,11 @@ export async function resolveInlinePlay(options: ResolveInlinePlayOptions): Prom
       };
     }
     attempts.push(attempt);
+    try {
+      options.onAttempt?.(attempt);
+    } catch {
+      /* 展示回调异常不影响解析 */
+    }
     return attempt;
   });
 

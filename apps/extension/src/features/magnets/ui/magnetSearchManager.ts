@@ -61,7 +61,9 @@ import type {
   MagnetExternalSearchResult,
 } from '../domain/types';
 import { fetchJavbusAjaxViaRuntime } from '../../../platform/browser/javbusRuntimeClient';
-import { injectMagnetSourceTagStyles, injectUnifiedMagnetListStyles } from './magnetStyles';
+import { injectMagnetFusionStyles, injectMagnetSourceTagStyles, injectUnifiedMagnetListStyles } from './magnetStyles';
+import { renderMagnetFusionPanel } from './magnetFusionView';
+import { getMagnetSelectionKey, type MagnetFusionState } from '../application/magnetFusionModel';
 import { renderMagnetPaginationControls } from './magnetPaginationControls';
 import {
   filterMagnetResultsBySource,
@@ -98,6 +100,10 @@ export class MagnetSearchManager {
   private currentMagnetDisplayResults: MagnetResult[] = [];
   private currentMagnetPage = 1;
   private currentMagnetSourceFilter = 'all';
+  private magnetFusionState: MagnetFusionState = { groupMode: 'none', sortMode: 'default', subtitleOnly: false, query: '', sourceFilter: 'all', page: 1 };
+  private selectedMagnetKeys = new Set<string>();
+  private openListConfigured = false;
+  private restoreQueryFocus = false;
   private nativeMagnetPage = 1;
   private searchRunId = 0;
   private sourceTagStates: Partial<Record<MagnetSourceKey, MagnetSourceSearchState>> = {};
@@ -205,6 +211,9 @@ export class MagnetSearchManager {
 
       // 注入统一样式，确保磁力列表布局不会溢出
       injectUnifiedMagnetListStyles();
+      injectMagnetFusionStyles();
+      this.selectedMagnetKeys.clear();
+      void this.loadOpenListConfigured();
 
       // 添加搜索源标签
       this.addSearchSourceTags();
@@ -821,13 +830,18 @@ export class MagnetSearchManager {
 
       log(`After processing: ${discoveredCount} discovered, ${uniqueResults.length} unique, ${duplicateCount} deduplicated, displaying ${limitedResults.length}`);
 
-      // 清空现有磁力列表
-      this.clearMagnetList();
-
-      // 重新显示所有磁力数据
+      // 重新显示所有磁力数据（筛选/搜索/分组由融合面板统一处理）
       this.currentMagnetResults = limitedResults;
       this.currentMagnetSourceFilter = 'all';
-      this.currentMagnetDisplayResults = filterMagnetResultsBySource(limitedResults, this.currentMagnetSourceFilter);
+      this.magnetFusionState = {
+        ...this.magnetFusionState,
+        sortMode: normalizeMagnetSortMode(this.config.sortMode),
+        subtitleOnly: false,
+        query: '',
+        sourceFilter: 'all',
+        page: 1,
+      };
+      this.currentMagnetDisplayResults = limitedResults;
       this.currentMagnetPage = 1;
       this.displayAllMagnets(this.currentMagnetDisplayResults);
 
@@ -861,70 +875,147 @@ export class MagnetSearchManager {
     }
   }
 
-  /**
-   * 显示所有磁力数据（统一样式）- 清空与追加在同一个 DOM 批次中执行，避免乱序
-   */
-  private displayAllMagnets(results: MagnetResult[], scrollToTop = false): void {
-    this.currentMagnetDisplayResults = results;
-    const pagination = buildMagnetPaginationState(results.length, this.currentMagnetPage);
-    this.currentMagnetPage = pagination.currentPage;
-    const pageResults = results.slice(pagination.startIndex, pagination.endIndex);
-
-    // 先同步构建 DocumentFragment，不触及真实 DOM
-    const fragment = document.createDocumentFragment();
-    pageResults.forEach((result, index) => {
-      try {
-        const magnetItem = createUnifiedMagnetItem(result, pagination.startIndex + index, {
-          copyMagnet: (magnet) => this.copyMagnet(magnet),
-          push115: (button, magnet, name) => this.push115(button, magnet, name),
-        });
-        fragment.appendChild(magnetItem);
-        log(`Added unified magnet item ${index + 1}: ${result.name.substring(0, 50)}...`);
-      } catch (error) {
-        log(`Error creating unified magnet item ${index + 1}:`, error);
-      }
-    });
-
-    // 清空 + 追加在同一个调度批次内，保证原子性
+  /** 显示所有磁力数据（融合定稿面板）：按当前筛选/排序/分组状态重绘整块面板 */
+  private displayAllMagnets(_results: MagnetResult[], scrollToTop = false): void {
     performanceOptimizer.scheduleDOMOperation(() => {
-      const magnetContent = document.querySelector('#magnets-content');
-      if (!magnetContent) {
-        log('Magnet content area not found');
-        return;
-      }
-      magnetContent.innerHTML = '';
-      log('Cleared existing magnet list');
-      if (this.currentMagnetResults.length > 0) {
-        const filterOptions = getMagnetSourceFilterOptions(this.currentMagnetResults);
-        const activeExists = filterOptions.some(option => option.key === this.currentMagnetSourceFilter);
-        if (!activeExists) this.currentMagnetSourceFilter = 'all';
-        renderMagnetSourceFilterBar(
-          magnetContent,
-          filterOptions,
-          this.currentMagnetSourceFilter,
-          (filter) => {
-            this.currentMagnetSourceFilter = filter;
-            this.currentMagnetPage = 1;
-            const filtered = filterMagnetResultsBySource(this.currentMagnetResults, this.currentMagnetSourceFilter);
-            this.displayAllMagnets(filtered, true);
-            this.updateTotalCount(filtered.length);
-          },
-        );
-      }
-      magnetContent.appendChild(fragment);
-      renderMagnetPaginationControls(magnetContent, pagination, results.length, page => this.goToMagnetPage(page));
-      if (scrollToTop && magnetContent instanceof HTMLElement) {
-        magnetContent.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      log(`Successfully displayed ${pageResults.length} unified magnet items`);
+      this.renderFusionPanel(scrollToTop);
     });
   }
 
+  /** 当前 #magnets-content 内的融合面板渲染（同步；调用方已在 DOM 调度批次里时可直接调用） */
+  private renderFusionPanel(scrollToTop = false): void {
+    const container = document.querySelector('#magnets-content');
+    if (!container) return;
+    injectMagnetFusionStyles();
+    const rendered = renderMagnetFusionPanel(
+      container,
+      this.currentMagnetResults,
+      this.magnetFusionState,
+      this.selectedMagnetKeys,
+      {
+        onStateChange: (patch) => {
+          if (Object.prototype.hasOwnProperty.call(patch, 'query')) this.restoreQueryFocus = true;
+          this.magnetFusionState = { ...this.magnetFusionState, ...patch };
+          this.currentMagnetPage = this.magnetFusionState.page;
+          this.displayAllMagnets(this.currentMagnetDisplayResults);
+        },
+        onToggleSelect: (key, selected) => {
+          if (selected) this.selectedMagnetKeys.add(key);
+          else this.selectedMagnetKeys.delete(key);
+          this.displayAllMagnets(this.currentMagnetDisplayResults);
+        },
+        onClearSelection: () => {
+          this.selectedMagnetKeys.clear();
+          this.displayAllMagnets(this.currentMagnetDisplayResults);
+        },
+        onCopy: (url) => this.copyMagnet(url),
+        onPush115: (button, url, name) => this.push115(button, url, name),
+        onCopyBatch: (urls) => this.copyBatch(urls),
+        onPush115Batch: (results) => this.push115Batch(results),
+        onPushOpenListBatch: (urls) => this.pushOpenListBatch(urls),
+        onLoadMagnets: () => {
+          const videoId = this.currentVideoId;
+          if (!videoId) {
+            showToast('未识别到番号，无法加载磁力资源', 'error');
+            return;
+          }
+          void this.searchMagnets(videoId, { manual: true });
+        },
+      },
+      { openListConfigured: this.openListConfigured },
+    );
+    this.currentMagnetDisplayResults = rendered.filtered;
+    this.currentMagnetPage = rendered.page;
+    this.magnetFusionState = { ...this.magnetFusionState, page: rendered.page };
+    this.updateTotalCount(rendered.filtered.length);
+    if (scrollToTop && container instanceof HTMLElement) {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    if (this.restoreQueryFocus) {
+      this.restoreQueryFocus = false;
+      const input = container.querySelector<HTMLInputElement>('.jdb-mag-search-input');
+      if (input) {
+        input.focus();
+        try {
+          input.setSelectionRange(input.value.length, input.value.length);
+        } catch {
+          /* 某些只读状态不支持选区，忽略 */
+        }
+      }
+    }
+  }
+
+  private async loadOpenListConfigured(): Promise<void> {
+    try {
+      const [{ getSettings }, { normalizeOpenListSettings }] = await Promise.all([
+        import('../../../utils/storage'),
+        import('../../openlist/openlistSettingsModel'),
+      ]);
+      const settings = normalizeOpenListSettings((await getSettings()).openlist);
+      this.openListConfigured = Boolean(settings.baseUrl && settings.token);
+      if (this.isInitialized) this.displayAllMagnets(this.currentMagnetDisplayResults);
+    } catch {
+      this.openListConfigured = false;
+    }
+  }
+
+  private async copyBatch(urls: string[]): Promise<void> {
+    if (urls.length === 0) return;
+    const text = urls.join('\n');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', 'readonly');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      showToast(`已复制 ${urls.length} 条链接到剪贴板`, 'success');
+    } catch {
+      showToast('复制失败，请逐条复制', 'error');
+    }
+  }
+
+  private async push115Batch(results: MagnetResult[]): Promise<void> {
+    for (const result of results) {
+      const url = String(result.magnet || result.ed2k || '').trim();
+      if (!url) continue;
+      await this.push115(document.createElement('button'), url, result.name);
+    }
+  }
+
+  private async pushOpenListBatch(urls: string[]): Promise<void> {
+    if (urls.length === 0) return;
+    try {
+      const [{ getSettings }, { normalizeOpenListSettings }, { addOfflineDownload }] = await Promise.all([
+        import('../../../utils/storage'),
+        import('../../openlist/openlistSettingsModel'),
+        import('../../openlist/openlistClient'),
+      ]);
+      const latest = normalizeOpenListSettings((await getSettings()).openlist);
+      if (!latest.baseUrl || !latest.token) throw new Error('请先配置 OpenList 服务器地址和令牌');
+      const result = await addOfflineDownload({ ...latest, urls });
+      if (!result.success) {
+        showToast(result.message || 'OpenList 推送失败', 'error');
+        return;
+      }
+      showToast(`已推送 ${urls.length} 条到 OpenList`, 'success');
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : 'OpenList 推送失败', 'error');
+    }
+  }
+
   private goToMagnetPage(page: number): void {
-    if (this.currentMagnetDisplayResults.length === 0) return;
+    if (this.currentMagnetResults.length === 0) return;
+    this.magnetFusionState = { ...this.magnetFusionState, page };
     this.currentMagnetPage = page;
     this.displayAllMagnets(this.currentMagnetDisplayResults, true);
-    this.updateTotalCount(this.currentMagnetDisplayResults.length);
   }
 
   private addUnifiedMagnetStyles(): void {

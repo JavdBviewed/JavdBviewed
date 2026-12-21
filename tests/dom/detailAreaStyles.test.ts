@@ -60,7 +60,7 @@ describe('detail area visual polish', () => {
     }), 0);
     const sourceTags = Array.from(item.querySelectorAll('.jdb-magnet-source-tag')).map((tag) => tag.textContent);
 
-    expect(item.querySelector('.jdb-magnet-meta')?.textContent).toContain('来源 JavDB / Sukebei');
+    expect(item.querySelector('.jdb-mag-size')?.textContent).toContain('7.1 GiB');
     expect(sourceTags).toEqual(['JavDB', 'Sukebei']);
   });
 

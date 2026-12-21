@@ -43,7 +43,7 @@ describe('页内播放入口注入', () => {
     const entry = document.querySelector('.jdb-ip-entry--detail');
     expect(entry).toBeTruthy();
     expect(entry?.getAttribute('data-code')).toBe('SSIS-001');
-    expect(entry?.querySelector('.jdb-ip-entry__label')?.textContent).toBe('在线播放');
+    expect(entry?.querySelector('.jdb-ip-entry__label')?.textContent).toBe('播放');
   });
 
   it('关掉后立即撤掉入口与样式', () => {

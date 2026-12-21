@@ -10,6 +10,7 @@ import {
   normalizeMagnetDate,
   parseSizeToBytes,
 } from '../application/resultMetadata';
+import { parseFileCount } from '../application/magnetFusionModel';
 import type { MagnetResult } from '../domain/types';
 
 /** 读取非特殊协议链接（ed2k 等），避免浏览器/ jsdom 对 href 的规范化差异 */
@@ -38,6 +39,7 @@ export function collectJavdbMagnetsFromContent(magnetContent: Element): MagnetRe
         const magnet = magnetLink ? (magnetLink as HTMLAnchorElement).href : '';
         const ed2k = getRawHref(ed2kLink);
         const meta = metaElement?.textContent?.trim() || '';
+        const fileCount = parseFileCount(meta);
         const date = dateElement?.textContent?.trim() || '';
 
         // 解析文件大小
@@ -79,6 +81,7 @@ export function collectJavdbMagnetsFromContent(magnetContent: Element): MagnetRe
           source: 'JavDB',
           hasSubtitle,
           quality,
+          fileCount,
         });
       }
     } catch {
@@ -134,6 +137,7 @@ export function parseSukebeiMagnetRows(doc: Document, videoId: string): MagnetRe
           source: 'Sukebei',
           hasSubtitle: detectMagnetSubtitle(name),
           quality: detectMagnetQuality(name),
+          fileCount: parseFileCount(row.textContent || ''),
         });
       }
     }

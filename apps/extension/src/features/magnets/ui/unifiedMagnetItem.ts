@@ -1,10 +1,16 @@
 /**
  * @file unifiedMagnetItem.ts
- * @description Unified magnet result item DOM helper
+ * @description 统一磁力结果卡片（javbuddy 融合定稿 · 磁链区）：勾选框 + 主列 + 胶囊操作 + 日期胶囊
  * @module features/magnets
  */
 import { getResultSources } from '../application/resultMerge';
-import { extractHashFromMagnet, isCrackedVersion } from '../application/resultMetadata';
+import {
+  detectMagnetSubtitle,
+  extractHashFromMagnet,
+  isCrackedVersion,
+  isLtxEnhanced,
+} from '../application/resultMetadata';
+import { getMagnetSelectionKey } from '../application/magnetFusionModel';
 import type { MagnetResult } from '../domain/types';
 import { createMagnetQualityTag } from './qualityTag';
 
@@ -13,6 +19,13 @@ export interface UnifiedMagnetItemCallbacks {
   copyMagnet: (url: string) => void | Promise<void>;
   /** 推送到 115（磁力或 ed2k，url 语义） */
   push115: (button: HTMLButtonElement, url: string, name: string) => void | Promise<void>;
+  /** 当前行是否勾选；缺省不勾选 */
+  selected?: boolean;
+  /** 勾选变化：key 为跨重渲染稳定的行键 */
+  onToggleSelect?: (key: string, selected: boolean) => void;
+  /** 已配置 OpenList 时显示行内「推送 OpenList」按钮 */
+  showOpenList?: boolean;
+  pushOpenList?: (button: HTMLButtonElement, url: string) => void | Promise<void>;
 }
 
 /**
@@ -31,7 +44,6 @@ export function extractEd2kFileName(ed2k: string): string {
     }
   }
   const segments = raw.split('|');
-  // segments[0]='ed2k://' segments[1]='file' segments[2]=文件名
   if (segments.length >= 4 && /^ed2k:\/\/$/i.test(segments[0]) && segments[1] === 'file') {
     return segments[2].trim();
   }
@@ -43,34 +55,57 @@ function truncateEd2kName(name: string, max = 60): string {
   return name.length > max ? `${name.slice(0, max)}…` : name;
 }
 
+function sourcePillClass(source: string): string {
+  const key = source.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (key === 'javdb') return 'jdb-mag-pill--javdb';
+  if (key === 'sukebei') return 'jdb-mag-pill--sukebei';
+  if (key === 'btdig' || key === 'bt') return 'jdb-mag-pill--btd';
+  return 'jdb-mag-pill--other';
+}
+
+function createPill(text: string, className: string): HTMLSpanElement {
+  const pill = document.createElement('span');
+  pill.className = `jdb-mag-pill ${className}`;
+  pill.textContent = text;
+  return pill;
+}
+
 export function createUnifiedMagnetItem(result: MagnetResult, index: number, callbacks: UnifiedMagnetItemCallbacks): HTMLElement {
-  // 创建主容器
   const item = document.createElement('div');
-  item.className = `item is-desktop jdb-magnet-row ${index % 2 === 0 ? '' : 'odd'} privacy-protected`;
-  if (result.source !== 'JavDB') {
-    item.classList.add('is-external-source');
-  }
+  item.className = `item is-desktop jdb-magnet-row jdb-mag-card ${index % 2 === 0 ? '' : 'odd'} privacy-protected`;
+  if (result.source !== 'JavDB') item.classList.add('is-external-source');
   item.setAttribute('data-privacy-protected', 'true');
   item.setAttribute('data-source', result.source);
-  // 统一使用弹性布局，避免 Bulma columns 的列宽不一致导致溢出
   item.style.display = 'flex';
   item.style.alignItems = 'center';
   item.style.flexWrap = 'nowrap';
 
-  // 创建磁力名称列 - 使用固定宽度以对齐按钮
+  // 勾选框：按番号+资源名稳定恢复，不依赖 DOM 引用
+  const checkWrap = document.createElement('label');
+  checkWrap.className = 'jdb-mag-check';
+  checkWrap.title = '勾选后可批量复制 / 推送';
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.className = 'jdb-mag-check-input';
+  check.checked = callbacks.selected === true;
+  check.setAttribute('aria-label', `选择 ${result.name}`);
+  const selectionKey = getMagnetSelectionKey(result);
+  check.addEventListener('change', () => callbacks.onToggleSelect?.(selectionKey, check.checked));
+  checkWrap.appendChild(check);
+  item.appendChild(checkWrap);
+
+  // 主列：标题 / 元信息与标签 / ed2k 子行
   const nameColumn = document.createElement('div');
   nameColumn.className = 'magnet-name jdb-magnet-main';
-  // 自适应宽度，并允许内容被省略号正确截断
   nameColumn.style.flex = '1 1 auto';
   nameColumn.style.minWidth = '0';
 
-  // 主链接：优先磁力；仅 ed2k 条目回退到 ed2k
   const magnetUrl = String(result.magnet || '').trim();
   const ed2kUrl = String(result.ed2k || '').trim();
   const primaryUrl = magnetUrl || ed2kUrl;
 
   const magnetLink = document.createElement('a');
-  magnetLink.className = 'jdb-magnet-link';
+  magnetLink.className = 'jdb-magnet-link jdb-mag-card-link';
   magnetLink.href = primaryUrl;
   magnetLink.title = '右键点击并选择「复制链接地址」';
 
@@ -82,63 +117,65 @@ export function createUnifiedMagnetItem(result: MagnetResult, index: number, cal
   nameSpan.style.overflow = 'hidden';
   nameSpan.style.textOverflow = 'ellipsis';
   nameSpan.style.whiteSpace = 'nowrap';
-  nameSpan.title = result.name; // 悬停显示完整名称
+  nameSpan.title = result.name;
+  magnetLink.appendChild(nameSpan);
 
   const metaSpan = document.createElement('span');
   metaSpan.className = 'meta jdb-magnet-meta';
   const sourceLabels = getResultSources(result);
-  const sourceText = sourceLabels.join(' / ');
-  metaSpan.textContent = result.size
-    ? `${result.size}${sourceText !== 'JavDB' ? ` · 来源 ${sourceText}` : ''}`
-    : `${sourceText !== 'JavDB' ? `来源 ${sourceText}` : 'JavDB'}`;
+  const metaParts: string[] = [];
+  if (result.size) metaParts.push(result.size);
+  if (typeof result.fileCount === 'number' && result.fileCount > 0) metaParts.push(`${result.fileCount} 个文件`);
+  metaSpan.textContent = metaParts.join(' · ') || sourceLabels.join(' / ');
+  if (result.size) {
+    const sizeSpan = document.createElement('span');
+    sizeSpan.className = 'jdb-mag-size';
+    sizeSpan.textContent = result.size;
+    metaSpan.textContent = '';
+    metaSpan.appendChild(sizeSpan);
+    if (typeof result.fileCount === 'number' && result.fileCount > 0) {
+      const filesSpan = document.createElement('span');
+      filesSpan.className = 'jdb-mag-files';
+      filesSpan.textContent = `${result.fileCount} 个文件`;
+      metaSpan.appendChild(filesSpan);
+    }
+  }
 
-  // 创建标签容器
   const tagsDiv = document.createElement('div');
-  tagsDiv.className = 'tags jdb-magnet-tags';
-
-  // 添加来源标签
+  tagsDiv.className = 'tags jdb-magnet-tags jdb-mag-tags';
   sourceLabels.forEach((source) => {
     const sourceTag = document.createElement('span');
-    sourceTag.className = `tag is-${source === 'JavDB' ? 'info' : 'danger'} is-small jdb-magnet-source-tag`;
+    sourceTag.className = `tag is-${source === 'JavDB' ? 'info' : 'danger'} is-small jdb-magnet-source-tag jdb-mag-pill jdb-mag-pill--source ${sourcePillClass(source)}`;
     sourceTag.textContent = source;
+    sourceTag.setAttribute('data-source', source);
     tagsDiv.appendChild(sourceTag);
   });
-
+  if (result.quality) {
+    tagsDiv.appendChild(createPill(String(result.quality).toUpperCase().replace('P', 'p'), 'jdb-mag-pill--quality'));
+  }
+  if (result.hasSubtitle || detectMagnetSubtitle(result.name)) {
+    tagsDiv.appendChild(createPill('字幕', 'jdb-mag-pill--subtitle'));
+  }
+  if (isCrackedVersion(result.name)) {
+    tagsDiv.appendChild(createPill('破解', 'jdb-mag-pill--crack'));
+  }
+  if (isLtxEnhanced(result.name)) {
+    tagsDiv.appendChild(createPill('LTX 增强', 'jdb-mag-pill--ltx'));
+  }
   tagsDiv.appendChild(createMagnetQualityTag(result));
 
-  // 添加质量标签
-  if (result.quality) {
-    const qualityTag = document.createElement('span');
-    qualityTag.className = 'tag is-primary is-small is-light';
-    qualityTag.textContent = result.quality;
-    qualityTag.style.marginLeft = '4px';
-    tagsDiv.appendChild(qualityTag);
-  }
-
-  // 添加字幕标签
-  if (result.hasSubtitle) {
-    const subtitleTag = document.createElement('span');
-    subtitleTag.className = 'tag is-warning is-small is-light';
-    subtitleTag.textContent = '字幕';
-    subtitleTag.style.marginLeft = '4px';
-    tagsDiv.appendChild(subtitleTag);
-  }
-
-  // 添加破解标签
-  if (isCrackedVersion(result.name)) {
-    const crackedTag = document.createElement('span');
-    crackedTag.className = 'tag is-success is-small is-light';
-    crackedTag.textContent = '破解';
-    crackedTag.style.marginLeft = '4px';
-    tagsDiv.appendChild(crackedTag);
-  }
-
-  magnetLink.appendChild(nameSpan);
-  magnetLink.appendChild(metaSpan);
-  magnetLink.appendChild(tagsDiv);
   nameColumn.appendChild(magnetLink);
 
-  // 磁力 + ed2k 双链接条目：在磁力行下渲染紧凑 ed2k 子行（仅 ed2k 条目主行即 ed2k，无需子行）
+  // 元信息行：大小 / 文件数 + 胶囊标签行（来源、清晰度、字幕、破解、LTX）
+  const metaRow = document.createElement('div');
+  metaRow.className = 'jdb-mag-meta-row';
+  metaRow.append(metaSpan, tagsDiv);
+  if (!metaSpan.textContent && sourceLabels.length === 0) {
+    metaSpan.textContent = sourceLabels.join(' / ');
+  }
+  nameColumn.appendChild(metaRow);
+
+  // 磁力 + ed2k 双链接：追加紧凑 ed2k 子行；纯 ed2k 行主链接即 ed2k
   if (magnetUrl && ed2kUrl) {
     const ed2kLine = document.createElement('div');
     ed2kLine.className = 'jdb-ed2k-line';
@@ -149,7 +186,7 @@ export function createUnifiedMagnetItem(result: MagnetResult, index: number, cal
     ed2kLine.style.minWidth = '0';
 
     const ed2kTag = document.createElement('span');
-    ed2kTag.className = 'tag is-small is-light jdb-ed2k-tag';
+    ed2kTag.className = 'tag is-small is-light jdb-ed2k-tag jdb-mag-pill jdb-mag-pill--ed2k';
     ed2kTag.textContent = 'ed2k';
     ed2kTag.style.flexShrink = '0';
 
@@ -166,78 +203,76 @@ export function createUnifiedMagnetItem(result: MagnetResult, index: number, cal
     ed2kAnchor.style.flex = '0 1 auto';
 
     const ed2kCopyButton = document.createElement('button');
+    ed2kCopyButton.type = 'button';
     ed2kCopyButton.className = 'button is-info is-small is-light jdb-ed2k-copy';
     ed2kCopyButton.textContent = '复制';
     ed2kCopyButton.addEventListener('click', () => callbacks.copyMagnet(ed2kUrl));
 
     const ed2kPushButton = document.createElement('button');
+    ed2kPushButton.type = 'button';
     ed2kPushButton.className = 'button is-success is-small is-light jdb-ed2k-push drive115-push-btn';
     ed2kPushButton.title = '推送该 ed2k 链接到115网盘离线下载';
     ed2kPushButton.textContent = '推送115';
     ed2kPushButton.addEventListener('click', () => callbacks.push115(ed2kPushButton, ed2kUrl, result.name));
 
-    ed2kLine.appendChild(ed2kTag);
-    ed2kLine.appendChild(ed2kAnchor);
-    ed2kLine.appendChild(ed2kCopyButton);
-    ed2kLine.appendChild(ed2kPushButton);
+    ed2kLine.append(ed2kTag, ed2kAnchor, ed2kCopyButton, ed2kPushButton);
     nameColumn.appendChild(ed2kLine);
   }
 
-  // 创建按钮列 - 固定宽度
+  // 右侧操作胶囊：复制 / 下载 / 推送115（OpenList 由 openlist/content.ts 按配置追加）
   const buttonsColumn = document.createElement('div');
-  buttonsColumn.className = 'buttons';
-  // 使用自然宽度，避免固定宽度导致整体溢出
+  buttonsColumn.className = 'buttons jdb-mag-actions';
   buttonsColumn.style.flex = '0 0 auto';
   buttonsColumn.style.display = 'flex';
   buttonsColumn.style.alignItems = 'center';
   buttonsColumn.style.gap = '6px';
 
-  // 复制按钮
   const copyButton = document.createElement('button');
-  copyButton.className = 'button is-info is-small';
+  copyButton.type = 'button';
+  copyButton.className = 'button is-info is-small jdb-mag-btn jdb-mag-btn--copy';
   copyButton.textContent = '复制';
   copyButton.addEventListener('click', () => callbacks.copyMagnet(primaryUrl));
 
-  // 下载按钮（保持JavDB原有样式；仅 ed2k 条目无法构造 keepshare 磁力链，隐藏）
   let downloadButton: HTMLAnchorElement | null = null;
   if (magnetUrl) {
     downloadButton = document.createElement('a');
-    downloadButton.className = 'button is-info is-small';
+    downloadButton.className = 'button is-info is-small jdb-mag-btn jdb-mag-btn--download';
     downloadButton.href = `https://keepshare.org/aa36p03v/magnet%3A%3Fxt%3Durn%3Abtih%3A${extractHashFromMagnet(result.magnet)}`;
     downloadButton.target = '_blank';
-    downloadButton.innerHTML = '&nbsp;下载&nbsp;';
+    downloadButton.rel = 'noopener noreferrer';
+    downloadButton.textContent = '下载';
   }
 
-  // 115推送按钮
   const push115Button = document.createElement('button');
-  push115Button.className = 'button is-success is-small drive115-push-btn';
+  push115Button.type = 'button';
+  push115Button.className = 'button is-success is-small drive115-push-btn jdb-mag-btn jdb-mag-btn--push';
   push115Button.title = '推送到115网盘离线下载';
-  push115Button.innerHTML = '&nbsp;推送115&nbsp;';
+  push115Button.textContent = '推送115';
   push115Button.addEventListener('click', () => callbacks.push115(push115Button, primaryUrl, result.name));
 
   buttonsColumn.appendChild(copyButton);
   if (downloadButton) buttonsColumn.appendChild(downloadButton);
   buttonsColumn.appendChild(push115Button);
+  if (callbacks.showOpenList === true) {
+    const openListButton = document.createElement('button');
+    openListButton.type = 'button';
+    openListButton.className = 'button is-success is-small openlist-push-btn jdb-mag-btn jdb-mag-btn--openlist';
+    openListButton.textContent = '推送 OpenList';
+    openListButton.addEventListener('click', () => { void callbacks.pushOpenList?.(openListButton, primaryUrl); });
+    buttonsColumn.appendChild(openListButton);
+  }
 
-  // 创建日期列 - 固定宽度
+  // 日期胶囊
   const dateColumn = document.createElement('div');
-  dateColumn.className = 'date';
-  dateColumn.style.width = '80px'; // 固定日期列宽度
-  dateColumn.style.flexShrink = '0'; // 防止收缩
-  dateColumn.style.textAlign = 'center'; // 居中对齐
+  dateColumn.className = 'date jdb-mag-date';
+  dateColumn.style.flexShrink = '0';
   const timeSpan = document.createElement('span');
   timeSpan.className = 'time';
   timeSpan.textContent = result.date || 'Unknown';
   dateColumn.appendChild(timeSpan);
 
-  // 组装完整项目
   item.appendChild(nameColumn);
   item.appendChild(buttonsColumn);
   item.appendChild(dateColumn);
-
   return item;
 }
-
-/**
- * 检查影片是否已看
- */
