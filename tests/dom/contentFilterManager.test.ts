@@ -108,6 +108,98 @@ describe('ContentFilterManager 生命周期与增量扫描', () => {
     manager.destroy();
   });
 
+  it('列表容器整体替换后应重新绑定并过滤新列表卡片', async () => {
+    const oldList = document.createElement('div');
+    oldList.className = 'movie-list';
+    const oldCard = createMovieCard('BEFORE-001');
+    oldList.appendChild(oldCard);
+    document.body.appendChild(oldList);
+    STATE.settings = {
+      contentFilter: {
+        keywordRules: [{
+          id: 'replacement-hide',
+          name: '替换列表隐藏规则',
+          keyword: '001',
+          isRegex: false,
+          caseSensitive: false,
+          action: 'hide',
+          enabled: true,
+          fields: ['title'],
+        }],
+      },
+      records: {},
+    } as any;
+
+    const manager = new ContentFilterManager({ enabled: true });
+    await manager.initialize();
+    const internals = manager as unknown as ContentFilterManagerInternals;
+    expect(oldCard.classList.contains('content-filter-hidden')).toBe(true);
+
+    const newList = document.createElement('div');
+    newList.className = 'movie-list';
+    const replacementCard = createMovieCard('REPLACED-001');
+    newList.appendChild(replacementCard);
+    oldList.replaceWith(newList);
+    await waitForFilterDebounce();
+
+    expect(replacementCard.style.display).toBe('none');
+    expect(replacementCard.classList.contains('content-filter-hidden')).toBe(true);
+    expect(replacementCard.hasAttribute('data-filter-processed')).toBe(true);
+    expect(internals.filteredElements.has(oldCard)).toBe(false);
+
+    const appendedCard = createMovieCard('REPLACED-001');
+    newList.appendChild(appendedCard);
+    await waitForFilterDebounce();
+    expect(appendedCard.classList.contains('content-filter-hidden')).toBe(true);
+    manager.destroy();
+  });
+
+  it('初始化让出期间列表容器被替换时，initialize 返回前应补扫新容器卡片', async () => {
+    const oldList = document.createElement('div');
+    oldList.className = 'movie-list';
+    const oldCard = createMovieCard('INIT-OLD-001');
+    oldList.appendChild(oldCard);
+    document.body.appendChild(oldList);
+    STATE.settings = {
+      contentFilter: {
+        keywordRules: [{
+          id: 'init-replacement-hide',
+          name: '初始化期间替换隐藏规则',
+          keyword: 'SWAPPED-001',
+          isRegex: false,
+          caseSensitive: false,
+          action: 'hide',
+          enabled: true,
+          fields: ['title'],
+        }],
+      },
+      records: {},
+    } as any;
+
+    const manager = new ContentFilterManager({ enabled: true });
+    const newList = document.createElement('div');
+    newList.className = 'movie-list';
+    const replacementCard = createMovieCard('SWAPPED-001');
+    newList.appendChild(replacementCard);
+    let swapped = false;
+    // 首扫给旧卡片打标后、初始化进入 observe 批次前替换列表，制造旧观察器看不到新卡片的空窗。
+    const watcher = new MutationObserver(() => {
+      if (swapped || !oldCard.hasAttribute('data-filter-processed')) return;
+      swapped = true;
+      oldList.replaceWith(newList);
+    });
+    watcher.observe(oldCard, { attributes: true, attributeFilter: ['data-filter-processed'] });
+
+    await manager.initialize();
+    watcher.disconnect();
+
+    expect(swapped).toBe(true);
+    expect(replacementCard.hasAttribute('data-filter-processed')).toBe(true);
+    expect(replacementCard.style.display).toBe('none');
+    expect(replacementCard.classList.contains('content-filter-hidden')).toBe(true);
+    manager.destroy();
+  });
+
   it('动态移除卡片后应从过滤结果引用中清理脱离 DOM 的节点', async () => {
     const list = document.createElement('div');
     list.className = 'movie-list';

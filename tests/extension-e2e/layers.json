@@ -76,6 +76,10 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
+    "contentFilterPagination.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
     "contentMainChain.spec.ts": {
       "layer": "live",
       "why": "javdb-live-fetch（javdb 真站抓取（node 侧预检））；javdb-live-host（javdb 真站页面（浏览器侧））；javdb-live-proxy（javdb 真站代理链路）"

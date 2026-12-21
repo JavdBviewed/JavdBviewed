@@ -19,6 +19,8 @@ export class ContentFilterManager {
   private config: ContentFilterConfig;
   private filteredElements: Map<HTMLElement, KeywordFilterRule> = new Map();
   private observer: MutationObserver | null = null;
+  private containerObserver: MutationObserver | null = null;
+  private observationRoot: HTMLElement | null = null;
   private isInitialized = false;
   private dateMissingCount = 0;
   private filterStats = {
@@ -95,6 +97,11 @@ export class ContentFilterManager {
             this.observer.disconnect();
             this.observer = null;
           }
+          if (this.containerObserver) {
+            this.containerObserver.disconnect();
+            this.containerObserver = null;
+          }
+          this.observationRoot = null;
         },
         async () => {
           this.loadDefaultKeywordRules();
@@ -142,6 +149,11 @@ export class ContentFilterManager {
 
       this.isInitialized = true;
       log('Keyword filter system initialized');
+      // 装配期间列表容器可能已被替换（或分片扫描途中追加了新卡片）。
+      // 这些卡片不一定会进入观察器的 addedNodes 队列，补一次全量检查兜住首扫空窗。
+      if (this.findVideoItems().some(item => !item.hasAttribute('data-filter-processed'))) {
+        await this.applyFilters();
+      }
     } catch (error) {
       log('Error initializing keyword filter:', error);
     }
@@ -1222,10 +1234,41 @@ export class ContentFilterManager {
       }
     });
 
-    const observationRoot = document.querySelector<HTMLElement>(
+    this.bindObservationRoot(this.findObservationRoot());
+
+    // 分页可能整体替换列表节点；此观察器只检查当前列表根是否变化，
+    // 卡片的增量扫描仍由上面的列表观察器负责。
+    this.containerObserver = new MutationObserver(() => {
+      const nextRoot = this.findObservationRoot();
+      if (nextRoot === this.observationRoot) return;
+
+      const previousRoot = this.observationRoot;
+      this.bindObservationRoot(nextRoot);
+      if (previousRoot && !previousRoot.isConnected) {
+        this.removeDetachedItems(previousRoot);
+      }
+      this.cleanupDetachedFilteredElements();
+      this.requestFullRescan();
+    });
+    if (this.observationRoot !== document.documentElement) {
+      this.containerObserver.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+      });
+    }
+  }
+
+  private findObservationRoot(): HTMLElement {
+    return document.querySelector<HTMLElement>(
       '.movie-list, .video-list, .videos, .movies, .list, .grid, .grid-list',
     ) || document.body;
-    this.observer.observe(observationRoot, {
+  }
+
+  private bindObservationRoot(root: HTMLElement): void {
+    if (!this.observer) return;
+    this.observer.disconnect();
+    this.observationRoot = root;
+    this.observer.observe(root, {
       childList: true,
       subtree: true,
       // 不监听属性变化，减少触发频率
@@ -1353,6 +1396,11 @@ export class ContentFilterManager {
       this.observer.disconnect();
       this.observer = null;
     }
+    if (this.containerObserver) {
+      this.containerObserver.disconnect();
+      this.containerObserver = null;
+    }
+    this.observationRoot = null;
 
     if (this.filterDebounceTimer !== null) {
       clearTimeout(this.filterDebounceTimer);
