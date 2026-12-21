@@ -74,7 +74,7 @@ export function installContentLifecycleHandlers(cleanups: ContentLifecycleCleanu
             });
             try {
                 magnetSearchManager.updateConfig({
-                    sources: { sukebei: true, btdig: true, btsow: false, torrentz2: false, javbus: false, custom: [] },
+                    sources: { sukebei: true, btdig: true, btsow: false, torrentz2: false, javbus: false, u9a9: true, sokitty: true, btsearch: false, custom: [] },
                     maxResults: 8,
                     timeout: 5000,
                 });
@@ -98,6 +98,9 @@ export function installContentLifecycleHandlers(cleanups: ContentLifecycleCleanu
                         btsow: sources.btsow !== false,
                         torrentz2: sources.torrentz2 || false,
                         javbus: sources.javbus === true,
+                        u9a9: sources.u9a9 !== false,
+                        sokitty: sources.sokitty !== false,
+                        btsearch: sources.btsearch === true,
                         custom: [],
                     },
                     sortMode: normalizeMagnetSortMode(magnetSearchConfig.sortMode),

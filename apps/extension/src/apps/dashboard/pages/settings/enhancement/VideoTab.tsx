@@ -470,6 +470,25 @@ export function VideoTab({
                 checked={form.magnetSourceJavbus}
                 onChange={(v) => setToggle('magnetSourceJavbus', v)}
               />
+              <SettingToggleRow
+                id="magnetSourceU9a9"
+                label="U9A9"
+                checked={form.magnetSourceU9a9}
+                onChange={(v) => setToggle('magnetSourceU9a9', v)}
+              />
+              <SettingToggleRow
+                id="magnetSourceSokitty"
+                label="SoKitty (SoK)"
+                checked={form.magnetSourceSokitty}
+                onChange={(v) => setToggle('magnetSourceSokitty', v)}
+              />
+              <SettingToggleRow
+                id="magnetSourceBtsearch"
+                label="BTSearch (BTS)"
+                description="当前域名不可用，待域名恢复后启用"
+                checked={form.magnetSourceBtsearch}
+                onChange={(v) => setToggle('magnetSourceBtsearch', v)}
+              />
             </div>
             <SettingToggleRow
               id="magnetAutoSearch"

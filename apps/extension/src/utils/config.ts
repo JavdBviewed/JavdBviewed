@@ -461,6 +461,10 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
             btsow: true,
             torrentz2: false,
             javbus: false,
+            // U9A9 / SoKitty 实测可用，默认开启；BTSearch 当前域名不可用，默认关闭待恢复后开启
+            u9a9: true,
+            sokitty: true,
+            btsearch: false,
             custom: [],
         },
         autoSearch: false,

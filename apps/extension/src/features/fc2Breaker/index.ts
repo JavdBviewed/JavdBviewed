@@ -1246,6 +1246,9 @@ export class FC2BreakerService {
       ['btsow', sources.btsow],
       ['torrentz2', sources.torrentz2],
       ['javbus', sources.javbus],
+      ['u9a9', sources.u9a9],
+      ['sokitty', sources.sokitty],
+      ['btsearch', sources.btsearch],
     ].filter(([, enabled]) => enabled).map(([key]) => key as MagnetSourceKey);
   }
 
@@ -1257,6 +1260,9 @@ export class FC2BreakerService {
       btsow: sources.btsow !== false,
       torrentz2: sources.torrentz2 === true,
       javbus: sources.javbus === true,
+      u9a9: sources.u9a9 !== false,
+      sokitty: sources.sokitty !== false,
+      btsearch: sources.btsearch === true,
       custom: [],
     };
   }

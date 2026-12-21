@@ -7,7 +7,8 @@ import type { MagnetResult } from '../domain/types';
 import { siteDisplayName } from '../../../shared/siteIdentity';
 
 export function extractMagnetHash(magnet: string): string {
-  const match = magnet.match(/xt=urn:btih:([a-fA-F0-9]{40})/);
+  // btih 兼容 32 位（SoKitty/BTSearch 可能出现）与 40 位十六进制
+  const match = magnet.match(/xt=urn:btih:([a-fA-F0-9]{32,40})(?![a-fA-F0-9])/);
   return match ? match[1].toLowerCase() : magnet;
 }
 
@@ -20,6 +21,9 @@ const CANONICAL_SOURCE_LABELS: Record<string, string> = {
   btsow: 'BTSOW',
   torrentz2: 'Torrentz2',
   javbus: siteDisplayName('javbus'),
+  u9a9: 'U9A9',
+  sokitty: 'SoKitty',
+  btsearch: 'BTSearch',
 };
 
 function getSourceKey(source: string): string {

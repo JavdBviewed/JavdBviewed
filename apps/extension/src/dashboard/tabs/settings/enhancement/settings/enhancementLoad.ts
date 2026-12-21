@@ -33,6 +33,10 @@ export async function doLoadSettings(host: EnhancementLoadHost): Promise<void> {
   host.magnetSourceBtsow.checked = msSources.btsow !== false;
   host.magnetSourceTorrentz2.checked = !!msSources.torrentz2;
   if (host.magnetSourceJavbus) host.magnetSourceJavbus.checked = !!msSources.javbus;
+  // 旧配置缺键时：u9a9/sokitty 默认开启，btsearch 默认关闭（待域名恢复后手动开启）
+  if (host.magnetSourceU9a9) host.magnetSourceU9a9.checked = msSources.u9a9 !== false;
+  if (host.magnetSourceSokitty) host.magnetSourceSokitty.checked = msSources.sokitty !== false;
+  if (host.magnetSourceBtsearch) host.magnetSourceBtsearch.checked = msSources.btsearch === true;
   if (host.magnetAutoSearch) host.magnetAutoSearch.checked = magnetSearch.autoSearch === true;
   if (host.magnetSortMode) host.magnetSortMode.value = normalizeMagnetSortMode(magnetSearch.sortMode);
 

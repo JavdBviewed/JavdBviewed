@@ -8,6 +8,9 @@ export function bindEvents(host: EnhancementBindEventsHost): void {
   host.magnetSourceBtsow?.addEventListener('change', host.handleSettingChange.bind(host));
   host.magnetSourceTorrentz2?.addEventListener('change', host.handleSettingChange.bind(host));
   host.magnetSourceJavbus?.addEventListener('change', host.handleSettingChange.bind(host));
+  host.magnetSourceU9a9?.addEventListener('change', host.handleSettingChange.bind(host));
+  host.magnetSourceSokitty?.addEventListener('change', host.handleSettingChange.bind(host));
+  host.magnetSourceBtsearch?.addEventListener('change', host.handleSettingChange.bind(host));
   host.magnetAutoSearch?.addEventListener('change', host.handleSettingChange.bind(host));
   host.magnetSortMode?.addEventListener('change', host.handleSettingChange.bind(host));
   host.magnetPageMaxConcurrentRequests?.addEventListener('change', host.handleSettingChange.bind(host));

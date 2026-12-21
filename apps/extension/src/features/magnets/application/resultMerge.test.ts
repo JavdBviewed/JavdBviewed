@@ -26,6 +26,18 @@ describe('resultMerge', () => {
     expect(extractMagnetHash('not-a-magnet')).toBe('not-a-magnet');
   });
 
+  it('accepts 32-char btih hashes and canonicalizes new source labels', () => {
+    const shortHash = '0123456789abcdef0123456789abcdef';
+    expect(extractMagnetHash(`magnet:?xt=urn:btih:${shortHash.toUpperCase()}`)).toBe(shortHash);
+    const tooLong = `magnet:?xt=urn:btih:${HASH_A}f`;
+    expect(extractMagnetHash(tooLong)).toBe(tooLong);
+    expect(getResultSources(makeResult({ source: 'U9A9', sources: ['SoKitty', 'BTSearch'] }))).toEqual([
+      'SoKitty',
+      'BTSearch',
+      'U9A9',
+    ]);
+  });
+
   it('canonicalizes and dedupes source labels, splitting on slashes', () => {
     const result = makeResult({ source: 'Sukebei / btdig', sources: ['btdig', 'JAVBUS'] });
     expect(getResultSources(result)).toEqual(['BTdig', 'JavBus', 'Sukebei']);

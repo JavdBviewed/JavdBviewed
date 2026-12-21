@@ -21,7 +21,15 @@ export interface MagnetResult {
 export type MagnetSortMode = 'default' | 'quality' | 'seeders' | 'size' | 'date' | 'subtitle';
 
 /** 磁力源标识 */
-export type MagnetSourceKey = 'sukebei' | 'btdig' | 'btsow' | 'torrentz2' | 'javbus';
+export type MagnetSourceKey =
+  | 'sukebei'
+  | 'btdig'
+  | 'btsow'
+  | 'torrentz2'
+  | 'javbus'
+  | 'u9a9'
+  | 'sokitty'
+  | 'btsearch';
 /** 单个磁力源的搜索状态 */
 export type MagnetSourceSearchState = 'idle' | 'searching' | 'success' | 'failed';
 
@@ -37,6 +45,9 @@ export interface MagnetSearchConfig {
     btsow: boolean;
     torrentz2: boolean;
     javbus: boolean;
+    u9a9: boolean;                                    // U9A9（默认开启）
+    sokitty: boolean;                                 // SoKitty（默认开启）
+    btsearch: boolean;                                // BTSearch（域名恢复前默认关闭）
     custom: string[];                                 // 自定义源 URL 列表
   };
   maxResults: number;                                 // 最大结果数
@@ -58,3 +69,11 @@ export interface MagnetExternalSearchResult {
   uniqueResults: MagnetResult[];                      // 去重后的结果
   sourceStates: Partial<Record<MagnetSourceKey, MagnetSourceRunState>>;  // 各源状态
 }
+
+/** 磁力源开关配置（partial 版本用于兼容旧配置缺失的新键） */
+export type MagnetSourceSettings = MagnetSearchConfig['sources'];
+
+/** updateConfig / 构造器入参：sources 允许只传部分键，缺失键在管理器内按默认值合并 */
+export type MagnetSearchConfigUpdate = Partial<Omit<MagnetSearchConfig, 'sources'>> & {
+  sources?: Partial<MagnetSourceSettings>;
+};

@@ -52,14 +52,34 @@ import {
   parseJavbusFallbackMagnets,
   parseJavbusMagnetRows,
 } from '../adapters/javbus/source';
+import {
+  U9A9_REFERER,
+  buildU9a9SearchUrl,
+  getU9a9RequestHeaders,
+  isU9a9ResponseUsable,
+  parseU9a9MagnetRows,
+} from '../adapters/u9a9/source';
+import {
+  SOKITTY_REFERER,
+  buildSokittySearchUrl,
+  getSokittyRequestHeaders,
+  isSokittyResponseUsable,
+  parseSokittyMagnetRows,
+} from '../adapters/sokitty/source';
+import {
+  buildBtsearchApiRequest,
+  parseBtsearchResponse,
+} from '../adapters/btsearch/source';
 import type {
   MagnetSourceKey,
   MagnetSourceSearchState,
   MagnetResult,
   MagnetSearchConfig,
+  MagnetSearchConfigUpdate,
   MagnetSourceRunState,
   MagnetExternalSearchResult,
 } from '../domain/types';
+import { mergeMagnetSourceSettings } from '../domain/sourceDefaults';
 import { fetchJavbusAjaxViaRuntime } from '../../../platform/browser/javbusRuntimeClient';
 import { injectMagnetFusionStyles, injectMagnetSourceTagStyles, injectUnifiedMagnetListStyles } from './magnetStyles';
 import { renderMagnetFusionPanel } from './magnetFusionView';
@@ -117,24 +137,18 @@ export class MagnetSearchManager {
   private sourceTagLatestResultCounts: Partial<Record<MagnetSourceKey, number>> = {};
   private sourceBackoffState: MagnetSourceBackoffState = {};
 
-  constructor(config: Partial<MagnetSearchConfig> = {}) {
+  constructor(config: MagnetSearchConfigUpdate = {}) {
     const mergedConfig: MagnetSearchConfig = {
       enabled: true,
       showInlineResults: true,
       showFloatingButton: true,
       autoSearch: false,
-      sources: {
-        sukebei: true,
-        btdig: true,
-        btsow: true,
-        torrentz2: false,
-        javbus: false,
-        custom: [],
-      },
       maxResults: 20,
       timeout: 15000, // 增加超时时间
       sortMode: 'default',
       ...config,
+      // 旧配置可能缺少新增来源键：缺失键按默认值合并（u9a9/sokitty 开，btsearch 关）
+      sources: mergeMagnetSourceSettings(config.sources),
     };
     this.config = {
       ...mergedConfig,
@@ -494,6 +508,19 @@ export class MagnetSearchManager {
       searchSources.push({ name: siteDisplayName('javbus'), key: 'javbus', fn: () => this.searchJavbus(videoId) });
     }
 
+    if (this.config.sources.u9a9) {
+      searchSources.push({ name: 'U9A9', key: 'u9a9', fn: () => this.searchU9a9(videoId) });
+    }
+
+    if (this.config.sources.sokitty) {
+      searchSources.push({ name: 'SoKitty', key: 'sokitty', fn: () => this.searchSokitty(videoId) });
+    }
+
+    // BTSearch 当前域名不可用（DNS 异常/502），默认关闭，用户手动开启后才参与搜索
+    if (this.config.sources.btsearch) {
+      searchSources.push({ name: 'BTSearch', key: 'btsearch', fn: () => this.searchBtsearch(videoId) });
+    }
+
     return searchSources;
   }
 
@@ -647,6 +674,82 @@ export class MagnetSearchManager {
       return fallbackResults;
     } catch (error) {
       log('JAVBUS search failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 搜索 U9A9
+   */
+  private async searchU9a9(videoId: string): Promise<MagnetResult[]> {
+    try {
+      const searchUrl = buildU9a9SearchUrl(videoId);
+      log(`[U9A9] search URL: ${searchUrl}`);
+      const html = await defaultHttpClient.get<string>(searchUrl, {
+        timeout: this.config.timeout,
+        retries: 1,
+        responseType: 'text',
+        headers: getU9a9RequestHeaders(),
+        referrer: U9A9_REFERER,
+      });
+      if (!isU9a9ResponseUsable(html)) {
+        throw new Error('U9A9 返回异常页（反爬/验证页），已跳过');
+      }
+      const results = parseU9a9MagnetRows(html, videoId);
+      log(`[U9A9] parsed ${results.length} results for ${videoId}`);
+      return results;
+    } catch (error) {
+      log('U9A9 search failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 搜索 SoKitty
+   */
+  private async searchSokitty(videoId: string): Promise<MagnetResult[]> {
+    try {
+      const searchUrl = buildSokittySearchUrl(videoId);
+      log(`[SoKitty] search URL: ${searchUrl}`);
+      const html = await defaultHttpClient.get<string>(searchUrl, {
+        timeout: this.config.timeout,
+        retries: 1,
+        responseType: 'text',
+        headers: getSokittyRequestHeaders(),
+        referrer: SOKITTY_REFERER,
+      });
+      if (!isSokittyResponseUsable(html)) {
+        throw new Error('SoKitty 返回异常页（反爬/验证页），已跳过');
+      }
+      const results = parseSokittyMagnetRows(html, videoId);
+      log(`[SoKitty] parsed ${results.length} results for ${videoId}`);
+      return results;
+    } catch (error) {
+      log('SoKitty search failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 搜索 BTSearch（签名 API；当前域名不可用，默认关闭）
+   */
+  private async searchBtsearch(videoId: string): Promise<MagnetResult[]> {
+    try {
+      const request = buildBtsearchApiRequest(videoId);
+      log(`[BTSearch] search URL: ${request.searchUrl}`);
+      // 统一按 text 取回后自行解析 JSON，避免非 JSON 错误页/挑战页丢失诊断信息
+      const responseText = await defaultHttpClient.get<string>(request.url, {
+        timeout: this.config.timeout,
+        retries: 0,
+        responseType: 'text',
+        headers: request.headers,
+        referrer: request.searchUrl,
+      });
+      const results = parseBtsearchResponse(responseText, videoId);
+      log(`[BTSearch] parsed ${results.length} results for ${videoId}`);
+      return results;
+    } catch (error) {
+      log('BTSearch search failed:', error);
       throw error;
     }
   }
@@ -1209,7 +1312,10 @@ export class MagnetSearchManager {
       { key: 'btdig', enabled: this.config.sources.btdig },
       { key: 'btsow', enabled: this.config.sources.btsow },
       { key: 'torrentz2', enabled: this.config.sources.torrentz2 },
-      { key: 'javbus', enabled: this.config.sources.javbus }
+      { key: 'javbus', enabled: this.config.sources.javbus },
+      { key: 'u9a9', enabled: this.config.sources.u9a9 },
+      { key: 'sokitty', enabled: this.config.sources.sokitty },
+      { key: 'btsearch', enabled: this.config.sources.btsearch }
     ];
 
     sources.forEach(source => {
@@ -1423,8 +1529,13 @@ export class MagnetSearchManager {
   /**
    * 更新配置
    */
-  updateConfig(newConfig: Partial<MagnetSearchConfig>): void {
-    const mergedConfig = { ...this.config, ...newConfig };
+  updateConfig(newConfig: MagnetSearchConfigUpdate): void {
+    const mergedConfig: MagnetSearchConfig = {
+      ...this.config,
+      ...newConfig,
+      // sources 只传部分键时保留已有配置，并补齐缺失的新键默认值
+      sources: mergeMagnetSourceSettings(this.config.sources, newConfig.sources),
+    };
     this.config = {
       ...mergedConfig,
       sortMode: normalizeMagnetSortMode(mergedConfig.sortMode),

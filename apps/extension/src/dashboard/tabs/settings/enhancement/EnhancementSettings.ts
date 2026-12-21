@@ -99,6 +99,9 @@ export class EnhancementSettings extends BaseSettingsPanel {
     private magnetSourceBtsow!: HTMLInputElement;
     private magnetSourceTorrentz2!: HTMLInputElement;
     private magnetSourceJavbus!: HTMLInputElement;
+    private magnetSourceU9a9!: HTMLInputElement;
+    private magnetSourceSokitty!: HTMLInputElement;
+    private magnetSourceBtsearch!: HTMLInputElement;
     private magnetAutoSearch!: HTMLInputElement;
     private magnetSortMode: HTMLSelectElement | null = null;
     // 磁力搜索并发与限流配置
@@ -854,6 +857,9 @@ export class EnhancementSettings extends BaseSettingsPanel {
                         btsow: this.magnetSourceBtsow?.checked !== false,
                         torrentz2: this.magnetSourceTorrentz2?.checked === true,
                         javbus: this.magnetSourceJavbus?.checked === true,
+                        u9a9: this.magnetSourceU9a9?.checked !== false,
+                        sokitty: this.magnetSourceSokitty?.checked !== false,
+                        btsearch: this.magnetSourceBtsearch?.checked === true,
                         custom: [],
                     },
                     autoSearch: this.magnetAutoSearch?.checked === true,

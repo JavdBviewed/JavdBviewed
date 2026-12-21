@@ -826,3 +826,73 @@ describe('内置升格 9 项默认开与存量语义', () => {
     expect(on.listEnhancement.enableRightClickBackground).toBe(true);
   });
 });
+
+describe('magnet search new sources (u9a9 / sokitty / btsearch)', () => {
+  it('defaults to u9a9/sokitty on and btsearch off', () => {
+    const d = DEFAULT_ENHANCEMENT_SETTINGS_FORM;
+    expect(d.magnetSourceU9a9).toBe(true);
+    expect(d.magnetSourceSokitty).toBe(true);
+    expect(d.magnetSourceBtsearch).toBe(false);
+  });
+
+  it('maps legacy settings without the new keys to the defaults', () => {
+    const form = mapSettingsToEnhancementForm({
+      magnetSearch: {
+        sources: { sukebei: true, btdig: true, btsow: true, torrentz2: false, javbus: false, custom: [] },
+      },
+    } as any);
+    expect(form.magnetSourceU9a9).toBe(true);
+    expect(form.magnetSourceSokitty).toBe(true);
+    expect(form.magnetSourceBtsearch).toBe(false);
+  });
+
+  it('reads explicit saved values for the new keys', () => {
+    const form = mapSettingsToEnhancementForm({
+      magnetSearch: {
+        sources: { u9a9: false, sokitty: true, btsearch: true },
+      },
+    } as any);
+    expect(form.magnetSourceU9a9).toBe(false);
+    expect(form.magnetSourceSokitty).toBe(true);
+    expect(form.magnetSourceBtsearch).toBe(true);
+  });
+
+  it('persists the new source toggles into magnetSearch.sources', () => {
+    const next = applyEnhancementFormToSettings(
+      {} as any,
+      {
+        ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+        magnetSourceU9a9: false,
+        magnetSourceSokitty: false,
+        magnetSourceBtsearch: true,
+      } as any,
+    ) as any;
+    expect(next.magnetSearch.sources).toMatchObject({
+      u9a9: false,
+      sokitty: false,
+      btsearch: true,
+    });
+  });
+
+  it('validation treats the new toggles as selected sources', () => {
+    const base = {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      enableMagnetSearch: true,
+      magnetSourceSukebei: false,
+      magnetSourceBtdig: false,
+      magnetSourceBtsow: false,
+      magnetSourceTorrentz2: false,
+      magnetSourceJavbus: false,
+      magnetSourceU9a9: true,
+      magnetSourceSokitty: false,
+      magnetSourceBtsearch: false,
+    };
+    expect(validateEnhancementForm(base).warnings).not.toContain('磁力搜索已开启但未选择任何搜索源');
+
+    const onlyBts = { ...base, magnetSourceU9a9: false, magnetSourceBtsearch: true };
+    expect(validateEnhancementForm(onlyBts).warnings).not.toContain('磁力搜索已开启但未选择任何搜索源');
+
+    const none = { ...base, magnetSourceU9a9: false, magnetSourceBtsearch: false };
+    expect(validateEnhancementForm(none).warnings).toContain('磁力搜索已开启但未选择任何搜索源');
+  });
+});

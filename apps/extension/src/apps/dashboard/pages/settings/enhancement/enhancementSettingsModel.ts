@@ -159,6 +159,10 @@ export type EnhancementSettingsFormState = {
   magnetSourceBtsow: boolean;
   magnetSourceTorrentz2: boolean;
   magnetSourceJavbus: boolean;
+  magnetSourceU9a9: boolean;
+  magnetSourceSokitty: boolean;
+  /** BTSearch 当前域名不可用，默认关闭，待域名恢复后手动开启 */
+  magnetSourceBtsearch: boolean;
   siteAdRemovalEnabled: boolean;
   siteAdRemovalRemovePromoButtons: boolean;
   siteAdRemovalRemoveExtraAds: boolean;
@@ -420,6 +424,9 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   magnetSourceBtsow: true,
   magnetSourceTorrentz2: false,
   magnetSourceJavbus: false,
+  magnetSourceU9a9: true,
+  magnetSourceSokitty: true,
+  magnetSourceBtsearch: false,
   siteAdRemovalEnabled: true,
   siteAdRemovalRemovePromoButtons: true,
   siteAdRemovalRemoveExtraAds: false,
@@ -748,6 +755,10 @@ export function mapSettingsToEnhancementForm(
     magnetSourceBtsow: msSources.btsow !== false,
     magnetSourceTorrentz2: !!msSources.torrentz2,
     magnetSourceJavbus: !!msSources.javbus,
+    // 旧配置缺键时：u9a9/sokitty 默认开启，btsearch 默认关闭
+    magnetSourceU9a9: msSources.u9a9 !== false,
+    magnetSourceSokitty: msSources.sokitty !== false,
+    magnetSourceBtsearch: msSources.btsearch === true,
     siteAdRemovalEnabled: sa.enabled !== false,
     siteAdRemovalRemovePromoButtons: sa.removePromoButtons !== false,
     siteAdRemovalRemoveExtraAds: sa.removeExtraAds === true,
@@ -873,6 +884,9 @@ export function applyEnhancementFormToSettings(
         btsow: form.magnetSourceBtsow,
         torrentz2: form.magnetSourceTorrentz2,
         javbus: form.magnetSourceJavbus,
+        u9a9: form.magnetSourceU9a9,
+        sokitty: form.magnetSourceSokitty,
+        btsearch: form.magnetSourceBtsearch,
         custom: Array.isArray(existingMs.sources?.custom) ? existingMs.sources.custom : [],
       },
       autoSearch: form.magnetAutoSearch,
@@ -1114,7 +1128,10 @@ export function validateEnhancementForm(form: EnhancementSettingsFormState): {
       form.magnetSourceBtdig ||
       form.magnetSourceBtsow ||
       form.magnetSourceTorrentz2 ||
-      form.magnetSourceJavbus;
+      form.magnetSourceJavbus ||
+      form.magnetSourceU9a9 ||
+      form.magnetSourceSokitty ||
+      form.magnetSourceBtsearch;
     if (!anySource) warnings.push('磁力搜索已开启但未选择任何搜索源');
   }
   if (form.enableTranslation && form.translationProvider === 'ai') {

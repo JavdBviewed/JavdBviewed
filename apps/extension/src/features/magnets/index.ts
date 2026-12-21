@@ -9,7 +9,9 @@ export type {
   MagnetSearchConfig,
   MagnetSortMode,
   MagnetSourceKey,
+  MagnetSourceSettings,
   MagnetSourceRunState,
+  MagnetSearchConfigUpdate,
   MagnetSourceSearchState,
 } from './domain/types';
 export {
@@ -72,6 +74,40 @@ export {
   type JavbusAjaxParams,
   type JavbusResponseDiagnostics,
 } from './adapters/javbus/source';
+export {
+  U9A9_BASE_URL,
+  U9A9_REFERER,
+  buildU9a9SearchUrl,
+  getU9a9RequestHeaders,
+  isU9a9ResponseUsable,
+  parseU9a9MagnetRows,
+} from './adapters/u9a9/source';
+export {
+  SOKITTY_BASE_URL,
+  SOKITTY_REFERER,
+  buildSokittySearchUrl,
+  extractSokittyHash,
+  getSokittyRequestHeaders,
+  isSokittyResponseUsable,
+  parseSokittyMagnetRows,
+} from './adapters/sokitty/source';
+export {
+  BTSEARCH_BASE_URL,
+  BTSEARCH_SIGN_KEY,
+  buildBtsearchApiRequest,
+  buildBtsearchSearchPageUrl,
+  createBtsearchNonce,
+  createBtsearchSearchParams,
+  formatBtsearchSize,
+  parseBtsearchResponse,
+  signBtsearch,
+  type BtsearchApiRequest,
+  type BtsearchSearchParams,
+} from './adapters/btsearch/source';
+export {
+  DEFAULT_MAGNET_SOURCES,
+  mergeMagnetSourceSettings,
+} from './domain/sourceDefaults';
 export {
   MagnetSearchManager,
   magnetSearchManager,
