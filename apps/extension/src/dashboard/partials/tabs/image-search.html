@@ -1,8 +1,13 @@
 <section class="card image-search-page" id="image-search-root">
   <div class="image-search-hero">
-    <span class="image-search-eyebrow">RECOGNIZE · 以图搜图</span>
-    <h3>识图</h3>
-    <p>上传或粘贴一张图，从选定来源里找番号；结果与历史都留在这里。</p>
+    <div class="image-search-hero-copy">
+      <span class="image-search-eyebrow">RECOGNIZE · 以图搜图</span>
+      <h3>识图</h3>
+      <p>上传或粘贴一张图，从选定来源里找番号；结果与历史都留在这里。</p>
+    </div>
+    <div class="image-search-hero-mark" aria-hidden="true">
+      <i class="fas fa-image"></i>
+    </div>
   </div>
 
   <div class="image-search-columns">
@@ -14,7 +19,7 @@
 
       <div class="image-search-drop" id="image-search-drop" role="button" tabindex="0">
         <div class="image-search-drop-inner">
-          <i class="fas fa-image" aria-hidden="true"></i>
+          <span class="image-search-drop-icon" aria-hidden="true"><i class="fas fa-image"></i></span>
           <strong id="image-search-drop-title">把图片拖到这里 / 点击选择文件</strong>
           <span id="image-search-drop-sub">支持 Ctrl+V 粘贴剪贴板图片</span>
         </div>
