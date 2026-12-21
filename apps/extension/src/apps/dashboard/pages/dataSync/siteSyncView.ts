@@ -159,6 +159,14 @@ export class SiteSyncView {
       .map(metric => this.renderMetric(metric)).join('');
     return [
       `<div class="sync-shell">`,
+      // 这一页整体还在测试中（多站点融合 + 同步通道都在开发），与「功能增强」同款 Beta 高亮块
+      `<div class="sync-beta-notice" role="note">`,
+      `<span class="sync-beta-badge">Beta</span>`,
+      `<div class="sync-beta-body">`,
+      `<p class="sync-beta-title">数据同步与多站点融合仍在测试中</p>`,
+      `<p class="sync-beta-text">JavDB / JavBus / MissAV / StripChat 的登录态、清单与记录同步还在开发：可能出现取不全、重复，或要重新取一次登录态。遇到问题请带上页面截图与同步记录反馈。</p>`,
+      `</div>`,
+      `</div>`,
       `<div class="sync-hero">`,
       `<div class="sync-hero-text">`,
       `<span class="sync-eyebrow">DATA SYNC · 多站点</span>`,

@@ -110,6 +110,17 @@ beforeEach(() => {
   `;
 });
 
+describe('数据同步页 · Beta 提示', () => {
+  it('页面顶部有 Beta 高亮块，说明这一页还在测试中', () => {
+    makeView(THREE_SITES);
+    const notice = document.querySelector('.sync-beta-notice');
+    expect(notice, '缺少 Beta 提示块').toBeTruthy();
+    expect(notice?.getAttribute('role')).toBe('note');
+    expect(notice?.textContent).toContain('Beta');
+    expect(notice?.textContent).toContain('数据同步与多站点融合仍在测试中');
+  });
+});
+
 describe('数据同步页 · 站点总览', () => {
   it('清单里有几站就画几张卡，标题里的站点数跟着变', () => {
     makeView(THREE_SITES);

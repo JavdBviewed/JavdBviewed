@@ -3037,3 +3037,56 @@
         transition: none;
     }
 }
+
+
+/* 本页整体 Beta 提示（与「功能增强」同款高亮块；页面容器已是 flex+gap，不再叠加底边距） */
+.sync-beta-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 15px;
+    margin-bottom: 0;
+    border: 1px solid color-mix(in srgb, var(--color-warning, #d68910) 38%, var(--color-border, #d0d7de));
+    border-radius: var(--radius-3, 12px);
+    background:
+        linear-gradient(135deg, color-mix(in srgb, var(--color-warning, #d68910) 14%, transparent), transparent 58%),
+        var(--color-surface, var(--surface-primary));
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 8px 20px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme='dark'] .sync-beta-notice {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+
+.sync-beta-badge {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-warning, #d68910) 16%, transparent);
+    color: var(--color-warning, #b9770e);
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.45;
+    text-transform: uppercase;
+}
+
+.sync-beta-body {
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.sync-beta-title {
+    margin: 0;
+    color: var(--color-fg, var(--text-primary));
+    font-size: 13.5px;
+    font-weight: 850;
+}
+
+.sync-beta-text {
+    margin: 0;
+    color: var(--color-fg-muted, var(--text-secondary));
+    font-size: 12.5px;
+    line-height: 1.55;
+}
