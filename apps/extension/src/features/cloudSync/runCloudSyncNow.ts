@@ -24,6 +24,10 @@ import { flushIndexReportOutbox, INDEX_REPORT_FAILURE_MESSAGE, INDEX_REPORT_TERM
 import { prepareLocalMediaIndexReplay } from './localMediaIndexSync';
 import { filterOutgoingSyncEntities } from './storageItemPolicy';
 import { recordSettingsPushStampFromResults } from './settingsSnapshotReplay';
+import {
+  clearLocalSettingsChangeAfterPush,
+  enqueueUnsyncedLocalSettings,
+} from './localSettingsChangeGuard';
 import { getValue, setValue } from '../../utils/storage';
 
 const CLOUD_LOG_CLEANUP_MARKER = 'cloud_sync_log_cleanup_v2';
@@ -142,6 +146,10 @@ export async function runCloudSyncNow(
   const reportFlush = await flushIndexReportOutbox(api, { signal: options.signal });
   if (options.signal?.aborted) throw new DOMException('同步已取消', 'AbortError');
 
+  // 本机手动保存后若在入队 / 推送前重载，pending 为空但有游标会跳过本地快照；
+  // 这里按持久标记把未同步的 settings 补入队列，避免本地关闭值丢失。
+  await enqueueUnsyncedLocalSettings();
+
   // 10-24 风险 A：pending 空且游标在位（非首登）时全量本地快照无增量意义
   // （ensureInitialPending 有游标即 no-op，引擎推送走 pending 队列），
   // 改轻量计数保持 UI 统计保真；同步语义零改动。
@@ -166,6 +174,11 @@ export async function runCloudSyncNow(
   const prep = await preparePushQueueStats(snapshotForQueue, { forceFullSeed: options.forceFullSnapshot });
   const pending = await filterOutgoingSyncEntities(await listCloudPending());
   const pendingByType = countByType(pending as SyncEntity[]);
+  const pendingSettingsUpdatedAt = Number(
+    pending.find(
+      (entity) => entity.type === 'storage_item' && entity.id === 'settings',
+    )?.updatedAt,
+  ) || 0;
   reportProgress(options, {
     stage: 'preparing',
     localEntityCount,
@@ -187,6 +200,7 @@ export async function runCloudSyncNow(
   const { response } = result;
   // openlist-bidir 增量A：本次会话若成功推送/合并了 settings，落重播参照戳（无 results 或 chrome 不可用时静默）
   await recordSettingsPushStampFromResults(response.results);
+  await clearLocalSettingsChangeAfterPush(response.results, pendingSettingsUpdatedAt);
   const totalDurationMs = Date.now() - startedAt;
   const { requestBytes, uncompressedRequestBytes, sessionDurationMs } = result.metrics;
   const averageSessionRateBytesPerSecond =

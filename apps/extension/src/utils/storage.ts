@@ -13,6 +13,7 @@ import {
 } from './searchEngines';
 import { applyEmbyDeletedServerTombstones } from '../shared/embyDeletedServers';
 import { stampEmbyMediaServerUpdateTimes } from '../shared/embyMediaServerSync';
+import { LOCAL_SETTINGS_CHANGED_AT_KEY } from '../shared/localSettingsChange';
 import { backfillSiteAdRemovalSettings } from '../features/siteAdRemoval';
 import { createChromeStorage } from '../platform/storage/chromeStorage';
 
@@ -415,5 +416,9 @@ export async function saveSettings(settings: ExtensionSettings): Promise<void> {
   } catch (error) {
     log.storage('Emby deletedServerIds tombstone apply failed (fail-open)', error);
   }
-  return setValue(STORAGE_KEYS.SETTINGS, settings);
+  // 本机手动保存：settings 与修改标记同一批写入，重载后 Cloud 同步仍能识别本地未推送改动。
+  return chromeStorage.setValues({
+    [STORAGE_KEYS.SETTINGS]: settings,
+    [LOCAL_SETTINGS_CHANGED_AT_KEY]: Date.now(),
+  });
 }

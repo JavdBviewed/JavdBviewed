@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   createSyncEngine: vi.fn(),
   countByType: vi.fn(),
+  enqueueUnsyncedLocalSettings: vi.fn(async () => 0),
+  clearLocalSettingsChangeAfterPush: vi.fn(async () => undefined),
 }));
 
 vi.mock('@javdb/sync-client', () => ({ createSyncEngine: mocks.createSyncEngine }));
@@ -40,6 +42,10 @@ vi.mock('./extensionEntityStore', () => ({
 vi.mock('./syncStats', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   countByType: mocks.countByType,
+}));
+vi.mock('./localSettingsChangeGuard', () => ({
+  enqueueUnsyncedLocalSettings: mocks.enqueueUnsyncedLocalSettings,
+  clearLocalSettingsChangeAfterPush: mocks.clearLocalSettingsChangeAfterPush,
 }));
 
 import { runCloudSyncNow } from './runCloudSyncNow';
@@ -160,6 +166,33 @@ describe('runCloudSyncNow progress', () => {
     expect(mocks.countEntities).not.toHaveBeenCalled();
     expect(mocks.collectEntities).toHaveBeenCalledTimes(1);
     expect(mocks.prepareQueue).toHaveBeenCalledWith([{ id: 'snapshot-1', type: 'video' }], { forceFullSeed: true });
+  });
+
+  it('本机 settings 未推送标记存在时，同步前补入队并在 accepted 后按发送时间戳清除', async () => {
+    mocks.enqueueUnsyncedLocalSettings.mockResolvedValueOnce(1_234);
+    mocks.listPending.mockResolvedValue([
+      { id: 'settings', type: 'storage_item', updatedAt: 1_234 },
+    ]);
+    mocks.hasCursors.mockResolvedValue(true);
+    const results = [
+      { id: 'settings', type: 'storage_item', status: 'accepted' },
+    ];
+    mocks.createSyncEngine.mockReturnValueOnce({
+      syncSession: async () => ({
+        response: {
+          stats: { uploaded: 1, downloaded: 0 },
+          code: 'SYNC_OK',
+          message: '同步完成',
+          results,
+        },
+        metrics: { requestBytes: 1, uncompressedRequestBytes: 1, sessionDurationMs: 1 },
+      }),
+    });
+
+    await runCloudSyncNow();
+
+    expect(mocks.enqueueUnsyncedLocalSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.clearLocalSettingsChangeAfterPush).toHaveBeenCalledWith(results, 1_234);
   });
 });
 

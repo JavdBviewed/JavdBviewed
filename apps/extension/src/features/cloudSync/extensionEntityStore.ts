@@ -16,6 +16,7 @@ import type { ActorRecord, ListRecord, NewWorkRecord, VideoRecord } from '../../
 import type { ReportMonthly, ViewsDaily } from '../../types/insights';
 import { STORAGE_KEYS } from '../../utils/config';
 import { getSettings, getValue, setValue } from '../../utils/storage';
+import { readLocalSettingsChangedAt } from '../../shared/localSettingsChange';
 import {
   actorsBulkPut,
   actorsGet,
@@ -121,6 +122,28 @@ function asRecord(payload: unknown): Record<string, unknown> {
 
 function ownValue(record: Record<string, unknown>, key: string): unknown {
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+/**
+ * settings 拉取合并基座：emby / drive115 / routes 保持既有专用合并；
+ * 本机有未推送保存（protectLocal=true）时，其余顶层设置以本机为准，
+ * 同时保留远端新增的本机没有的顶层键（既有跨设备结果不丢）。
+ */
+function mergeSettingsStorageForPull(localValue: unknown, remoteValue: unknown, protectLocal: boolean): unknown {
+  const merged = mergeJavdbRoutesForPull(
+    localValue,
+    mergeDrive115SessionForPull(localValue, mergeEmbyMediaServersForPull(localValue, remoteValue)),
+  );
+  if (!protectLocal) return merged;
+  const localRecord = asRecord(localValue);
+  if (!localRecord || typeof localValue !== 'object' || Array.isArray(localValue)) return merged;
+  if (!merged || typeof merged !== 'object' || Array.isArray(merged)) return localValue;
+  const next = { ...(merged as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(localRecord)) {
+    if (key === 'emby' || key === 'drive115' || key === 'routes') continue;
+    next[key] = value;
+  }
+  return next;
 }
 
 function stringField(record: Record<string, unknown>, key: string): string {
@@ -842,6 +865,8 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       if (!key || entity.deletedAt) return;
       // 旧客户端兼容：新版本用 storage_item/settings 同步完整设置
       if (!['display', 'dataSync', 'actorLibrary'].includes(key)) return;
+      // 本机有未推送的 settings 保存时，旧 preference 也不得覆盖本机设置
+      if ((await readLocalSettingsChangedAt()) !== undefined) return;
       const settings = await getSettings();
       const next = { ...settings, [key]: body.value } as any;
       markCloudStorageWrite(STORAGE_KEYS.SETTINGS, next);
@@ -859,6 +884,8 @@ async function applyOne(entity: SyncEntity): Promise<void> {
         return;
       }
       if (entity.deletedAt) {
+        // 本机刚保存的 settings 尚未确认推送：云端整包删除同样不得抹掉本机设置
+        if (key === STORAGE_KEYS.SETTINGS && (await readLocalSettingsChangedAt()) !== undefined) return;
         // Cloud 连接配置删除不抹掉本机 deviceId 身份
         if (key === CLOUD_SETTINGS_STORAGE_KEY) return;
         markCloudStorageWrite(key);
@@ -897,11 +924,15 @@ async function applyOne(entity: SyncEntity): Promise<void> {
         return;
       }
       const localValue = await getValue<unknown>(key, undefined);
+      const protectLocalSettings =
+        key === STORAGE_KEYS.SETTINGS &&
+        localValue !== undefined &&
+        (await readLocalSettingsChangedAt()) !== undefined;
       // settings 键（X2）：按源 id 并集合并 + 丢弃远端会话 + 墓碑前移到 pull 应用层（替换整 blob LWW）
       // settings 键（10-13）：115 会话逐键方向性保护——local 非空 + 远端空 → 保 local（防另一台设备无关设置写抹会话）
       const mergedValue =
         key === STORAGE_KEYS.SETTINGS
-          ? mergeJavdbRoutesForPull(localValue, mergeDrive115SessionForPull(localValue, mergeEmbyMediaServersForPull(localValue, value)))
+          ? mergeSettingsStorageForPull(localValue, value, protectLocalSettings)
           : key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS
             ? mergePendingRenameReviews(localValue, value)
             : mergeMediaCleanupStorageValue(key, localValue, value);

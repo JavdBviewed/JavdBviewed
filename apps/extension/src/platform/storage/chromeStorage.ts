@@ -34,6 +34,8 @@ export interface ChromeStorageOptions {
 export interface ChromeStorageAdapter {
   getValue<T>(key: string, defaultValue: T): Promise<T>;
   setValue<T>(key: string, value: T): Promise<void>;
+  /** 单次 chrome.storage.local.set 写入多个非大键（如 settings 与其本机修改标记同批落盘） */
+  setValues(values: Record<string, unknown>): Promise<void>;
   removeKeys(keys: string[]): Promise<void>;
   getAllKeys(): Promise<string[]>;
 }
@@ -255,6 +257,13 @@ export function createChromeStorage(options: ChromeStorageOptions = {}): ChromeS
     await chromeSet(area, { [key]: value });
   }
 
+  async function setValues(values: Record<string, unknown>): Promise<void> {
+    const area = storageAreaFrom(options);
+    if (!area) return;
+    if (Object.keys(values).length === 0) return;
+    await chromeSet(area, values);
+  }
+
   async function getValue<T>(key: string, defaultValue: T): Promise<T> {
     const area = storageAreaFrom(options);
     if (!area) return defaultValue;
@@ -287,6 +296,7 @@ export function createChromeStorage(options: ChromeStorageOptions = {}): ChromeS
   return {
     getValue,
     setValue,
+    setValues,
     removeKeys,
     getAllKeys,
   };
