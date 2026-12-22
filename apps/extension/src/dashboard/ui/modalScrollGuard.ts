@@ -50,6 +50,15 @@ export const MODAL_OVERLAY_SELECTOR = MODAL_OVERLAY_CLASS_NAMES.map((name) => `.
  */
 export const MODAL_SCROLL_LOCK_CLASS_NAME = 'modal-open';
 
+/**
+ * 内嵌到页面文档流里的遮罩不再遮挡背景，不应锁住页面滚动。
+ *
+ * 调度中心页面化会把遗留弹窗骨架搬进设置页正文，保留 `.modal-overlay` 以复用样式，
+ * 但它已经 `position: static`、不覆盖视口；守卫按遮罩显隐判定时会把它当成打开的弹窗，
+ * 从而给 body/html 加上滚动锁。各内嵌宿主在进入内嵌态时挂上该标记，退出时移除。
+ */
+export const MODAL_INLINE_EMBED_ATTR = 'data-modal-inline-embed';
+
 /** 观察器合并窗口：一次开关会连着改动好几个 class，等它们落定再判一次。 */
 const SCAN_DELAY_MS = 120;
 
@@ -106,6 +115,8 @@ export function isElementDisplayed(element: HTMLElement): boolean {
  * 统一按 computed 的 display + visibility + opacity 判，避免逐个点名各自的开关类。
  */
 export function isOverlayOpen(element: HTMLElement): boolean {
+    // 已搬进正文文档流的内嵌视图不构成遮罩，不能触发背景滚动锁。
+    if (element.hasAttribute(MODAL_INLINE_EMBED_ATTR)) return false;
     if (!isElementDisplayed(element)) return false;
     const style = readStyle(element);
     if (!style) return false;
@@ -350,7 +361,7 @@ export function installModalScrollGuard(): () => void {
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['class', 'style', 'hidden'],
+            attributeFilter: ['class', 'style', 'hidden', MODAL_INLINE_EMBED_ATTR],
         });
     } catch {
         state.observer = null;

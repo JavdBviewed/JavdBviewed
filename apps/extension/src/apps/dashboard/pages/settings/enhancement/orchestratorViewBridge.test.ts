@@ -19,6 +19,7 @@ import {
   exitOrchestratorInlineView,
   isOrchestratorInline,
 } from './orchestratorViewBridge';
+import { MODAL_INLINE_EMBED_ATTR } from '../../../../../dashboard/ui/modalScrollGuard';
 
 // partial 源注入可控：自愈用例把真实骨架文本喂给 loadPartial，其余用例默认空串
 const { loaderState } = vi.hoisted(() => ({ loaderState: { html: '' } }));
@@ -91,6 +92,7 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
     expect(modal.parentElement).toBe(host);
     expect(modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)).toBe(true);
     expect(modal.classList.contains('hidden')).toBe(false);
+    expect(modal.getAttribute(MODAL_INLINE_EMBED_ATTR)).toBe('1');
     expect(isOrchestratorInline()).toBe(true);
     for (const id of INLINE_HIDDEN_IDS) {
       const el = document.getElementById(id) as HTMLElement | null;
@@ -186,6 +188,7 @@ describe('enterOrchestratorInlineView / exitOrchestratorInlineView', () => {
     expect(modal.parentElement?.id).toBe(ORCHESTRATOR_HOME_ID);
     expect(modal.classList.contains('hidden')).toBe(true);
     expect(modal.classList.contains(ORCHESTRATOR_INLINE_CLASS)).toBe(false);
+    expect(modal.hasAttribute(MODAL_INLINE_EMBED_ATTR)).toBe(false);
     expect(isOrchestratorInline()).toBe(false);
     for (const id of INLINE_HIDDEN_IDS) {
       const el = document.getElementById(id) as HTMLElement | null;

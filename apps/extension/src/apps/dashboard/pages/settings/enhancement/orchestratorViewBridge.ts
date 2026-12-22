@@ -6,6 +6,7 @@
  */
 
 import { loadPartial } from '../../../../../dashboard/loaders/partialsLoader';
+import { MODAL_INLINE_EMBED_ATTR } from '../../../../../dashboard/ui/modalScrollGuard';
 
 export const ORCHESTRATOR_MODAL_ID = 'orchestratorModal';
 export const ORCHESTRATOR_HOST_ID = 'orchestratorViewHost';
@@ -154,6 +155,8 @@ export async function enterOrchestratorInlineView(host: HTMLElement): Promise<Or
   host.setAttribute('data-enh-orch-host', '1'); // 救援判据锚点：模块级 id 常量，测试替身语境同样可用
   modal.classList.remove('hidden');
   modal.classList.add(ORCHESTRATOR_INLINE_CLASS);
+  // 搬进正文后不再遮挡视口；标记给全局滚动守卫，避免页面被 background 滚动锁钉死。
+  modal.setAttribute(MODAL_INLINE_EMBED_ATTR, '1');
   for (const id of INLINE_HIDDEN_IDS) {
     const el = document.getElementById(id) as HTMLElement | null;
     if (!el || el.hasAttribute(DISPLAY_BACKUP_ATTR)) continue;
@@ -177,6 +180,7 @@ export function exitOrchestratorInlineView(): void {
   if (!modal) return;
   modal.classList.remove(ORCHESTRATOR_INLINE_CLASS);
   modal.classList.remove(ORCHESTRATOR_TIMELINE_CLASS);
+  modal.removeAttribute(MODAL_INLINE_EMBED_ATTR);
   modal.classList.remove('visible');
   modal.classList.add('hidden');
   for (const id of INLINE_HIDDEN_IDS) {

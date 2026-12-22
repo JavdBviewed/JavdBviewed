@@ -8,6 +8,7 @@ import {
   installModalScrollGuard,
   isModalScrollLocked,
   syncModalScrollLock,
+  MODAL_INLINE_EMBED_ATTR,
   MODAL_OVERLAY_CLASS_NAMES,
   MODAL_OVERLAY_SELECTOR,
   MODAL_SCROLL_LOCK_CLASS_NAME,
@@ -98,6 +99,19 @@ describe('弹窗滚动守卫', () => {
 
     expect(isModalScrollLocked()).toBe(false);
     expect(isBodyLocked()).toBe(false);
+  });
+
+  it('内嵌到正文的遮罩不锁页面；标记移除后才按普通弹窗处理', () => {
+    mount(`<div id="embedded" class="modal-overlay visible" ${MODAL_INLINE_EMBED_ATTR}="1"></div>`);
+
+    installGuard();
+    expect(isModalScrollLocked()).toBe(false);
+    expect(isBodyLocked()).toBe(false);
+
+    document.getElementById('embedded')?.removeAttribute(MODAL_INLINE_EMBED_ATTR);
+    syncModalScrollLock();
+    expect(isModalScrollLocked()).toBe(true);
+    expect(isBodyLocked()).toBe(true);
   });
 
   it('后开的弹窗（class 变化）也会锁上，不需要调用方额外上报', async () => {
