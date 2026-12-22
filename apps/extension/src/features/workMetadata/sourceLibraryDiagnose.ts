@@ -18,7 +18,8 @@
  * 诊断说违规的行，校验器必须拒。改任何一侧口径都会红。
  */
 import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
-import { siteMovieKey } from '../../shared/protocols/siteMovie';
+import { normalizeSourceBackupMovieStates } from '../../shared/protocols/sourceLibraryBackup';
+import { siteMovieKey, type SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import { collectSourceLibraryBackupIssues, SITE_MOVIE_BACKUP_OPTIONAL_KEYS, validateSourceLibraryBackup } from './sourceLibraryBackup';
 import { parseSourceBackupJson } from './sourceBackupJson';
 import { formatBackupViolation, SECTION_LABEL, type BackupSectionId, type BackupViolation } from './backupViolation';
@@ -214,6 +215,10 @@ export function inspectMovieStatesRows(rows: readonly unknown[]): BackupDiagSect
         if (CONTROLS.test(item)) { note('R10-categories', '类别含控制字符', index, 'categories:control-char'); break; }
       }
     }
+    if (row.schemaVersion === 2 && typeof row.legacyRecordId === 'string' && typeof row.title === 'string'
+      && (row.title.trim().length === 0 || row.title.length > 4096 || CONTROLS.test(row.title))) {
+      note('R14-inherited-title', '继承标题超出备份限制（导出时省略）', index, 'title:omitted-on-export');
+    }
     // R12 主键必须由 ref 推出（复用仓内 siteMovieKey，不自己重算）
     if (has(row, 'key') && has(row, 'ref')) {
       const ref = row.ref;
@@ -284,7 +289,7 @@ export async function diagnoseSourceLibraryBackup(deps: { readSections?: () => P
   for (const name of BACKUP_DIAG_SECTIONS) rows[name] = jsonSafe(rows[name] as unknown[]) as unknown[];
   const shell = {
     format: 'javdb-source-library' as const, version: 6 as const, exportedAt: Date.now(),
-    movieStates: rows.movieStates, sourceHeads: rows.sourceHeads, sourceObservations: rows.sourceObservations,
+    movieStates: normalizeSourceBackupMovieStates(rows.movieStates as SiteMovieRecord[]), sourceHeads: rows.sourceHeads, sourceObservations: rows.sourceObservations,
     sourceSubscriptions: rows.sourceSubscriptions, sourceWorks: rows.sourceWorks, nativeWriteJournal: rows.nativeWriteJournal,
   };
   // 原样复跑一次「立即备份」的自检：读六张表 → 拼成备份 → 走导出侧同一套 JSON 严格解析与校验。

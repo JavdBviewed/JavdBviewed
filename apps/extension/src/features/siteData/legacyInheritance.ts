@@ -112,6 +112,12 @@ function stringsArray(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.length > 0 && value.every(v => typeof v === 'string') ? [...(value as string[])] : undefined;
 }
 
+/** 类别是集合语义；旧库允许重复值，继承到新库时保留首次出现顺序并折叠重复项。 */
+function uniqueStringsArray(value: unknown): string[] | undefined {
+  const items = stringsArray(value);
+  return items ? [...new Set(items)] : undefined;
+}
+
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -123,6 +129,7 @@ export function buildInheritedRow(legacy: VideoRecord, legacyId: string, now: nu
   const title = (typeof legacy.title === 'string' && legacy.title.trim() ? legacy.title.trim() : undefined)
     ?? (typeof legacy.videoCode === 'string' && legacy.videoCode.trim() ? legacy.videoCode.trim() : undefined);
   const overrides = legacy.mediaStateOverrides;
+  const categories = uniqueStringsArray(legacy.categories);
   const sourceTypes: readonly string[] = ['emby', 'jellyfin', 'm115drive'];
   return {
     key: siteMovieKey({ siteId: LEGACY_SITE_ID, kind: 'movie', externalId: legacyId }),
@@ -137,7 +144,7 @@ export function buildInheritedRow(legacy: VideoRecord, legacyId: string, now: nu
     ...(typeof legacy.isFavorite === 'boolean' ? { isFavorite: legacy.isFavorite } : {}),
     ...(finiteNumber(legacy.favoritedAt) !== undefined ? { favoritedAt: legacy.favoritedAt as number } : {}),
     ...(stringsArray(legacy.listIds) !== undefined ? { listIds: stringsArray(legacy.listIds) } : {}),
-    ...(stringsArray(legacy.categories) !== undefined ? { categories: stringsArray(legacy.categories) } : {}),
+    ...(categories !== undefined ? { categories } : {}),
     ...(stringsArray(legacy.actors) !== undefined ? { actors: stringsArray(legacy.actors) } : {}),
     ...(stringsArray(legacy.tags) !== undefined ? { tags: stringsArray(legacy.tags) } : {}),
     ...(stringsArray(legacy.userTags) !== undefined ? { userTags: stringsArray(legacy.userTags) } : {}),
