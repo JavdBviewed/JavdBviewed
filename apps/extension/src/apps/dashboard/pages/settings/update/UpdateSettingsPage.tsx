@@ -478,7 +478,7 @@ export function UpdateSettingsPage() {
                   <strong className="block text-[13px] text-[var(--color-fg)]">JavdBviewed Cloud</strong>
                   <span className="block truncate text-[11px] text-[var(--color-fg-muted)]">自建服务 · 多端数据同步 · 查看部署文档</span>
                 </span>
-                <span className="shrink-0 rounded-[5px] bg-[var(--color-primary-soft)] px-2 py-1 text-[10px] font-extrabold text-[var(--color-primary-active)]">测试中</span>
+                <span className="shrink-0 rounded-[5px] bg-[var(--color-primary-soft)] px-2 py-1 text-[10px] font-extrabold text-[var(--color-primary-active)]">已上线</span>
               </a>
               <div className="flex min-h-[74px] items-center gap-3 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-3">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-2)] bg-[var(--color-fg-muted)] text-[10px] font-extrabold text-white">DESK</span>

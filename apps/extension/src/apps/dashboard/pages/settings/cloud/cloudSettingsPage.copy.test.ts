@@ -67,7 +67,8 @@ describe('CloudSettingsPage copy', () => {
       'utf8',
     );
     expect(pageSource).toContain('SettingsHighlightNotice');
-    expect(pageSource).toContain('功能仍在测试中');
+    expect(pageSource).toContain('Cloud 多端同步已上线');
+    expect(pageSource).not.toContain('功能仍在测试中');
     expect(pageSource).toContain('Cloud 部署文档');
     expect(pageSource).toContain('https://docs.we-together.club/download/#cloud-deploy');
     expect(pageSource).toContain('GitHub Issues');

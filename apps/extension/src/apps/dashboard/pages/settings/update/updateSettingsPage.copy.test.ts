@@ -7,15 +7,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, 'UpdateSettingsPage.tsx'), 'utf-8');
 
 describe('UpdateSettingsPage 产品入口', () => {
-  it('按系列产品展示当前使用、测试中和开发中的客户端', () => {
+  it('按系列产品展示当前使用、已上线和开发中的客户端', () => {
     expect(source).toContain('JavdBviewed 系列产品');
     expect(source).toContain('浏览器扩展');
     expect(source).toContain('JavdBviewed Cloud');
     expect(source).toContain('桌面端');
     expect(source).toContain('Android');
     expect(source).toContain('当前使用');
-    expect(source).toContain('测试中');
+    expect(source).toContain('已上线');
     expect(source).toContain('开发中');
+    expect(source).not.toContain('测试中');
   });
 
   it('展示 JavScribe 已上线产品入口（系列产品第 5 张卡，指向 GitHub 仓库）', () => {
