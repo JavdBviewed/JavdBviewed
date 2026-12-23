@@ -157,18 +157,12 @@ export function buildHomeTagsBarOptions(data: HomeTagsBarDatum[], theme: HomeTag
   };
 }
 
-/**
- * 状态占比文案：大占比保留 1 位小数并去掉多余的 .0；小于 1% 用 2 位小数，
- * 避免「20 / 29559」这类真实存在的少量数据被四舍五入成 0%。
- */
+/** 状态占比文案：统一保留两位小数（如 68.13%），不显示具体数量。 */
 export function formatHomeStatusPercent(value: number, total: number): string {
   const v = Number(value) || 0;
   const t = Number(total) || 0;
-  if (v <= 0 || t <= 0) return '0%';
-  const percent = (v / t) * 100;
-  if (percent >= 1) return `${Number(percent.toFixed(1))}%`;
-  if (percent >= 0.01) return `${Number(percent.toFixed(2))}%`;
-  return '<0.01%';
+  const percent = v > 0 && t > 0 ? (v / t) * 100 : 0;
+  return `${percent.toFixed(2)}%`;
 }
 
 export function buildHomeStatusDonutOptions(
@@ -181,7 +175,7 @@ export function buildHomeStatusDonutOptions(
       type: 'outer',
       formatter: (datum: any) => {
         const value = Number(datum?.value) || 0;
-        return `${value} · ${formatHomeStatusPercent(value, sum)}\n${String(datum?.name ?? '')}`;
+        return `${formatHomeStatusPercent(value, sum)}\n${String(datum?.name ?? '')}`;
       },
       style: { fill: theme.text, fontSize: 12, fontWeight: 600 },
     },
