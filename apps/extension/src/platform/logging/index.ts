@@ -20,3 +20,4 @@ export {
   type ConsoleProxyOptions,
 } from './consoleProxy';
 export { installConsoleProxyWithSettings } from './backgroundConsole';
+export { recordLogCenter, describeLogError, type LogCenterLevel } from './logCenter';

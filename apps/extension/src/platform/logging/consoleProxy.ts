@@ -7,6 +7,7 @@
  */
 
 import { enqueuePersistentLog } from './persistentLogQueue';
+import { isConsolePersistenceOwned } from './consolePersistence';
 
 export type LogLevel = 'OFF' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG';
 
@@ -382,8 +383,9 @@ function wrapMethod(level: Exclude<LogLevel, 'OFF'>, native: (...args: any[]) =>
       }
 
       // 将 INFO/WARN/ERROR 控制台输出持久化至后台 IDB 日志（避免 DEBUG 造成高写入量）
+      // LogController / recordLogCenter 已在调用前自行入库时跳过，避免同一条日志重复写入。
       try {
-        if (level !== 'DEBUG' && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
+        if (!isConsolePersistenceOwned() && level !== 'DEBUG' && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
           const serialized = cleanedArgs.map((a) => safeToString(a)).join(' ');
           const entry: any = {
             timestamp: new Date().toISOString(),

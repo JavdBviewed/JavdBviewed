@@ -17,6 +17,8 @@ import {
  */
 interface LogEntry extends CoreLogEntry {
     source?: string;
+    /** 落库时由消息前缀派生的类别（DB 查询返回；旧条目可能没有） */
+    category?: string;
 }
 
 interface MagnetLogEntry extends LogEntry {}
@@ -737,7 +739,9 @@ export class LogsTab {
             if (/\bCONTENT\b|content/i.test(text)) return 'CONTENT';
             return 'GENERAL';
         };
-        const category = log.source ? String(log.source).toUpperCase() : deriveCategoryFromMessage(log.message);
+        // 优先展示落库时派生的类别（与类别筛选同一口径）；旧条目没有 category 时再回退到旧推断。
+        const storedCategory = typeof log.category === 'string' ? log.category.trim().toUpperCase() : '';
+        const category = storedCategory || (log.source ? String(log.source).toUpperCase() : deriveCategoryFromMessage(log.message));
 
         // 创建详细数据部分
         const dataHtml = log.data ? `

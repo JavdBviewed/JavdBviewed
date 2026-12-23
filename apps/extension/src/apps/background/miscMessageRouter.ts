@@ -76,6 +76,7 @@ import { syncVideoRecordSourceForCode } from '../../features/media/videoRecordSo
 import { handleCrosslineSessionMessage } from './crosslineSessionMessageHandler';
 import { handleCrosslinePromptMessage } from './crosslinePromptMessageHandler';
 import { handleScoutDomains, handleScoutInject } from './scoutDomainRegister';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 export { registerEmbyDynamicScripts };
 
@@ -181,7 +182,10 @@ export function registerMiscRouter(): void {
           if (!videoId) { sendResponse({ success: false, error: 'No videoId provided' }); return false; }
           refreshRecordById(videoId)
             .then((updatedRecord) => sendResponse({ success: true, record: updatedRecord }))
-            .catch((error) => sendResponse({ success: false, error: error.message }));
+            .catch((error) => {
+              recordLogCenter('ERROR', '[BG] 刷新记录失败', { error: describeLogError(error) });
+              sendResponse({ success: false, error: error.message });
+            });
           return true;
         }
         case 'OPEN_TAB_BACKGROUND': {
