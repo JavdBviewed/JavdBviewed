@@ -97,14 +97,21 @@ function hasLibraryIndex(): boolean {
   return Object.keys(state.entries || {}).length > 0;
 }
 
-/** 列表卡片上每个服务器类型只出一枚状态胶囊（未添加 / 未入库 / 已入库）。 */
+/** 列表页「仅显示已入库」开关：字段未配置时按 false 处理，保持原有三态。 */
+function isOnlyShowInLibraryOnList(): boolean {
+  const settings = STATE.settings as any;
+  return settings?.emby?.libraryStatus?.onlyShowInLibraryOnList === true;
+}
+
+/** 列表卡片上每个服务器类型只出一枚状态胶囊（未添加 / 未入库 / 已入库）；开启仅显示已入库时只保留命中已入库的胶囊。 */
 function renderListLibraryStatusPills(container: HTMLElement, videoId: string): void {
   ensureLibraryBadgeStyles();
+  const onlyShowInLibrary = isOnlyShowInLibraryOnList();
   const views = resolveListLibraryBadges(
     STATE.embyLibraryState,
     videoId,
     (STATE.settings as any)?.emby?.mediaServers,
-  );
+  ).filter((view) => !onlyShowInLibrary || view.state === 'in_library');
 
   for (const view of views) {
     const label = SERVER_DISPLAY_NAME[view.serverType];

@@ -165,4 +165,85 @@ describe('源站列表卡片入库状态胶囊', () => {
     expect(after[1].textContent).toBe('Jellyfin已入库');
     expect(after[1].classList.contains('emby-library-state-in_library')).toBe(true);
   });
+
+  it('仅显示已入库开启且未命中：不渲染任何胶囊（未入库与未添加都不出）', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = true;
+
+    // 两台均已配置但索引未命中 → 未入库也不显示
+    const missContainer = makeContainer();
+    render(missContainer, 'ABC-003');
+    expect(missContainer.querySelector('.emby-library-status-tag')).toBeNull();
+
+    // 只配置 Emby，Jellyfin 为未添加 → 同样不显示
+    (STATE.settings as any).emby.mediaServers = [embyServer];
+    const notAddedContainer = makeContainer();
+    render(notAddedContainer, 'ABC-003');
+    expect(notAddedContainer.querySelector('.emby-library-status-tag')).toBeNull();
+  });
+
+  it('仅显示已入库开启且命中 Emby：只出 Emby已入库 胶囊，保留链接与数据标记', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = true;
+    const container = makeContainer();
+    render(container, 'ABC-001');
+
+    const pills = Array.from(container.querySelectorAll<HTMLElement>('.emby-library-status-tag'));
+    expect(pills).toHaveLength(1);
+    const emby = pills[0] as HTMLAnchorElement;
+    expect(emby.textContent).toBe('Emby已入库');
+    expect(emby.tagName).toBe('A');
+    expect(emby.classList.contains('emby-library-state-in_library')).toBe(true);
+    expect(emby.classList.contains('emby-library-status-emby')).toBe(true);
+    expect(emby.dataset.libraryState).toBe('in_library');
+    expect(emby.dataset.embyLibraryServerType).toBe('emby');
+    expect(emby.dataset.embyLibraryItemId).toBe('emby-ABC-001');
+    expect(emby.href)
+      .toBe('http://emby.local:8096/web/index.html#!/item?id=emby-ABC-001&serverId=emby-server');
+    expect(container.querySelector('.emby-library-status-jellyfin')).toBeNull();
+  });
+
+  it('仅显示已入库开启时保留已入库条目的观看徽标与顺序', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = true;
+    (STATE.embyLibraryState as any).entries['ABC-001'][0].userData = {
+      played: false,
+      positionTicks: 100,
+      runtimeTicks: 1000,
+      percent: 50,
+      lastPlayedAt: 100,
+    };
+    const container = makeContainer();
+    render(container, 'ABC-001');
+
+    const tags = Array.from(container.querySelectorAll<HTMLElement>('.emby-library-status-tag'));
+    expect(tags.map((tag) => tag.textContent)).toEqual(['Emby已入库', '在看 50%']);
+    expect(tags[1].dataset.embyLibraryWatchState).toBe('in_progress');
+    expect(container.querySelector('.emby-library-status-jellyfin')).toBeNull();
+  });
+
+  it('仅显示已入库为 false / undefined 时恢复完整三态', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = false;
+    const offContainer = makeContainer();
+    render(offContainer, 'ABC-001');
+    expect(Array.from(offContainer.querySelectorAll('.emby-library-status-tag'))
+      .map((pill) => pill.textContent)).toEqual(['Emby已入库', 'Jellyfin未入库']);
+
+    delete (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList;
+    const undefinedContainer = makeContainer();
+    render(undefinedContainer, 'ABC-001');
+    expect(Array.from(undefinedContainer.querySelectorAll('.emby-library-status-tag'))
+      .map((pill) => pill.textContent)).toEqual(['Emby已入库', 'Jellyfin未入库']);
+  });
+
+  it('仅显示已入库开启时重复渲染不重复，索引更新后按新状态刷新', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = true;
+    const container = makeContainer();
+    render(container, 'ABC-001');
+    render(container, 'ABC-001');
+    expect(container.querySelectorAll('.emby-library-status-tag')).toHaveLength(1);
+
+    // 原先 Jellyfin 未入库（被过滤），索引刷新后命中 → 出现 Jellyfin已入库
+    (STATE.embyLibraryState as any).entries['ABC-001'].push(jellyfinEntry('ABC-001'));
+    render(container, 'ABC-001');
+    const pills = Array.from(container.querySelectorAll('.emby-library-status-tag'));
+    expect(pills.map((pill) => pill.textContent)).toEqual(['Emby已入库', 'Jellyfin已入库']);
+  });
 });
