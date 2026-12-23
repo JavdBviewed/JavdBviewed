@@ -23,7 +23,7 @@ let container: HTMLElement;
 function mountPanel(form: Partial<Record<string, boolean>>, handlers: {
   onSelect?: (slug: string) => void;
   onToggle?: (masterKey: string, value: boolean) => void;
-}) {
+}, options: { expandAll?: boolean } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -37,6 +37,13 @@ function mountPanel(form: Partial<Record<string, boolean>>, handlers: {
       }),
     );
   });
+  if (options.expandAll !== false) {
+    for (const head of Array.from(container.querySelectorAll<HTMLButtonElement>('.enh-v4-tree-group-head'))) {
+      if (head.getAttribute('aria-expanded') === 'false') {
+        act(() => head.click());
+      }
+    }
+  }
 }
 
 function rowOf(node: (typeof ENHANCEMENT_FEATURE_TREE)[number]): HTMLElement {
@@ -116,6 +123,20 @@ describe('EnhancementFeatureTreePanel 行内滑块开关', () => {
       expect(row.querySelector('input[role="switch"]'), `${node.slug}：不可切行不应出滑块`).toBeNull();
       expect(row.querySelector('.enh-v4-switch-na')?.textContent, `${node.slug}：应渲染「—」占位`).toBe('—');
     }
+  });
+
+  it('默认只展开列表页分组，其余分组折叠；点击分组头可展开', () => {
+    mountPanel({}, {}, { expandAll: false });
+    const listHead = container.querySelector<HTMLButtonElement>('[data-enh-tree-group="list"] .enh-v4-tree-group-head');
+    const videoHead = container.querySelector<HTMLButtonElement>('[data-enh-tree-group="video"] .enh-v4-tree-group-head');
+    expect(listHead?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-enh-tree-group="list"] [data-enh-tree-slug]')).not.toBeNull();
+    expect(videoHead?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-enh-tree-group="video"] [data-enh-tree-slug]')).toBeNull();
+    expect(container.querySelector('[data-enh-tree-group="actor"] [data-enh-tree-slug]')).toBeNull();
+    act(() => videoHead!.click());
+    expect(videoHead?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-enh-tree-group="video"] [data-enh-tree-slug]')).not.toBeNull();
   });
 
   it('「列表显示控制」行内不可滑（用户报障 11-20：卡头恒开，行内只出「—」）', () => {

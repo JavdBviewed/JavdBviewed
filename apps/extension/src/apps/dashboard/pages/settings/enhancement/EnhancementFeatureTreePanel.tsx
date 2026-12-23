@@ -115,7 +115,12 @@ function TreeRow({
 }
 
 export function EnhancementFeatureTreePanel({ form, selectedSlug, onSelect, onToggle }: FeatureTreePanelProps) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // 默认只展开第一个分组「列表页」，其余分组折叠，避免整页树一次铺满。
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(
+      ENHANCEMENT_FEATURE_TABS.filter(({ tabId }) => tabId !== 'list').map(({ tabId }) => [tabId, true]),
+    ),
+  );
   const toggleGroup = (tabId: EnhancementFeatureTabId) =>
     setCollapsed((current) => ({ ...current, [tabId]: !current[tabId] }));
 
