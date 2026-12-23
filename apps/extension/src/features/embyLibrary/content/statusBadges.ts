@@ -32,11 +32,15 @@ const LIST_STATE_SUFFIX: Record<ListLibraryBadgeState, string> = {
   not_added: '未添加',
 };
 
-/** 静态图标（当前色由 CSS 按状态/服务器类型着色）。 */
-const SERVER_ICON_SVG: Record<EmbyServerType, string> = {
-  emby: '<svg class="emby-library-state-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.6 13.4 4.6v6.8L8 14.4l-5.4-3V4.6L8 1.6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.6 5.4v5.2L10.8 8 6.6 5.4Z" fill="currentColor"/></svg>',
-  jellyfin: '<svg class="emby-library-state-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.8 14.2 12.6H1.8L8 1.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 6.6 10 10.4H6L8 6.6Z" fill="currentColor" opacity=".55"/></svg>',
+/** Emby / Jellyfin 官方品牌字形（Simple Icons），单色填充跟随 currentColor。 */
+const SERVER_ICON_PATH: Record<EmbyServerType, string> = {
+  emby: 'M11.041 0c-.007 0-1.456 1.43-3.219 3.176L4.615 6.352l.512.513.512.512-2.819 2.791L0 12.961l1.83 1.848c1.006 1.016 2.438 2.46 3.182 3.209l1.351 1.359.508-.496c.28-.273.515-.498.524-.498.008 0 1.266 1.264 2.794 2.808L12.97 24l.187-.182c.23-.225 5.007-4.95 5.717-5.656l.52-.516-.502-.513c-.276-.282-.5-.52-.496-.53.003-.009 1.264-1.26 2.802-2.783 1.538-1.522 2.8-2.776 2.803-2.785.005-.012-3.617-3.684-6.107-6.193L17.65 4.6l-.505.505c-.279.278-.517.501-.53.497-.013-.005-1.27-1.267-2.793-2.805A449.655 449.655 0 0011.041 0zM9.223 7.367c.091.038 7.951 4.608 7.957 4.627.003.013-1.781 1.056-3.965 2.32a999.898 999.898 0 01-3.996 2.307c-.019.006-.026-1.266-.026-4.629 0-3.7.007-4.634.03-4.625Z',
+  jellyfin: 'M12 .002C8.826.002-1.398 18.537.16 21.666c1.56 3.129 22.14 3.094 23.682 0C25.384 18.573 15.177 0 12 0zm7.76 18.949c-1.008 2.028-14.493 2.05-15.514 0C3.224 16.9 9.92 4.755 12.003 4.755c2.081 0 8.77 12.166 7.759 14.196zM12 9.198c-1.054 0-4.446 6.15-3.93 7.189.518 1.04 7.348 1.027 7.86 0 .511-1.027-2.874-7.19-3.93-7.19z',
 };
+
+function buildServerIconSvg(serverType: EmbyServerType): string {
+  return `<svg class="emby-library-state-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${SERVER_ICON_PATH[serverType]}" fill="currentColor"/></svg>`;
+}
 
 function ensureLibraryBadgeStyles(): void {
   if (document.getElementById('jdb-emby-library-status-style')) return;
@@ -126,7 +130,7 @@ function renderListLibraryStatusPills(container: HTMLElement, videoId: string): 
       badge.title = `还没有添加启用的 ${label} 服务器`;
     }
 
-    badge.insertAdjacentHTML('beforeend', SERVER_ICON_SVG[view.serverType]);
+    badge.insertAdjacentHTML('beforeend', buildServerIconSvg(view.serverType));
     const text = document.createElement('span');
     text.className = 'emby-library-state-text';
     text.textContent = `${label}${LIST_STATE_SUFFIX[view.state]}`;

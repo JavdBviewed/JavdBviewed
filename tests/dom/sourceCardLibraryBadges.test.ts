@@ -111,6 +111,17 @@ describe('源站列表卡片入库状态胶囊', () => {
       .toBe('http://jellyfin.local:8096/web/index.html#!/details?id=jf-ABC-002&serverId=jf-server');
   });
 
+  it('胶囊显示 Emby / Jellyfin 官方品牌 Logo 字形', () => {
+    const container = makeContainer();
+    render(container, 'ABC-001');
+    const embyIcon = container.querySelector('.emby-library-status-emby .emby-library-state-icon');
+    const jfIcon = container.querySelector('.emby-library-status-jellyfin .emby-library-state-icon');
+    expect(embyIcon?.getAttribute('viewBox')).toBe('0 0 24 24');
+    expect(jfIcon?.getAttribute('viewBox')).toBe('0 0 24 24');
+    expect(embyIcon?.querySelector('path')?.getAttribute('d')).toContain('M11.041 0');
+    expect(jfIcon?.querySelector('path')?.getAttribute('d')).toContain('M12 .002');
+  });
+
   it('开关关闭（总开关 / 列表页开关）时清空且不渲染', () => {
     const container = makeContainer();
     render(container, 'ABC-001');
