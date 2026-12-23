@@ -2902,6 +2902,10 @@
     color: var(--text-secondary);
 }
 
+.sync-history-outcome-interrupted {
+  color: #b45309;
+}
+
 .sync-history-detail {
     color: var(--text-secondary);
     overflow: hidden;
@@ -3089,4 +3093,46 @@
     color: var(--color-fg-muted, var(--text-secondary));
     font-size: 12.5px;
     line-height: 1.55;
+}
+
+
+/* 进度面板的真实行为提示与日志入口 */
+.sync-progress-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px 0 4px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bg-secondary, #f8f9fa);
+    color: var(--text-secondary, #6c757d);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.sync-progress-hint-text {
+    flex: 1 1 240px;
+}
+
+.sync-log-entry-btn,
+.sync-history-log-link {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    border: 1px solid var(--border-color, #dee2e6);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--primary-color, #3b82f6);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.sync-history-log-link {
+    margin-left: 8px;
+}
+
+.sync-log-entry-btn:hover,
+.sync-history-log-link:hover {
+    background: var(--hover-bg, #eef2ff);
 }

@@ -8,12 +8,14 @@ import { log } from '../../../utils/logController';
 import { getApiClient } from '../api';
 import { getSyncConfig } from '../../config/syncConfig';
 import type { SyncProgress, SyncResult } from '../types';
-import type { SyncMode } from '../../config/syncConfig';
+import type { SyncMode, SyncType } from '../../config/syncConfig';
 import { syncFailureText } from '../failureText';
 
 export interface ViewedSyncOptions {
     mode?: SyncMode;
     resumeFromProgress?: boolean;
+    flowType?: SyncType;
+    runStartedAt?: number;
     onProgress?: (progress: SyncProgress) => void;
     onComplete?: (result: SyncResult) => void;
     onError?: (error: Error) => void;
@@ -75,7 +77,9 @@ export class ViewedSyncManager {
                 userProfile,
                 getSyncConfig({
                     mode: options.mode || 'full',
-                    resumeFromProgress: options.resumeFromProgress || false
+                    resumeFromProgress: options.resumeFromProgress || false,
+                    flowType: options.flowType,
+                    runStartedAt: options.runStartedAt,
                 }),
                 (progress) => {
                     const { current, total, stage, percentage, message } = progress;
@@ -128,7 +132,17 @@ export class ViewedSyncManager {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : '未知错误';
 
-            if (errorMessage.includes('取消') || errorMessage.includes('abort')) {
+            if (/cloudflare|人机验证/i.test(errorMessage)) {
+                // 人机验证没完成：断点已经留在原地，下次接着跑；不要把这一趟说成普通失败或用户取消
+                result = {
+                    success: false,
+                    message: `已观看同步已暂停：${errorMessage}。进度已保存，下次可继续`,
+                    syncedCount: 0,
+                    skippedCount: 0,
+                    errorCount: 0
+                };
+                logAsync('WARN', '已观看同步因人机验证中断，进度已保存', { error: errorMessage });
+            } else if (errorMessage.includes('取消') || errorMessage.includes('abort')) {
                 result = {
                     success: false,
                     message: '已观看同步已取消',
@@ -148,7 +162,8 @@ export class ViewedSyncManager {
                 logAsync('ERROR', '已观看同步失败', { error: errorMessage });
             }
 
-            options.onError?.(error instanceof Error ? error : new Error(errorMessage));
+            // 把已经整理好的那句（含「进度已保存，下次可继续」）交给上层记录与提示
+            options.onError?.(new Error(result.message));
 
         } finally {
             const duration = Date.now() - startTime;

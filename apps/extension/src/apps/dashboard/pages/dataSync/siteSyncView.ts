@@ -16,6 +16,7 @@ import {
   buildSiteContentRows,
   buildTodayMetrics,
 } from './siteSyncModel';
+import { openLogCenterWithQuery } from '../../../../dashboard/utils/logCenterLink';
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
 export interface SiteSyncActions {
@@ -127,6 +128,10 @@ export class SiteSyncView {
         this.selectSite(siteId);
         return;
       }
+      if (action === 'open-sync-logs') {
+        openLogCenterWithQuery('同步');
+        return;
+      }
       if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
       if (action === 'fetch-all') void this.run(this.deps.actions.fetchAllSessions());
       if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
@@ -205,7 +210,7 @@ export class SiteSyncView {
       `<div class="sync-today-grid">${metrics}</div>`,
       `</section>`,
       `<section class="sync-history-block" aria-label="同步记录">`,
-      `<div class="sync-section-label sync-history-heading">同步记录${helpIcon('这里只记录跑过的同步、结果与耗时。')}</div>`,
+      `<div class="sync-section-label sync-history-heading">同步记录${helpIcon('这里只记录跑过的同步、结果与耗时。')}<button type="button" class="sync-history-log-link" data-sync-action="open-sync-logs">查看日志</button></div>`,
       this.renderHistory(),
       `</section>`,
       this.renderExplainCard(),

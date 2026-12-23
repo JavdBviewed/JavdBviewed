@@ -1,4 +1,5 @@
 ﻿﻿﻿import { STATE } from '../state';
+import { consumePendingLogQuery } from '../utils/logCenterLink';
 import { showMessage } from '../ui/toast';
 import { log } from '../../utils/logController';
 import type { LogEntry as CoreLogEntry, LogLevel } from '../../types';
@@ -96,6 +97,10 @@ export class LogsTab {
             this.renderLogs();
 
             this.isInitialized = true;
+            const pendingQuery = consumePendingLogQuery();
+            if (pendingQuery) {
+                this.applyLogSearchQuery(pendingQuery);
+            }
             log.verbose('日志标签页初始化完成');
         } catch (error) {
             log.error('初始化日志标签页失败:', error);
@@ -132,6 +137,18 @@ export class LogsTab {
             '#magnet-log-body',
             '#logsPagination',
         ]);
+    }
+
+    /** 把关键字填进搜索框并重新查询日志（供其它页面带关键字跳转用） */
+    private applyLogSearchQuery(query: string): void {
+        if (!this.logSearchInput) return;
+        const trimmed = query.trim();
+        this.logSearchInput.value = trimmed;
+        this.currentSearchQuery = trimmed;
+        this.currentPage = 1;
+        void this.loadLogs().then(() => {
+            this.renderLogs();
+        });
     }
 
     /**
@@ -259,6 +276,14 @@ export class LogsTab {
      * 绑定事件监听器
      */
     private bindEvents(): void {
+        // 从其它页面点「查看日志」带关键字过来：直接替换搜索框并重查
+        document.addEventListener('logs-query-request', ((event: CustomEvent<{ query?: string }>) => {
+            const query = event.detail?.query;
+            if (typeof query === 'string') {
+                this.applyLogSearchQuery(query);
+            }
+        }) as EventListener);
+
         // 视图切换
         this.logViewExtBtn?.addEventListener('click', () => {
             if (this.viewMode !== 'EXT') {

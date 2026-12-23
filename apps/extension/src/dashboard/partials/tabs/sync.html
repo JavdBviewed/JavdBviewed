@@ -40,6 +40,12 @@
         </div>
       </div>
 
+      <!-- 真实行为提示与日志入口：页面关掉后同步会停，下次可从这里继续 -->
+      <div class="sync-progress-hint" id="syncProgressHint">
+        <span class="sync-progress-hint-text">同步期间请保持控制台页面打开；中断后下次可继续，进度按页保存。</span>
+        <button type="button" class="sync-log-entry-btn" id="syncProgressLogBtn">在日志中心查看同步日志</button>
+      </div>
+
       <!-- 取消按钮 -->
       <div class="progress-controls">
         <button class="cancel-sync-btn" id="cancelSyncBtn" title="取消同步">
