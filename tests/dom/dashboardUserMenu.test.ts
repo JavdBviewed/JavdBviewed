@@ -141,4 +141,18 @@ describe('Dashboard user menu', () => {
     expect(resolveDrive115MenuStatus({ enabled: true, v2UserInfoExpired: true, v2UserInfo: { uid: 1 } })).toBe('expired');
     expect(resolveDrive115MenuStatus({ enabled: true, v2AccessTokenStatus: 'rate_limited', v2UserInfo: { uid: 1 } })).toBe('rate_limited');
   });
+
+  it('点击 115 行前往 115 设置并关闭菜单', async () => {
+    const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
+    initDashboardUserMenu();
+    await flush();
+    const trigger = document.getElementById('dashboard-user-menu-trigger') as HTMLButtonElement;
+    const popover = document.getElementById('dashboard-user-menu-popover') as HTMLElement;
+    const driveRow = document.getElementById('dashboard-user-menu-drive') as HTMLButtonElement;
+    trigger.click();
+    expect(driveRow.tagName).toBe('BUTTON');
+    driveRow.click();
+    expect(window.location.hash).toBe('#tab-settings/drive-settings/115');
+    expect(popover.hidden).toBe(true);
+  });
 });

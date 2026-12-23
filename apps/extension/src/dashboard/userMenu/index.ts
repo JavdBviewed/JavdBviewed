@@ -21,6 +21,14 @@ const DRIVE115_STATUS_META: Record<Drive115MenuStatus, { text: string; active: b
   rate_limited: { text: '接口频繁', active: false },
 };
 
+const DRIVE115_STATUS_TITLE: Record<Drive115MenuStatus, string> = {
+  logged_in: '115 网盘：已登录，点击前往 115 设置',
+  logged_out: '115 网盘：未登录，点击前往 115 设置',
+  disabled: '115 网盘：未启用，点击前往 115 设置',
+  expired: '115 网盘：凭据过期，点击前往 115 设置重新授权',
+  rate_limited: '115 网盘：接口频繁，稍后再试；点击前往 115 设置',
+};
+
 export function resolveDrive115MenuStatus(
   drive:
     | {
@@ -89,11 +97,11 @@ export function initDashboardUserMenu(): void {
               `).join('')}
             </div>
             <div class="dashboard-user-menu-divider" aria-hidden="true"></div>
-            <div class="dashboard-user-menu-drive" id="dashboard-user-menu-drive" data-active="false" data-status="logged_out">
+            <button type="button" class="dashboard-user-menu-drive" id="dashboard-user-menu-drive" data-active="false" data-status="logged_out" data-user-menu-action="drive115" title="115 网盘：未登录，点击前往 115 设置">
               <span class="dashboard-user-menu-site-badge" style="background:#E0F2FE;color:#0369A1;font-size:9.5px;">115</span>
               <span class="dashboard-user-menu-site-name">115 网盘</span>
               <span class="dashboard-user-menu-site-state"><span class="dot"></span>未登录</span>
-            </div>
+            </button>
           </div>
           <button id="dashboard-user-menu-sync-btn" type="button" class="dashboard-user-menu-sync-btn" data-user-menu-action="sync">去数据同步登录站点 ›</button>
           <div class="dashboard-user-menu-actions" aria-label="快捷入口">
@@ -198,6 +206,7 @@ function applySiteStatuses(): void {
     const meta = DRIVE115_STATUS_META[drive115Status];
     driveRow.dataset.status = drive115Status;
     driveRow.dataset.active = meta.active ? 'true' : 'false';
+    driveRow.title = DRIVE115_STATUS_TITLE[drive115Status];
     const state = driveRow.querySelector<HTMLElement>('.dashboard-user-menu-site-state');
     if (state) state.innerHTML = `<span class="dot"></span>${meta.text}`;
   }

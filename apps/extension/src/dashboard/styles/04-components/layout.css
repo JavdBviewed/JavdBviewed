@@ -1211,6 +1211,21 @@ html[data-dashboard-images="off"] img[data-dash-remote-src] {
     border-radius: 8px;
 }
 
+.dashboard-user-menu-drive {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dashboard-user-menu-drive:hover,
+.dashboard-user-menu-drive:focus-visible {
+    background: var(--bg-hover);
+}
+
 .dashboard-user-menu-site-badge {
     display: inline-flex;
     align-items: center;
