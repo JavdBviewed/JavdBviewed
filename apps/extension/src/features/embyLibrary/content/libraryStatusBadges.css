@@ -1,0 +1,61 @@
+/* 源站列表卡片：Emby / Jellyfin 入库状态胶囊（对齐 issue #62 参考图）。 */
+.emby-library-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  margin: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: none;
+  vertical-align: middle;
+}
+
+.emby-library-state-pill:hover,
+.emby-library-state-pill:focus {
+  text-decoration: none;
+}
+
+.emby-library-state-icon {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  color: #52b54b;
+}
+
+.emby-library-state-pill.emby-library-status-jellyfin .emby-library-state-icon {
+  color: #7c5cf5;
+}
+
+/* 已入库：重点高亮态（参考图的蓝紫渐变胶囊） */
+.emby-library-state-pill.emby-library-state-in_library {
+  border-color: transparent;
+  background: linear-gradient(90deg, #0f9eda 0%, #886ac8 100%);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(79, 106, 220, 0.28);
+}
+
+.emby-library-state-pill.emby-library-state-in_library .emby-library-state-icon {
+  color: #fff;
+}
+
+.emby-library-state-pill.emby-library-state-in_library:hover {
+  color: #fff;
+  filter: brightness(1.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  .emby-library-state-pill:not(.emby-library-state-in_library) {
+    background: #1e293b;
+    border-color: #334155;
+    color: #94a3b8;
+  }
+}

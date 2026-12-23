@@ -13,7 +13,7 @@
  */
 import { findLibraryMatches } from './libraryIndex';
 import { serverKeyOf } from './serverIdentity';
-import type { EmbyLibraryIndex, EmbyLibraryIndexEntry } from '../types';
+import type { EmbyLibraryIndex, EmbyLibraryIndexEntry, EmbyServerType } from '../types';
 
 /**
  * 已配置且启用的服务器键集合：`{emby|jellyfin}:{归一化 URL}`（与条目侧同一函数）。
@@ -29,6 +29,21 @@ export function getConfiguredServerKeys(servers: unknown): Set<string> {
     keys.add(serverKeyOf(type, String(server.url)));
   }
   return keys;
+}
+
+/**
+ * 已配置且启用的服务器类型集合（只按配置判断，不碰索引）。
+ * 源站列表卡片用它区分「未添加」（该类型一台服务器都没配）与「未入库」（配了但索引没命中）。
+ */
+export function getConfiguredServerTypes(servers: unknown): Set<EmbyServerType> {
+  const types = new Set<EmbyServerType>();
+  if (!Array.isArray(servers)) return types;
+
+  for (const server of servers as Array<Record<string, unknown> | null | undefined>) {
+    if (!server || server.enabled === false || !server.url) continue;
+    types.add(server.type === 'jellyfin' ? 'jellyfin' : 'emby');
+  }
+  return types;
 }
 
 /** 索引条目属于哪台服务器（与配置集合同一键形态，供投影/历史复用，避免再各写一份）。 */

@@ -143,6 +143,8 @@ describe('list item processor', () => {
       sources: { drive115: true, emby: true },
     };
     (STATE.settings as any).emby = {
+      enabled: true,
+      libraryEnabled: true,
       mediaServers: [
         {
           id: 'emby-main',
@@ -199,6 +201,67 @@ describe('list item processor', () => {
     expect(badges.map((badge) => badge.textContent)).toEqual(['Emby已入库', 'Jellyfin已入库']);
     expect(badges[0].href).toBe('http://emby.local:8096/web/index.html#!/item?id=emby-item&serverId=emby-server');
     expect(badges[1].href).toBe('http://jf.local:8096/web/index.html#!/details?id=jf-item&serverId=jf-server');
+  });
+
+  it('renders three-state list pills and force rescan does not duplicate them', async () => {
+    const list = document.querySelector('.movie-list')!;
+    const hitItem = renderListItem('ABC-010');
+    const missItem = renderListItem('ABC-011');
+    list.append(hitItem, missItem);
+    (STATE.settings as any).emby = {
+      enabled: true,
+      libraryEnabled: true,
+      mediaServers: [
+        {
+          id: 'emby-main',
+          type: 'emby',
+          name: 'Main Emby',
+          url: 'http://emby.local:8096',
+          apiKey: 'secret',
+          enabled: true,
+        },
+      ],
+      libraryStatus: { enabled: true, showOnList: true, showOnDetail: true },
+    };
+    const embyEntry = (code: string) => ({
+      serverType: 'emby',
+      serverName: 'Main Emby',
+      serverUrl: 'http://emby.local:8096',
+      itemId: `emby-${code}`,
+      itemName: code,
+      updatedAt: 100,
+    });
+    (STATE as any).embyLibraryState = {
+      entries: { 'ABC-010': [embyEntry('ABC-010')] },
+      updatedAt: 100,
+    };
+
+    processVisibleItems({ force: true });
+    await waitForListItemProcessing(hitItem);
+    await waitForListItemProcessing(missItem);
+    expect(Array.from(hitItem.querySelectorAll('.emby-library-status-tag')).map((tag) => tag.textContent))
+      .toEqual(['Emby已入库', 'Jellyfin未添加']);
+    expect(Array.from(missItem.querySelectorAll('.emby-library-status-tag')).map((tag) => tag.textContent))
+      .toEqual(['Emby未入库', 'Jellyfin未添加']);
+
+    // 同一批卡片反复 force 重处理：每张卡仍是每类服务器一枚，不叠加旧标签
+    processVisibleItems({ force: true });
+    processVisibleItems({ force: true });
+    expect(hitItem.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
+    expect(missItem.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
+
+    // 索引更新后 force re-mark：未入库 → 已入库，不需要刷新页面
+    (STATE as any).embyLibraryState = {
+      entries: {
+        'ABC-010': [embyEntry('ABC-010')],
+        'ABC-011': [embyEntry('ABC-011')],
+      },
+      updatedAt: 200,
+    };
+    processVisibleItems({ force: true });
+    expect(Array.from(missItem.querySelectorAll('.emby-library-status-tag')).map((tag) => tag.textContent))
+      .toEqual(['Emby已入库', 'Jellyfin未添加']);
+    expect(hitItem.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
   });
 
   it('skips library badges when library status is disabled', async () => {
