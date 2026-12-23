@@ -108,9 +108,6 @@ export function initDashboardUserMenu(): void {
             <button type="button" class="dashboard-user-menu-action" data-user-menu-action="settings">
               <i class="fas fa-cog"></i><span>设置中心</span>
             </button>
-            <button type="button" class="dashboard-user-menu-action" data-user-menu-action="drive115">
-              <img src="../assets/115-logo.svg" alt="" /><span>115 设置</span>
-            </button>
             <button type="button" class="dashboard-user-menu-action" data-user-menu-action="about">
               <i class="fas fa-code-branch"></i><span>版本与关于</span>
             </button>

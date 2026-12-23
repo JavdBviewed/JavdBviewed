@@ -155,4 +155,14 @@ describe('Dashboard user menu', () => {
     expect(window.location.hash).toBe('#tab-settings/drive-settings/115');
     expect(popover.hidden).toBe(true);
   });
+
+  it('115 设置入口只保留 115 状态行一处，底部快捷区不再重复', async () => {
+    const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
+    initDashboardUserMenu();
+    await flush();
+    const entries = document.querySelectorAll('[data-user-menu-action="drive115"]');
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe('dashboard-user-menu-drive');
+    expect(document.querySelector('.dashboard-user-menu-actions')?.textContent).not.toContain('115 设置');
+  });
 });

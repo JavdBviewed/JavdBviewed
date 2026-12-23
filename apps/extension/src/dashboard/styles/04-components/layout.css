@@ -1144,6 +1144,11 @@ html[data-dashboard-images="off"] img[data-dash-remote-src] {
     margin-top: 8px;
 }
 
+/* 底部快捷入口现有 3 个（115 设置已并入上方可点击的 115 状态行），末项铺满整行。 */
+.dashboard-user-menu-actions > .dashboard-user-menu-action:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
 .dashboard-user-menu-action,
 .dashboard-user-menu-link {
     display: inline-flex;
