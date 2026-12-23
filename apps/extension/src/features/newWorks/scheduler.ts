@@ -9,6 +9,7 @@ import type { NewWorksManager } from './manager';
 import type { NewWorksCollector } from './collector';
 import { log } from '../../utils/logController';
 import { toTabSlug } from '../../shared/utils/tabUrlSlugs';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 /** 新作品周期检查 alarm 名称 */
 export const NEW_WORKS_CHECK_ALARM = 'newWorks.periodic_check';
@@ -183,9 +184,11 @@ export class NewWorksScheduler {
 
       if (results.errors.length > 0) {
         console.warn('NewWorksScheduler: 采集过程中遇到错误:', results.errors);
+        recordLogCenter('WARN', '[NEWWORKS] 新作品采集出现失败项', { errorCount: results.errors.length });
       }
     } catch (error) {
       console.error('NewWorksScheduler: 处理采集结果失败:', error);
+      recordLogCenter('ERROR', '[NEWWORKS] 处理新作品采集结果失败', { error: describeLogError(error) });
     }
   }
 
@@ -275,6 +278,7 @@ export class NewWorksScheduler {
       };
     } catch (error) {
       console.error('NewWorksScheduler: 手动检查失败:', error);
+      recordLogCenter('ERROR', '[NEWWORKS] 手动检查新作品失败', { error: describeLogError(error) });
       return {
         discovered: 0,
         errors: [error instanceof Error ? error.message : '未知错误'],

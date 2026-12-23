@@ -11,6 +11,7 @@ import {
   REPO_RELEASES_LATEST_URL,
   REPO_RELEASE_TAG_URL_PREFIX,
 } from '../../shared/repoIdentity';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 export interface UpdateCheckResult {
   currentVersion: string;
@@ -180,7 +181,7 @@ export async function fetchLatestRelease(includePrerelease = false): Promise<Git
       }
     }
   } catch {
-    console.warn('[UpdateChecker] GitHub API unavailable, checking the stable release page.');
+    recordLogCenter('WARN', '[UPDATE] GitHub API 不可用，改查稳定版发布页');
   } finally {
     clearTimeout(timeoutId);
   }
@@ -235,7 +236,7 @@ export async function checkForUpdates(includePrerelease = false): Promise<Update
     const release = await fetchLatestRelease(includePrerelease);
     
     if (!release) {
-      console.warn('[UpdateChecker] No release information available');
+      recordLogCenter('WARN', '[UPDATE] 未获取到版本发布信息');
       return { 
         currentVersion: current, 
         hasUpdate: false,
@@ -257,7 +258,7 @@ export async function checkForUpdates(includePrerelease = false): Promise<Update
       checkedAt: new Date().toISOString(),
     };
   } catch (err: any) {
-    console.error('[UpdateChecker] Check failed:', err);
+    recordLogCenter('ERROR', '[UPDATE] 检查更新失败', { error: describeLogError(err) });
     return { 
       currentVersion: current, 
       hasUpdate: false, 

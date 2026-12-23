@@ -21,6 +21,7 @@ import { isStarving, loadStarvationSnapshot } from './syncStarvationWatch';
 import { pushSiteSessionsIfEnabled, restoreSiteSessionsIfEnabled } from './siteSessionVault';
 import { shouldSyncStorageItemKey } from './storageItemPolicy';
 import { replaySettingsSnapshotIfNeeded } from './settingsSnapshotReplay';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 export const CLOUD_AUTO_SYNC_ALARM = 'cloud-auto-sync';
 
@@ -60,7 +61,7 @@ export async function setupCloudAutoSyncAlarm(): Promise<void> {
       periodInMinutes: period,
     });
   } catch (e) {
-    console.warn('[CloudSync] setup alarm failed', e);
+    recordLogCenter('WARN', '[SYNC] 云同步定时任务创建失败', { error: describeLogError(e) });
   }
 }
 
@@ -99,7 +100,7 @@ export async function handleCloudAutoSyncAlarm(name: string): Promise<boolean> {
     try {
       await replaySettingsSnapshotIfNeeded();
     } catch (e) {
-      console.warn('[CloudSync] settings replay seed failed', e);
+      recordLogCenter('WARN', '[SYNC] 云端设置快照补种失败', { error: describeLogError(e) });
     }
     await runCloudSyncExclusive();
     // 闹钟成功链路自清最近失败留痕（runCloudSyncNow 内部收口另覆盖手动/排空链路，双保险幂等）

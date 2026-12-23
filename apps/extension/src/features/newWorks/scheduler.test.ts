@@ -5,6 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const logCenterMock = vi.hoisted(() => ({
+  recordLogCenter: vi.fn(),
+  describeLogError: vi.fn((error: unknown) => (error instanceof Error ? error.message : String(error))),
+}));
+
+vi.mock('../../platform/logging/logCenter', () => ({
+  recordLogCenter: logCenterMock.recordLogCenter,
+  describeLogError: logCenterMock.describeLogError,
+}));
+
 import {
   NEW_WORKS_CHECK_ALARM,
   NewWorksScheduler,
@@ -191,5 +201,61 @@ describe('NewWorksScheduler alarms', () => {
 
     const ignored = await scheduler.handleAlarm('other.alarm');
     expect(ignored).toBe(false);
+  });
+
+  it('handleAlarm logs collection errors to the log center', async () => {
+    const scheduler = new NewWorksScheduler();
+    const manager = createManagerMock({
+      autoCheckEnabled: true,
+      checkInterval: 1,
+      lastGlobalCheck: Date.now(),
+    });
+    const collector = createCollectorMock();
+    (collector.checkMultipleActors as any).mockResolvedValue({
+      discovered: 0,
+      errors: ['actor failed'],
+      newWorks: [],
+    });
+    scheduler.setDependencies(manager as any, collector as any);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      await scheduler.handleAlarm(NEW_WORKS_CHECK_ALARM);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'WARN',
+      '[NEWWORKS] 新作品采集出现失败项',
+      { errorCount: 1 },
+    );
+  });
+
+  it('manual check failure logs an ERROR entry to the log center', async () => {
+    const scheduler = new NewWorksScheduler();
+    const manager = createManagerMock({
+      autoCheckEnabled: true,
+      checkInterval: 1,
+      lastGlobalCheck: Date.now(),
+    });
+    const collector = createCollectorMock();
+    (collector.checkMultipleActors as any).mockRejectedValue(new Error('boom'));
+    scheduler.setDependencies(manager as any, collector as any);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    let result: { discovered: number; errors: string[] } = { discovered: 0, errors: [] };
+    try {
+      result = await scheduler.triggerManualCheck();
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(result).toEqual({ discovered: 0, errors: ['boom'] });
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'ERROR',
+      '[NEWWORKS] 手动检查新作品失败',
+      { error: 'boom' },
+    );
   });
 });

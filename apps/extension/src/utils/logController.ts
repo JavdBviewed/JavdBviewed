@@ -11,8 +11,9 @@ import { enqueuePersistentLog } from '../platform/logging/persistentLogQueue';
 import { getSettings } from './storage';
 
 function persistLog(entry: LogEntry): void {
-  // consoleProxy 已经负责持久化；这里仅为未安装代理的旧上下文保留兜底。
-  if ((globalThis as { __JDB_CONSOLE__?: unknown }).__JDB_CONSOLE__) return;
+  // 重要日志始终由 LogController 自己交给既有持久化队列（SW 走 sink、其他上下文走 DB:LOGS_BULK），
+  // 不再依赖 consoleProxy 的模块分类开关——分类只控制控制台显示，关掉分类不应丢日志中心的记录。
+  // console 输出期间 consoleProxy 会看到“已由调用方入库”标记，不会再重复写入。
   enqueuePersistentLog(entry);
 }
 

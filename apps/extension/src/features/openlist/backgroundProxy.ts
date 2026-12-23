@@ -5,6 +5,7 @@ import { isOpenListDeletePolicy } from './deletePolicy';
  * @module features/openlist
  */
 import { addOfflineDownload, testConnection, type AddOfflineDownloadParams } from './openlistClient';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 type ProxyMessage = { type?: string; payload?: unknown };
 
@@ -40,7 +41,10 @@ export function installOpenListProxy(): void {
       }
       void addOfflineDownload(message.payload, globalThis.fetch.bind(globalThis))
         .then(sendResponse)
-        .catch((error: unknown) => sendResponse({ success: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' }));
+        .catch((error: unknown) => {
+          recordLogCenter('ERROR', '[115] OpenList 离线下载请求失败', { error: describeLogError(error) });
+          sendResponse({ success: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' });
+        });
       return true;
     }
     if (message?.type === 'openlist.test_connection') {
@@ -50,7 +54,10 @@ export function installOpenListProxy(): void {
       }
       void testConnection(message.payload, globalThis.fetch.bind(globalThis))
         .then(sendResponse)
-        .catch((error: unknown) => sendResponse({ ok: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' }));
+        .catch((error: unknown) => {
+          recordLogCenter('WARN', '[115] OpenList 连接测试失败', { error: describeLogError(error) });
+          sendResponse({ ok: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' });
+        });
       return true;
     }
     return false;

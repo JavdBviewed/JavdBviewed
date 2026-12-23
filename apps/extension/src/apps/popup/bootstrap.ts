@@ -10,6 +10,7 @@ import type { ExtensionSettings } from '../../types';
 import { getDisplayVersionInfo } from '../../shared/utils/versionInfo';
 import { resolveSiteLine } from '../../shared/siteLines';
 import { openOrFocusDashboardTab } from './dashboardTab';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 const DOCS_URL = 'https://docs.we-together.club/';
 
@@ -288,7 +289,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
         } catch (error) {
-            console.error('[Popup] 检测网站可用性失败:', error);
+            recordLogCenter('ERROR', '[CORE] 弹窗检测站点可用性失败', { error: describeLogError(error) });
             if (siteStatusTag) {
                 siteStatusTag.className = 'site-status-tag unknown';
                 siteStatusTag.querySelector('.status-text')!.textContent = '站点状态未知';
@@ -308,7 +309,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 windows: chrome.windows,
                 sendMessage: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
             }).catch((error) => {
-                console.warn('[Popup] Failed to open image search tab:', error);
+                recordLogCenter('WARN', '[CORE] 弹窗打开识图页失败', { error: describeLogError(error) });
             });
         });
     }
@@ -322,7 +323,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 tabs: chrome.tabs,
                 windows: chrome.windows,
             }).catch((error) => {
-                console.warn('[Popup] Failed to focus Dashboard tab, falling back to options page:', error);
+                recordLogCenter('WARN', '[CORE] 弹窗聚焦控制台失败', { error: describeLogError(error) });
                 if (chrome.runtime.openOptionsPage) {
                     void chrome.runtime.openOptionsPage();
                 } else {
@@ -400,7 +401,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         button.addEventListener('click', async () => {
             settings = await getSettingsSafely();
             if (!settings) {
-                console.error('[Popup] Failed to get settings');
+                recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败');
                 return;
             }
             const current = !!settings.display[key];
@@ -464,7 +465,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         button.addEventListener('click', async () => {
             settings = await getSettingsSafely();
             if (!settings) {
-                console.error('[Popup] Failed to get settings');
+                recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败');
                 return;
             }
             if (!settings.listEnhancement) {
@@ -503,7 +504,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 从设置对象中获取当前音量设置
         const settings = await getSettingsSafely();
         if (!settings) {
-            console.error('[Popup] Failed to get settings for volume control');
+            recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（音量控制）');
             return;
         }
         // 使用 ?? 而不是 || 来处理 0 值
