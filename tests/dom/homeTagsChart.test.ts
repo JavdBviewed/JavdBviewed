@@ -37,7 +37,8 @@ describe('home tags chart config', () => {
     }, 42);
 
     expect(options.label.type).toBe('outer');
-    expect(options.label.formatter({ name: '已观看', value: 42 })).toBe('42  100%\n已观看');
-    expect(options.label.formatter({ name: '想看', value: 0 })).toBe('0  0%\n想看');
+    expect(options.label.formatter({ name: '已观看', value: 42 })).toBe('42 · 100%\n已观看');
+    expect(options.label.formatter({ name: '想看', value: 0 })).toBe('0 · 0%\n想看');
+    expect(options.label.formatter({ name: '想看看', value: 20 })).toBe('20 · 47.6%\n想看看');
   });
 });

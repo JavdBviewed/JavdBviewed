@@ -84,6 +84,12 @@ describe('buildHomeTagsBarOptions / buildHomeStatusDonutOptions', () => {
     expect(donut.label.type).toBe('outer');
     expect(donut.label.style.fill).toBe('#111');
     expect(donut.labelLine.style).toEqual({ stroke: '#666', lineWidth: 1 });
-    expect(donut.label.formatter({ name: '已观看', value: 3 })).toBe('3  50%\n已观看');
+    expect(donut.label.formatter({ name: '已观看', value: 3 })).toBe('3 · 50%\n已观看');
+    // 小占比不再被四舍五入成 0%，大占比保留 1 位小数且去掉多余的 .0
+    expect(donut.label.formatter({ name: '已观看', value: 0 })).toBe('0 · 0%\n已观看');
+    const realTotal = buildHomeStatusDonutOptions({ text: '#111', muted: '#666' }, 29559);
+    expect(realTotal.label.formatter({ name: '想看', value: 20 })).toBe('20 · 0.07%\n想看');
+    expect(realTotal.label.formatter({ name: '已浏览', value: 20138 })).toBe('20138 · 68.1%\n已浏览');
+    expect(realTotal.label.formatter({ name: '已观看', value: 9401 })).toBe('9401 · 31.8%\n已观看');
   });
 });
