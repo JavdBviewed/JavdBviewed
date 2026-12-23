@@ -143,6 +143,23 @@ describe('同步记录换成一行字', () => {
       .toEqual({ text: '用户未登录，请先登录 JavDB 账号', tip: '' });
   });
 
+  it('页面关掉后补记的中断：说清原因、阶段与第几页/共几页', () => {
+    const detail = buildHistoryDetail(record({
+      outcome: 'interrupted',
+      message: '控制台页面关闭或刷新，同步中途停止',
+      lastPage: 4,
+      totalPages: 67,
+      stageName: '想看',
+      syncedCount: 73,
+    }));
+    expect(detail.text).toBe('控制台页面关闭或刷新，同步中途停止 · 想看 · 第 4/67 页');
+    expect(buildSyncHistoryRow(record({ outcome: 'interrupted', stageName: '想看' }), NOW).outcomeText).toBe('中途中断');
+    expect(buildSyncHistoryRow(record({ outcome: 'interrupted' }), NOW).tone).toBe('interrupted');
+    // 没有总页数时保持旧说法；旧记录（没有阶段/总页数字段）不受影响
+    expect(buildHistoryDetailText(record({ outcome: 'cancelled', lastPage: 7, stageName: '已观看', syncedCount: 240 })))
+      .toBe('已观看 · 停在第 7 页 · 已同步 240 条');
+  });
+
   it('一整张表新的在上', () => {
     const rows = buildSyncHistoryRows([
       record({ id: 'a', startedAt: NOW - 300_000, label: '老的' }),

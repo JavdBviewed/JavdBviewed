@@ -22,8 +22,8 @@ export type SyncRunKind =
   /** 云端同步（上行 / 下行） */
   | 'cloud';
 
-/** 这次跑成什么样。 */
-export type SyncRunOutcome = 'ok' | 'failed' | 'cancelled';
+/** 这次跑成什么样。interrupted = 页面关闭/刷新等没来得及收尾的中断，下次打开时补记。 */
+export type SyncRunOutcome = 'ok' | 'failed' | 'cancelled' | 'interrupted';
 
 /** 一条同步记录。 */
 export interface SyncRunRecord {
@@ -46,6 +46,10 @@ export interface SyncRunRecord {
   progressPercent: number | null;
   /** 断在第几页；拿不到为 null */
   lastPage: number | null;
+  /** 断点所在阶段（如 已观看 / 想看）；单类型同步没有单独的阶段时为 null */
+  stageName?: string | null;
+  /** 断点一共有几页；拿不到为 null */
+  totalPages?: number | null;
 }
 
 /**
@@ -70,6 +74,8 @@ export type SyncRunDraft = Pick<SyncRunRecord, 'kind' | 'label' | 'startedAt' | 
   errorCount?: number;
   progressPercent?: number | null;
   lastPage?: number | null;
+  stageName?: string | null;
+  totalPages?: number | null;
 };
 
 function toCount(value: unknown): number {
@@ -104,7 +110,7 @@ export function normalizeSyncHistory(raw: unknown): SyncRunRecord[] {
     if (!Number.isFinite(startedAt) || startedAt <= 0) continue;
     if (!Number.isFinite(finishedAt) || finishedAt < startedAt) continue;
     if (kind !== 'site' && kind !== 'records' && kind !== 'cloud') continue;
-    if (outcome !== 'ok' && outcome !== 'failed' && outcome !== 'cancelled') continue;
+    if (outcome !== 'ok' && outcome !== 'failed' && outcome !== 'cancelled' && outcome !== 'interrupted') continue;
     out.push({
       id: typeof entry.id === 'string' && entry.id ? entry.id : `${startedAt}-${kind}`,
       kind,
@@ -119,6 +125,8 @@ export function normalizeSyncHistory(raw: unknown): SyncRunRecord[] {
       errorCount: toCount(entry.errorCount),
       progressPercent: toPercent(entry.progressPercent),
       lastPage: toPage(entry.lastPage),
+      stageName: typeof entry.stageName === 'string' && entry.stageName ? entry.stageName : null,
+      totalPages: toPage(entry.totalPages),
     });
   }
   return out.sort((a, b) => b.startedAt - a.startedAt);
@@ -187,6 +195,8 @@ export async function recordSyncRun(draft: SyncRunDraft): Promise<SyncRunRecord>
     errorCount: toCount(draft.errorCount),
     progressPercent: toPercent(draft.progressPercent),
     lastPage: toPage(draft.lastPage),
+    stageName: typeof draft.stageName === 'string' && draft.stageName ? draft.stageName : null,
+    totalPages: toPage(draft.totalPages),
   };
   try {
     await enqueueWrite(async () => {
