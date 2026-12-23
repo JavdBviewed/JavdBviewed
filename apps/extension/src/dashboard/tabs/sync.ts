@@ -132,7 +132,7 @@ export class SyncTab {
             if (!handler) return '这一站的单独拉取还没有接上';
             return handler(siteId);
         };
-        // 「获取登录态」的两个入口共用这一份接线：取数走现成通道（fetchSiteSessionOnDemand →
+        // 「获取登录态」这一个入口共用这一份接线：取数走现成通道（fetchSiteSessionOnDemand →
         // pushSiteSessionVault），刷新靠 12-01 就接通的这两个现成事件，不新增事件名、不排定时器。
         const sessionFetchEvents = {
             emitFetched: (payload: { siteId?: string; siteIds?: string[]; cookieCount: number }) => {

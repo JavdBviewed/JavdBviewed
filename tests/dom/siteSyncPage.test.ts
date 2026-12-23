@@ -373,13 +373,13 @@ describe('数据同步页 · 同步只能由人点出来', () => {
   });
 });
 
-describe('数据同步页 · 获取登录态的三处入口', () => {
+describe('数据同步页 · 获取登录态入口不重复', () => {
   it('每一站的同步区都有「获取登录态」，包括没有单独拉取动作的站点', () => {
     makeView(THREE_SITES);
     for (const siteId of ['javdb', 'javbus', 'stripchat']) {
       openSite(siteId);
       const buttons = container().querySelectorAll<HTMLButtonElement>('[data-sync-action="fetch-session"]');
-      expect(buttons.length, `${siteId} 缺少获取登录态按钮`).toBeGreaterThan(0);
+      expect(buttons.length, `${siteId} 应只有一枚获取登录态按钮`).toBe(1);
       for (const button of Array.from(buttons)) {
         expect(button.textContent).toBe('获取登录态');
         // 不置灰：登记没登记要点一下才听得到回话
@@ -404,6 +404,11 @@ describe('数据同步页 · 获取登录态的三处入口', () => {
     expect(button, '容器动作条里少了「获取登录态」').toBeTruthy();
     button?.click();
     expect(calls.fetchSession).toEqual(['javdb']);
+  });
+
+  it('页面只保留一枚「逐站取登录态」，不重复摆同一个动作', () => {
+    makeView(THREE_SITES);
+    expect(document.querySelectorAll('[data-sync-action="fetch-all"]')).toHaveLength(1);
   });
 
   it('点同步区按钮只取这一站一次，并把结果那句话提示出来', async () => {

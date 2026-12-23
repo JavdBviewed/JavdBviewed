@@ -194,7 +194,6 @@ export class SiteSyncView {
       `<div class="sync-site-nav" role="tablist" aria-label="站点">`,
       `${this.cards.map(card => this.renderSiteNavItem(card)).join('')}`,
       `</div>`,
-      `<button type="button" class="sync-sidebar-fetch" data-sync-action="fetch-all">逐站取登录态</button>`,
       `<p class="sync-sidebar-hint">站点随扩展版本内置；登录态是否有效，要真去站点试一次才知道。</p>`,
       `</aside>`,
       `<section class="sync-site-workspace" id="${SITE_SYNC_CONTAINER_ID}" role="tabpanel" data-open-site="${escapeHtml(selectedId ?? '')}">`,
@@ -319,7 +318,6 @@ export class SiteSyncView {
       `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(siteId)}">${escapeHtml(card.stateText)}</span>`,
       `</div>`,
       `</div>`,
-      `<button type="button" class="sync-btn sync-btn-secondary sync-site-head-fetch" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       `</div>`,
       // 说明句按站点给：与站点级那一枚按钮同一份出处（sitePullHint），渲染层不写死某一站的说法。
       // 没有单独拉取能力时改说"为什么没有"（siteActionHint）：那一刻页面里并没有那一枚按钮，
