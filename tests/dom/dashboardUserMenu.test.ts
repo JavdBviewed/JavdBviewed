@@ -56,6 +56,20 @@ describe('Dashboard user menu', () => {
     expect(document.body.textContent).not.toContain('邮箱');
   });
 
+  it('站点列表与 115 网盘之间有分隔线，115 不参与 x / 4 计数', async () => {
+    const { initDashboardUserMenu } = await import('../../apps/extension/src/dashboard/userMenu');
+    initDashboardUserMenu();
+    await flush();
+
+    const list = document.getElementById('dashboard-user-menu-site-list');
+    const drive = document.getElementById('dashboard-user-menu-drive');
+    const divider = document.querySelector('.dashboard-user-menu-divider');
+    expect(divider, '115 行上方应有分隔线').toBeTruthy();
+    expect(list?.nextElementSibling).toBe(divider);
+    expect(divider?.nextElementSibling).toBe(drive);
+    expect(document.getElementById('dashboard-user-menu-sites-summary')?.textContent).toBe('1 / 4 生效');
+  });
+
   it('shows 未登录 and all 未生效 when no site session is present', async () => {
     vaultMocks.readLocalSiteSessionPresence.mockImplementation(async (siteId: string) => ({
       siteId, checkable: true, present: false, expiresAt: null,
@@ -116,5 +130,15 @@ describe('Dashboard user menu', () => {
     expect(window.open).toHaveBeenNthCalledWith(1, 'https://docs.we-together.club/', '_blank', 'noopener,noreferrer');
     expect(window.open).toHaveBeenNthCalledWith(2, 'https://github.com/JavdBviewed/JavdBviewed', '_blank', 'noopener,noreferrer');
     expect(window.open).toHaveBeenNthCalledWith(3, 'https://t.me/javdbviewed', '_blank', 'noopener,noreferrer');
+  });
+
+  it('解析 115 网盘登录状态：已登录 / 未登录 / 未启用 / 凭据过期 / 接口频繁', async () => {
+    const { resolveDrive115MenuStatus } = await import('../../apps/extension/src/dashboard/userMenu');
+    expect(resolveDrive115MenuStatus({ enabled: false })).toBe('disabled');
+    expect(resolveDrive115MenuStatus({ enabled: true })).toBe('logged_out');
+    expect(resolveDrive115MenuStatus({ enabled: true, v2UserInfo: { uid: 1 } })).toBe('logged_in');
+    expect(resolveDrive115MenuStatus({ enabled: true, v2RefreshTokenStatus: 'expired', v2UserInfo: { uid: 1 } })).toBe('expired');
+    expect(resolveDrive115MenuStatus({ enabled: true, v2UserInfoExpired: true, v2UserInfo: { uid: 1 } })).toBe('expired');
+    expect(resolveDrive115MenuStatus({ enabled: true, v2AccessTokenStatus: 'rate_limited', v2UserInfo: { uid: 1 } })).toBe('rate_limited');
   });
 });

@@ -10,10 +10,47 @@ const MENU_SITES = [
   { id: 'stripchat', name: 'StripChat', letter: 'S', bg: '#F3E8FF', fg: '#7C3AED' },
 ] as const;
 
+/** 115 网盘不是站点，不参与 MENU_SITES 的「x / 4 生效」统计；单独展示自己的登录状态。 */
+export type Drive115MenuStatus = 'logged_in' | 'logged_out' | 'disabled' | 'expired' | 'rate_limited';
+
+const DRIVE115_STATUS_META: Record<Drive115MenuStatus, { text: string; active: boolean }> = {
+  logged_in: { text: '已登录', active: true },
+  logged_out: { text: '未登录', active: false },
+  disabled: { text: '未启用', active: false },
+  expired: { text: '凭据过期', active: false },
+  rate_limited: { text: '接口频繁', active: false },
+};
+
+export function resolveDrive115MenuStatus(
+  drive:
+    | {
+      enabled?: boolean;
+      v2RefreshTokenStatus?: string;
+      v2AccessTokenStatus?: string;
+      v2UserInfo?: Record<string, unknown> | null;
+      v2UserInfoExpired?: boolean;
+    }
+    | null
+    | undefined,
+): Drive115MenuStatus {
+  if (!drive || drive.enabled !== true) return 'disabled';
+  if (
+    drive.v2RefreshTokenStatus === 'expired'
+    || drive.v2RefreshTokenStatus === 'invalid'
+    || drive.v2UserInfoExpired === true
+  ) {
+    return 'expired';
+  }
+  if (drive.v2AccessTokenStatus === 'rate_limited') return 'rate_limited';
+  const cached = drive.v2UserInfo;
+  if (cached && Object.keys(cached).length > 0) return 'logged_in';
+  return 'logged_out';
+}
+
 let boundRoot: HTMLElement | null = null;
 let cleanupMenuEvents: (() => void) | null = null;
 let siteStatuses: Record<string, boolean> = {};
-let drive115Active = false;
+let drive115Status: Drive115MenuStatus = 'logged_out';
 let refreshToken = 0;
 let presenceBound = false;
 
@@ -51,7 +88,8 @@ export function initDashboardUserMenu(): void {
                 </div>
               `).join('')}
             </div>
-            <div class="dashboard-user-menu-drive" id="dashboard-user-menu-drive" data-active="false">
+            <div class="dashboard-user-menu-divider" aria-hidden="true"></div>
+            <div class="dashboard-user-menu-drive" id="dashboard-user-menu-drive" data-active="false" data-status="logged_out">
               <span class="dashboard-user-menu-site-badge" style="background:#E0F2FE;color:#0369A1;font-size:9.5px;">115</span>
               <span class="dashboard-user-menu-site-name">115 网盘</span>
               <span class="dashboard-user-menu-site-state"><span class="dot"></span>未登录</span>
@@ -132,11 +170,9 @@ async function refreshSiteStatuses(): Promise<void> {
       ]);
       const settings = await getSettings();
       const drive = runtime.normalizeDrive115Settings((settings as { drive115?: unknown })?.drive115 || {});
-      const cached = (drive as { v2UserInfo?: Record<string, unknown> }).v2UserInfo;
-      const expired = Boolean((drive as { v2UserInfoExpired?: boolean }).v2UserInfoExpired);
-      drive115Active = Boolean(runtime.isDrive115EnabledState(drive) && cached && Object.keys(cached).length > 0 && !expired);
+      drive115Status = resolveDrive115MenuStatus(drive);
     } catch {
-      drive115Active = false;
+      drive115Status = 'logged_out';
     }
     if (token !== refreshToken) return;
     applySiteStatuses();
@@ -159,9 +195,11 @@ function applySiteStatuses(): void {
   if (summary) summary.textContent = `${activeCount} / ${MENU_SITES.length} 生效`;
   const driveRow = document.getElementById('dashboard-user-menu-drive');
   if (driveRow) {
-    driveRow.dataset.active = drive115Active ? 'true' : 'false';
+    const meta = DRIVE115_STATUS_META[drive115Status];
+    driveRow.dataset.status = drive115Status;
+    driveRow.dataset.active = meta.active ? 'true' : 'false';
     const state = driveRow.querySelector<HTMLElement>('.dashboard-user-menu-site-state');
-    if (state) state.innerHTML = `<span class="dot"></span>${drive115Active ? '已登录' : '未登录'}`;
+    if (state) state.innerHTML = `<span class="dot"></span>${meta.text}`;
   }
   const list = document.getElementById('dashboard-user-menu-site-list');
   if (!list) return;
