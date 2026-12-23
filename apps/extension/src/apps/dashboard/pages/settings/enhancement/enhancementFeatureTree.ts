@@ -43,7 +43,7 @@ export const ENHANCEMENT_FEATURE_TABS: Array<{ tabId: EnhancementFeatureTabId; l
 ];
 
 /**
- * 47 卡 + 跨线路登录态 = 48 节点全量注册表（顺序=舞台/树内展示顺序，与四个 Tab 组件现场渲染顺序一致）。
+ * 49 卡 + 跨线路登录态 = 50 节点全量注册表（顺序=舞台/树内展示顺序，与四个 Tab 组件现场渲染顺序一致）。
  * masterKey 依据各 Section 首个受控开关考证（2026-11-19 P1；
  * 内置升格 9 卡随 Batch B 合流补笔收录，masterKey=enhancementSettingsModel form 键）。
  */
@@ -61,6 +61,9 @@ export const ENHANCEMENT_FEATURE_TREE: EnhancementFeatureNode[] = [
   // 快捷操作卡无单一总开关（3 独立开关），行内开关代理为状态快捷标识键
   { slug: 'quick-actions', title: '快捷操作', tabId: 'list', masterKey: 'enableStatusQuickAction', switchMode: 'none' },
   { slug: 'resource-tags', title: '资源标签', tabId: 'list', masterKey: 'resourceTags', switchMode: 'toggle' },
+  // Emby/Jellyfin 入库显示（12-23）：列表卡片三态胶囊与详情页入库标签；masterKey 为增强页表单键，
+  // 写回时同步 emby.libraryStatus.enabled 与 emby.libraryEnabled（与资料库设置页同源）。
+  { slug: 'emby-library-display', title: 'Emby/Jellyfin 入库显示', tabId: 'list', masterKey: 'enableEmbyLibraryDisplay', switchMode: 'toggle' },
 
   // 用户在旧设置页关掉之后，新页面把子开关全画成「可开」，点了都不生效——这里把它端上界面。
   // 列表增强总闸（12-08）：列表页所有增强的总开关。以前模型里有这个字段、设置页一个控件都没有，

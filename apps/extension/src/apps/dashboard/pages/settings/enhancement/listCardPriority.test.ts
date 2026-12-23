@@ -36,7 +36,7 @@ const FULLY_ON_STUB = {
   },
   listEnhancement: {},
   actorEnhancement: {},
-  emby: {},
+  emby: { enabled: true, recognitionEnabled: true, matchUrls: ['https://media.example.com/*'] },
   dataEnhancement: {},
   translation: {},
 } as any;
@@ -98,6 +98,8 @@ describe('getListCardPriority 取最高 phase 与徽章解析', () => {
     expect(getListCardPriority('演员水印')!.phase).toBe('high');
     expect(getListCardPriority('演员穿透')!.phase).toBe('high');
     expect(getListCardPriority('列表显示控制')!.phase).toBe('high');
+    expect(getListCardPriority('Emby/Jellyfin 入库显示')!.phase).toBe('deferred');
+    expect(getListCardPriority('Emby/Jellyfin 入库显示')!.labels).toEqual(['emby:badge']);
   });
 
   it('无对应调度任务的卡返回 null（高清封面=列表路径已弃用，不加徽章）', () => {

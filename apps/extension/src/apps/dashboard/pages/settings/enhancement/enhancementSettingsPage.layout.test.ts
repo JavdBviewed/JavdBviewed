@@ -676,9 +676,9 @@ describe('EnhancementSettingsPage layout', () => {
 describe('list 子页卡片调度优先级徽章（10-25-enhancement-priority-badge）', () => {
   const listCardPrioritySource = readFileSync(join(here, 'listCardPriority.ts'), 'utf8');
 
-  it('ListTab 8 张有任务卡经映射模块传徽章，高清封面（无任务）不传', () => {
+  it('ListTab 9 张有任务卡经映射模块传徽章，高清封面（无任务）不传', () => {
     expect(pageSource).toContain("import { getListCardPriority } from './listCardPriority'");
-    for (const title of ['内容过滤', '点击增强', '视频预览', '演员水印', '演员穿透', '列表显示控制', '快捷操作', '资源标签']) {
+    for (const title of ['内容过滤', '点击增强', '视频预览', '演员水印', '演员穿透', '列表显示控制', '快捷操作', '资源标签', 'Emby/Jellyfin 入库显示']) {
       expect(pageSource, `缺 ${title} 卡徽章接线`).toContain(`priorityBadge={getListCardPriority('${title}')}`);
     }
     expect(pageSource).not.toContain("getListCardPriority('高清封面')");
@@ -729,7 +729,7 @@ describe('功能卡「适用站点：」行（11-15-sites-label）', () => {
     // 条目键行（两空格缩进 `'xxx': {`）计数，避开 fallback 对象与多行条目形态
     const entryCount = (sharedSource.match(/^  '[^']+': \{/gm) || []).length;
     const sitesCount = (sharedSource.match(/sites: '/g) || []).length;
-    expect(entryCount).toBe(49);
+    expect(entryCount).toBe(50);
     expect(sitesCount).toBe(entryCount);
   });
 

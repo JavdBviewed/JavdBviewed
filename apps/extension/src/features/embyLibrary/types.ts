@@ -44,6 +44,8 @@ export interface EmbyLibraryFolderOption {
 export interface EmbyLibraryStatusSettings {
   enabled: boolean;
   showOnList: boolean;                                // 列表页显示状态徽章
+  /** 列表页仅显示已入库胶囊（未添加 / 未入库不显示；默认 false 保持完整三态） */
+  onlyShowInLibraryOnList: boolean;
   showOnDetail: boolean;                              // 详情页显示状态
 }
 

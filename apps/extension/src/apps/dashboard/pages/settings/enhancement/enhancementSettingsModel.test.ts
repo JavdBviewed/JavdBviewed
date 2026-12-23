@@ -426,6 +426,111 @@ describe('enhancementSettingsModel', () => {
     expect(mapSettingsToEnhancementForm(off).resourceTags).toBe(false);
   });
 
+  it('Emby/Jellyfin 入库显示：默认值与 emby.libraryStatus 默认保持一致', () => {
+    const d = DEFAULT_ENHANCEMENT_SETTINGS_FORM;
+    expect(d.enableEmbyLibraryDisplay).toBe(false);
+    expect(d.embyLibraryShowOnList).toBe(true);
+    expect(d.embyLibraryOnlyShowInLibraryOnList).toBe(false);
+    expect(d.embyLibraryShowOnDetail).toBe(true);
+    const mapped = mapSettingsToEnhancementForm(undefined);
+    expect(mapped.enableEmbyLibraryDisplay).toBe(false);
+    expect(mapped.embyLibraryShowOnList).toBe(true);
+    expect(mapped.embyLibraryOnlyShowInLibraryOnList).toBe(false);
+    expect(mapped.embyLibraryShowOnDetail).toBe(true);
+  });
+
+  it('Emby/Jellyfin 入库显示：读取新旧两套 emby 设置', () => {
+    const modern = mapSettingsToEnhancementForm({
+      emby: {
+        enabled: true,
+        recognitionEnabled: false,
+        libraryEnabled: true,
+        libraryStatus: {
+          enabled: true,
+          showOnList: false,
+          onlyShowInLibraryOnList: true,
+          showOnDetail: false,
+        },
+      },
+    } as any);
+    expect(modern.enableEmbyLibraryDisplay).toBe(true);
+    expect(modern.embyLibraryShowOnList).toBe(false);
+    expect(modern.embyLibraryOnlyShowInLibraryOnList).toBe(true);
+    expect(modern.embyLibraryShowOnDetail).toBe(false);
+
+    // 旧数据（无拆分字段）：enabled 总闸 + libraryStatus.enabled 同时为真才算开启
+    const legacyOn = mapSettingsToEnhancementForm({
+      emby: { enabled: true, libraryStatus: { enabled: true } },
+    } as any);
+    expect(legacyOn.enableEmbyLibraryDisplay).toBe(true);
+    const legacyOff = mapSettingsToEnhancementForm({
+      emby: { enabled: true, libraryStatus: { enabled: false } },
+    } as any);
+    expect(legacyOff.enableEmbyLibraryDisplay).toBe(false);
+    // showOnList/showOnDetail 缺省保持开，onlyShowInLibraryOnList 缺省保持关
+    expect(legacyOn.embyLibraryShowOnList).toBe(true);
+    expect(legacyOn.embyLibraryShowOnDetail).toBe(true);
+    expect(legacyOn.embyLibraryOnlyShowInLibraryOnList).toBe(false);
+  });
+
+  it('Emby/Jellyfin 入库显示：写回只改 libraryStatus 四个键并保持 enabled 派生语义', () => {
+    const current = {
+      emby: {
+        enabled: true,
+        recognitionEnabled: true,
+        libraryEnabled: true,
+        mediaServers: [
+          { id: 's1', type: 'emby', name: 'Main', url: 'http://10.0.0.1:8096', apiKey: 'secret', enabled: true },
+        ],
+        apiKey: 'legacy-key',
+        matchUrls: ['https://match.example/*'],
+        libraryStatus: {
+          enabled: true,
+          showOnList: true,
+          onlyShowInLibraryOnList: false,
+          showOnDetail: true,
+          customField: 'keep-me',
+        },
+      },
+    } as any;
+    const form = {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      enableEmbyLibraryDisplay: false,
+      embyLibraryShowOnList: false,
+      embyLibraryOnlyShowInLibraryOnList: true,
+      embyLibraryShowOnDetail: false,
+    };
+    const next = applyEnhancementFormToSettings(current, form);
+    expect(next.emby.enabled).toBe(true);
+    expect(next.emby.recognitionEnabled).toBe(true);
+    expect(next.emby.libraryEnabled).toBe(false);
+    expect(next.emby.libraryStatus).toEqual({
+      enabled: false,
+      showOnList: false,
+      onlyShowInLibraryOnList: true,
+      showOnDetail: false,
+      customField: 'keep-me',
+    });
+    expect(next.emby.mediaServers).toEqual(current.emby.mediaServers);
+    expect(next.emby.apiKey).toBe('legacy-key');
+    expect(next.emby.matchUrls).toEqual(['https://match.example/*']);
+
+    const remapped = mapSettingsToEnhancementForm(next);
+    expect(remapped.enableEmbyLibraryDisplay).toBe(false);
+    expect(remapped.embyLibraryShowOnList).toBe(false);
+    expect(remapped.embyLibraryOnlyShowInLibraryOnList).toBe(true);
+    expect(remapped.embyLibraryShowOnDetail).toBe(false);
+
+    // 关掉识别、只开入库：enabled 仍为 OR 派生真
+    const recognitionOff = applyEnhancementFormToSettings(
+      { emby: { enabled: false, recognitionEnabled: false, libraryEnabled: false } } as any,
+      { ...form, enableEmbyLibraryDisplay: true },
+    );
+    expect(recognitionOff.emby.recognitionEnabled).toBe(false);
+    expect(recognitionOff.emby.libraryEnabled).toBe(true);
+    expect(recognitionOff.emby.enabled).toBe(true);
+  });
+
   it('validates ranges', () => {
     expect(validateEnhancementForm(DEFAULT_ENHANCEMENT_SETTINGS_FORM).isValid).toBe(true);
     const bad = {

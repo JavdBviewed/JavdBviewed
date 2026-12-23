@@ -59,6 +59,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '快捷操作': { icon: '⚡', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在列表卡片上显示状态标签、状态快捷标识和收藏快捷按钮，可分别开关。' },
   '类别快捷操作': { icon: '🗂️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片页类别栏悬浮显示快捷屏蔽/新作品不入库操作。' },
   '资源标签': { icon: '🔖', status: '可用', tone: 'available', sites: 'JavDB', effect: '在列表卡片上标注中字、破解等资源证据。', usage: '仅来自列表原生标签与已验证的详情页磁力结果，不从标题猜测。' },
+  'Emby/Jellyfin 入库显示': { icon: '📺', status: '可用', tone: 'available', sites: 'JavDB', effect: '在 JavDB 列表页卡片标签行显示 Emby / Jellyfin 三态胶囊：未添加 / 未入库 / 已入库；已入库为蓝紫渐变高亮，详情页命中索引时显示入库标签。', usage: '沿用资料库设置的服务器配置与索引，不新增请求、不写数据；关闭时不显示任何入库胶囊。' },
   '本地媒体库匹配': {
     icon: '🗂️',
     status: '可选',

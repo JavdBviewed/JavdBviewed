@@ -34,6 +34,8 @@ export type EmbySettingsFormState = {
   /** 入库展示子项：写入 emby.libraryStatus.enabled（与 libraryEnabled 同源）。 */
   libraryStatusEnabled: boolean;
   libraryShowOnList: boolean;
+  /** 列表页仅显示已入库胶囊（emby.libraryStatus.onlyShowInLibraryOnList，默认关） */
+  libraryOnlyShowInLibraryOnList: boolean;
   libraryShowOnDetail: boolean;
   realtimeCheckEnabled: boolean;
   /** 非表单编辑字段，映射时保留 */
@@ -77,6 +79,7 @@ export const DEFAULT_EMBY_SETTINGS_FORM: EmbySettingsFormState = {
   syncIntervalMinutes: 60,
   libraryStatusEnabled: false,
   libraryShowOnList: true,
+  libraryOnlyShowInLibraryOnList: false,
   libraryShowOnDetail: true,
   realtimeCheckEnabled: false,
   videoCodePatterns: [...DEFAULT_VIDEO_CODE_PATTERNS],
@@ -261,6 +264,7 @@ export function mapSettingsToEmbyForm(
     ),
     libraryStatusEnabled: libraryStatus.enabled === true,
     libraryShowOnList: libraryStatus.showOnList !== false,
+    libraryOnlyShowInLibraryOnList: libraryStatus.onlyShowInLibraryOnList === true,
     libraryShowOnDetail: libraryStatus.showOnDetail !== false,
     realtimeCheckEnabled: realtimeCheck.enabled === true,
     videoCodePatterns: patterns.length > 0 ? patterns : [...DEFAULT_VIDEO_CODE_PATTERNS],
@@ -321,6 +325,7 @@ export function formToEmbySettings(form: EmbySettingsFormState): Record<string, 
     libraryStatus: {
       enabled: form.libraryEnabled,
       showOnList: form.libraryShowOnList,
+      onlyShowInLibraryOnList: form.libraryOnlyShowInLibraryOnList === true,
       showOnDetail: form.libraryShowOnDetail,
     },
     realtimeCheck: {
@@ -362,6 +367,17 @@ export function applyEmbyFormToSettings(
       ? (current.emby as Record<string, unknown>)
       : null;
   const currentTombstones = new Set(readEmbyDeletedServerIds(currentEmby));
+  // libraryStatus 保留现有未知键（与增强页共用对象；只覆盖本表单管理的键，避免来回保存丢字段）
+  const currentLibraryStatus =
+    currentEmby?.libraryStatus && typeof currentEmby.libraryStatus === 'object'
+      ? (currentEmby.libraryStatus as Record<string, unknown>)
+      : {};
+  if (emby.libraryStatus && typeof emby.libraryStatus === 'object') {
+    emby.libraryStatus = {
+      ...currentLibraryStatus,
+      ...(emby.libraryStatus as Record<string, unknown>),
+    };
+  }
   const currentServers = Array.isArray(currentEmby?.mediaServers)
     ? (currentEmby!.mediaServers as EmbyMediaServer[])
     : [];

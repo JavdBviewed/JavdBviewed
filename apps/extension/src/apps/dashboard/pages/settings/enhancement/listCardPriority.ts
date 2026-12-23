@@ -38,6 +38,8 @@ export const LIST_CARD_TASK_LABELS: Record<string, string[]> = {
   列表显示控制: ['listEnhancement:init'],
   快捷操作: ['list:observe:init', 'listEnhancement:init'],
   资源标签: ['list:observe:init', 'listEnhancement:init'],
+  // 入库显示消费 emby:badge 注入任务（列表/详情入库胶囊与标签同链路）
+  'Emby/Jellyfin 入库显示': ['emby:badge'],
 };
 
 /**
@@ -48,6 +50,7 @@ export const EXPECTED_TASK_PHASES: Record<string, CardPriorityPhase> = {
   'list:observe:init': 'critical',
   'listEnhancement:init': 'high',
   'contentFilter:initialize': 'idle',
+  'emby:badge': 'deferred',
 };
 
 export type CardPriorityInfo = {

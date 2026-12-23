@@ -615,6 +615,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
         libraryStatus: {
             enabled: false,
             showOnList: true,
+            onlyShowInLibraryOnList: false,
             showOnDetail: true,
         },
         realtimeCheck: {

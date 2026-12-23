@@ -162,9 +162,9 @@ describe('功能增强卡子设置的无障碍可达性', () => {
     await mountPageLoaded();
     const sections = Array.from(document.querySelectorAll('section[data-enhancement-feature]'));
     // 注册表与实际渲染的卡一一对应（数量漂移说明卡名册与页面已经不一致）
-    expect(sections.length).toBe(49);
+    expect(sections.length).toBe(50);
     const others = sections.filter((section) => !section.classList.contains('enh-v4-stage-active'));
-    expect(others.length).toBe(48);
+    expect(others.length).toBe(49);
 
     let checked = 0;
     for (const section of others) {

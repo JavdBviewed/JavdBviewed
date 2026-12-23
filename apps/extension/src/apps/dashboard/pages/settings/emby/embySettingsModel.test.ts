@@ -28,6 +28,11 @@ import {
   serverCredentialCapabilityLines,
 } from './embySettingsModel';
 import { isEmbyRecognitionEnabled, isEmbyLibraryEnabled } from '../../../../../utils/config';
+import {
+  applyEnhancementFormToSettings,
+  DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+  mapSettingsToEnhancementForm,
+} from '../enhancement/enhancementSettingsModel';
 
 describe('embySettingsModel', () => {
   it('defaults match legacy DEFAULT_SETTINGS.emby', () => {
@@ -38,6 +43,7 @@ describe('embySettingsModel', () => {
     expect(DEFAULT_EMBY_SETTINGS_FORM.syncIntervalMinutes).toBe(60);
     expect(DEFAULT_EMBY_SETTINGS_FORM.libraryStatusEnabled).toBe(false);
     expect(DEFAULT_EMBY_SETTINGS_FORM.libraryShowOnList).toBe(true);
+    expect(DEFAULT_EMBY_SETTINGS_FORM.libraryOnlyShowInLibraryOnList).toBe(false);
     expect(DEFAULT_EMBY_SETTINGS_FORM.mediaServers).toEqual([]);
     expect(DEFAULT_EMBY_SETTINGS_FORM.videoCodePatterns.length).toBeGreaterThan(0);
   });
@@ -138,6 +144,84 @@ describe('embySettingsModel', () => {
 
     const next = applyEmbyFormToSettings({} as any, form);
     expect(next.emby?.enabled).toBe(true);
+  });
+
+  it('preserves legacy onlyShowInLibraryOnList through map → formToEmbySettings → apply', () => {
+    const legacy = {
+      emby: {
+        enabled: true,
+        recognitionEnabled: true,
+        libraryEnabled: true,
+        mediaServers: [],
+        libraryStatus: {
+          enabled: true,
+          showOnList: true,
+          showOnDetail: true,
+          onlyShowInLibraryOnList: true,
+        },
+      },
+    } as any;
+    const form = mapSettingsToEmbyForm(legacy);
+    expect(form.libraryOnlyShowInLibraryOnList).toBe(true);
+    expect((formToEmbySettings(form).libraryStatus as any).onlyShowInLibraryOnList).toBe(true);
+    const next = applyEmbyFormToSettings(legacy, form);
+    expect(next.emby.libraryStatus.onlyShowInLibraryOnList).toBe(true);
+
+    // 旧设置完全不含新字段时按默认 false 回填
+    const noNewField = mapSettingsToEmbyForm({
+      emby: {
+        enabled: true,
+        recognitionEnabled: true,
+        libraryEnabled: true,
+        libraryStatus: { enabled: true, showOnList: true, showOnDetail: true },
+      },
+    } as any);
+    expect(noNewField.libraryOnlyShowInLibraryOnList).toBe(false);
+  });
+
+  it('two pages keep each other fields when saving back and forth', () => {
+    const base = {
+      emby: {
+        enabled: true,
+        recognitionEnabled: true,
+        libraryEnabled: true,
+        mediaServers: [
+          { id: 's1', type: 'emby', name: 'Main', url: 'http://10.0.0.1:8096', apiKey: 'secret', enabled: true },
+        ],
+        libraryStatus: {
+          enabled: true,
+          showOnList: true,
+          onlyShowInLibraryOnList: false,
+          showOnDetail: true,
+        },
+      },
+    } as any;
+
+    // 增强页开启「仅显示已入库」，再走资料库设置页表单保存
+    const enhanced = applyEnhancementFormToSettings(base, {
+      ...DEFAULT_ENHANCEMENT_SETTINGS_FORM,
+      enableEmbyLibraryDisplay: true,
+      embyLibraryOnlyShowInLibraryOnList: true,
+    });
+    const embyForm = mapSettingsToEmbyForm(enhanced);
+    expect(embyForm.libraryOnlyShowInLibraryOnList).toBe(true);
+    const savedByEmbyPage = applyEmbyFormToSettings(enhanced, embyForm);
+    expect(savedByEmbyPage.emby.libraryStatus.onlyShowInLibraryOnList).toBe(true);
+    expect(savedByEmbyPage.emby.mediaServers).toEqual(enhanced.emby.mediaServers);
+    expect(savedByEmbyPage.emby.libraryStatus.enabled).toBe(true);
+
+    // 资料库设置页关闭列表页显示，再回增强页读取
+    const embySaved = applyEmbyFormToSettings(savedByEmbyPage, {
+      ...embyForm,
+      libraryShowOnList: false,
+      libraryShowOnDetail: false,
+    });
+    const remapped = mapSettingsToEnhancementForm(embySaved);
+    expect(remapped.enableEmbyLibraryDisplay).toBe(true);
+    expect(remapped.embyLibraryShowOnList).toBe(false);
+    expect(remapped.embyLibraryShowOnDetail).toBe(false);
+    expect(remapped.embyLibraryOnlyShowInLibraryOnList).toBe(true);
+    expect(embySaved.emby.mediaServers).toEqual(base.emby.mediaServers);
   });
 
   it('normalizes media servers and filters empty rows', () => {

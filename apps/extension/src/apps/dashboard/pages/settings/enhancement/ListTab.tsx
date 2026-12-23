@@ -611,6 +611,43 @@ export function ListTab({
         />
       </SettingSection>
       <SettingSection
+        title="Emby/Jellyfin 入库显示"
+        description="列表卡片与详情页的本地媒体服务器入库状态"
+        priorityBadge={getListCardPriority('Emby/Jellyfin 入库显示')}
+      >
+        <SettingToggleRow
+          id="enableEmbyLibraryDisplay"
+          label="显示 Emby/Jellyfin 入库状态"
+          description="在 JavDB 列表页和详情页显示本地媒体服务器是否已入库（依赖资料库同步与入库状态总开关）。"
+          checked={form.enableEmbyLibraryDisplay}
+          onChange={(v) => setToggle('enableEmbyLibraryDisplay', v)}
+        />
+        <SettingToggleRow
+          id="embyLibraryShowOnList"
+          label="列表页显示入库状态"
+          description="在列表卡片的标签行显示三态：未添加 · 未入库 · 已入库（已入库为蓝紫渐变胶囊）。"
+          checked={form.embyLibraryShowOnList}
+          disabled={!form.enableEmbyLibraryDisplay}
+          onChange={(v) => setToggle('embyLibraryShowOnList', v)}
+        />
+        <SettingToggleRow
+          id="embyLibraryOnlyShowInLibraryOnList"
+          label="列表页仅显示已入库"
+          description="开启后只保留已入库胶囊；未添加 / 未入库不再显示。默认关闭，展示完整三态。"
+          checked={form.embyLibraryOnlyShowInLibraryOnList}
+          disabled={!form.enableEmbyLibraryDisplay}
+          onChange={(v) => setToggle('embyLibraryOnlyShowInLibraryOnList', v)}
+        />
+        <SettingToggleRow
+          id="embyLibraryShowOnDetail"
+          label="详情页显示入库标签"
+          description="详情页保持原逻辑：命中索引才显示入库标签。"
+          checked={form.embyLibraryShowOnDetail}
+          disabled={!form.enableEmbyLibraryDisplay}
+          onChange={(v) => setToggle('embyLibraryShowOnDetail', v)}
+        />
+      </SettingSection>
+      <SettingSection
         title="列表增强总闸"
         description="这一条关掉，本页其余开关与「其他」页的排序增强、影片热度特效都不再生效"
       >

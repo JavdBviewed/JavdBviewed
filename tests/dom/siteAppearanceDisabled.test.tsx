@@ -172,6 +172,11 @@ describe('站点外观包停用：界面入口不留死开关', () => {
       onSelect: () => undefined,
       onToggle: () => undefined,
     });
+    const otherHead = container.querySelector<HTMLButtonElement>(
+      '[data-enh-tree-group="other"] .enh-v4-tree-group-head',
+    );
+    expect(otherHead, '全局与其他分组头缺失').toBeTruthy();
+    act(() => otherHead?.click());
     const row = container.querySelector('[data-enh-tree-slug="site-appearance"]') as HTMLElement;
     expect(row, '树行缺失').toBeTruthy();
     expect(row.querySelector('input[role="switch"]'), '停用卡行内不得渲染可动滑块').toBeNull();

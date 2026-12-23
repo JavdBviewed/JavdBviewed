@@ -4,7 +4,7 @@
  *              关闭卡灰名；不提供组级批量开关（Batch A / P3，对齐 enhancements-layout-demo V4 形态）。
  * @module apps/dashboard/pages/settings/enhancement
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Toggle } from '../../../../../ui/primitives/Toggle/Toggle';
 import { ENHANCEMENT_FEATURE_META } from './_shared';
 import {
@@ -121,6 +121,12 @@ export function EnhancementFeatureTreePanel({ form, selectedSlug, onSelect, onTo
       ENHANCEMENT_FEATURE_TABS.filter(({ tabId }) => tabId !== 'list').map(({ tabId }) => [tabId, true]),
     ),
   );
+  const selectedTabId = ENHANCEMENT_FEATURE_TREE.find((node) => node.slug === selectedSlug)?.tabId;
+  // 搜索直达或外部切位到已折叠分组的功能时，自动展开该分组，避免选中行藏在折叠区里。
+  useEffect(() => {
+    if (!selectedTabId) return;
+    setCollapsed((current) => (current[selectedTabId] ? { ...current, [selectedTabId]: false } : current));
+  }, [selectedTabId]);
   const toggleGroup = (tabId: EnhancementFeatureTabId) =>
     setCollapsed((current) => ({ ...current, [tabId]: !current[tabId] }));
 

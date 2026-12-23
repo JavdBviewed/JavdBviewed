@@ -1,6 +1,6 @@
 /**
  * V4 功能树注册表与锚点工具单测（Batch A / P2，TDD 先红后绿）。
- * 覆盖：49 节点注册完整性（含列表增强总闸、页内播放）、slug 唯一与格式、title 与 META 对账、
+ * 覆盖：50 节点注册完整性（含列表增强总闸、页内播放）、slug 唯一与格式、title 与 META 对账、
  * #enh-<slug> / #orchestrator 锚点解析、优先级中文胶囊映射。
  */
 import { describe, expect, it } from 'vitest';
@@ -17,9 +17,9 @@ import {
 } from './enhancementFeatureTree';
 
 describe('enhancementFeatureTree 注册表', () => {
-  it('注册 49 张卡（含列表增强总闸、页内播放、跨线路登录态与内置升格 9 卡），title 全表与现场卡一致', () => {
-    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(49);
-    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(49);
+  it('注册 50 张卡（含列表增强总闸、页内播放、跨线路登录态与内置升格 9 卡），title 全表与现场卡一致', () => {
+    expect(ENHANCEMENT_FEATURE_TREE).toHaveLength(50);
+    expect(new Set(ENHANCEMENT_FEATURE_TITLES).size).toBe(50);
     const crossline = ENHANCEMENT_FEATURE_TREE.find((n) => n.title === '跨线路登录态');
     expect(crossline).toMatchObject({ tabId: 'other', switchMode: 'external', masterKey: null });
   });
@@ -43,6 +43,20 @@ describe('enhancementFeatureTree 注册表', () => {
       // 'disabled' = 功能整体停用档（站点外观包 12-02 停用启用），形态仍由渲染层单点判定
       expect(['toggle', 'alwaysOn', 'none', 'external', 'disabled']).toContain(node.switchMode);
       if (node.switchMode === 'toggle') expect(typeof node.masterKey).toBe('string');
+    });
+  });
+
+  it('Emby/Jellyfin 入库显示位于列表页分组、资源标签之后、列表增强总闸之前', () => {
+    const titles = ENHANCEMENT_FEATURE_TREE.filter((n) => n.tabId === 'list').map((n) => n.title);
+    const idx = titles.indexOf('Emby/Jellyfin 入库显示');
+    expect(idx).toBeGreaterThan(titles.indexOf('资源标签'));
+    expect(idx).toBeLessThan(titles.indexOf('列表增强总闸'));
+    const node = findFeatureNodeByTitle('Emby/Jellyfin 入库显示');
+    expect(node).toMatchObject({
+      slug: 'emby-library-display',
+      tabId: 'list',
+      masterKey: 'enableEmbyLibraryDisplay',
+      switchMode: 'toggle',
     });
   });
 

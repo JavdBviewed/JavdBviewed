@@ -107,6 +107,14 @@ export type EnhancementSettingsFormState = {
   enableLibraryMatchStatus: boolean;
   /** 资源标签：列表卡片标注中字/破解等资源证据 */
   resourceTags: boolean;
+  /** Emby/Jellyfin 入库显示总开关（与 emby.libraryStatus.enabled / emby.libraryEnabled 同源） */
+  enableEmbyLibraryDisplay: boolean;
+  /** emby.libraryStatus.showOnList：列表页显示入库状态（默认开） */
+  embyLibraryShowOnList: boolean;
+  /** emby.libraryStatus.onlyShowInLibraryOnList：列表页仅显示已入库胶囊（默认关） */
+  embyLibraryOnlyShowInLibraryOnList: boolean;
+  /** emby.libraryStatus.showOnDetail：详情页显示入库标签（默认开） */
+  embyLibraryShowOnDetail: boolean;
   enableListSorting: boolean;
   listSortingAppendStrategy: ListSortingAppendStrategy;
   listSortingAutoResortPosition: ListSortingPosition;
@@ -374,6 +382,10 @@ export const DEFAULT_ENHANCEMENT_SETTINGS_FORM: EnhancementSettingsFormState = {
   enableListFavoriteQuickAction: false,
   enableLibraryMatchStatus: false,
   resourceTags: false,
+  enableEmbyLibraryDisplay: false,
+  embyLibraryShowOnList: true,
+  embyLibraryOnlyShowInLibraryOnList: false,
+  embyLibraryShowOnDetail: true,
   enableListSorting: false,
   listSortingAppendStrategy: 'prompt',
   listSortingAutoResortPosition: 'preserve',
@@ -617,6 +629,13 @@ export function mapSettingsToEnhancementForm(
   const display = s.display || {};
   const siteAppearance = s.siteAppearance || {};
   const libraryMatchStatus = s.libraryMatchStatus ?? le.libraryMatchStatus ?? {};
+  const emby = s.emby || {};
+  const embyLibraryStatus = emby.libraryStatus || {};
+  // 与资料库设置页同口径：新数据看 libraryEnabled，旧数据（无拆分字段）回退 enabled 总闸 + 入库主闸
+  const hasNewEmbyFields = 'recognitionEnabled' in emby || 'libraryEnabled' in emby;
+  const embyLibraryEnabled = hasNewEmbyFields
+    ? emby.libraryEnabled === true
+    : emby.enabled === true && embyLibraryStatus.enabled === true;
   // 09-29-cftabs：类别过滤读时旧三态迁移（enabled 缺失→blacklist 开 / whitelist 关+集合清空 / off 关）
   const categoryFilterState = migrateCategoryFilterState(le);
 
@@ -680,6 +699,10 @@ export function mapSettingsToEnhancementForm(
     enableListFavoriteQuickAction: le.enableListFavoriteQuickAction === true,
     enableLibraryMatchStatus: libraryMatchStatus.enabled === true,
     resourceTags: le.resourceTags === true,
+    enableEmbyLibraryDisplay: embyLibraryEnabled,
+    embyLibraryShowOnList: embyLibraryStatus.showOnList !== false,
+    embyLibraryOnlyShowInLibraryOnList: embyLibraryStatus.onlyShowInLibraryOnList === true,
+    embyLibraryShowOnDetail: embyLibraryStatus.showOnDetail !== false,
     enableListSorting: sorting.enabled === true,
     listSortingAppendStrategy: normalizeAppendStrategy(sorting.appendStrategy),
     listSortingAutoResortPosition: normalizeSortPosition(sorting.autoResortPosition),
@@ -854,6 +877,14 @@ export function applyEnhancementFormToSettings(
   const existingSorting = existingList.sorting || {};
   const existingMs = (current as any).magnetSearch || {};
   const existingDisplay = (current as any).display || {};
+  const existingEmby = (current as any).emby || {};
+  const existingEmbyLibraryStatus = existingEmby.libraryStatus || {};
+  // 主开关拆分口径：旧数据无拆分字段时，recognitionEnabled 回填自 enabled 总闸
+  const hasNewEmbyFields = 'recognitionEnabled' in existingEmby || 'libraryEnabled' in existingEmby;
+  const embyRecognitionEnabled = hasNewEmbyFields
+    ? existingEmby.recognitionEnabled === true
+    : existingEmby.enabled === true;
+  const embyLibraryEnabled = form.enableEmbyLibraryDisplay;
 
   return {
     ...current,
@@ -899,6 +930,20 @@ export function applyEnhancementFormToSettings(
         bgGlobalMaxConcurrent: form.magnetBgGlobalMaxConcurrent,
         bgPerHostMaxConcurrent: form.magnetBgPerHostMaxConcurrent,
         bgPerHostRateLimitPerMin: form.magnetBgPerHostRateLimitPerMin,
+      },
+    },
+    // Emby/Jellyfin 入库显示：只改 libraryStatus 的四个键与同源总闸，保留 mediaServers/apiKey 等其他字段
+    emby: {
+      ...existingEmby,
+      enabled: embyRecognitionEnabled || embyLibraryEnabled,
+      recognitionEnabled: embyRecognitionEnabled,
+      libraryEnabled: embyLibraryEnabled,
+      libraryStatus: {
+        ...existingEmbyLibraryStatus,
+        enabled: embyLibraryEnabled,
+        showOnList: form.embyLibraryShowOnList,
+        onlyShowInLibraryOnList: form.embyLibraryOnlyShowInLibraryOnList,
+        showOnDetail: form.embyLibraryShowOnDetail,
       },
     },
     siteAdRemoval: {
