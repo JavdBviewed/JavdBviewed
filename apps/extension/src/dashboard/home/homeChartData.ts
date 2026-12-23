@@ -177,7 +177,7 @@ export function buildHomeStatusDonutOptions(
         const value = Number(datum?.value) || 0;
         return `${formatHomeStatusPercent(value, sum)}\n${String(datum?.name ?? '')}`;
       },
-      style: { fill: theme.text, fontSize: 12, fontWeight: 600 },
+      style: { fill: theme.text, fontSize: 14, fontWeight: 700 },
     },
     labelLine: { style: { stroke: theme.muted, lineWidth: 1 } },
     statistic: {
