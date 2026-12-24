@@ -190,7 +190,28 @@ function scanDetail(): void {
   const badge = createSourceCountBadge('3 个源可播', 'jdb-ip-entry-badge');
   row.append(play, pot, badge);
 
-  // 标题行下方优先；找不到标题结构时回落到原封面容器，保证仍可用
+  // 详情页右侧信息栏：放在「下載 / 釘住（訂正）」按钮块下方、想看/看过统计上方。
+  const panel = document.querySelector<HTMLElement>('.movie-panel-info');
+  if (panel) {
+    const blocks = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .panel-block'));
+    const isActionButton = (block: HTMLElement): boolean =>
+      Array.from(block.querySelectorAll<HTMLElement>('a.button, button.button')).some((button) =>
+        /下載|下载|釘住|钉住|訂正|订正/.test((button.textContent || '').trim()),
+      );
+    const actionBlock = [...blocks].reverse().find(isActionButton);
+    if (actionBlock) {
+      row.classList.add('panel-block');
+      actionBlock.insertAdjacentElement('afterend', row);
+      return;
+    }
+    const statsBlock = blocks.find((block) => /人想看|人看過|人看过/.test((block.textContent || '').trim()));
+    row.classList.add('panel-block');
+    if (statsBlock) statsBlock.insertAdjacentElement('beforebegin', row);
+    else panel.appendChild(row);
+    return;
+  }
+
+  // 找不到详情页右栏结构时，回落到标题行下方；再找不到才回落到封面（保证入口仍可用）
   const titleHost = document.querySelector<HTMLElement>('.video-title, h2.current-title, h2.title.is-4, h2.title, .title.is-4');
   if (titleHost && titleHost.parentElement) {
     titleHost.insertAdjacentElement('afterend', row);
@@ -228,6 +249,7 @@ class InlinePlayerEntryController {
   private enabled = false;
   private observer: MutationObserver | null = null;
   private scanTimer: number | null = null;
+  private overlayClosedListener: (() => void) | null = null;
 
   /** 页面初始化与 settings-updated 时调用：开=注入入口；关=撤入口 + 关播放器 */
   sync(settings: unknown): void {
@@ -245,6 +267,8 @@ class InlinePlayerEntryController {
     this.installed = true;
     ensureStyle();
     this.scanNow();
+    this.overlayClosedListener = () => this.scheduleScan();
+    document.addEventListener('jdb-inline-player-closed', this.overlayClosedListener);
     try {
       this.observer = new MutationObserver(() => this.scheduleScan());
       this.observer.observe(document.body, { childList: true, subtree: true });
@@ -275,6 +299,10 @@ class InlinePlayerEntryController {
     if (this.observer) {
       this.observer.disconnect();
       this.observer = null;
+    }
+    if (this.overlayClosedListener) {
+      document.removeEventListener('jdb-inline-player-closed', this.overlayClosedListener);
+      this.overlayClosedListener = null;
     }
     this.installed = false;
     document.querySelectorAll(`[${ENTRY_ATTR}]`).forEach((el) => el.remove());

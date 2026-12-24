@@ -50,6 +50,8 @@ export function openInlinePlayerOverlay(
     overlay.removeEventListener('click', onBackdropClick);
     registerOverlayCloser(null);
     options.onStateChange?.(false);
+    // 关闭后让入口控制器立即重扫一次：页面局部重绘若把入口行带走，这里能马上补回
+    document.dispatchEvent(new Event('jdb-inline-player-closed'));
   };
 
   const onKeydown = (event: KeyboardEvent) => {

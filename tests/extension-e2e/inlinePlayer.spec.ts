@@ -78,8 +78,18 @@ const DETAIL_HTML = `<!doctype html><html lang="zh-Hant"><head>
 <div class="container">
   <h2 class="title is-4"><strong>SSIS-001</strong> テスト作品</h2>
   <div class="column-video-cover"><div class="cover"><img class="video-cover" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></div></div>
-  <div class="movie-panel-info">
-    <div class="panel-block first-block"><strong>番號:</strong><span class="title is-4">SSIS-001</span></div>
+  <div class="video-meta-panel">
+    <div class="columns is-desktop">
+      <div class="column column-video-cover"><div class="cover"><img class="video-cover" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></div></div>
+      <div class="column">
+        <nav class="panel movie-panel-info">
+          <div class="panel-block first-block"><strong>番號:</strong><span class="value">SSIS-001</span></div>
+          <div class="panel-block"><div class="buttons are-small review-buttons"><button type="button" class="button">想看</button><button type="button" class="button">看過</button></div></div>
+          <div class="panel-block" id="download-block"><div class="buttons are-small review-buttons"><a class="button is-info is-outlined" href="#">下載</a><a class="button is-info is-outlined" href="#">訂正</a></div></div>
+          <div class="panel-block" id="want-stats"><span class="is-size-7">0人想看, 0人看過</span></div>
+        </nav>
+      </div>
+    </div>
   </div>
 </div>
 </body></html>`;
@@ -197,6 +207,26 @@ test('开关开：入口出现，点开弹层挂载播放器，且按番号去�
     expect(badgeBox).toBeTruthy();
     expect(badgeBox!.width).toBeGreaterThan(badgeBox!.height);
     expect(badgeBox!.width).toBeGreaterThan(60);
+
+    // 详情入口在右侧信息栏：紧随下載按鈕块之后、想看/看过统计之前
+    const position = await harness.page.evaluate(() => {
+      const row = document.querySelector('.jdb-ip-detail-actions');
+      const block = document.getElementById('download-block');
+      const stats = document.getElementById('want-stats');
+      return {
+        parentIsPanel: row?.parentElement?.classList.contains('movie-panel-info') === true,
+        afterDownload: block?.nextElementSibling === row,
+        beforeStats: row?.nextElementSibling === stats,
+      };
+    });
+    expect(position).toEqual({ parentIsPanel: true, afterDownload: true, beforeStats: true });
+
+    // 关闭播放窗口后，详情入口行与按钮仍应保留
+    await harness.page.locator('.jdb-ip-close').click();
+    await expect(harness.page.locator('.jdb-ip-overlay')).toHaveCount(0);
+    await expect(harness.page.locator('.jdb-ip-detail-actions')).toBeVisible();
+    await expect(harness.page.locator('.jdb-ip-detail-actions .jdb-ip-entry--detail')).toBeVisible();
+    await expect(harness.page.locator('.jdb-ip-detail-actions .jdb-ip-pot-btn')).toBeVisible();
   } finally {
     await harness.context.close();
   }

@@ -328,11 +328,12 @@ describe('页内播放弹层源状态回调与 PotPlayer 文本', () => {
     expect(seen).toEqual(expect.arrayContaining(['MISSAV:ok', 'JPTT:ok', 'JavRate:fail']));
   });
 
-  it('PotPlayer 剪贴板文本首行为直链并带 Referer/Title', async () => {
+  it('PotPlayer 剪贴板文本使用参考项目的协议指令格式（含 UA / Referer / Title）', async () => {
     const { buildPotPlayerClipboardText, POTPLAYER_CLIPBOARD_PROTOCOL } = await import('./content/potplayer');
-    expect(buildPotPlayerClipboardText('https://cdn.example/a.m3u8', 'https://jptt.tv/', 'ABC-123')).toBe(
-      'https://cdn.example/a.m3u8\nReferer: https://jptt.tv/\nTitle: ABC-123',
+    expect(buildPotPlayerClipboardText('https://cdn.example/a.m3u8', 'https://jptt.tv/', 'ABC-123', 'TestAgent/1.0')).toBe(
+      'potplayer://https://cdn.example/a.m3u8 /current /user_agent="TestAgent/1.0" /referer="https://jptt.tv/" /title="ABC-123"',
     );
+    expect(buildPotPlayerClipboardText('', 'https://jptt.tv/', 'ABC-123', 'TestAgent/1.0')).toBe('');
     expect(POTPLAYER_CLIPBOARD_PROTOCOL).toBe('potplayer:///current/clipboard');
   });
 });
