@@ -16,7 +16,7 @@ import {
   buildSiteContentRows,
   buildTodayMetrics,
 } from './siteSyncModel';
-import { openLogCenterWithQuery } from '../../../../dashboard/utils/logCenterLink';
+import { openLogCenter } from '../../../../dashboard/utils/logCenterLink';
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
 export interface SiteSyncActions {
@@ -129,7 +129,7 @@ export class SiteSyncView {
         return;
       }
       if (action === 'open-sync-logs') {
-        openLogCenterWithQuery('同步');
+        openLogCenter({ category: 'SYNC' });
         return;
       }
       if (action === 'sync-all') void this.run(this.deps.actions.syncAll());

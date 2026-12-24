@@ -9,6 +9,8 @@ import { showToast } from '../../../platform/browser/toast';
 import { getEffectiveEmbyMatchUrls, matchesEmbyUrlPattern } from '../domain/matchUrls';
 import { extractVideoCodesFromText } from '../../../shared/utils/videoCodeExtractor';
 import { isEmbyRecognitionEnabled } from '../../../utils/config';
+import { mediaLog } from '../../embyLibrary/mediaLibraryLogger';
+import { describeLogError } from '../../../platform/logging/logCenter';
 
 interface EmbyConfig {
     enabled: boolean;
@@ -114,7 +116,7 @@ class EmbyEnhancementManager {
 
             log('Emby enhancement initialized successfully');
         } catch (error) {
-            console.error('Failed to initialize Emby enhancement:', error);
+            mediaLog.error('Emby 增强初始化失败', { error: describeLogError(error) });
         }
     }
 
@@ -387,7 +389,7 @@ class EmbyEnhancementManager {
                     seenVideoIds.add(cleanId);
                 }
             } catch (error) {
-                console.warn('Invalid regex pattern:', pattern, error);
+                mediaLog.warn('Emby 增强匹配规则无效', { error: describeLogError(error) });
             }
         });
 

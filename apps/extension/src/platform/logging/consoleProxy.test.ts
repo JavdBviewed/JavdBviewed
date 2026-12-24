@@ -50,9 +50,17 @@ describe('consoleProxy 分类过滤与入库', () => {
     expect(hit[0].level).toBe('WARN');
   });
 
-  it('对照组：落到默认关闭分类的文案确实不入库（说明这是分类机制，不是偶发丢日志）', () => {
+  it('默认关闭分类的 console.warn/error 仍入库（失败不被分类开关吞掉）', () => {
     installLikeBackground();
-    console.warn('[Sync] 手动同步完成');
-    expect(persistentMock.entries.filter((e) => String(e.message).includes('手动同步完成')).length).toBe(0);
+    console.warn('[Sync] 手动同步失败');
+    console.error('[Settings] 保存设置失败');
+    expect(persistentMock.entries.filter((e) => String(e.message).includes('手动同步失败'))).toHaveLength(1);
+    expect(persistentMock.entries.filter((e) => String(e.message).includes('保存设置失败'))).toHaveLength(1);
+  });
+
+  it('默认关闭分类的 console.info 流水仍不入库（避免刷屏）', () => {
+    installLikeBackground();
+    console.info('[Sync] 手动同步业务流水');
+    expect(persistentMock.entries.filter((e) => String(e.message).includes('手动同步业务流水'))).toHaveLength(0);
   });
 });

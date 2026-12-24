@@ -27,6 +27,7 @@ import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
 import { siteSessionItemId, siteSessionKind, siteSessionSalt } from '../../shared/protocols/siteSessionContract';
 import { hostMatchesDomainFamily, SITE_LINE_TYPE_META, siteHostFamilyRules } from '../../shared/siteLines';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 // kind/盐/id 由站点名派生（跨仓契约见 shared/protocols/siteSessionContract）：
 // javdb 派生出来的值与生产现值逐字相同，不改名也不迁移。
@@ -309,7 +310,12 @@ export async function pushJavdbSessionVault(
         const saved = await api.putVault(JAVDB_SESSION_VAULT_ITEM_ID, { protocolVersion: PROTOCOL_VERSION, item }, requestOptions);
         await assertCurrent();
         if (!acceptedSessionWrite(saved, item)) return { ok: false, reason: 'session-conflict' };
-        console.info(`[cloudSync] javdb 会话 vault 推送成功 reason=${reason} host=${snapshot.host || '-'} cookies=${cookieCount} rev=${revision}`);
+        recordLogCenter('INFO', '[SYNC] javdb 登录态已上传', {
+          reason,
+          host: snapshot.host ?? '',
+          cookies: cookieCount,
+          revision,
+        });
         return { ok: true, host: snapshot.host ?? '', cookieCount };
       } catch (error) {
         await assertCurrent();
@@ -323,7 +329,6 @@ export async function pushJavdbSessionVault(
     return { ok: false, reason: 'session-locked' };
   } catch (error) {
     const failure = sessionPushFailure(error);
-    console.warn('[cloudSync] javdb 会话推送未完成 reason:', failure);
     return { ok: false, reason: failure };
   }
 }
@@ -335,10 +340,10 @@ export async function pushJavdbSessionVaultIfEnabled(reason: string): Promise<vo
     if (!cfg.enabled) return;
     const result = await pushJavdbSessionVault(reason);
     if (!result.ok && result.reason !== 'no-cookies') {
-      console.warn('[cloudSync] javdb 会话 vault 推送未成功 reason 码:', result.reason);
+      recordLogCenter('WARN', '[SYNC] javdb 登录态上传未成功', { reason: result.reason, trigger: reason });
     }
   } catch (err) {
-    console.warn('[cloudSync] javdb 会话 vault 推送异常:', sessionPushFailure(err));
+    recordLogCenter('WARN', '[SYNC] javdb 登录态上传异常', { error: sessionPushFailure(err) });
   }
 }
 
@@ -352,9 +357,13 @@ export async function pushJavdbSessionVaultManual(
     if (!cfg.enabled) {
       return { ok: false, reason: 'cloud-scan-disabled' };
     }
-    return await pushJavdbSessionVault('manual', options);
+    const result = await pushJavdbSessionVault('manual', options);
+    if (!result.ok && result.reason !== 'no-cookies') {
+      recordLogCenter('WARN', '[SYNC] 手动上传 javdb 登录态未成功', { reason: result.reason });
+    }
+    return result;
   } catch (err) {
-    console.warn('[cloudSync] javdb 会话 vault 手动推送异常:', sessionPushFailure(err));
+    recordLogCenter('WARN', '[SYNC] 手动上传 javdb 登录态异常', { error: sessionPushFailure(err) });
     return { ok: false, reason: 'push-failed' };
   }
 }
@@ -376,10 +385,10 @@ export async function deleteJavdbSessionVault(options: JavdbSessionVaultOptions 
   try {
     const api = await resolveVaultApi(options);
     await api.deleteVault(JAVDB_SESSION_VAULT_ITEM_ID);
-    console.info('[cloudSync] javdb 会话 vault 项已删除');
+    recordLogCenter('INFO', '[SYNC] javdb 登录态 vault 项已删除');
     return { ok: true };
   } catch (err) {
-    console.warn('[cloudSync] javdb 会话 vault 删除失败:', (err as Error)?.message || 'unknown');
+    recordLogCenter('WARN', '[SYNC] javdb 登录态 vault 删除失败', { error: describeLogError(err) });
     return { ok: false, reason: 'delete-failed' };
   }
 }

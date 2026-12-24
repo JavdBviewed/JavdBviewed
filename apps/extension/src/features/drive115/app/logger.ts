@@ -5,6 +5,7 @@
  */
 import { getValue, setValue } from '../../../utils/storage';
 import type { Drive115LogEntryUnified, Drive115LogType, Drive115PushContext } from './types';
+import { describeLogError, recordLogCenter, type LogCenterLevel } from '../../../platform/logging/logCenter';
 
 
 const DRIVE115_LOG_STORAGE_KEY = 'drive115_logs';
@@ -12,8 +13,6 @@ const DRIVE115_LOG_CONFIG = {
   maxEntries: 1000,
   retentionDays: 30,
 } as const;
-
-let logAsync: ((level: string, message: string, data?: any) => Promise<void>) | null = null;
 
 async function sendRuntimeDbMessage<T = any>(type: string, payload?: any): Promise<T> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.id || typeof chrome.runtime.sendMessage !== 'function') {
@@ -47,20 +46,20 @@ function traceMagnetPush(message: string, data?: any): void {
   } catch {}
 }
 
-try {
-  if (typeof chrome !== 'undefined' && chrome.runtime) {
-    logAsync = (level: string, message: string, data?: any): Promise<void> => {
-      return new Promise((resolve) => {
-        chrome.runtime.sendMessage({
-          type: 'log-message',
-          payload: { level, message: `[115] ${message}`, data }
-        }, () => {
-          resolve();
-        });
-      });
-    };
+/** 全局日志中心只收诊断白名单字段：不带磁力链接/页面 URL/完整服务端响应/视频标识。 */
+function buildGlobalLogData(data?: any): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const record = data as Record<string, unknown>;
+  const safe: Record<string, unknown> = {};
+  for (const key of ['source', 'fileCount', 'attempts', 'successCount', 'failureCount', 'taskCount'] as const) {
+    const value = record[key];
+    if (typeof value === 'string' || typeof value === 'number') safe[key] = value;
   }
-} catch {}
+  if (typeof record.error === 'string' && record.error.trim()) {
+    safe.error = describeLogError(record.error);
+  }
+  return Object.keys(safe).length > 0 ? safe : undefined;
+}
 
 export class Drive115AppLogger {
   async log(type: Drive115LogType, videoId: string, message: string, data?: any): Promise<void> {
@@ -127,14 +126,14 @@ export class Drive115AppLogger {
   }
 
   private async logToGlobal(type: Drive115LogType, message: string, data?: any): Promise<void> {
-    if (!logAsync) return;
     const level = this.mapTypeToLevel(type);
     try {
-      await logAsync(level, message, data);
+      // 走统一日志中心入口（复用批量队列、脱敏与条数上限），不再用私有 log-message 发送器。
+      recordLogCenter(level, `[115] ${message}`, buildGlobalLogData(data));
     } catch {}
   }
 
-  private mapTypeToLevel(type: Drive115LogType): string {
+  private mapTypeToLevel(type: Drive115LogType): LogCenterLevel {
     switch (type) {
       case 'push_success':
       case 'offline_success':

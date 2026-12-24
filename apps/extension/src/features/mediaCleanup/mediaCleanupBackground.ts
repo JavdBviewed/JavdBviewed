@@ -5,6 +5,7 @@ import { deleteMediaCleanupCopy } from './mediaCleanupDelete';
 import { deleteDrive115FolderAttachments } from './mediaCleanupDrive115';
 import type { MediaCleanupCopySnapshot } from './mediaCleanupModel';
 import { executeQueuedCleanupCopy } from './mediaCleanupStorage';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 type DeleteResult = { ok: boolean; message: string };
 
@@ -60,6 +61,7 @@ export function handleMediaCleanupDeleteCopy(
       });
       sendResponse({ success: result.ok, ...result });
     } catch (error) {
+      recordLogCenter('ERROR', '[MEDIA] 媒体清理副本操作异常', { error: describeLogError(error) });
       sendResponse({
         success: false,
         error: error instanceof Error ? error.message : String(error),

@@ -19,6 +19,7 @@ import { getValue, setValue } from '../../utils/storage';
 import { createChromeTokenStore, loadCloudSession } from './chromeTokenStore';
 import { loadCloudSettings, normalizeCloudBaseUrl } from './cloudSettingsStorage';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 export type CloudAuthRecoveryOutcome =
   /** 会话仍在，无需恢复 */
@@ -188,7 +189,7 @@ async function notifyRecovery(kind: 'recovered' | 'credentials-invalid'): Promis
       // ignore
     }
   } catch (e) {
-    console.warn('[CloudSync] 恢复通知发送失败', e);
+    recordLogCenter('WARN', '[SYNC] 恢复通知发送失败', { error: describeLogError(e) });
   }
 }
 
@@ -280,8 +281,9 @@ export async function recoverCloudAuthSession(
       };
     }
   });
-  if (reason && result.outcome !== 'already-authenticated') {
-    console.info(`[CloudSync] auth recovery reason=${reason} outcome=${result.outcome}`);
+  if (reason && ['recovered', 'credentials-invalid', 'identity-changed', 'network-error'].includes(result.outcome)) {
+    const level = result.outcome === 'recovered' ? 'INFO' : result.outcome === 'credentials-invalid' ? 'ERROR' : 'WARN';
+    recordLogCenter(level, '[SYNC] 云会话自动恢复', { reason, outcome: result.outcome });
   }
   return result;
 }

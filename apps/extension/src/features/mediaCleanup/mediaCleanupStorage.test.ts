@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../utils/config';
+
+const logCenterMock = vi.hoisted(() => ({
+  recordLogCenter: vi.fn(),
+  describeLogError: vi.fn((error: unknown) => (error instanceof Error ? error.message : String(error))),
+}));
+
+vi.mock('../../platform/logging/logCenter', () => logCenterMock);
+
 import {
   importHistoricalWatchedFromCurrentLibrary,
   loadMediaCleanupState,
@@ -71,6 +79,7 @@ describe('retryFailedCleanupCopy', () => {
     });
     expect(result).toMatchObject({ ok: true, changed: true, message: '已删除 115 文件' });
     expect(deleteCopy).toHaveBeenCalledTimes(1);
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith('INFO', '[MEDIA] 媒体清理完成：已删除 115 文件');
     const saved = storageMock.values.get(STORAGE_KEYS.MEDIA_CLEANUP_STATE) as {
       items: Record<string, { copies: Record<string, { status: string }> }>;
     };
@@ -88,6 +97,7 @@ describe('retryFailedCleanupCopy', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.message).toBe('115 凭证不可用');
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith('ERROR', '[MEDIA] 媒体清理失败：115 凭证不可用');
     const saved = storageMock.values.get(STORAGE_KEYS.MEDIA_CLEANUP_STATE) as {
       items: Record<string, { copies: Record<string, { status: string }> }>;
     };

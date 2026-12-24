@@ -18,6 +18,7 @@ import { DEFAULT_AI_SETTINGS } from '../../types/ai';
 import { NewApiClient, StreamParser } from './newApiClient';
 import { ModelManager } from './modelManager';
 import { getSettings, saveSettings as saveMainSettings } from '../../utils/storage';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 /**
  * settingsReady 防御超时：正常路径（chrome.storage 直读，毫秒级）不受影响；
@@ -83,7 +84,7 @@ export class AIService {
             };
             this.updateClients();
         } catch (error) {
-            console.warn('加载AI设置失败:', error);
+            recordLogCenter('WARN', '[AI] 加载 AI 设置失败', { error: describeLogError(error) });
             this.settings = { ...DEFAULT_AI_SETTINGS };
         }
     }
@@ -192,7 +193,7 @@ export class AIService {
             await saveMainSettings(mainSettings);
             this.updateClients();
         } catch (error) {
-            console.error('保存AI设置失败:', error);
+            recordLogCenter('ERROR', '[AI] 保存 AI 设置失败', { error: describeLogError(error) });
             throw new Error('保存设置失败');
         }
     }
@@ -601,7 +602,7 @@ export class AIService {
             await saveMainSettings(mainSettings);
             this.updateClients();
         } catch (error) {
-            console.error('重置AI设置失败:', error);
+            recordLogCenter('ERROR', '[AI] 重置 AI 设置失败', { error: describeLogError(error) });
             throw new Error('重置设置失败');
         }
     }

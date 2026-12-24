@@ -230,7 +230,12 @@ function placeSectionTabsInActivePage(runtime: NavigationRuntime, tabId: string)
 
 function updateHash(state: DashboardNavState): void {
   const nextHash = buildDashboardNavHash(state);
-  if (window.location.hash === nextHash) {
+  const currentHash = window.location.hash;
+  if (currentHash === nextHash) {
+    return;
+  }
+  // 日志中心等深链携带的初始筛选（?query=...&category=...）不因激活时的地址回写被抹掉。
+  if (currentHash.includes('?') && currentHash.split('?')[0] === nextHash) {
     return;
   }
 

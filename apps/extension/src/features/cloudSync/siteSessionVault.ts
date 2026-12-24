@@ -28,6 +28,7 @@ import {
 } from '../../shared/siteLines';
 import { loadCloudSettings } from './cloudSettingsStorage';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 import { scheduleEnqueue } from './enqueueLocalChange';
 import { loadCloudSession } from './chromeTokenStore';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
@@ -559,7 +560,13 @@ export async function pushSiteSessionVault(
         const saved = await api.putVault(spec.itemId, { protocolVersion: PROTOCOL_VERSION, item }, requestOptions);
         await assertCurrent();
         if (!acceptedSiteSessionWrite(saved, item)) return { ok: false, reason: 'session-conflict' };
-        console.info(`[cloudSync] ${siteType} 会话 vault 推送成功 reason=${reason} host=${snapshot.host || '-'} cookies=${cookieCount} rev=${revision}`);
+        recordLogCenter('INFO', '[SYNC] 站点登录态已上传', {
+          site: siteType,
+          reason,
+          host: snapshot.host ?? '',
+          cookies: cookieCount,
+          revision,
+        });
         return { ok: true, host: snapshot.host ?? '', cookieCount };
       } catch (error) {
         await assertCurrent();
@@ -573,7 +580,6 @@ export async function pushSiteSessionVault(
     return { ok: false, reason: 'session-locked' };
   } catch (error) {
     const failure = siteSessionPushFailure(error);
-    console.warn(`[cloudSync] ${siteType} 会话推送未完成 reason:`, failure);
     return { ok: false, reason: failure };
   }
 }
@@ -587,11 +593,15 @@ export async function pushSiteSessionsIfEnabled(reason: string, options: SiteSes
     for (const siteType of sessionPushSiteIds()) {
       const result = await pushSiteSessionVault(siteType, reason, options);
       if (!result.ok && result.reason !== 'no-cookies') {
-        console.warn(`[cloudSync] ${siteType} 会话 vault 推送未成功 reason 码:`, result.reason);
+        recordLogCenter('WARN', '[SYNC] 站点登录态上传未成功', {
+          site: siteType,
+          reason: result.reason,
+          trigger: reason,
+        });
       }
     }
   } catch (err) {
-    console.warn('[cloudSync] 站点会话 vault 推送异常:', siteSessionPushFailure(err));
+    recordLogCenter('WARN', '[SYNC] 站点登录态上传异常', { error: siteSessionPushFailure(err) });
   }
 }
 
@@ -643,9 +653,13 @@ export async function fetchSiteSessionOnDemand(
     return { siteId, outcome: 'absent' };
   }
   const result = await pushSiteSessionVault(siteId, 'manual-fetch', options);
-  if (result.ok) return { siteId, outcome: 'fetched', cookieCount: result.cookieCount, host: result.host };
+  if (result.ok) {
+    recordLogCenter('INFO', '[SYNC] 手动获取站点登录态成功', { site: siteId, cookies: result.cookieCount });
+    return { siteId, outcome: 'fetched', cookieCount: result.cookieCount, host: result.host };
+  }
   // 清单已确认登记，所以这一路只会是"浏览器里没有这些名字"
   if (result.reason === 'no-cookies') return { siteId, outcome: 'absent' };
+  recordLogCenter('WARN', '[SYNC] 手动获取站点登录态未成功', { site: siteId, reason: result.reason });
   return { siteId, outcome: 'failed', reason: result.reason };
 }
 
@@ -851,10 +865,9 @@ export async function restoreSiteSessionVaultCookies(
       else failed = true;
     }
     if (failed && sets === 0) return { ok: false, reason: 'restore-failed' };
-    console.info(`[cloudSync] ${siteType} 会话下行恢复 origin=${origin} sets=${sets}`);
+    recordLogCenter('INFO', '[SYNC] 站点登录态已恢复', { site: siteType, origin, sets });
     return { ok: true, sets, origin };
   } catch (err) {
-    console.warn(`[cloudSync] ${siteType} 会话恢复异常 reason:`, siteSessionPushFailure(err));
     return { ok: false, reason: 'restore-failed' };
   }
 }
@@ -871,12 +884,16 @@ export async function restoreSiteSessionsIfEnabled(
     for (const siteType of sessionSyncSiteIds() as SiteSessionType[]) {
       const result = await restoreSiteSessionVaultCookies(siteType, options);
       if (!result.ok && result.reason !== 'gated' && result.reason !== 'no-vault-item') {
-        console.warn(`[cloudSync] ${siteType} 会话恢复未成功 reason 码:`, result.reason, `trigger=${reason}`);
+        recordLogCenter('WARN', '[SYNC] 站点登录态恢复未成功', {
+          site: siteType,
+          reason: result.reason,
+          trigger: reason,
+        });
       }
       out.push({ siteType, result });
     }
   } catch (err) {
-    console.warn('[cloudSync] 站点会话恢复异常:', siteSessionPushFailure(err));
+    recordLogCenter('WARN', '[SYNC] 站点登录态恢复异常', { error: siteSessionPushFailure(err) });
   }
   return out;
 }

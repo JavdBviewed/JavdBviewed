@@ -359,11 +359,21 @@ function shouldPrint(level: Exclude<LogLevel, 'OFF'>, categoryKey: string): bool
   return true;
 }
 
+function shouldPersistConsoleEntry(level: Exclude<LogLevel, 'OFF'>, categoryKey: string): boolean {
+  if (level === 'DEBUG' || isConsolePersistenceOwned()) return false;
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) return false;
+  // 失败与警告不受显示分类/显示级别影响：日志页必须能追到问题，分类开关只控制控制台显示与 INFO 流水。
+  if (level === 'WARN' || level === 'ERROR') return true;
+  return shouldPrint(level, categoryKey);
+}
+
 function wrapMethod(level: Exclude<LogLevel, 'OFF'>, native: (...args: any[]) => void) {
   return function proxied(...args: any[]) {
     try {
       const catKey = pickCategory(args, CONFIG.categories);
-      if (!shouldPrint(level, catKey)) return;
+      const canDisplay = shouldPrint(level, catKey);
+      const canPersist = shouldPersistConsoleEntry(level, catKey);
+      if (!canDisplay && !canPersist) return;
 
       // 去掉第一个参数中的分类标签（如 [NewWorks]、[Actor] 等）
       // 因为 proxy 会自动添加统一的分类标签
@@ -375,17 +385,19 @@ function wrapMethod(level: Exclude<LogLevel, 'OFF'>, native: (...args: any[]) =>
         return arg;
       });
 
-      const { text, styles } = formatPrefix(level, catKey);
-      if (CONFIG.format.color && styles.length > 0) {
-        native(text, ...styles, ...cleanedArgs);
-      } else {
-        native(text, ...cleanedArgs);
+      if (canDisplay) {
+        const { text, styles } = formatPrefix(level, catKey);
+        if (CONFIG.format.color && styles.length > 0) {
+          native(text, ...styles, ...cleanedArgs);
+        } else {
+          native(text, ...cleanedArgs);
+        }
       }
 
-      // 将 INFO/WARN/ERROR 控制台输出持久化至后台 IDB 日志（避免 DEBUG 造成高写入量）
+      // 将控制台输出持久化至后台 IDB 日志：WARN/ERROR 必入，INFO 仅在分类启用时入，DEBUG 不入。
       // LogController / recordLogCenter 已在调用前自行入库时跳过，避免同一条日志重复写入。
       try {
-        if (!isConsolePersistenceOwned() && level !== 'DEBUG' && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
+        if (canPersist) {
           const serialized = cleanedArgs.map((a) => safeToString(a)).join(' ');
           const entry: any = {
             timestamp: new Date().toISOString(),

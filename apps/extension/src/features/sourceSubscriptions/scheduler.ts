@@ -2,6 +2,7 @@
 import { actorKey, SourceSubscriptionError, type ActorRef, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 import { SOURCE_CHECK_INTERVALS, type SourceCheckInterval, type SourceScheduleEntry, type SourceSchedulingState, type SourceScanActivity, type SourceScanResult } from '../../shared/protocols/sourceSubscriptionScheduling';
 import type { SourceScanOptions } from './service';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 interface SchedulerPorts {
   readState(): Promise<SourceSchedulingState>;
   updateState(mutate: (current: SourceSchedulingState) => SourceSchedulingState): Promise<SourceSchedulingState>;
@@ -84,9 +85,19 @@ export function createSourceSubscriptionScheduler(ports: SchedulerPorts) {
       const outcome = result.subscription.scan?.status === 'complete' ? 'complete' : 'partial';
       limit = outcome === 'partial' && result.subscription.scan?.pages === 1000;
       await finish({ ...activity, outcome, message: limit ? '已达到检查页数上限，自动检查已关闭。可从第一页重新检查。' : result.notice }, authorization, limit);
+      recordLogCenter('INFO', '[BG] 来源订阅检查完成', {
+        automatic,
+        outcome,
+        pages: result.subscription.scan?.pages ?? 0,
+      });
       return result;
     } catch (error) {
       if (activity) await finish({ ...activity, updatedAt: ports.now(), outcome: token.cancelled ? 'stopped' : 'error', message: token.cancelled ? '已停止检查，当前进度保留。' : error instanceof SourceSubscriptionError ? error.message : '检查未完成，已保存的进度保留。可以稍后重试。' }, authorization, limit);
+      if (token.cancelled) {
+        recordLogCenter('INFO', '[BG] 来源订阅检查已停止', { automatic });
+      } else {
+        recordLogCenter('WARN', '[BG] 来源订阅检查失败', { automatic, error: describeLogError(error) });
+      }
       throw error;
     } finally { if (running === token) running = undefined; }
   }
@@ -110,7 +121,8 @@ export function createSourceSubscriptionScheduler(ports: SchedulerPorts) {
     if (!due) return;
     let sub: SourceSubscription | undefined;
     try { sub = await ports.readSubscription(due.ref); }
-    catch {
+    catch (error) {
+      recordLogCenter('WARN', '[BG] 读取来源订阅失败', { error: describeLogError(error) });
       await ports.updateState(current => {
         // 不让到期预检的旧结果覆盖其间开始的手动检查或新配置。
         if (running || !current.entries.some(entry => actorKey(entry.ref) === actorKey(due.ref) && entry.revision === due.revision)) return current;

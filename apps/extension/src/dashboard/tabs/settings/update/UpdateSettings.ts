@@ -16,6 +16,7 @@ import {
 import { log } from '../../../../utils/logController';
 import type { ExtensionSettings } from '../../../../types';
 import { renderDashboardVersionInfo } from '../../../../apps/dashboard/dashboardVersionInfo';
+import { describeLogError, recordLogCenter } from '../../../../platform/logging/logCenter';
 
 export class UpdateSettings extends BaseSettingsPanel {
     private settings: any = {};
@@ -60,7 +61,7 @@ export class UpdateSettings extends BaseSettingsPanel {
         for (const elementId of requiredElements) {
             const element = document.getElementById(elementId);
             if (!element) {
-                console.warn(`[UpdateSettings] DOM元素未找到: ${elementId}`);
+                recordLogCenter('WARN', '[UPDATE] 更新设置页 DOM 元素缺失', { elementId });
             }
         }
 
@@ -191,7 +192,7 @@ export class UpdateSettings extends BaseSettingsPanel {
 
             log.verbose('[UpdateSettings] 设置加载完成');
         } catch (error) {
-            console.error('[UpdateSettings] 加载设置失败:', error);
+            recordLogCenter('ERROR', '[UPDATE] 加载更新设置失败', { error: describeLogError(error) });
             throw error;
         }
     }
@@ -280,7 +281,8 @@ export class UpdateSettings extends BaseSettingsPanel {
             if (result.error) {
                 latestVersionElement.textContent = '检查失败';
                 latestVersionElement.className = 'version-value error';
-                console.warn('[UpdateSettings] 自动检查更新失败:', result.error);
+                // 失败明细已由 checkForUpdates 写入日志中心，这里不重复落一条 WARN
+                log.verbose('[UpdateSettings] 自动检查更新失败:', result.error);
             } else {
                 latestVersionElement.textContent = result.latestVersion || result.currentVersion;
                 latestVersionElement.className = 'version-value';
@@ -295,7 +297,7 @@ export class UpdateSettings extends BaseSettingsPanel {
                 }
             }
         } catch (error) {
-            console.error('[UpdateSettings] 自动检查更新异常:', error);
+            recordLogCenter('ERROR', '[UPDATE] 自动检查更新异常', { error: describeLogError(error) });
             latestVersionElement.textContent = '检查失败';
             latestVersionElement.className = 'version-value error';
         }
@@ -346,7 +348,7 @@ export class UpdateSettings extends BaseSettingsPanel {
             });
             window.dispatchEvent(customEvent);
         } catch (error) {
-            console.error('[UpdateSettings] 保存自动检查更新设置失败:', error);
+            recordLogCenter('WARN', '[UPDATE] 保存更新设置失败', { field: 'autoUpdateCheck', error: describeLogError(error) });
             toggle.checked = !toggle.checked; // 回滚
             showMessage('保存设置失败', 'error');
         }
@@ -371,7 +373,7 @@ export class UpdateSettings extends BaseSettingsPanel {
             });
             window.dispatchEvent(customEvent);
         } catch (error) {
-            console.error('[UpdateSettings] 保存更新检查间隔失败:', error);
+            recordLogCenter('WARN', '[UPDATE] 保存更新设置失败', { field: 'updateCheckInterval', error: describeLogError(error) });
             showMessage('保存设置失败', 'error');
         }
     }
@@ -389,7 +391,7 @@ export class UpdateSettings extends BaseSettingsPanel {
             log.verbose(`[UpdateSettings] 包含预发布版本 ${toggle.checked ? '已启用' : '已禁用'}`);
             showMessage(`${toggle.checked ? '将' : '不'}包含预发布版本`, 'success');
         } catch (error) {
-            console.error('[UpdateSettings] 保存预发布版本设置失败:', error);
+            recordLogCenter('WARN', '[UPDATE] 保存更新设置失败', { field: 'includePrerelease', error: describeLogError(error) });
             toggle.checked = !toggle.checked; // 回滚
             showMessage('保存设置失败', 'error');
         }
@@ -486,7 +488,7 @@ export class UpdateSettings extends BaseSettingsPanel {
 
             log.verbose('[UpdateSettings] 更新检查完成', result);
         } catch (error) {
-            console.error('[UpdateSettings] 检查更新失败:', error);
+            recordLogCenter('ERROR', '[UPDATE] 手动检查更新异常', { error: describeLogError(error) });
 
             if (latestVersionElement) {
                 latestVersionElement.textContent = '检查失败';

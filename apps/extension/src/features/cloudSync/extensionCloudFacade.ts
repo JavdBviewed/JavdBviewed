@@ -22,6 +22,7 @@ import {
 } from './cloudSettingsStorage';
 import { createExtensionCloudClient } from './createExtensionCloudClient';
 import { resetCloudAuthRecoveryState } from './cloudAuthRecovery';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 import {
   runCloudSyncNow,
   type CloudSyncNowOptions,
@@ -377,7 +378,7 @@ export async function getCloudScanConfig(
     });
     return await api.getScanConfig();
   } catch (err) {
-    console.warn('[cloudSync] 云端扫描配置回读失败（静默降级）', err);
+    recordLogCenter('WARN', '[SYNC] 云端扫描配置回读失败', { error: describeLogError(err) });
     return null;
   }
 }

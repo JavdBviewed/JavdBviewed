@@ -26,6 +26,7 @@ async function getSettingsSafely(maxRetries = 3): Promise<ExtensionSettings | nu
         } catch (error) {
             console.warn(`[Popup] Failed to get settings (attempt ${i + 1}/${maxRetries}):`, error);
             if (i === maxRetries - 1) {
+                recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（重试后仍失败）', { error: describeLogError(error) });
                 return null;
             }
         }
@@ -39,7 +40,7 @@ async function getTheme(): Promise<Theme> {
         const result = await chrome.storage.local.get(THEME_STORAGE_KEY);
         return normalizeTheme(result.theme_preference);
     } catch (error) {
-        console.error('[Popup] Failed to get theme:', error);
+        recordLogCenter('WARN', '[SETTINGS] 弹窗读取主题失败', { error: describeLogError(error) });
         return 'light';
     }
 }
@@ -50,7 +51,7 @@ async function saveTheme(theme: Theme): Promise<void> {
         await chrome.storage.local.set({ [THEME_STORAGE_KEY]: theme });
         console.log('[Popup] Theme saved:', theme);
     } catch (error) {
-        console.error('[Popup] Failed to save theme:', error);
+        recordLogCenter('ERROR', '[SETTINGS] 弹窗保存主题失败', { error: describeLogError(error) });
         throw error;
     }
 }
@@ -68,7 +69,7 @@ async function initTheme() {
         // 更新标题 logo
         updateTitleLogo(theme);
     } catch (error) {
-        console.error('[Popup] Failed to init theme:', error);
+        recordLogCenter('WARN', '[SETTINGS] 弹窗初始化主题失败', { error: describeLogError(error) });
         document.documentElement.setAttribute(THEME_ATTRIBUTE, 'light');
         updateThemeSwitcherIcon('light');
         updateTitleLogo('light');
@@ -134,7 +135,7 @@ async function toggleTheme() {
             themeSwitcherBtn.classList.remove('switching');
         }, 500);
     } catch (error) {
-        console.error('[Popup] Failed to toggle theme:', error);
+        recordLogCenter('WARN', '[SETTINGS] 弹窗切换主题失败', { error: describeLogError(error) });
         themeSwitcherBtn.classList.remove('switching');
     }
 }
@@ -345,7 +346,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 windows: chrome.windows,
                 sendMessage: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
             }).catch((error) => {
-                console.warn('[Popup] Failed to open dashboard with more-filters hash, falling back to options page:', error);
+                recordLogCenter('WARN', '[CORE] 弹窗打开内容过滤设置失败', { error: describeLogError(error) });
                 if (chrome.runtime.openOptionsPage) {
                     void chrome.runtime.openOptionsPage();
                 } else {
@@ -621,7 +622,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // 获取当前设置并更新音量
                 const currentSettings = await getSettingsSafely();
                 if (!currentSettings) {
-                    console.error('[Popup] Failed to get settings for volume update');
+                    recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（保存音量）');
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
@@ -641,7 +642,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function setupListDisplayControl() {
         const settings = await getSettingsSafely();
         if (!settings) {
-            console.error('[Popup] Failed to get settings for list display control');
+            recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（列表显示控制）');
             return;
         }
 
@@ -713,7 +714,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 console.log('[Popup] Saving column count:', count);
                 const currentSettings = await getSettingsSafely();
                 if (!currentSettings) {
-                    console.error('[Popup] Failed to get settings for column count update');
+                    recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（保存列数）');
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
@@ -792,7 +793,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 console.log('[Popup] Saving container width:', width);
                 const currentSettings = await getSettingsSafely();
                 if (!currentSettings) {
-                    console.error('[Popup] Failed to get settings for container width update');
+                    recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（保存容器宽度）');
                     return;
                 }
                 if (!currentSettings.listEnhancement) {
@@ -844,7 +845,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // 保存到设置
                 const currentSettings = await getSettingsSafely();
                 if (!currentSettings) {
-                    console.error('[Popup] Failed to get settings for reset');
+                    recordLogCenter('WARN', '[SETTINGS] 弹窗读取设置失败（重置显示控制）');
                     return;
                 }
                 if (!currentSettings.listEnhancement) {

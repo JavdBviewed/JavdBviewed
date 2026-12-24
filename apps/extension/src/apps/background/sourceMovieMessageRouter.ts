@@ -6,6 +6,7 @@ import { captureSourceMovies } from '../../platform/storage/sourceMovieStore';
 import { getSettings } from '../../utils/storage';
 import { isSiteMovieSenderAllowed, notifyOtherMovieTabs } from './siteMovieMessageRouter';
 import { createContentSiteRegistry, type ContentRuntimeSettings } from '../shared/siteRegistry';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 export function isSourceMovieSenderAllowed(sender: chrome.runtime.MessageSender, inputs: SourceMovieInput[], settings: ContentRuntimeSettings, currentUrl?: string): boolean {
   if (sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !sender.url) return false;
   const registry = createContentSiteRegistry(settings);
@@ -47,7 +48,10 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     // 只有提交后的实际变化才失效通知；含采集页，避免先读状态后采集形成旧组。
     if (changed) notifyOtherMovieTabs({});
     return { success: true, heads };
-  } catch { return { success: false, error: '来源资料保存失败，请重试' }; }
+  } catch (error) {
+    recordLogCenter('WARN', '[BG] 来源资料保存失败', { error: describeLogError(error) });
+    return { success: false, error: '来源资料保存失败，请重试' };
+  }
 }
 export function registerSourceMovieMessageRouter(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {

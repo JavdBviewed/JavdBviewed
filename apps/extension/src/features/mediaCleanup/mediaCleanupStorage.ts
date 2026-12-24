@@ -5,6 +5,7 @@ import { getValue, setValue } from '../../utils/storage';
 import type { EmbyLibraryIndexEntry, EmbyLibraryState } from '../embyLibrary/types';
 import { getEntryServerIndexKey } from '../embyLibrary/domain/indexReconcile';
 import { getCleanupCopyServerKey } from './mediaCleanupOrphan';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 import {
   EMPTY_MEDIA_CLEANUP_STATE,
   EMPTY_MEDIA_DELETION_HISTORY,
@@ -82,6 +83,12 @@ export async function processPersistedEmbySyncCleanup(input: {
     saveMediaCleanupState(result.cleanup),
     saveMediaDeletionHistory(result.history),
   ]);
+  if (result.enqueuedCount > 0) {
+    recordLogCenter('INFO', '[MEDIA] 媒体库同步后加入待清理', {
+      enqueuedCount: result.enqueuedCount,
+      baselineCount: result.baselineCount,
+    });
+  }
   return {
     enqueuedCount: result.enqueuedCount,
     baselineCount: result.baselineCount,
@@ -151,6 +158,7 @@ export async function retryFailedCleanupCopy(input: {
     copyId: input.copyId,
   });
   if (!next.changed) {
+    recordLogCenter('INFO', '[MEDIA] 重试媒体清理跳过：该副本当前不是失败状态');
     return { ok: true, changed: false, message: '该副本当前不是失败状态，无需重试' };
   }
   await saveMediaCleanupState(next.cleanup);
@@ -175,7 +183,10 @@ export async function executeQueuedCleanupCopy(input: {
     loadMediaDeletionHistory(),
   ]);
   const copy = cleanup.items[input.titleId]?.copies[input.copyId];
-  if (!copy) return { ok: false, message: '待清理副本不存在或已移除', cleanup };
+  if (!copy) {
+    recordLogCenter('WARN', '[MEDIA] 媒体清理跳过：待清理副本不存在或已移除');
+    return { ok: false, message: '待清理副本不存在或已移除', cleanup };
+  }
   // Preserve facts before an irreversible provider deletion, including deletion failure/retry.
   await mergePersistedWatchEvidence(evidenceFromDeletionHistory({ records: { retained: { code: input.titleId, copies: [copy] } } }));
   const result = await input.deleteCopy(copy);
@@ -192,6 +203,10 @@ export async function executeQueuedCleanupCopy(input: {
     saveMediaCleanupState(next.cleanup),
     saveMediaDeletionHistory(next.history),
   ]);
+  recordLogCenter(
+    result.ok ? 'INFO' : 'ERROR',
+    `[MEDIA] 媒体清理${result.ok ? '完成' : '失败'}：${result.message || '无返回信息'}`,
+  );
   return { ok: result.ok, message: result.message, cleanup: next.cleanup };
 }
 
@@ -284,6 +299,11 @@ export async function clearInvalidSourceCopies(input: {
       ...(libraryChanged ? [setValue(STORAGE_KEYS.EMBY_LIBRARY_STATE, { ...libraryState, ...(libraryState.catalog ? { catalog } : {}), entries })] : []),
     ]);
   }
+  recordLogCenter('INFO', '[MEDIA] 清理来源已失效副本', {
+    clearedCount,
+    removedEntryCount,
+    skippedCount,
+  });
   return { clearedCount, removedEntryCount, skippedCount };
 }
 
@@ -310,6 +330,10 @@ export async function importHistoricalWatchedFromCurrentLibrary(): Promise<{
   );
   const result = importHistoricalWatched(cleanup, snapshots);
   await saveMediaCleanupState(result.state);
+  recordLogCenter('INFO', '[MEDIA] 导入历史已观看到待清理', {
+    enqueuedCount: result.enqueuedCount,
+    convergedCount: result.convergedCount,
+  });
   return {
     enqueuedCount: result.enqueuedCount,
     convergedCount: result.convergedCount,

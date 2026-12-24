@@ -1,6 +1,7 @@
 import type { CrosslinePageContext, CrosslinePageResponse } from '../../shared/protocols/crosslineSession';
 import { mirrorHost, readEnabledHosts } from '../../features/routeManagement/crosslineCookieBridge';
 import { crosslinePromptService, getCrosslineCookieStores } from '../../features/routeManagement/crosslinePromptBrowser';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 export async function resolveCrosslinePageContext(sender: chrome.runtime.MessageSender): Promise<CrosslinePageContext | null> {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || typeof sender.tab?.id !== 'number' ||
@@ -37,6 +38,7 @@ export async function handleCrosslinePromptMessage(message: Record<string, unkno
     }
   } catch {
     // Do not echo raw browser/network errors, which may contain account material.
+    recordLogCenter('WARN', '[SYNC] 跨线路登录态页面操作失败');
     return { success: false, error: '暂时无法检查或同步登录态，请稍后重试。' };
   }
 }

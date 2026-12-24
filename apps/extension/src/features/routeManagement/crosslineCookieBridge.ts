@@ -4,6 +4,7 @@ import { isCrosslineProbeActive, isCrosslineLogoutSuppressed, withCrosslineProbe
 import { crosslineMirrorHost } from './crosslineHostShape';
 import type { CrosslineCopyOutcome, CrosslineLoginState } from '../../shared/protocols/crosslineSession';
 import type { CrosslineDiagnosticError, CrosslineErrorStage, CrosslineSessionStatus } from '../../shared/protocols/crosslineSession';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 const ENABLED_KEY = 'javdbCrosslineSessionEnabled';
 const ERROR_MESSAGES: Record<CrosslineErrorStage, string> = {
@@ -169,7 +170,7 @@ export async function bridgeJavdbSessionCookie(session: chrome.cookies.Cookie, p
   })));
   if (targets.some(({ existing }) => existing.some(cookie =>
     isUsableSession(cookie) && cookie.value !== session.value && cookie.value !== previousValue))) {
-    console.info('[JavDB crossline] 已跳过同步：目标线路存在独立会话', { source });
+    recordLogCenter('INFO', '[SYNC] 跨线路登录态同步跳过：目标线路存在独立会话', { source });
     return;
   }
 
@@ -181,7 +182,7 @@ export async function bridgeJavdbSessionCookie(session: chrome.cookies.Cookie, p
     const url = `https://${target}/`;
     if (!targetSession || targetSession.value === previousValue) {
       await writeCookie(url, target, session);
-      console.info('[JavDB crossline] 会话已同步', { source, target });
+      recordLogCenter('INFO', '[SYNC] 跨线路登录态已同步', { source, target });
     }
     if (ageGate && !existing.some(cookie => cookie.name === 'over18')) {
       await writeCookie(url, target, ageGate);
@@ -203,7 +204,7 @@ async function reconcileStoredSessions(): Promise<void> {
   }
   for (const group of byStore.values()) {
     if (new Set(group.map(cookie => cookie.value)).size !== 1) {
-      console.info('[JavDB crossline] 已跳过启动同步：线路存在不同会话');
+      recordLogCenter('INFO', '[SYNC] 跨线路登录态启动同步跳过：线路存在不同会话');
       continue;
     }
     await bridgeJavdbSessionCookie(group[0]);
@@ -380,7 +381,7 @@ let settingsListener: ((changes: { [key: string]: chrome.storage.StorageChange }
 let pending: Promise<void> = Promise.resolve();
 
 function reportBridgeError(error: unknown): void {
-  console.warn('[JavDB crossline] cookie 操作失败', {
+  recordLogCenter('WARN', '[SYNC] 跨线路登录态操作失败', {
     stage: describeCrosslineError(error).stage,
   });
 }

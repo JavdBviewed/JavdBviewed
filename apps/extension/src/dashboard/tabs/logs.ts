@@ -1,5 +1,5 @@
 ﻿﻿﻿import { STATE } from '../state';
-import { consumePendingLogQuery } from '../utils/logCenterLink';
+import { parseLogCenterHash, type LogCenterLinkTarget } from '../utils/logCenterLink';
 import { showMessage } from '../ui/toast';
 import { log } from '../../utils/logController';
 import type { LogEntry as CoreLogEntry, LogLevel } from '../../types';
@@ -12,6 +12,11 @@ import {
     describeLogsRedactionResult,
     logsRedactionButtonLabel,
 } from './logsRedactionText';
+import {
+    LOG_CATEGORY_OPTIONS,
+    resolveLogCategory,
+    resolveLogSource,
+} from '../../platform/storage/indexedDbLogFields';
 
 /**
  * 日志条目接口：在全局 LogEntry 基础上扩展可选来源字段
@@ -31,6 +36,7 @@ export class LogsTab {
     public isInitialized: boolean = false;
     private currentLevelFilter: 'ALL' | LogLevel = 'ALL';
     private currentCategoryFilter: string = 'ALL';
+    private currentSourceFilter: 'ALL' | 'GENERAL' | 'DRIVE115' | 'MEDIA' = 'ALL';
     private currentSearchQuery: string = '';
     private currentStartDate?: Date;
     private currentEndDate?: Date;
@@ -57,6 +63,7 @@ export class LogsTab {
     // DOM 元素
     private logLevelFilter!: HTMLSelectElement;
     private logCategoryFilter!: HTMLSelectElement;
+    private logSourceFilter?: HTMLSelectElement;
     private logSearchInput!: HTMLInputElement;
     private logStartDateInput!: HTMLInputElement;
     private logEndDateInput!: HTMLInputElement;
@@ -92,6 +99,9 @@ export class LogsTab {
             // 同步初始过滤器显示
             this.updateFilterVisibility();
 
+            // 深链参数（#tab-reports-logs?query=...&category=...）在首次查询前应用
+            this.applyLogCenterTarget(parseLogCenterHash(window.location.hash), { reload: false });
+
             // 加载日志数据
             await this.loadLogs();
 
@@ -99,10 +109,6 @@ export class LogsTab {
             this.renderLogs();
 
             this.isInitialized = true;
-            const pendingQuery = consumePendingLogQuery();
-            if (pendingQuery) {
-                this.applyLogSearchQuery(pendingQuery);
-            }
             log.verbose('日志标签页初始化完成');
         } catch (error) {
             log.error('初始化日志标签页失败:', error);
@@ -141,16 +147,41 @@ export class LogsTab {
         ]);
     }
 
-    /** 把关键字填进搜索框并重新查询日志（供其它页面带关键字跳转用） */
-    private applyLogSearchQuery(query: string): void {
-        if (!this.logSearchInput) return;
-        const trimmed = query.trim();
-        this.logSearchInput.value = trimmed;
-        this.currentSearchQuery = trimmed;
+    /** 应用日志中心深链/事件携带的初始筛选（query/category/source/level/module）。 */
+    private applyLogCenterTarget(target: LogCenterLinkTarget, options: { reload?: boolean } = {}): void {
+        const rawCategory = (target.category ?? target.module ?? '').trim().toUpperCase();
+        const rawModule = (target.module ?? '').trim();
+        let query = (target.query ?? '').trim();
+        let category = 'ALL';
+        if (rawCategory) {
+            if ((LOG_CATEGORY_OPTIONS as readonly string[]).includes(rawCategory)) {
+                category = rawCategory;
+            } else if (!query && rawModule) {
+                // module 不是已知类别时退化为关键词搜索（如 module=备份）
+                query = rawModule;
+            }
+        }
+        const rawSource = (target.source ?? '').trim().toUpperCase();
+        const source = rawSource === 'GENERAL' || rawSource === 'DRIVE115' || rawSource === 'MEDIA' ? rawSource : 'ALL';
+        const rawLevel = (target.level ?? '').trim().toUpperCase();
+        const level: 'ALL' | LogLevel = rawLevel === 'INFO' || rawLevel === 'WARN' || rawLevel === 'ERROR' || rawLevel === 'DEBUG'
+            ? rawLevel
+            : 'ALL';
+
+        this.currentSearchQuery = query;
+        this.currentCategoryFilter = category;
+        this.currentSourceFilter = source;
+        this.currentLevelFilter = level;
         this.currentPage = 1;
-        void this.loadLogs().then(() => {
-            this.renderLogs();
-        });
+        if (this.logSearchInput) this.logSearchInput.value = query;
+        if (this.logCategoryFilter) this.logCategoryFilter.value = category;
+        if (this.logSourceFilter) this.logSourceFilter.value = source;
+        if (this.logLevelFilter) this.logLevelFilter.value = level;
+        if (options.reload) {
+            void this.loadLogs().then(() => {
+                this.renderLogs();
+            });
+        }
     }
 
     /**
@@ -159,6 +190,7 @@ export class LogsTab {
     private initializeElements(): void {
         this.logLevelFilter = document.getElementById('log-level-filter') as HTMLSelectElement;
         this.logCategoryFilter = document.getElementById('log-category-filter') as HTMLSelectElement;
+        this.logSourceFilter = (document.getElementById('log-source-filter') as HTMLSelectElement | null) ?? undefined;
         this.logSearchInput = document.getElementById('log-search-input') as HTMLInputElement;
         this.logStartDateInput = document.getElementById('log-start-date') as HTMLInputElement;
         this.logEndDateInput = document.getElementById('log-end-date') as HTMLInputElement;
@@ -278,13 +310,28 @@ export class LogsTab {
      * 绑定事件监听器
      */
     private bindEvents(): void {
-        // 从其它页面点「查看日志」带关键字过来：直接替换搜索框并重查
-        document.addEventListener('logs-query-request', ((event: CustomEvent<{ query?: string }>) => {
-            const query = event.detail?.query;
-            if (typeof query === 'string') {
-                this.applyLogSearchQuery(query);
+        // 从其它页面点「查看日志」带筛选过来：直接替换筛选条件并重查
+        document.addEventListener('logs-query-request', ((event: CustomEvent<LogCenterLinkTarget>) => {
+            if (event.detail && typeof event.detail === 'object') {
+                this.applyLogCenterTarget(event.detail, { reload: true });
             }
         }) as EventListener);
+
+        // 深链变化（浏览器前进/后退、同页改写 hash）时同步筛选条件
+        window.addEventListener('hashchange', () => {
+            const hash = window.location.hash.substring(1) || '';
+            const mainTab = fromTabSlug(hash.split('?')[0]?.split('/')[0] ?? '');
+            if (mainTab === 'tab-logs' && this.isInitialized) {
+                this.applyLogCenterTarget(parseLogCenterHash(window.location.hash), { reload: true });
+            }
+        });
+
+        // 页面回到前台时补一次查询（长时间任务期间不轮询，回到日志页/窗口时能看到新日志）
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && this.active && this.isInitialized) {
+                void this.loadLogs().then(() => this.renderLogs());
+            }
+        });
 
         // 视图切换
         this.logViewExtBtn?.addEventListener('click', () => {
@@ -316,6 +363,13 @@ export class LogsTab {
 
         this.logCategoryFilter?.addEventListener('change', () => {
             this.currentCategoryFilter = this.logCategoryFilter.value;
+            this.currentPage = 1;
+            this.renderLogs();
+        });
+
+        this.logSourceFilter?.addEventListener('change', () => {
+            const raw = (this.logSourceFilter?.value || 'ALL').toUpperCase();
+            this.currentSourceFilter = raw === 'GENERAL' || raw === 'DRIVE115' || raw === 'MEDIA' ? raw : 'ALL';
             this.currentPage = 1;
             this.renderLogs();
         });
@@ -600,6 +654,8 @@ export class LogsTab {
             if (this.currentLevelFilter !== 'ALL') params.level = this.currentLevelFilter as any;
             // 类别筛选
             if (this.currentCategoryFilter !== 'ALL') params.category = this.currentCategoryFilter;
+            // 来源筛选
+            if (this.currentSourceFilter !== 'ALL') params.source = this.currentSourceFilter;
         }
 
         const { items, total } = await dbLogsQuery(params);
@@ -749,24 +805,9 @@ export class LogsTab {
             }
         };
 
-        // 获取日志分类（优先沿用 source；否则从 message 推断）
-        const deriveCategoryFromMessage = (msg: string): string => {
-            const text = String(msg || '');
-            const match = text.match(/^\[([A-Z0-9]+)\]/i);
-            if (match) {
-                const normalized = match[1].toUpperCase();
-                if (normalized === '115' || normalized === '115V2' || normalized === 'DRIVE115') return 'DRIVE115';
-                return normalized;
-            }
-            if (/\[(?:115|115V2|Drive115)\]|\b115\b|Drive115/i.test(text)) return 'DRIVE115';
-            if (/\bDB\b|database/i.test(text)) return 'DB';
-            if (/\bBG\b|background/i.test(text)) return 'BG';
-            if (/\bCONTENT\b|content/i.test(text)) return 'CONTENT';
-            return 'GENERAL';
-        };
-        // 优先展示落库时派生的类别（与类别筛选同一口径）；旧条目没有 category 时再回退到旧推断。
-        const storedCategory = typeof log.category === 'string' ? log.category.trim().toUpperCase() : '';
-        const category = storedCategory || (log.source ? String(log.source).toUpperCase() : deriveCategoryFromMessage(log.message));
+        // 类别/来源与筛选同一口径：消息可归类时以消息为准，否则回退存储字段（兼容历史条目）。
+        const category = resolveLogCategory(log);
+        const source = resolveLogSource(log);
 
         // 创建详细数据部分
         const dataHtml = log.data ? `
@@ -781,6 +822,7 @@ export class LogsTab {
                 <div class="log-header">
                     <span class="log-level-badge">${level}</span>
                     <span class="log-category">${this.escapeHtml(category)}</span>
+                    <span class="log-source">${this.escapeHtml(source)}</span>
                     <span class="log-message">${highlight(log.message)}</span>
                     <span class="log-timestamp">${timestamp}</span>
                 </div>
@@ -964,10 +1006,11 @@ export class LogsTab {
     private isNoFilterActive(): boolean {
             const noLevel = this.currentLevelFilter === 'ALL';
             const noCategory = this.currentCategoryFilter === 'ALL';
+            const noSource = this.currentSourceFilter === 'ALL';
             const noSearch = !this.currentSearchQuery;
             const noDate = !this.currentStartDate && !this.currentEndDate;
             const noHasDataOnly = !this.currentHasDataOnly;
-            return noLevel && noCategory && noSearch && noDate && noHasDataOnly;
+            return noLevel && noCategory && noSource && noSearch && noDate && noHasDataOnly;
         }
 
 
@@ -980,9 +1023,10 @@ export class LogsTab {
             if (this.isNoFilterActive()) return false;
             const noSearch = !this.currentSearchQuery;
             const noCategory = this.currentCategoryFilter === 'ALL';
+            const noSource = this.currentSourceFilter === 'ALL';
             const noHasDataOnly = !this.currentHasDataOnly;
             // 允许：等级（可为 ALL 或具体级别）+ 日期（可无或有）
-            return noSearch && noCategory && noHasDataOnly;
+            return noSearch && noCategory && noSource && noHasDataOnly;
         }
 
 }
@@ -996,7 +1040,7 @@ try {
         try {
             const hash = window.location.hash.substring(1) || '';
             // 地址栏给的是锚点（tab-reports-logs），折回内部 tabId 再比，旧锚点同样认。
-            const mainTab = fromTabSlug(hash.split('/')[0] ?? '');
+            const mainTab = fromTabSlug(hash.split('?')[0]?.split('/')[0] ?? '');
             if (mainTab === 'tab-logs' && !logsTab.isInitialized) {
                 logsTab.initialize().catch((e) => console.error('[LogsTab] 初始化失败:', e));
             }

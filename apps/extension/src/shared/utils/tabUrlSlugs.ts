@@ -85,10 +85,14 @@ export function fromTabSlug(slug: string): string {
 export function canonicalTabHash(hash: string | null | undefined): string {
   const raw = (hash ?? '').trim();
   if (!raw || raw === '#') return '';
-  const body = raw.startsWith('#') ? raw.slice(1) : raw;
-  if (!body) return '';
-  const [head, ...rest] = body.split('/');
-  const slug = toTabSlug(fromTabSlug(head));
-  if (slug === head) return `#${body}`;
-  return rest.length ? `#${[slug, ...rest].join('/')}` : `#${slug}`;
+    const body = raw.startsWith('#') ? raw.slice(1) : raw;
+    if (!body) return '';
+    const queryIndex = body.indexOf('?');
+    const pathPart = queryIndex >= 0 ? body.slice(0, queryIndex) : body;
+    const queryPart = queryIndex >= 0 ? body.slice(queryIndex) : '';
+    const [head, ...rest] = pathPart.split('/');
+    const slug = toTabSlug(fromTabSlug(head));
+    if (slug === head) return `#${body}`;
+    const rebuilt = rest.length ? [slug, ...rest].join('/') : slug;
+    return `#${rebuilt}${queryPart}`;
 }

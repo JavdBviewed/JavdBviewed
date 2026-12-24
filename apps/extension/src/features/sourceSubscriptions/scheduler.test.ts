@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+
+const logCenterMock = vi.hoisted(() => ({
+  recordLogCenter: vi.fn(),
+  describeLogError: vi.fn((error: unknown) => (error instanceof Error ? error.message : String(error))),
+}));
+
+vi.mock('../../platform/logging/logCenter', () => logCenterMock);
+
 import { createSourceSubscriptionScheduler } from './scheduler';
 import { changeSubscription, startScan, advanceScan } from './state';
 import { actorKey, type ActorRef, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
@@ -109,6 +117,29 @@ describe('source subscription device scheduling', () => {
     });
     await x.scheduler.tick();expect(x.state().entries[0].nextCheckAt).toBe(4600000);
     expect(x.state().last).toMatchObject({ outcome: 'complete', pages: 1000 });
+  });
+
+  it('writes scan results and failures to the log center', async () => {
+    logCenterMock.recordLogCenter.mockClear();
+    const x = setup();
+    x.add();
+    await x.scheduler.configure(ref(), 1, 60);
+    await x.scheduler.tick();
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'INFO',
+      '[BG] 来源订阅检查完成',
+      expect.objectContaining({ automatic: true }),
+    );
+
+    logCenterMock.recordLogCenter.mockClear();
+    x.clock(1060000);
+    x.fail(true);
+    await x.scheduler.tick();
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'WARN',
+      '[BG] 来源订阅检查失败',
+      expect.objectContaining({ automatic: true, error: 'private provider exception' }),
+    );
   });
 
 });

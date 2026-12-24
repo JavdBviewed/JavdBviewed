@@ -40,7 +40,12 @@ export function installOpenListProxy(): void {
         return false;
       }
       void addOfflineDownload(message.payload, globalThis.fetch.bind(globalThis))
-        .then(sendResponse)
+        .then((result) => {
+          if (!result.success) {
+            recordLogCenter('ERROR', '[115] OpenList 离线下载未成功', { error: describeLogError(result.message) });
+          }
+          sendResponse(result);
+        })
         .catch((error: unknown) => {
           recordLogCenter('ERROR', '[115] OpenList 离线下载请求失败', { error: describeLogError(error) });
           sendResponse({ success: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' });
@@ -53,7 +58,12 @@ export function installOpenListProxy(): void {
         return false;
       }
       void testConnection(message.payload, globalThis.fetch.bind(globalThis))
-        .then(sendResponse)
+        .then((result) => {
+          if (!result.ok) {
+            recordLogCenter('WARN', '[115] OpenList 连接测试未成功', { error: describeLogError(result.message) });
+          }
+          sendResponse(result);
+        })
         .catch((error: unknown) => {
           recordLogCenter('WARN', '[115] OpenList 连接测试失败', { error: describeLogError(error) });
           sendResponse({ ok: false, message: error instanceof Error ? error.message : 'OpenList 后台请求失败' });
