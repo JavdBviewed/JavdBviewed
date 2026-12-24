@@ -96,7 +96,10 @@ describe('buildSiteAdRemovalCss', () => {
     expect(css).toContain('display: none !important');
     expect(css).toContain('.top-meta .moj-content');
     expect(css).toContain('a[href*="app.javdb"]');
+    expect(css).toContain(':not(.app-banner-action)');
     expect(css).toContain('a[href*="t.me/javdbnews"]');
+    // 官方 App 横幅不整块 CSS 隐藏，靠点击站点自带关闭按钮持久收起
+    expect(css).not.toContain('.app-banner-inner');
     // 额外广告位默认关：不出现
     expect(css).not.toContain('.sub-header');
     expect(css).not.toContain('.app-desktop-banner');

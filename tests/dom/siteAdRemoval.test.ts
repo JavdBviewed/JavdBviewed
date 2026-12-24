@@ -3,7 +3,7 @@
  * @description 去除原站广告：DOM 行为（开关两态）+ 磁力解耦回归 + JavBus 去广告（CSS 为底 + JS 移除 + observer 兜底）
  * @module tests/dom
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { applySiteAdRemoval, removePromoButtons } from '../../apps/extension/src/features/siteAdRemoval';
 import {
@@ -37,8 +37,53 @@ function seedDetailPage() {
 
 describe('siteAdRemoval DOM 行为', () => {
   beforeEach(() => {
+    applySiteAdRemoval({ enabled: false });
     document.body.innerHTML = '';
     document.head.innerHTML = '';
+  });
+  afterEach(() => {
+    applySiteAdRemoval({ enabled: false });
+  });
+
+  it('官方 App 横幅：点击站点自带的关闭按钮收起，不靠 CSS 隐藏横幅或下载按钮', () => {
+    document.body.innerHTML = `
+      <div class="app-banner-inner">
+        <img class="app-banner-icon" src="https://c0.jdbstatic.com/images/logo_120x120.png" alt="" width="36" height="36">
+        <div class="app-banner-text"><strong>官方 App</strong><span>標籤追蹤</span></div>
+        <a class="app-banner-action" href="https://app.javdb586.com"><span>下載 App</span></a>
+        <button type="button" class="app-banner-close" aria-label="關閉" data-action="app-banner#close"><span aria-hidden="true">×</span></button>
+      </div>`;
+    let clicks = 0;
+    document.querySelector('.app-banner-close')!.addEventListener('click', () => { clicks += 1; });
+    applySiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+    expect(clicks).toBe(1);
+    expect(getComputedStyle(document.querySelector('.app-banner-action')!).display).not.toBe('none');
+    expect(document.querySelector('.app-banner-inner')).toBeTruthy();
+  });
+
+  it('动态插入的官方 App 横幅也会点关闭，关闭按钮不因重复扫描被连点', async () => {
+    applySiteAdRemoval({ enabled: true, removePromoButtons: true, removeExtraAds: false });
+    const banner = document.createElement('div');
+    banner.className = 'app-banner-inner';
+    banner.innerHTML = `<a class="app-banner-action" href="https://app.javdb586.com">下載 App</a><button type="button" class="app-banner-close" data-action="app-banner#close">×</button>`;
+    let clicks = 0;
+    banner.querySelector<HTMLElement>('.app-banner-close')!.addEventListener('click', () => { clicks += 1; });
+    document.body.appendChild(banner);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(clicks).toBe(1);
+    // 横幅没被站点移除时，后续 DOM 变动不再对同一按钮重复点击
+    const extra = document.createElement('div');
+    document.body.appendChild(extra);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(clicks).toBe(1);
+  });
+
+  it('主开关关闭：不点官方 App 横幅关闭、不注入样式', () => {
+    document.body.innerHTML = `<div class="app-banner-inner"><button type="button" class="app-banner-close" data-action="app-banner#close">×</button></div>`;
+    let clicks = 0;
+    document.querySelector('.app-banner-close')!.addEventListener('click', () => { clicks += 1; });
+    applySiteAdRemoval({ enabled: false, removePromoButtons: true, removeExtraAds: true });
+    expect(clicks).toBe(0);
   });
 
   it('主开关开：注入命名空间样式，.moj-content 计算样式 display:none，推广按钮被移除', () => {

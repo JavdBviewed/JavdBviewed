@@ -7,6 +7,10 @@ import { log } from '../contentState';
 import type { SiteAdRemovalSettings } from '../../types';
 
 const STYLE_ID = 'x-javdb-site-ad-removal';
+const APP_BANNER_CONTAINER_SELECTOR = '.app-banner-inner';
+const APP_BANNER_CLOSE_SELECTOR = '.app-banner-close, [data-action="app-banner#close"]';
+const dismissedAppBannerButtons = new WeakSet<Element>();
+let appBannerObserver: MutationObserver | null = null;
 
 /**
  * 归一化设置（读语义与 DEFAULT_SETTINGS 对齐）：
@@ -75,7 +79,7 @@ export function buildSiteAdRemovalCss(s: SiteAdRemovalSettings): string {
     }`);
   if (s.removePromoButtons) {
     sections.push(`
-    a[href*="app.javdb"]:not([href*="javdb.com"]),
+    a[href*="app.javdb"]:not([href*="javdb.com"]):not(.app-banner-action),
     a[href*="t.me/javdbnews"] {
       display: none !important;
     }`);
@@ -98,6 +102,9 @@ export function removePromoButtons(): void {
   try {
     const appButtons = document.querySelectorAll('a[href*="app.javdb"], a[href*="t.me/javdbnews"]');
     appButtons.forEach(button => {
+      if (button.closest(APP_BANNER_CONTAINER_SELECTOR)) {
+        return;
+      }
       if (
         button.textContent?.includes('官方App') ||
         button.textContent?.includes('JavDB公告') ||
@@ -385,14 +392,70 @@ export function applyMissavSiteAdRemoval(settings?: Partial<SiteAdRemovalSetting
   }
 }
 
+/** 官方 App 横幅：点击它自己的关闭按钮（站点把「已关闭」记在 cookie/本地存储里，后续页面短期不再出现），不靠 CSS 遮蔽。 */
+export function dismissAppBanner(scope: ParentNode = document): void {
+  try {
+    const banners: Element[] = [];
+    if (scope instanceof Element) {
+      const own = scope.closest(APP_BANNER_CONTAINER_SELECTOR);
+      if (own) banners.push(own);
+      banners.push(...Array.from(scope.querySelectorAll(APP_BANNER_CONTAINER_SELECTOR)));
+    } else {
+      banners.push(...Array.from(scope.querySelectorAll(APP_BANNER_CONTAINER_SELECTOR)));
+    }
+    for (const banner of new Set(banners)) {
+      const close = banner.querySelector<HTMLElement>(APP_BANNER_CLOSE_SELECTOR);
+      if (!close || dismissedAppBannerButtons.has(close)) continue;
+      dismissedAppBannerButtons.add(close);
+      try {
+        close.click();
+      } catch (error) {
+        log('Error clicking app banner close:', error);
+      }
+    }
+  } catch (error) {
+    log('Error dismissing app banner:', error);
+  }
+}
+
+/** 停掉官方 App 横幅的观察器（主开关/推广子开关关闭时回收）。 */
+export function stopAppBannerDismissal(): void {
+  if (appBannerObserver) {
+    appBannerObserver.disconnect();
+    appBannerObserver = null;
+  }
+}
+
+/** 开始处理官方 App 横幅：先处理当前页，后续动态插入的横幅也点击其关闭按钮。 */
+function startAppBannerDismissal(): void {
+  dismissAppBanner();
+  if (appBannerObserver) return;
+  try {
+    appBannerObserver = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            dismissAppBanner(node as Element);
+          }
+        }
+      }
+    });
+    appBannerObserver.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (error) {
+    log('Error observing app banner:', error);
+  }
+}
+
 /**
  * 应用去除原站广告：幂等注入单条命名空间样式 + 按子开关移除推广按钮。
+ * 官方 App 横幅不套 CSS 隐藏：点击横幅内自带的关闭按钮，让站点自己的持久关闭生效。
  * 主开关关闭时不做任何 DOM 变更。页面加载期调用一次，设置变更下次加载生效（与历史行为一致）。
  */
 export function applySiteAdRemoval(settings?: Partial<SiteAdRemovalSettings> | null): void {
   try {
     const s = normalizeSiteAdRemovalSettings(settings);
     if (!s.enabled) {
+      stopAppBannerDismissal();
       return;
     }
     const css = buildSiteAdRemovalCss(s);
@@ -408,6 +471,9 @@ export function applySiteAdRemoval(settings?: Partial<SiteAdRemovalSettings> | n
     }
     if (s.removePromoButtons) {
       removePromoButtons();
+      startAppBannerDismissal();
+    } else {
+      stopAppBannerDismissal();
     }
     log('Site ad removal applied', { removePromoButtons: s.removePromoButtons, removeExtraAds: s.removeExtraAds });
   } catch (error) {
