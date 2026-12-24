@@ -29,6 +29,15 @@ import { getJavDBRoute } from '../../features/routeManagement';
 const PROFILE_FETCH_TIMEOUT_MS = 15_000;
 
 /**
+ * 这句报错是不是人机验证/验证页造成的。
+ * 验证窗口被取消、打不开时抛出的原话不含 Cloudflare 字样，只看 'Cloudflare' 会当成普通失败继续跑。
+ */
+function isCloudflareInterruption(message: unknown): boolean {
+    return typeof message === 'string'
+        && /cloudflare|人机验证|验证页面|验证失败|取消验证|无法打开验证页面/i.test(message);
+}
+
+/**
  * 视频数据接口
  */
 interface VideoData {
@@ -194,6 +203,10 @@ export class ApiClient {
             if (error instanceof SyncCancelledError) {
                 throw error;
             }
+            // 人机验证没完成不是普通失败：原样交给上层暂停并保留断点，不叠「失败：」名头
+            if (error instanceof Error && isCloudflareInterruption(error.message)) {
+                throw error;
+            }
             
             const failure = syncFailureText(typeConfig.displayName, error);
             logAsync('ERROR', `${typeConfig.displayName}同步失败`, { error: failure });
@@ -290,22 +303,14 @@ export class ApiClient {
                 watchedCount: stats.watchedCount
             });
 
-            if (videoCount === 0) {
-                logAsync('INFO', `用户没有${syncConfig.displayName}的视频`);
-                return {
-                    success: true,
-                    syncedCount: 0,
-                    skippedCount: 0,
-                    errorCount: 0,
-                    newRecords: 0,
-                    updatedRecords: 0,
-                    message: `没有找到${syncConfig.displayName}视频`
-                };
-            }
-
             // 2. 计算页数（每页20个）
             const totalPages = Math.ceil(videoCount / 20);
             logAsync('INFO', `用户有${videoCount}个${syncConfig.displayName}视频，共${totalPages}页`);
+
+            // 这一趟断点归哪条流程：普通同步就是自身类型；已观看+想看两段共用 'all'，靠 stage 区分
+            const flowType: SyncType = config.flowType ?? type;
+            const stage: 'viewed' | 'want' | undefined = flowType === 'all' ? type : undefined;
+            const runStartedAt = config.runStartedAt ?? Date.now();
 
             // 3. 初始化同步状态
             const settings = await getSettings();
@@ -318,11 +323,90 @@ export class ApiClient {
             let processedVideos = 0; // 已处理的视频总数
             let startPage = 1;
             let startVideoIndex = 0;
+            // 页内已经处理到的位置；人机验证/取消时按它保存，不重置为 0
+            let lastVideoIndex = 0;
+
+            // 断点落盘：每页开头、每条视频处理完、取消/人机验证时都调用
+            const persistProgress = async (
+                page: number,
+                videoIndex: number,
+                extra: Partial<SavedSyncProgress> = {}
+            ): Promise<void> => {
+                await saveSyncProgress({
+                    type,
+                    userEmail: userProfile.email,
+                    currentPage: page,
+                    currentVideoIndex: videoIndex,
+                    totalPages,
+                    videoCount,
+                    syncedCount,
+                    errorCount,
+                    newRecords,
+                    updatedRecords,
+                    timestamp: Date.now(),
+                    mode: config.mode || 'full',
+                    flowType,
+                    stage,
+                    status: 'running',
+                    runStartedAt,
+                    heartbeatAt: Date.now(),
+                    ...extra,
+                });
+            };
+
+            // 本流程收尾：普通同步只清自己的断点；已观看+想看跑完已观看后把断点交给想看
+            const finishFlowProgress = async (): Promise<void> => {
+                if (flowType === 'all') {
+                    if (type === 'viewed') {
+                        await saveSyncProgress({
+                            type: 'want',
+                            userEmail: userProfile.email,
+                            currentPage: 1,
+                            currentVideoIndex: 0,
+                            totalPages: 0,
+                            videoCount: 0,
+                            syncedCount: 0,
+                            errorCount: 0,
+                            newRecords: 0,
+                            updatedRecords: 0,
+                            timestamp: Date.now(),
+                            mode: config.mode || 'full',
+                            flowType: 'all',
+                            stage: 'want',
+                            status: 'running',
+                            runStartedAt,
+                            heartbeatAt: Date.now(),
+                        });
+                        logAsync('INFO', '已观看阶段完成，断点交给想看阶段');
+                    } else {
+                        await clearSyncProgress('all', userProfile.email);
+                        logAsync('INFO', '已观看+想看同步完成，已清除本流程断点');
+                    }
+                } else {
+                    await clearSyncProgress(flowType, userProfile.email);
+                    logAsync('INFO', `${syncConfig.displayName}同步完成，已清除本流程断点`);
+                }
+            };
+
+            if (videoCount === 0) {
+                logAsync('INFO', `用户没有${syncConfig.displayName}的视频`);
+                // 没有视频也算这一阶段跑完：已观看为空时照样把断点交给想看；单类型则清掉自己的
+                await finishFlowProgress();
+                return {
+                    success: true,
+                    syncedCount: 0,
+                    skippedCount: 0,
+                    errorCount: 0,
+                    newRecords: 0,
+                    updatedRecords: 0,
+                    message: `没有找到${syncConfig.displayName}视频`
+                };
+            }
 
             // 检查是否有保存的进度
             let savedProgress: SavedSyncProgress | null = null;
             if (config.resumeFromProgress) {
-                savedProgress = await getSavedSyncProgress(type, userProfile.email);
+                savedProgress = await getSavedSyncProgress(type, userProfile.email, flowType);
                 if (savedProgress) {
                     // 恢复进度
                     startPage = savedProgress.currentPage;
@@ -374,23 +458,17 @@ export class ApiClient {
 
             for (let page = startPage; page <= totalPages; page++) {
                 try {
+                    const pageStartIndex = (page === startPage) ? startVideoIndex : 0;
+                    lastVideoIndex = pageStartIndex;
+                    // 页级兜底：进入这一页先记下停在这一页开头，页内每处理完一条再往后推
+                    await persistProgress(page, pageStartIndex);
+
                     // 检查是否已取消
                     if (abortSignal?.aborted) {
                         logAsync('INFO', `同步在第${page}页被取消，保存进度`);
-                        // 保存当前进度
-                        await saveSyncProgress({
-                            type,
-                            userEmail: userProfile.email,
-                            currentPage: page,
-                            currentVideoIndex: startVideoIndex,
-                            totalPages,
-                            videoCount,
-                            syncedCount,
-                            errorCount,
-                            newRecords,
-                            updatedRecords,
-                            timestamp: Date.now(),
-                            mode: config.mode || 'full'
+                        await persistProgress(page, pageStartIndex, {
+                            reasonCode: 'cancelled',
+                            reason: '用户取消了同步',
                         });
                         throw new SyncCancelledError('用户取消了同步操作');
                     }
@@ -420,23 +498,13 @@ export class ApiClient {
                     const startIdx = (page === startPage) ? startVideoIndex : 0;
                     
                     for (let i = startIdx; i < videoData.length; i++) {
+                        lastVideoIndex = i;
                         // 检查是否已取消
                         if (abortSignal?.aborted) {
                             logAsync('INFO', `同步在视频 ${i} 被取消，保存进度`);
-                            // 保存当前进度
-                            await saveSyncProgress({
-                                type,
-                                userEmail: userProfile.email,
-                                currentPage: page,
-                                currentVideoIndex: i,
-                                totalPages,
-                                videoCount,
-                                syncedCount,
-                                errorCount,
-                                newRecords,
-                                updatedRecords,
-                                timestamp: Date.now(),
-                                mode: config.mode || 'full'
+                            await persistProgress(page, i, {
+                                reasonCode: 'cancelled',
+                                reason: '用户取消了同步',
                             });
                             throw new SyncCancelledError('用户取消了同步操作');
                         }
@@ -495,6 +563,19 @@ export class ApiClient {
                                 this.notifyVideoFetched(syncedCount + errorCount, `${urlVideoId} (获取失败)`, false);
                             }
                         } catch (error: any) {
+                            // 人机验证/验证页不是「这一个视频坏了」：停下来保留页内索引，下次从这里继续
+                            if (isCloudflareInterruption(error?.message)) {
+                                logAsync('WARN', `同步视频 ${urlVideoId} 时遇到人机验证，保存页内断点`, {
+                                    page,
+                                    videoIndex: i,
+                                    totalPages,
+                                });
+                                await persistProgress(page, i, {
+                                    reasonCode: 'cloudflare',
+                                    reason: error.message,
+                                });
+                                throw error;
+                            }
                             errorCount++;
                             logAsync('ERROR', `同步视频 ${urlVideoId} 失败`, { error: error.message });
                         }
@@ -509,6 +590,16 @@ export class ApiClient {
                             message: `同步${syncConfig.displayName}视频 (${processedVideos}/${videoCount})...`,
                             stage: 'details'
                         });
+
+                        // 每处理完一条就落盘：页内索引指向下一条；到页尾把断点推到下一页开头
+                        const nextIndex = i + 1;
+                        if (nextIndex >= videoData.length && page < totalPages) {
+                            lastVideoIndex = 0;
+                            await persistProgress(page + 1, 0);
+                        } else {
+                            lastVideoIndex = nextIndex;
+                            await persistProgress(page, nextIndex);
+                        }
 
                         // 请求间隔
                         if (i < videoData.length - 1 || page < totalPages) {
@@ -540,22 +631,16 @@ export class ApiClient {
                         throw error;
                     }
 
-                    // 如果是验证错误，保存进度后抛出
-                    if (error.message && error.message.includes('Cloudflare')) {
-                        logAsync('INFO', '遇到Cloudflare验证，保存进度');
-                        await saveSyncProgress({
-                            type,
-                            userEmail: userProfile.email,
-                            currentPage: page,
-                            currentVideoIndex: 0,
+                    // 如果是验证错误，按页内已经处理到的位置保存后抛出（不把索引重置为 0）
+                    if (isCloudflareInterruption(error?.message)) {
+                        logAsync('INFO', '遇到 Cloudflare 人机验证，保存当前页内断点', {
+                            page,
+                            videoIndex: lastVideoIndex,
                             totalPages,
-                            videoCount,
-                            syncedCount,
-                            errorCount,
-                            newRecords,
-                            updatedRecords,
-                            timestamp: Date.now(),
-                            mode: config.mode || 'full'
+                        });
+                        await persistProgress(page, lastVideoIndex, {
+                            reasonCode: 'cloudflare',
+                            reason: error.message,
                         });
                         throw error;
                     }
@@ -565,9 +650,8 @@ export class ApiClient {
                 }
             }
 
-            // 同步完成，清除保存的进度
-            await clearSyncProgress();
-            logAsync('INFO', '同步完成，已清除保存的进度');
+            // 这一阶段跑完：只收尾本流程自己的断点
+            await finishFlowProgress();
 
             const result = {
                 success: true,
@@ -717,31 +801,28 @@ export class ApiClient {
                             const verificationResult = await handleCloudflareVerification(url);
                             
                             if (!verificationResult.success) {
-                                throw new Error(verificationResult.error || 'Cloudflare 验证失败');
+                                throw new Error(`Cloudflare 人机验证未完成：${verificationResult.error || 'Cloudflare 验证失败'}`);
                             }
-                            
-                            // 验证成功，重新请求
-                            logAsync('INFO', 'Cloudflare 验证成功，重新请求', { url });
-                            const retryRes = await fetch(url, { ...init, signal });
-                            
-                            // 再次检查是否还是验证页面
-                            if (retryRes.ok || retryRes.status === 403 || retryRes.status === 503) {
-                                const retryContentType = retryRes.headers.get('content-type') || '';
-                                if (retryContentType.includes('text/html')) {
-                                    const retryHtml = await retryRes.text();
-                                    if (isCloudflareChallenge(retryHtml)) {
-                                        throw new Error('验证后仍然遇到 Cloudflare 挑战，请稍后重试');
-                                    }
-                                    // 返回包含HTML的响应（需要重新构造）
-                                    return new Response(retryHtml, {
-                                        status: retryRes.status,
-                                        statusText: retryRes.statusText,
-                                        headers: retryRes.headers
-                                    });
-                                }
+
+                            // 验证完成后，验证标签页里的完整 HTML 已经拿回来了：直接交给调用方解析。
+                            // 不再用验证前创建的超时信号二次请求（人工验证通常超过 30 秒，旧信号早已过期），
+                            // 也避免二次请求又被挑战页拦住、或列表页因没带登录态而拿不到内容。
+                            const verifiedHtml = verificationResult.html;
+                            if (!verifiedHtml) {
+                                throw new Error('Cloudflare 验证没有拿到页面内容，请重试');
                             }
-                            
-                            return retryRes;
+                            if (isCloudflareChallenge(verifiedHtml)) {
+                                throw new Error('验证后仍然遇到 Cloudflare 挑战，请稍后重试');
+                            }
+                            logAsync('INFO', 'Cloudflare 验证成功，直接使用验证页面内容', {
+                                url,
+                                htmlLength: verifiedHtml.length,
+                            });
+                            return new Response(verifiedHtml, {
+                                status: 200,
+                                statusText: 'OK',
+                                headers: { 'content-type': 'text/html; charset=utf-8' }
+                            });
                         }
                         
                         // 不是验证页面，返回包含HTML的响应
@@ -850,7 +931,9 @@ export class ApiClient {
                     'Sec-Fetch-Mode': 'navigate',
                     'Sec-Fetch-Site': 'none',
                     'Cache-Control': 'max-age=0'
-                }
+                },
+                // 这份列表要按账号登录态取：不带 cookie 时重试/验证后可能拿到空页
+                credentials: 'include'
             });
 
             logAsync('INFO', `${syncConfig.displayName}视频页面响应`, {
@@ -982,8 +1065,8 @@ export class ApiClient {
             
             // 检查是否为验证页面
             if (isCloudflareChallenge(html)) {
-                logAsync('WARN', `视频详情页面是验证页面，跳过保存: ${urlVideoId}`);
-                return null;
+                logAsync('WARN', `视频详情页面是验证页面，不保存这一条: ${urlVideoId}`);
+                throw new Error(`Cloudflare 人机验证页面，视频详情 ${urlVideoId} 没有取到`);
             }
             
             logAsync('INFO', `视频详情页面HTML获取成功: ${urlVideoId}`, {
@@ -1011,6 +1094,8 @@ export class ApiClient {
 
         } catch (error: any) {
             logAsync('ERROR', `获取视频详情异常: ${urlVideoId}`, { error: error.message });
+            // 人机验证交给上层保存断点并停下，不能当成这一个视频获取失败继续跑
+            if (isCloudflareInterruption(error?.message)) throw error;
             return null;
         }
     }
@@ -1816,9 +1901,9 @@ export class ApiClient {
             logAsync('WARN', '更新影片清单关联失败（不阻断同步）', { error: e?.message });
         }
 
-        // 同步完成，清除保存的进度
-        await clearSyncProgress();
-        logAsync('INFO', '清单同步完成，已清除保存的进度');
+        // 清单同步完成：只清清单自己的断点，不动已观看/想看
+        await clearSyncProgress('lists', userProfile.email);
+        logAsync('INFO', '清单同步完成，已清除清单断点');
 
         return {
             success: true,

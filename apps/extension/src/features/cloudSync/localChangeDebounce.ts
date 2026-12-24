@@ -15,6 +15,7 @@ import { loadCloudAutoSyncSettings } from './autoSyncSettings';
 import { recoverCloudAuthSession } from './cloudAuthRecovery';
 import { listCloudPending } from './chromePendingStore';
 import { runCloudSyncNow } from './runCloudSyncNow';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 /** 入队持久兜底补发闹钟名（一次性、同名合并，最迟 1 分钟后触发） */
 export const CLOUD_PENDING_DRAIN_ALARM = 'cloud-pending-drain';
@@ -51,7 +52,9 @@ export function scheduleCloudSyncAfterLocalChange(): void {
   if (localChangeSyncTimer) clearTimeout(localChangeSyncTimer);
   localChangeSyncTimer = setTimeout(() => {
     localChangeSyncTimer = null;
-    void runSyncIfEnabled().catch((e) => console.warn('[CloudSync] local change sync failed', e));
+    void runSyncIfEnabled().catch((e) => {
+      recordLogCenter('ERROR', '[SYNC] 本地改动触发云同步失败', { error: describeLogError(e) });
+    });
   }, LOCAL_CHANGE_SYNC_DEBOUNCE_MS);
 }
 
@@ -68,7 +71,7 @@ export async function handleCloudPendingDrainAlarm(name: string): Promise<boolea
     if (!pending.length) return true;
     await runSyncIfEnabled();
   } catch (e) {
-    console.warn('[CloudSync] pending drain sync failed', e);
+    recordLogCenter('ERROR', '[SYNC] 待上行队列补发云同步失败', { error: describeLogError(e) });
   }
   return true;
 }
@@ -85,8 +88,12 @@ export async function runCloudSyncExclusive(): Promise<Awaited<ReturnType<typeof
     await syncInFlight.catch(() => {});
   }
   const run = runCloudSyncNow();
-  syncInFlight = run.finally(() => {
-    syncInFlight = null;
-  });
+  // 失败由调用方（run 本体）接收；这里同时挂上兜底 catch，避免 finally 派生出的
+  // rejected promise 无人处理而在 SW 里变成 unhandledrejection。
+  syncInFlight = run
+    .finally(() => {
+      syncInFlight = null;
+    })
+    .catch(() => undefined);
   return run as Promise<Awaited<ReturnType<typeof runCloudSyncNow>>>;
 }

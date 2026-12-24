@@ -4,6 +4,18 @@
 
 import { logAsync } from '../logger';
 import { recordSyncRun, type SyncRunOutcome } from '../../platform/storage/syncHistory';
+import {
+    beginSyncProgressSession,
+    clearSyncProgress,
+    describeSyncFlow,
+    getAllFlowProgress,
+    getSavedSyncProgress,
+    markSyncSessionStopped,
+    reconcileInterruptedSync,
+    touchSyncHeartbeat,
+    HEARTBEAT_INTERVAL_MS,
+} from './progressManager';
+import type { SavedSyncProgress, SyncType as FlowSyncType } from '../config/syncConfig';
 import { log } from '../../utils/logController';
 import { showMessage } from '../ui/toast';
 import { SyncUI } from './ui';
@@ -12,12 +24,49 @@ import type { SyncType } from './types';
 import type { SyncMode } from '../config/syncConfig';
 import { SyncCancelledError } from './types';
 import { userService } from '../services/userService';
-import { on } from '../services/eventBus';
+import { emit, on } from '../services/eventBus';
 import { requireAuthIfRestricted } from '../../features/privacy';
 
 // 全局初始化标志
 let isDataSyncInitialized = false;
 let areEventsInitialized = false;
+
+// 正在跑的这一趟的心跳定时器与「补记中断」巡检定时器
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let interruptionWatcherTimer: ReturnType<typeof setInterval> | null = null;
+// 正在跑的这一趟断点归谁，供取消/退出时收尾
+let activeProgressFlow: { flowType: FlowSyncType; userEmail: string } | null = null;
+const INTERRUPTION_WATCH_INTERVAL_MS = 15_000;
+
+/** 哪些流程会把断点落盘、需要心跳与中断补记 */
+function isProgressTrackedType(type: SyncType): type is 'want' | 'viewed' | 'all' {
+    return type === 'want' || type === 'viewed' || type === 'all';
+}
+
+/** 开始给这一趟写心跳；页面关掉后心跳停下，下次打开就能识别出没收尾的一趟 */
+function startHeartbeat(flowType: SyncType, userEmail: string): void {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+        void touchSyncHeartbeat(flowType, userEmail);
+    }, HEARTBEAT_INTERVAL_MS);
+}
+
+function stopHeartbeat(): void {
+    if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+    }
+}
+
+/** 定时巡检：别的页面/上一次打开时被关掉的那一趟，心跳停了就补记一条中断 */
+function startInterruptionWatcher(): void {
+    if (interruptionWatcherTimer) return;
+    interruptionWatcherTimer = setInterval(() => {
+        void reconcileInterruptedSync().then((count) => {
+            if (count > 0) emit('data-sync-completed', { result: { siteId: 'javdb' } });
+        });
+    }, INTERRUPTION_WATCH_INTERVAL_MS);
+}
 
 // 导出公共接口
 export { SyncStatus } from './types';
@@ -46,6 +95,10 @@ export async function initDataSyncSection(): Promise<void> {
 
         // 绑定事件总线监听器
         bindEventBusListeners();
+
+        // 先补记上一次没来得及收尾的中断，再定时巡检
+        await reconcileInterruptedSync();
+        startInterruptionWatcher();
 
         isDataSyncInitialized = true;
         // logAsync('INFO', '数据同步功能初始化完成');
@@ -102,22 +155,41 @@ function makeRunRecorder(input: {
     label: string;
     siteId?: string | null;
     startedAt: number;
+    /** 这一趟若把断点落盘，收尾时把断点标成已停下并写明中断已记过 */
+    progressFlow?: { flowType: SyncType; userEmail: string } | null;
 }) {
     let written = false;
     let latestPercent: number | null = null;
     let latestPage: number | null = null;
+    let latestTotalPages: number | null = null;
+    let latestStageName: string | null = null;
     return {
-        progress: (value: { percentage?: number; current?: number; stage?: string }) => {
+        progress: (value: {
+            percentage?: number;
+            current?: number;
+            total?: number;
+            stage?: string;
+            phaseInfo?: { phaseName?: string };
+        }) => {
             if (typeof value?.percentage === 'number' && Number.isFinite(value.percentage)) {
                 latestPercent = value.percentage;
             }
+            if (value?.phaseInfo?.phaseName) {
+                latestStageName = value.phaseInfo.phaseName;
+            }
             if (value?.stage === 'pages' && typeof value?.current === 'number' && value.current > 0) {
                 latestPage = value.current;
+                if (typeof value?.total === 'number' && value.total > 0) {
+                    latestTotalPages = value.total;
+                }
             }
         },
         finish: (outcome: SyncRunOutcome, message: string, counts: { syncedCount?: number; skippedCount?: number; errorCount?: number } = {}) => {
             if (written) return;
             written = true;
+            if (input.progressFlow && outcome !== 'ok') {
+                void markSyncSessionStopped(input.progressFlow.flowType, input.progressFlow.userEmail);
+            }
             void recordSyncRun({
                 kind: 'records',
                 siteId: input.siteId ?? null,
@@ -130,6 +202,8 @@ function makeRunRecorder(input: {
                 errorCount: counts.errorCount ?? 0,
                 progressPercent: outcome === 'ok' ? 100 : latestPercent,
                 lastPage: latestPage,
+                totalPages: latestTotalPages,
+                stageName: latestStageName ?? SyncManagerFactory.getSyncTypeDisplayName(input.type),
             });
         },
     };
@@ -160,47 +234,59 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 return;
             }
 
-            // 检查是否有未完成的同步（want、viewed、lists 类型）
-            if ((type === 'want' || type === 'viewed' || type === 'lists') && mode !== 'force') {
-                const { hasUnfinishedSync, getSavedSyncProgress } = await import('./progressManager');
-                const userProfile = await userService.getUserProfile();
-                
-                logAsync('INFO', '检查是否有未完成的同步', { 
-                    type, 
-                    userEmail: userProfile?.email,
-                    mode 
+            // 这一趟归属的流程（want / viewed / all 会把断点落盘）
+            const progressTracked = isProgressTrackedType(type);
+            const userProfileForProgress = progressTracked ? await userService.getUserProfile() : null;
+            const userEmailForProgress = userProfileForProgress?.email ?? null;
+
+            // 先把上一次没来得及收尾、心跳已经停了的那一趟补记进同步记录（重复调用不会叠条）
+            await reconcileInterruptedSync();
+
+            // 检查是否有未完成的同步（want、viewed、all 类型）
+            if (progressTracked && userEmailForProgress && mode !== 'force') {
+                logAsync('INFO', '检查是否有未完成的同步', {
+                    type,
+                    userEmail: userEmailForProgress,
+                    mode
                 });
-                
-                if (userProfile && await hasUnfinishedSync(type, userProfile.email)) {
-                    const savedProgress = await getSavedSyncProgress(type, userProfile.email);
-                    logAsync('INFO', '发现未完成的同步', { savedProgress });
-                    
-                    if (savedProgress) {
-                        // 显示确认对话框
-                        const shouldResume = await showResumeConfirmDialog(type, savedProgress);
-                        
-                        logAsync('INFO', '用户选择', { shouldResume });
-                        
-                        if (shouldResume === null) {
-                            // 用户取消
-                            logAsync('INFO', '用户取消了恢复对话框');
-                            return;
-                        }
-                        
-                        if (shouldResume) {
-                            // 继续上次同步
-                            logAsync('INFO', '用户选择继续上次同步', { type, progress: savedProgress });
-                            await executeSyncWithResume(type, mode, savedProgress, ui);
-                            return;
-                        } else {
-                            // 重新开始同步，清除进度
-                            const { clearSyncProgress } = await import('./progressManager');
-                            await clearSyncProgress();
-                            logAsync('INFO', '用户选择重新开始同步，已清除进度', { type });
-                        }
+
+                const savedProgress = type === 'all'
+                    ? await getAllFlowProgress(userEmailForProgress)
+                    : await getSavedSyncProgress(type, userEmailForProgress);
+
+                if (savedProgress) {
+                    logAsync('INFO', '发现未完成的同步', {
+                        flowType: savedProgress.flowType ?? savedProgress.type,
+                        stage: savedProgress.stage,
+                        page: savedProgress.currentPage,
+                        totalPages: savedProgress.totalPages,
+                    });
+
+                    const shouldResume = await showResumeConfirmDialog(type, savedProgress);
+                    logAsync('INFO', '用户选择', { shouldResume });
+
+                    if (shouldResume === null) {
+                        // 用户取消
+                        logAsync('INFO', '用户取消了恢复对话框');
+                        return;
                     }
+
+                    if (shouldResume) {
+                        // 继续上次同步
+                        logAsync('INFO', '用户选择继续上次同步', {
+                            type,
+                            stage: savedProgress.stage,
+                            page: savedProgress.currentPage,
+                        });
+                        await executeSyncWithResume(type, mode, savedProgress, ui, userEmailForProgress);
+                        return;
+                    }
+
+                    // 重新开始：只清这一条流程自己的断点，另一类型的断点保留
+                    await clearSyncProgress(type, userEmailForProgress);
+                    logAsync('INFO', '用户选择重新开始同步，已清除本流程断点', { type });
                 } else {
-                    logAsync('INFO', '没有发现未完成的同步', { type, userEmail: userProfile?.email });
+                    logAsync('INFO', '没有发现未完成的同步', { type, userEmail: userEmailForProgress });
                 }
             }
 
@@ -251,15 +337,34 @@ async function handleSyncRequest(event: Event): Promise<void> {
             }
 
             // 执行标准同步
+            let runStartedAt = Date.now();
+            const progressFlow = progressTracked && userEmailForProgress
+                ? { flowType: type as FlowSyncType, userEmail: userEmailForProgress }
+                : null;
+            if (progressTracked && userEmailForProgress) {
+                // 先立下「正在跑」的标记与这一趟的编号，再开始心跳
+                const session = await beginSyncProgressSession({
+                    flowType: type,
+                    userEmail: userEmailForProgress,
+                    stage: type === 'all' ? 'viewed' : undefined,
+                    mode: mode || 'full',
+                });
+                runStartedAt = session.runStartedAt ?? runStartedAt;
+                activeProgressFlow = { flowType: type, userEmail: userEmailForProgress };
+                startHeartbeat(type, userEmailForProgress);
+            }
             const run = makeRunRecorder({
                 type,
-                label: SyncManagerFactory.getSyncTypeDisplayName(type),
+                label: `JavDB · ${SyncManagerFactory.getSyncTypeDisplayName(type)}`,
                 siteId: type === 'viewed' || type === 'want' || type === 'all' ? 'javdb' : null,
-                startedAt: Date.now(),
+                startedAt: runStartedAt,
+                progressFlow,
             });
             activeRun = run;
             await SyncManagerFactory.executeSync(type, {
                 mode,
+                flowType: type,
+                runStartedAt,
                 // 进度回调
                 onProgress: (progress) => {
                     ui.updateProgress(progress);
@@ -267,6 +372,8 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 },
                 // 完成回调
                 onComplete: (result) => {
+                    stopHeartbeat();
+                    activeProgressFlow = null;
                     ui.showSyncProgress(false);
                     run.finish(result.success ? 'ok' : 'failed', result.message, result);
                     if (result.success) {
@@ -279,6 +386,8 @@ async function handleSyncRequest(event: Event): Promise<void> {
                 },
                 // 错误回调
                 onError: (error) => {
+                    stopHeartbeat();
+                    activeProgressFlow = null;
                     ui.showSyncProgress(false);
                     run.finish('failed', error.message);
                     ui.showError(error.message);
@@ -287,6 +396,7 @@ async function handleSyncRequest(event: Event): Promise<void> {
             });
 
         } catch (error: any) {
+            stopHeartbeat();
             if (error instanceof SyncCancelledError) {
                 // 用户取消同步，显示信息而不是错误
                 logAsync('INFO', '同步被用户取消', { type, reason: error.message });
@@ -331,6 +441,11 @@ export async function cancelCurrentSync(): Promise<boolean> {
     try {
         // 取消所有正在进行的同步
         SyncManagerFactory.cancelAllSync();
+        stopHeartbeat();
+        if (activeProgressFlow) {
+            void markSyncSessionStopped(activeProgressFlow.flowType, activeProgressFlow.userEmail);
+            activeProgressFlow = null;
+        }
 
         // 重置UI状态
         const ui = SyncUI.getInstance();
@@ -361,12 +476,21 @@ export function getSyncStatus() {
 /**
  * 重置同步状态
  */
-export function resetSyncState(): void {
+export function resetSyncState(options: { keepProgressForResume?: boolean } = {}): void {
     try {
         const ui = SyncUI.getInstance();
 
         // 取消所有同步
         SyncManagerFactory.cancelAllSync();
+        stopHeartbeat();
+        if (activeProgressFlow) {
+            // 页面关闭/刷新时来不及写中断记录：保留运行标记，让下次打开按停掉的心跳补记一条，
+            // 不能在这里写「已记过中断」，否则下次打开会把这一趟的中断吞掉。
+            if (!options.keepProgressForResume) {
+                void markSyncSessionStopped(activeProgressFlow.flowType, activeProgressFlow.userEmail);
+            }
+            activeProgressFlow = null;
+        }
 
         // 重置UI
         ui.reset();
@@ -438,8 +562,8 @@ function cleanup(): void {
         // handleActorGenderSyncRequest 函数已移除，性别信息现在直接从分类页面获取
         window.removeEventListener('beforeunload', cleanup);
 
-        // 重置状态
-        resetSyncState();
+        // 重置状态：页面卸载时断点留给下次打开补记中断
+        resetSyncState({ keepProgressForResume: true });
 
         logAsync('INFO', '数据同步模块资源已清理');
     } catch (error: any) {
@@ -470,9 +594,17 @@ export default {
 /**
  * 显示恢复同步确认对话框
  */
-async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<boolean | null> {
+async function showResumeConfirmDialog(type: SyncType, progress: SavedSyncProgress): Promise<boolean | null> {
+    const { stageLabel } = describeSyncFlow(progress);
+    const flowLabel = describeSyncFlow(progress).flowLabel || SyncManagerFactory.getSyncTypeDisplayName(type);
+    const flowText = stageLabel ? `${flowLabel} · ${stageLabel}阶段` : flowLabel;
+    const reasonRow = progress.reason
+        ? `<div class="resume-progress-row"><span class="resume-label">上次中断</span><span class="resume-value">${escapeText(progress.reason)}</span></div>`
+        : '';
+    const pageIndexRow = progress.currentVideoIndex > 0
+        ? `<div class="resume-progress-row"><span class="resume-label">页内进度</span><span class="resume-value">第 ${progress.currentVideoIndex} 条之后</span></div>`
+        : '';
     return new Promise((resolve) => {
-        const typeLabel = type === 'want' ? '想看' : '已观看';
         const currentPage = Number(progress.currentPage) || 0;
         const totalPages = Number(progress.totalPages) || 0;
         const syncedCount = Number(progress.syncedCount) || 0;
@@ -493,7 +625,7 @@ async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<b
                     <div class="verification-info">
                         <p class="verification-sub-text verification-resume-lead">检测到上次同步未完成，可从上次中断的位置继续。</p>
                         <div class="resume-progress-card">
-                            <div class="resume-progress-row"><span class="resume-label">同步类型</span><span class="resume-value">${typeLabel}</span></div>
+                            <div class="resume-progress-row"><span class="resume-label">站点 / 阶段</span><span class="resume-value">JavDB · ${escapeText(flowText)}</span></div>
                             <div class="resume-progress-row">
                                 <span class="resume-label">进度</span>
                                 <span class="resume-progress-wrap">
@@ -504,6 +636,8 @@ async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<b
                             <div class="resume-progress-row"><span class="resume-label">已同步</span><span class="resume-value">${syncedCount} 个视频</span></div>
                             <div class="resume-progress-row"><span class="resume-label">新增 / 更新</span><span class="resume-value">${newRecords} 个 / ${updatedRecords} 个</span></div>
                             <div class="resume-progress-row"><span class="resume-label">同步时间</span><span class="resume-value">${formatTimestamp(progress.timestamp)}</span></div>
+                            ${pageIndexRow}
+                            ${reasonRow}
                         </div>
                         <p class="verification-sub-text verification-resume-note">
                             继续同步将从上次中断位置继续，已同步的 ${syncedCount} 个视频不会重复处理。
@@ -548,6 +682,15 @@ async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<b
     });
 }
 
+/** 对话框里只接收文字：把用户数据里的尖括号转义掉 */
+function escapeText(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 /**
  * 格式化时间戳
  */
@@ -563,21 +706,45 @@ function formatTimestamp(timestamp: number): string {
 /**
  * 执行带恢复的同步
  */
-async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined, savedProgress: any, ui: SyncUI): Promise<void> {
+async function executeSyncWithResume(
+    type: SyncType,
+    mode: SyncMode | undefined,
+    savedProgress: SavedSyncProgress,
+    ui: SyncUI,
+    userEmail: string
+): Promise<void> {
     // 设置UI状态：接着上次跑的这一趟同样只靠进度条说话（理由见 handleSyncRequest）
     ui.showSyncProgress(true);
+
+    const flowType: FlowSyncType = type;
+    // 已观看+想看续传：断点停在哪一段就从哪一段接；其余类型按自身流程续
+    const stage = type === 'all'
+        ? (savedProgress.stage ?? (savedProgress.type === 'want' ? 'want' : 'viewed'))
+        : undefined;
+    const session = await beginSyncProgressSession({
+        flowType,
+        userEmail,
+        stage,
+        mode: mode || 'full',
+    });
+    const runStartedAt = session.runStartedAt ?? Date.now();
+    activeProgressFlow = { flowType, userEmail };
+    startHeartbeat(flowType, userEmail);
 
     // 执行同步，传入 resumeFromProgress 标志
     const run = makeRunRecorder({
         type,
-        label: `${SyncManagerFactory.getSyncTypeDisplayName(type)}（接着上次）`,
-        siteId: type === 'viewed' || type === 'want' || type === 'lists' ? 'javdb' : null,
-        startedAt: Date.now(),
+        label: `JavDB · ${SyncManagerFactory.getSyncTypeDisplayName(type)}（接着上次）`,
+        siteId: type === 'viewed' || type === 'want' || type === 'lists' || type === 'all' ? 'javdb' : null,
+        startedAt: runStartedAt,
+        progressFlow: { flowType, userEmail },
     });
     try {
         await SyncManagerFactory.executeSync(type, {
             mode,
             resumeFromProgress: true, // 标记为恢复模式
+            flowType,
+            runStartedAt,
             // 进度回调
             onProgress: (progress) => {
                 ui.updateProgress(progress);
@@ -585,6 +752,8 @@ async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined,
             },
             // 完成回调
             onComplete: (result) => {
+                stopHeartbeat();
+                activeProgressFlow = null;
                 ui.showSyncProgress(false);
                 run.finish(result.success ? 'ok' : 'failed', result.message, result);
                 if (result.success) {
@@ -597,6 +766,8 @@ async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined,
             },
             // 错误回调
             onError: (error) => {
+                stopHeartbeat();
+                activeProgressFlow = null;
                 ui.showSyncProgress(false);
                 run.finish('failed', error.message);
                 ui.showError(error.message);
@@ -604,6 +775,8 @@ async function executeSyncWithResume(type: SyncType, mode: SyncMode | undefined,
             }
         });
     } catch (error: any) {
+        stopHeartbeat();
+        activeProgressFlow = null;
         run.finish(error instanceof SyncCancelledError ? 'cancelled' : 'failed', error?.message || '同步中断');
         throw error;
     }

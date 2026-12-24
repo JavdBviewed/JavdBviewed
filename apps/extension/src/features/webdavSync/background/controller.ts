@@ -63,6 +63,7 @@ import {
   testWebDAVConnectionWithConfig as testWebDAVConnectionWithConfigCore,
 } from '../application/diagnostics';
 import { registerWebDAVRouterListener } from './router';
+import { recordLogCenter, describeLogError } from '../../../platform/logging/logCenter';
 
 export {
   buildUploadId,
@@ -79,7 +80,10 @@ export { chunk, toArrayFromObjMap } from '../application/restoreStorage';
 export { buildWebDAVDiagnosticConfig } from '../application/diagnostics';
 
 function bgLog(level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG', message: string, data?: any): void {
-  try { chrome.runtime.sendMessage({ type: 'log-message', payload: { level, message, data } }); } catch {}
+  // 后台没有常驻控制台，且 SW 的 runtime.sendMessage 不会投递回自己；
+  // 只把失败类事件直接交给日志中心队列（INFO/DEBUG 目录细节不落库，避免刷屏）。
+  if (level !== 'WARN' && level !== 'ERROR') return;
+  recordLogCenter(level, `[SYNC] WebDAV：${message}`, data);
 }
 
 let webdavAutoUploadInProgress = false;
@@ -163,6 +167,7 @@ async function backfillKnownDevicesToCurrentRemote(
 
   let written = 0;
   let failed = 0;
+  let lastError: string | undefined;
   const writtenProfiles: WebDAVClientProfile[] = [];
 
   for (const profile of missingProfiles) {
@@ -172,12 +177,18 @@ async function backfillKnownDevicesToCurrentRemote(
       writtenProfiles.push(profile);
     } catch (error: any) {
       failed += 1;
-      bgLog('WARN', 'Failed to backfill WebDAV known device profile', {
-        clientId: profile.clientId,
-        configId: source.configId,
-        error: error?.message,
-      });
+      lastError = describeLogError(error);
     }
+  }
+
+  if (failed > 0) {
+    // 按一轮回填聚合一条，避免设备多时逐条灌入日志中心
+    bgLog('WARN', '已知设备资料回填失败', {
+      configId: source.configId,
+      written,
+      failed,
+      error: lastError,
+    });
   }
 
   return { written, failed, writtenProfiles };
@@ -356,7 +367,7 @@ async function updateCurrentWebDAVDeviceLabel(deviceLabel: string): Promise<{ su
         await ensureWebDAVSupportDirs(baseUrl, webdav.username, webdav.password, { logger: bgLog });
         await updateWebDAVClientRegistry(baseUrl, { username: webdav.username, password: webdav.password }, profile);
       } catch (error: any) {
-        bgLog('WARN', 'Failed to sync device label to WebDAV client registry', { error: error?.message });
+        bgLog('WARN', '设备名称同步到 WebDAV 客户端列表失败', { error: describeLogError(error) });
       }
     }
 

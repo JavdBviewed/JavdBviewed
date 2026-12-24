@@ -1,10 +1,14 @@
 /**
  * @file mediaLibraryLogger.ts
- * @description 媒体库统一日志：控制台分类 [MEDIA]/[EMBY]/[PLAYER]，持久化由 consoleProxy 统一处理
+ * @description 媒体库统一日志：控制台分类 [MEDIA]/[EMBY]/[PLAYER]，重要级别直入日志中心
  * @module features/embyLibrary
  *
- * 注意：日志统一交给 consoleProxy 处理持久化，避免同一条日志同时写入两次。
+ * 后台默认关闭 media 分类，只走 console.info 会连控制台与日志中心一起丢掉；
+ * INFO/WARN/ERROR 统一交给 recordLogCenter（复用既有持久化队列，控制台照常输出），
+ * DEBUG 只留在控制台。
  */
+
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 type Level = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
@@ -14,11 +18,16 @@ function prefix(scope: 'MEDIA' | 'EMBY' | 'PLAYER', message: string): string {
 
 function emit(level: Level, scope: 'MEDIA' | 'EMBY' | 'PLAYER', message: string, data?: unknown): void {
   const text = prefix(scope, message);
+  if (level === 'DEBUG') {
+    try {
+      console.debug(text, data ?? '');
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
   try {
-    if (level === 'ERROR') console.error(text, data ?? '');
-    else if (level === 'WARN') console.warn(text, data ?? '');
-    else if (level === 'DEBUG') console.debug(text, data ?? '');
-    else console.info(text, data ?? '');
+    recordLogCenter(level, text, data);
   } catch {
     /* ignore */
   }

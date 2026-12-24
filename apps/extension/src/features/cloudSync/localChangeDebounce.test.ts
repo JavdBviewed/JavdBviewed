@@ -14,12 +14,18 @@ const mocks = vi.hoisted(() => ({
   listPending: vi.fn(),
   runSync: vi.fn(),
   alarmsCreate: vi.fn(),
+  recordLogCenter: vi.fn(),
+  describeLogError: vi.fn((error: unknown) => (error instanceof Error ? error.message : String(error))),
 }));
 
 vi.mock('./autoSyncSettings', () => ({ loadCloudAutoSyncSettings: mocks.loadAuto }));
 vi.mock('./cloudAuthRecovery', () => ({ recoverCloudAuthSession: mocks.recover }));
 vi.mock('./chromePendingStore', () => ({ listCloudPending: mocks.listPending }));
 vi.mock('./runCloudSyncNow', () => ({ runCloudSyncNow: mocks.runSync }));
+vi.mock('../../platform/logging/logCenter', () => ({
+  recordLogCenter: mocks.recordLogCenter,
+  describeLogError: mocks.describeLogError,
+}));
 
 import {
   CLOUD_PENDING_DRAIN_ALARM,
@@ -137,5 +143,30 @@ describe('localChangeDebounce', () => {
     releaseFirst?.();
     await Promise.all([first, second]);
     expect(order).toEqual(['start-1', 'end-1', 'start-2']);
+  });
+
+  it('本地改动触发的同步失败会写入日志中心', async () => {
+    mocks.runSync.mockRejectedValue(new Error('network down'));
+    scheduleCloudSyncAfterLocalChange();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(mocks.recordLogCenter).toHaveBeenCalledWith(
+      'ERROR',
+      '[SYNC] 本地改动触发云同步失败',
+      { error: 'network down' },
+    );
+  });
+
+  it('待上行队列补发同步失败会写入日志中心', async () => {
+    mocks.listPending.mockResolvedValue([{ type: 'video', id: 'V1' }]);
+    mocks.runSync.mockRejectedValue(new Error('timeout'));
+
+    await expect(handleCloudPendingDrainAlarm(CLOUD_PENDING_DRAIN_ALARM)).resolves.toBe(true);
+
+    expect(mocks.recordLogCenter).toHaveBeenCalledWith(
+      'ERROR',
+      '[SYNC] 待上行队列补发云同步失败',
+      { error: 'timeout' },
+    );
   });
 });

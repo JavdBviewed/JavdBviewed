@@ -1,15 +1,19 @@
-// A new async logger that wraps sendMessage in a Promise
-export function logAsync(level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG', message: string, data?: any): Promise<void> {
-    return new Promise((resolve) => {
-        chrome.runtime.sendMessage({
-            type: 'log-message',
-            payload: { level, message, data }
-        }, (response) => {
-            // 静默处理错误，避免在 background script 未准备好时产生大量警告
-            if (chrome.runtime.lastError) {
-                // 不输出错误，直接 resolve
-            }
-            resolve();
-        });
-    });
-} 
+/**
+ * @file logger.ts
+ * @description 控制台页面沿用旧名的日志入口 —— 统一委托给日志中心队列
+ * @module dashboard
+ *
+ * 旧实现通过 chrome.runtime.sendMessage('log-message') 发给后台落库；
+ * Service Worker 自身的 sendMessage 不会投递回自己，且绕过批量队列的脱敏/上限口径。
+ * 现在统一走 recordLogCenter：页面/内容脚本/后台都能写入，仍由后台边界统一脱敏与保留清理。
+ */
+import { recordLogCenter } from '../platform/logging/logCenter';
+
+export function logAsync(
+  level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG',
+  message: string,
+  data?: unknown,
+): Promise<void> {
+  recordLogCenter(level, message, data);
+  return Promise.resolve();
+}

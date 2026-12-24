@@ -41,6 +41,10 @@ export interface SyncConfig {
     mode?: SyncMode; // 同步模式（可选）
     incrementalTolerance?: number; // 增量同步容忍度（遇到已存在记录后还要同步的数量）
     resumeFromProgress?: boolean; // 是否从上次进度继续
+    // 这一趟断点归哪条流程保管：普通同步就是同步类型，'all' 的已观看/想看两段共用 'all'
+    flowType?: SyncType;
+    // 这一趟运行开始的时刻（Unix 毫秒），断点与同步记录共用同一趟的编号
+    runStartedAt?: number;
 }
 
 // 同步进度保存接口
@@ -61,6 +65,21 @@ export interface SavedSyncProgress {
     currentListIndex?: number; // 当前处理到第几个清单
     currentListId?: string; // 当前清单ID
     totalLists?: number; // 总清单数
+    // 断点归属：未写时按 type 处理（兼容旧数据）
+    flowType?: SyncType;
+    // 全部同步当前跑到哪一段：'viewed' | 'want'
+    stage?: 'viewed' | 'want';
+    // running = 这一趟还在跑（靠心跳判断页面是否已关掉）；interrupted = 已停下，断点留着等续传
+    status?: 'running' | 'interrupted';
+    // 这一趟开始时刻（Unix 毫秒），用于把中断记录与续传对齐
+    runStartedAt?: number;
+    // 最近一次心跳时刻（Unix 毫秒）；页面关掉后心跳停在这里
+    heartbeatAt?: number;
+    // 中断原因代码与一句可读原因
+    reasonCode?: 'page_closed' | 'cloudflare' | 'network' | 'cancelled' | 'failed' | 'unknown';
+    reason?: string;
+    // 这一趟的中断已经记进同步记录的时刻（Unix 毫秒），避免下次打开再记一条
+    interruptionRecordedAt?: number;
 }
 
 // 默认同步配置

@@ -20,6 +20,8 @@ import { getSyncTypeDisplayName as syncTypeDisplayName } from '../../config/sync
 export interface SyncOptions {
     mode?: SyncMode;
     resumeFromProgress?: boolean; // 是否从上次进度继续
+    flowType?: SyncType; // 断点归属的流程（全部同步里两段共用 'all'）
+    runStartedAt?: number; // 这一趟开始时刻（Unix 毫秒），与同步记录共用
     onProgress?: (progress: SyncProgress) => void;
     onComplete?: (result: SyncResult) => void;
     onError?: (error: Error) => void;

@@ -4,6 +4,8 @@
  * @module platform/logging
  */
 
+import { withConsolePersistenceOwned } from './consolePersistence';
+
 /** 日志控制器配置 */
 export interface LogControllerConfig {
   verboseMode: boolean;                               // 详细模式（显示 DEBUG 级别日志）
@@ -148,8 +150,12 @@ export class LogController {
   }
 
   private important(level: LogLevel, message: string, args: any[], consoleMethod: (...args: any[]) => void): void {
+    // 日志中心持久化由 persistLog 单独负责；控制台输出只做展示，
+    // 标记后 consoleProxy 不再重复入库，模块分类开关只影响控制台显示。
     if (!this.config.suppressConsoleOutput) {
-      consoleMethod.call(this.console, `[${level}] ${message}`, ...args);
+      withConsolePersistenceOwned(() => {
+        consoleMethod.call(this.console, `[${level}] ${message}`, ...args);
+      });
     }
     this.persistLog?.(this.buildEntry(level, message, args));
   }

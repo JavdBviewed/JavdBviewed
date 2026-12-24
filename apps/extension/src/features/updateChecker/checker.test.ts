@@ -1,11 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const logCenterMock = vi.hoisted(() => ({
+  recordLogCenter: vi.fn(),
+  describeLogError: vi.fn((error: unknown) => (error instanceof Error ? error.message : String(error))),
+}));
+
+vi.mock('../../platform/logging/logCenter', () => ({
+  recordLogCenter: logCenterMock.recordLogCenter,
+  describeLogError: logCenterMock.describeLogError,
+}));
+
 import {
   DEFAULT_UPDATE_CHECK_INTERVAL_HOURS,
   compareSemver,
   normalizeReleaseVersion,
   parseUpdateCheckIntervalHours,
   fetchLatestRelease,
+  checkForUpdates,
   shouldRunUpdateCheck,
 } from './checker';
 
@@ -155,3 +166,41 @@ describe('fetchLatestRelease publication channels', () => {
   });
 });
 const TAG_PREFIX = REPO_RELEASE_TAG_URL_PREFIX;
+
+describe('checkForUpdates log center coverage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    logCenterMock.recordLogCenter.mockClear();
+  });
+
+  it('records a failed update check as an ERROR event', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('offline');
+    }));
+
+    const result = await checkForUpdates(false);
+
+    expect(result.hasUpdate).toBe(false);
+    expect(result.error).toBeTruthy();
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'ERROR',
+      '[UPDATE] 检查更新失败',
+      { error: expect.stringContaining('offline') },
+    );
+  });
+
+  it('records missing release information as a WARN event', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => [{ tag_name: 'v9.9.9', draft: false, prerelease: true }],
+    })));
+
+    const result = await checkForUpdates(false);
+
+    expect(result.hasUpdate).toBe(false);
+    expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
+      'WARN',
+      '[UPDATE] 未获取到版本发布信息',
+    );
+  });
+});

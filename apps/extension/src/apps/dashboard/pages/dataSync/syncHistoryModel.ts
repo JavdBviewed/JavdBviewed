@@ -33,15 +33,26 @@ export interface SyncHistoryRowModel {
   detailTip: string;
   /** 耗时：1 分 20 秒 */
   durationText: string;
-  /** 语义色：成功、失败、取消 */
-  tone: 'ok' | 'failed' | 'cancelled';
+  /** 语义色：成功、失败、取消、页面关闭等中断 */
+  tone: 'ok' | 'failed' | 'cancelled' | 'interrupted';
 }
 
 const OUTCOME_TEXT: Readonly<Record<SyncRunRecord['outcome'], string>> = {
   ok: '跑完了',
   failed: '没跑成',
   cancelled: '中途取消',
+  interrupted: '中途中断',
 };
+
+/** 断点所在阶段与页码：有总页数时说「第 4/67 页」，拿不到总页数时保持旧说法「停在第 4 页」 */
+function pushBreakpoint(parts: string[], record: SyncRunRecord): void {
+  if (record.stageName) parts.push(record.stageName);
+  if (record.lastPage != null) {
+    parts.push(record.totalPages != null && record.totalPages > 0
+      ? `第 ${record.lastPage}/${record.totalPages} 页`
+      : `停在第 ${record.lastPage} 页`);
+  }
+}
 
 /** 那一格只能塞一句短话：原因最多说这么多字，说不完的进悬浮说明。 */
 const REASON_LIMIT = 40;
@@ -185,18 +196,23 @@ export function buildHistoryDetail(record: SyncRunRecord): SyncHistoryDetailMode
     return { text: parts.join(' · '), tip: '' };
   }
   if (record.outcome === 'cancelled') {
-    if (record.lastPage != null) parts.push(`停在第 ${record.lastPage} 页`);
+    pushBreakpoint(parts, record);
     if (record.syncedCount > 0) parts.push(`已同步 ${record.syncedCount} 条`);
     return { text: parts.length > 0 ? parts.join(' · ') : '已停止', tip: '' };
   }
-  // 没跑成：原因说在前头，断点跟在后面
+  // 没跑成 / 中途中断：原因说在前头，阶段、断点跟在后面
   const reason = shapeFailureReason(record.message);
   if (reason.full) {
     parts.push(reason.shown);
     fullParts.push(reason.full);
   }
   const breakpoints: string[] = [];
-  if (record.lastPage != null) breakpoints.push(`停在第 ${record.lastPage} 页`);
+  if (record.stageName) breakpoints.push(record.stageName);
+  if (record.lastPage != null) {
+    breakpoints.push(record.totalPages != null && record.totalPages > 0
+      ? `第 ${record.lastPage}/${record.totalPages} 页`
+      : `停在第 ${record.lastPage} 页`);
+  }
   if (record.errorCount > 0) breakpoints.push(`出错 ${record.errorCount} 条`);
   parts.push(...breakpoints);
   fullParts.push(...breakpoints);

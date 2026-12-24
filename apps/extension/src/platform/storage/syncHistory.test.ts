@@ -116,6 +116,29 @@ describe('同步历史', () => {
     expect(list[0].progressPercent).toBeNull();
   });
 
+  it('旧记录没有阶段/总页数字段照样读；新记录的中断结果与阶段页码保留', async () => {
+    const { normalizeSyncHistory } = await load();
+    const list = normalizeSyncHistory([
+      { id: 'old', kind: 'records', siteId: 'javdb', label: '想看', startedAt: 10, finishedAt: 20, outcome: 'failed', message: '旧数据', lastPage: 3 },
+      {
+        id: 'new', kind: 'records', siteId: 'javdb', label: '已观看+想看', startedAt: 30, finishedAt: 40,
+        outcome: 'interrupted', message: '控制台页面关闭或刷新，同步中途停止', lastPage: 4, totalPages: 67,
+        stageName: '想看', syncedCount: 73,
+      },
+    ]);
+    const oldOne = list.find(item => item.id === 'old');
+    const newOne = list.find(item => item.id === 'new');
+    expect(oldOne?.stageName).toBeNull();
+    expect(oldOne?.totalPages).toBeNull();
+    expect(newOne).toMatchObject({
+      outcome: 'interrupted',
+      stageName: '想看',
+      totalPages: 67,
+      lastPage: 4,
+      syncedCount: 73,
+    });
+  });
+
   it('存储读失败按"没有记录"处理，不抛错', async () => {
     const { readSyncHistory } = await load();
     store.sync_history_v1 = '坏掉的字符串';

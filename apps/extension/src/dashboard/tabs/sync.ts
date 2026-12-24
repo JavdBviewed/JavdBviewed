@@ -4,6 +4,7 @@
 import { showMessage } from '../ui/toast';
 import { logAsync } from '../logger';
 import { initDataSyncSection } from '../dataSync';
+import { reconcileInterruptedSync } from '../dataSync/progressManager';
 import { emit, on } from '../services/eventBus';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
@@ -239,6 +240,8 @@ export class SyncTab {
      */
     private async refreshView(): Promise<void> {
         try {
+            // 进页先补记上一次没来得及收尾的中断（页面关闭/刷新），再读同步记录
+            await reconcileInterruptedSync();
             await waitForSyncHistoryWrites();
             const sources = await collectSiteSyncSources();
             this.lastSources = sources;
