@@ -16,7 +16,7 @@ function renderControls() {
     </select>
     <select id="newWorksSortSelect">
       <option value="discoveredAt_desc">discoveredAt_desc</option>
-      <option value="releaseDate_desc">releaseDate_desc</option>
+      <option value="discoveredAt_asc">discoveredAt_asc</option>
     </select>
   `;
 }
@@ -96,10 +96,10 @@ describe('new works filter controls runtime', () => {
     });
 
     const select = document.getElementById('newWorksSortSelect') as HTMLSelectElement;
-    select.value = 'releaseDate_desc';
+    select.value = 'discoveredAt_asc';
     select.dispatchEvent(new Event('change', { bubbles: true }));
 
-    expect(filters.sort).toBe('releaseDate_desc');
+    expect(filters.sort).toBe('discoveredAt_asc');
     expect(setPage).toHaveBeenCalledWith(1);
     expect(render).toHaveBeenCalledTimes(1);
   });

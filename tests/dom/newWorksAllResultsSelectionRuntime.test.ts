@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNewWorksAllResultsSelectionRuntime } from '../../apps/extension/src/dashboard/tabs/newWorksAllResultsSelectionRuntime';
 import type { NewWorksFilters } from '../../apps/extension/src/dashboard/tabs/newWorksFilterTypes';
 
-const filters: NewWorksFilters = { search: 'Alice', filter: 'unread', sort: 'actorName_asc' };
+const filters: NewWorksFilters = { search: 'Alice', filter: 'unread', sort: 'discoveredAt_desc' };
 
 function setup(getNewWorks: (query: NewWorksFilters & { page: number; pageSize: number; includeStats: false }) => Promise<{ works: Array<{ id: string }>; total: number }>) {
   document.body.innerHTML = `

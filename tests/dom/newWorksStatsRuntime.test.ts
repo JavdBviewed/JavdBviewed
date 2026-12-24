@@ -33,7 +33,7 @@ function renderStatsHost() {
     </select>
     <select id="newWorksSortSelect">
       <option value="discoveredAt_desc">discoveredAt_desc</option>
-      <option value="releaseDate_desc">releaseDate_desc</option>
+      <option value="discoveredAt_asc">discoveredAt_asc</option>
     </select>
     <button id="manageSubscriptionsBtn"></button>
     <div id="newWorksStatsContainer">${buildNewWorksStatsHtml({
@@ -59,7 +59,7 @@ describe('new works stats runtime', () => {
     const filters: NewWorksFilters = {
       search: 'Alice',
       filter: 'all',
-      sort: 'releaseDate_desc',
+      sort: 'discoveredAt_asc',
     };
     const setPage = vi.fn();
     const render = vi.fn();
@@ -89,7 +89,7 @@ describe('new works stats runtime', () => {
     const filters: NewWorksFilters = {
       search: 'Alice',
       filter: 'unread',
-      sort: 'releaseDate_desc',
+      sort: 'discoveredAt_asc',
     };
     const openSubscriptionManager = vi.fn();
     const render = vi.fn();
