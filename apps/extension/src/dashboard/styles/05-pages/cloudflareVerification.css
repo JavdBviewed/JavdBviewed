@@ -302,3 +302,278 @@
         padding: 12px 20px;
     }
 }
+
+/* 统一为扩展当前的中性色 + 蓝色主色体系（去掉旧紫色渐变头部） */
+.verification-header {
+    background: #F8FAFC !important;
+    border-bottom: 1px solid #E5E7EB !important;
+    padding: 16px 24px !important;
+}
+
+.verification-header h3 {
+    color: #0F172A !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    gap: 8px !important;
+}
+
+.verification-header h3 i {
+    color: #3B82F6 !important;
+    font-size: 18px !important;
+}
+
+.verification-close {
+    background: transparent !important;
+    color: #64748B !important;
+    width: 28px !important;
+    height: 28px !important;
+    border-radius: 6px !important;
+}
+
+.verification-close:hover {
+    background: #E2E8F0 !important;
+    transform: none !important;
+}
+
+.verification-content {
+    border-radius: 16px !important;
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28) !important;
+}
+
+.verification-content.verification-prompt {
+    max-width: 520px !important;
+}
+
+.verification-info {
+    padding: 20px 24px 24px !important;
+    background: #FFFFFF !important;
+    border-bottom: none !important;
+    text-align: center;
+}
+
+.verification-icon {
+    margin-bottom: 12px !important;
+}
+
+.verification-icon i {
+    font-size: 32px !important;
+    color: #F59E0B !important;
+    animation: none !important;
+}
+
+.verification-main-text {
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    color: #0F172A !important;
+    text-align: center !important;
+    margin: 0 0 6px !important;
+}
+
+.verification-sub-text {
+    font-size: 13px !important;
+    color: #64748B !important;
+    text-align: center !important;
+    margin: 0 0 16px !important;
+}
+
+.verification-steps {
+    background: #F8FAFC;
+    border: 1px solid #E5E7EB;
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: left;
+}
+
+.verification-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #334155;
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.verification-step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: #EFF6FF;
+    color: #2563EB;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 22px;
+}
+
+.verification-host {
+    font-size: 13px !important;
+    color: #64748B !important;
+    text-align: center !important;
+    margin: 0 !important;
+}
+
+.verification-tips {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-left: 4px solid #F59E0B;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin: 16px 0 0;
+    text-align: left;
+}
+
+.verification-tips-title {
+    margin: 0 0 6px !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #92400E !important;
+    text-align: left !important;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.verification-tips ul {
+    margin: 0;
+    padding-left: 16px;
+    color: #92400E;
+    font-size: 12px;
+    line-height: 1.8;
+}
+
+.verification-status {
+    margin: 0 24px 20px;
+    padding: 8px 16px;
+    border: 1px solid #E5E7EB;
+    border-radius: 8px;
+    background: #F8FAFC;
+    text-align: center;
+}
+
+.verification-status .status-text {
+    font-size: 12.5px;
+    color: #475569;
+}
+
+.status-spinner i {
+    color: #3B82F6 !important;
+}
+
+.verification-footer {
+    padding: 16px 24px !important;
+    border-top: 1px solid #E5E7EB !important;
+    background: #F8FAFC !important;
+    gap: 12px !important;
+}
+
+.verification-cancel-btn,
+.verification-retry-btn,
+.verification-complete-btn {
+    min-height: 36px;
+    padding: 8px 16px !important;
+    border-radius: 8px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.verification-cancel-btn {
+    background: #F1F5F9 !important;
+    color: #334155 !important;
+    border: 1px solid #CBD5E1 !important;
+}
+
+.verification-cancel-btn:hover {
+    background: #E2E8F0 !important;
+}
+
+.verification-retry-btn,
+.verification-complete-btn {
+    background: #3B82F6 !important;
+    color: #FFFFFF !important;
+}
+
+.verification-retry-btn:hover,
+.verification-complete-btn:hover {
+    background: #2563EB !important;
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.28) !important;
+}
+
+.resume-sync-content {
+    max-width: 560px !important;
+}
+
+.verification-resume-lead {
+    text-align: left !important;
+    font-size: 13px !important;
+    color: #475569 !important;
+    margin: 0 0 14px !important;
+}
+
+.resume-progress-card {
+    background: #F8FAFC;
+    border: 1px solid #E5E7EB;
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.resume-progress-row {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    text-align: left;
+}
+
+.resume-label {
+    color: #64748B;
+    font-size: 12.5px;
+}
+
+.resume-value {
+    color: #0F172A;
+    font-weight: 600;
+}
+
+.resume-progress-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.resume-progress-track {
+    display: block;
+    height: 6px;
+    border-radius: 999px;
+    background: #E2E8F0;
+    overflow: hidden;
+}
+
+.resume-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: #3B82F6;
+}
+
+.verification-resume-note {
+    text-align: left !important;
+    font-size: 12px !important;
+    color: #64748B !important;
+    margin: 0 !important;
+}

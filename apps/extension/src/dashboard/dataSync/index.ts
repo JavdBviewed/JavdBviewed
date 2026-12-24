@@ -472,31 +472,46 @@ export default {
  */
 async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<boolean | null> {
     return new Promise((resolve) => {
+        const typeLabel = type === 'want' ? '想看' : '已观看';
+        const currentPage = Number(progress.currentPage) || 0;
+        const totalPages = Number(progress.totalPages) || 0;
+        const syncedCount = Number(progress.syncedCount) || 0;
+        const newRecords = Number(progress.newRecords) || 0;
+        const updatedRecords = Number(progress.updatedRecords) || 0;
+        const progressPercent = totalPages > 0
+            ? Math.max(0, Math.min(100, Math.round((currentPage / totalPages) * 100)))
+            : 0;
         const modal = document.createElement('div');
         modal.className = 'cloudflare-verification-modal';
         modal.innerHTML = `
             <div class="verification-overlay"></div>
-            <div class="verification-content" style="max-width: 500px;">
+            <div class="verification-content resume-sync-content">
                 <div class="verification-header">
                     <h3><i class="fas fa-history"></i> 发现未完成的同步</h3>
                 </div>
                 <div class="verification-body">
                     <div class="verification-info">
-                        <p class="verification-main-text">检测到上次同步未完成</p>
-                        <div style="text-align: left; margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px; font-size: 14px;">
-                            <div style="margin-bottom: 8px;"><strong>同步类型：</strong>${type === 'want' ? '想看' : '已观看'}</div>
-                            <div style="margin-bottom: 8px;"><strong>进度：</strong>第 ${progress.currentPage}/${progress.totalPages} 页</div>
-                            <div style="margin-bottom: 8px;"><strong>已同步：</strong>${progress.syncedCount} 个视频</div>
-                            <div style="margin-bottom: 8px;"><strong>新增：</strong>${progress.newRecords} 个，<strong>更新：</strong>${progress.updatedRecords} 个</div>
-                            <div><strong>时间：</strong>${formatTimestamp(progress.timestamp)}</div>
+                        <p class="verification-sub-text verification-resume-lead">检测到上次同步未完成，可从上次中断的位置继续。</p>
+                        <div class="resume-progress-card">
+                            <div class="resume-progress-row"><span class="resume-label">同步类型</span><span class="resume-value">${typeLabel}</span></div>
+                            <div class="resume-progress-row">
+                                <span class="resume-label">进度</span>
+                                <span class="resume-progress-wrap">
+                                    <span class="resume-value">第 ${currentPage} / ${totalPages} 页</span>
+                                    <span class="resume-progress-track"><span class="resume-progress-fill" style="width: ${progressPercent}%"></span></span>
+                                </span>
+                            </div>
+                            <div class="resume-progress-row"><span class="resume-label">已同步</span><span class="resume-value">${syncedCount} 个视频</span></div>
+                            <div class="resume-progress-row"><span class="resume-label">新增 / 更新</span><span class="resume-value">${newRecords} 个 / ${updatedRecords} 个</span></div>
+                            <div class="resume-progress-row"><span class="resume-label">同步时间</span><span class="resume-value">${formatTimestamp(progress.timestamp)}</span></div>
                         </div>
-                        <p class="verification-sub-text" style="color: #6c757d;">
-                            是否要从上次中断的位置继续同步？
+                        <p class="verification-sub-text verification-resume-note">
+                            继续同步将从上次中断位置继续，已同步的 ${syncedCount} 个视频不会重复处理。
                         </p>
                     </div>
                 </div>
                 <div class="verification-footer">
-                    <button class="verification-cancel-btn" style="background: #6c757d;">重新开始</button>
+                    <button class="verification-cancel-btn">重新开始</button>
                     <button class="verification-complete-btn">继续同步</button>
                 </div>
             </div>
@@ -537,21 +552,12 @@ async function showResumeConfirmDialog(type: SyncType, progress: any): Promise<b
  * 格式化时间戳
  */
 function formatTimestamp(timestamp: number): string {
-    const now = Date.now();
-    const diff = now - timestamp;
-    const minutes = Math.floor(diff / 1000 / 60);
-    const hours = Math.floor(minutes / 60);
-    
-    if (minutes < 1) {
-        return '刚刚';
-    } else if (minutes < 60) {
-        return `${minutes} 分钟前`;
-    } else if (hours < 24) {
-        return `${hours} 小时前`;
-    } else {
-        const date = new Date(timestamp);
-        return date.toLocaleString('zh-CN');
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) {
+        return '未知';
     }
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /**

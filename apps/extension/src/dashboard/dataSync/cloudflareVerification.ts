@@ -79,6 +79,12 @@ export async function handleCloudflareVerification(url: string): Promise<Verific
     });
 }
 
+function buildVerificationStepsHtml(steps: readonly string[]): string {
+    return `<div class="verification-steps">${steps.map((text, index) => (
+        `<div class="verification-step"><span class="verification-step-num">${index + 1}</span><span>${text}</span></div>`
+    )).join('')}</div>`;
+}
+
 /**
  * 创建确认对话框
  */
@@ -87,29 +93,26 @@ function createConfirmModal(url: string, onConfirm: (shouldProceed: boolean) => 
     modal.className = 'cloudflare-verification-modal';
     modal.innerHTML = `
         <div class="verification-overlay"></div>
-        <div class="verification-content" style="max-width: 500px;">
+        <div class="verification-content" style="max-width: 520px;">
             <div class="verification-header">
                 <h3><i class="fas fa-shield-alt"></i> 需要人机验证</h3>
             </div>
             <div class="verification-body">
                 <div class="verification-info">
-                    <div class="verification-icon" style="color: #ff9800;">
+                    <div class="verification-icon">
                         <i class="fas fa-exclamation-triangle"></i>
                     </div>
                     <p class="verification-main-text">检测到 Cloudflare 人机验证</p>
-                    <p class="verification-sub-text" style="margin: 15px 0;">
+                    <p class="verification-sub-text">
                         JavDB 需要进行人机验证才能继续访问。
                     </p>
-                    <div style="text-align: left; padding: 15px; background: #f8f9fa; border-radius: 8px; margin: 15px 0;">
-                        <p style="margin: 0 0 10px 0; font-weight: 500;">验证流程：</p>
-                        <ol style="margin: 0; padding-left: 20px; line-height: 1.8;">
-                            <li>点击"开始验证"打开验证页面</li>
-                            <li>完成人机验证（勾选框或拼图等）</li>
-                            <li>等待页面加载完成</li>
-                            <li>返回此窗口点击"验证完成"</li>
-                        </ol>
-                    </div>
-                    <p class="verification-sub-text" style="color: #6c757d; font-size: 13px;">
+                    ${buildVerificationStepsHtml([
+                        '点击「开始验证」打开验证页面',
+                        '完成人机验证（勾选框或拼图等）',
+                        '等待页面加载完成',
+                        '返回此窗口点击「验证完成」',
+                    ])}
+                    <p class="verification-host">
                         验证页面：${new URL(url).hostname}
                     </p>
                 </div>
@@ -172,21 +175,21 @@ function createVerificationPromptModal(tabId: number, onComplete: (result: Verif
                         <i class="fas fa-hourglass-half"></i>
                     </div>
                     <p class="verification-main-text">请在新标签页中完成验证</p>
-                    <p class="verification-sub-text">验证标签页已打开，请按照以下步骤操作：</p>
-                    <div style="text-align: left; padding: 15px; background: #f8f9fa; border-radius: 8px; margin: 15px 0;">
-                        <ol style="margin: 0; padding-left: 20px; line-height: 2;">
-                            <li>在验证标签页中完成人机验证</li>
-                            <li>等待页面完全加载（看到正常内容）</li>
-                            <li>返回此窗口</li>
-                            <li>点击下方"验证完成"按钮</li>
-                        </ol>
+                    <p class="verification-sub-text">验证标签页已打开，请按以下步骤操作：</p>
+                    ${buildVerificationStepsHtml([
+                        '在验证标签页中完成人机验证',
+                        '等待页面完全加载（看到正常内容）',
+                        '返回此窗口',
+                        '点击下方「验证完成」按钮',
+                    ])}
+                    <div class="verification-tips">
+                        <p class="verification-tips-title"><i class="fas fa-exclamation-triangle"></i> 重要提示</p>
+                        <ul>
+                            <li>完成验证后，请等待页面完全加载</li>
+                            <li>确认看到正常内容后，再点击「验证完成」</li>
+                            <li>不要手动关闭验证标签页</li>
+                        </ul>
                     </div>
-                    <p class="verification-sub-text" style="color: #e67e22; font-weight: 500; margin-top: 12px;">
-                        ⚠️ 重要提示：<br>
-                        • 完成验证后，请等待页面完全加载<br>
-                        • 确认看到正常内容后，再点击"验证完成"<br>
-                        • 不要手动关闭验证标签页
-                    </p>
                 </div>
                 <div class="verification-status">
                     <span class="status-text">等待验证中...</span>
