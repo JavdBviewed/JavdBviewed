@@ -20,8 +20,6 @@ import { openLogCenter } from '../../../../dashboard/utils/logCenterLink';
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
 export interface SiteSyncActions {
-  /** 顶部「把全部数据与云端核对一遍」：走云端那一趟，不是按站点拉取 */
-  syncAll: () => Promise<string> | string;
   /** 某一站的「拉回这一站的记录」；返回一句要提示给用户的话 */
   syncSite: (siteId: string) => Promise<string> | string;
   /** 某一站这一趟按钮上的字：按真跑的流程给，不用一句通用话 */
@@ -32,8 +30,6 @@ export interface SiteSyncActions {
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
   /** 「获取登录态」：点一次就从本机浏览器取一次并传上云 */
   fetchSession: (siteId: string) => Promise<string> | string;
-  /** 总览顶部「逐站取登录态」：把这一页列出的站点逐站取一次 */
-  fetchAllSessions: () => Promise<string> | string;
   /** 这一站现在有没有可点的单独动作 */
   canSyncSite: (siteId: string) => boolean;
   /** 这一站没有单独动作时，为什么没有 */
@@ -132,8 +128,6 @@ export class SiteSyncView {
         openLogCenter({ category: 'SYNC' });
         return;
       }
-      if (action === 'sync-all') void this.run(this.deps.actions.syncAll());
-      if (action === 'fetch-all') void this.run(this.deps.actions.fetchAllSessions());
       if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
       if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(siteId));
       if (action === 'sync-content') {
@@ -180,13 +174,6 @@ export class SiteSyncView {
       helpIcon('这里只报本机查得到的事实：有没有存着登录态、什么时候登记过会话通道。'),
       `</div>`,
       `<p class="sync-desc">各站的登录状态、可同步内容与最近一次同步集中在这里。左边选站点，右边看这一站能做什么。</p>`,
-      `</div>`,
-      `<div class="sync-hero-actions">`,
-      // 12-08：这一枚走的是云端那一趟（把本机的与云端的互相比一遍），
-      // 站点同步区里那一枚走的是「把这一站账号里的记录拉回来」——两件事以前都叫「立即同步」，
-      // 现在两个名字各自说清做哪件事，不再共用一个「全部」。
-      `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-all">把全部数据与云端核对一遍</button>`,
-      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-all">逐站取登录态</button>`,
       `</div>`,
       `</div>`,
       `<div class="sync-layout">`,

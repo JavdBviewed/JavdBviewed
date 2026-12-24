@@ -80,33 +80,3 @@ export async function fetchOneSiteSession(siteId: string, deps: SiteSessionFetch
   }
   return text;
 }
-
-/**
- * 全部获取：把这一页列出的站点逐站取一次，最后发一条事件让界面重看一次。
- * 站点清单由调用方给（就是画出来的那些卡），这里不写死站点名。
- */
-export async function fetchEverySiteSession(siteIds: readonly string[], deps: SiteSessionFetchDeps): Promise<string> {
-  const fetchSite = deps.fetchSite ?? fetchSiteSessionOnDemand;
-  const results: SiteSessionFetchResult[] = [];
-  for (const siteId of siteIds) {
-    results.push(await fetchSite(siteId));
-  }
-  const picked = (items: SiteSessionFetchResult[], outcome: SiteSessionFetchResult['outcome']): SiteSessionFetchResult[] =>
-    items.filter(item => item.outcome === outcome);
-  const uploaded = picked(results, 'fetched');
-  const absent = picked(results, 'absent');
-  const unlisted = picked(results, 'unlisted');
-  const failed = picked(results, 'failed');
-  const items = uploaded.reduce((sum, item) => sum + (item.outcome === 'fetched' ? item.cookieCount : 0), 0);
-  if (uploaded.length > 0) {
-    deps.emitFetched({ siteIds: uploaded.map(item => item.siteId), cookieCount: items });
-  } else {
-    deps.emitNotFetched({ error: 'all-sessions-not-fetched' });
-  }
-  return [
-    `${uploaded.length} 站已获取并传上云端（共 ${items} 项）`,
-    `${absent.length} 站浏览器里没有该站登录态`,
-    `${unlisted.length} 站还没登记要取哪些登录态`,
-    failed.length > 0 ? `${failed.length} 站没传上云端` : '',
-  ].filter(Boolean).join('；');
-}

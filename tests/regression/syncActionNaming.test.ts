@@ -49,43 +49,40 @@ function buttonLabels(action: string): string[] {
   return labels;
 }
 
-describe('数据同步页 · 两个同步动作的名字必须分得开', () => {
-  const cloudLabel = buttonLabels('sync-all')[0] ?? '';
+describe('数据同步页 · 只保留按站点触发的动作', () => {
   const siteLabels = buttonLabels('sync-site');
   const siteLabel = siteLabels[0] ?? '';
 
-  it('顶部（云端核对）与站点（账号拉取）是两个说法，不再共用「立即同步」', () => {
-    expect(cloudLabel).not.toBe(siteLabel);
-    expect(cloudLabel).not.toContain('立即同步');
-    expect(siteLabel).not.toContain('立即同步');
-    // 互不为子串：摆在一起时不能一个名字把另一个包进去
-    expect(cloudLabel.includes(siteLabel)).toBe(false);
-    expect(siteLabel.includes(cloudLabel)).toBe(false);
+  it('不再提供云端核对与逐站取登录态两个批量动作', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view).not.toContain('data-sync-action="sync-all"');
+    expect(view).not.toContain('data-sync-action="fetch-all"');
+    expect(view).not.toContain('把全部数据与云端核对一遍');
+    expect(view).not.toContain('逐站取登录态');
+    expect(view).not.toContain('syncAll');
+    expect(view).not.toContain('fetchAllSessions');
   });
 
   it('站点同步区那一枚的名字从 sitePullActionLabel 取，不写死一站的说法', () => {
-    // 12-21：右侧只剩一块站点同步区（左侧只是站点列表），名字仍按站点来自 sitePullActionLabel
     const view = readSource(VIEW_SOURCE);
     const hits = view.match(/sitePullActionLabel\(/g) ?? [];
     expect(hits.length, '站点同步区要取 sitePullActionLabel').toBeGreaterThanOrEqual(1);
     for (const label of siteLabels) expect(label).toContain('sitePullActionLabel');
   });
 
-  it('顶部那句点明是跟云端比，站点那几个名字各自说清会带回什么', () => {
-    expect(cloudLabel, '顶部那枚做的是云端互相比对，文案要带上云端').toContain('云端');
-    // 站点那枚的名字在接线侧按站点给：StripChat / JavDB 各一句，且都不是那句通用的"拉回这一站的记录"
+  it('站点那几个名字各自说清会带回什么', () => {
     const tab = readSource(TAB_SOURCE);
     expect(tab).toContain("'同步关注的主播'");
     expect(tab).toContain("'同步已观看与想看'");
     expect(tab).not.toContain("'拉回这一站的记录'");
     expect(tab).toContain('sitePullActionLabel');
+    expect(tab).not.toContain('runCloudSyncExclusive');
+    expect(tab).not.toContain('fetchEverySiteSession');
   });
 
-  it('三枚按钮的文案都不含实现术语', () => {
+  it('按钮文案都不含实现术语', () => {
     const targets: Array<[string, string]> = [
-      ['sync-all', cloudLabel],
       ['sync-site', siteLabel],
-      ['fetch-all', buttonLabels('fetch-all')[0] ?? ''],
       ['fetch-session', buttonLabels('fetch-session')[0] ?? ''],
     ];
     for (const [action, label] of targets) {
@@ -97,7 +94,6 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
 
   it('容器里「跟着上面那一次」那句指得到同一块容器里的那一枚真按钮', () => {
     const view = readSource(VIEW_SOURCE);
-    // 不画按钮的那些行，指向的是容器底部那一枚站点级按钮；它必须在同一块容器里画出来。
     expect(view, '容器底部没有画动作条，行里那句"跟着上面那一次"就指空了')
       .toContain('sync-site-container-actions');
     expect(view, '容器底部那一枚的名字必须由注入的 sitePullActionLabel 给，不许在渲染层写死一站的说法')
@@ -106,17 +102,7 @@ describe('数据同步页 · 两个同步动作的名字必须分得开', () => 
       .toContain('this.deps.actions.sitePullHint(siteId)');
   });
 
-  it('云端那一趟在同步记录里的名字不再叫「全部」', () => {
-    const tab = readSource(TAB_SOURCE);
-    expect(tab, '记进同步记录的云端那一笔要有自己明确的名字').toContain("label: '云端同步'");
-    expect(tab).not.toMatch(/label:\s*'同步全部'/);
-  });
-
   it('账号拉取那一趟记进同步记录的名字不再是一个光秃秃的「全部」', () => {
-    // 真浏览器 12-08 实测：同步记录里出现过一行 label 就是「全部」，
-    // 与云端那一笔挨着，用户读不出哪条是拉账号、哪条是跟云端比。
-    // 12-08 第二笔：名字的出处收进 `syncConfig.ts` 的 SYNC_OPTIONS，这里不再抠 switch 源码，
-    // 直接问工厂要那一行会显示的名字——它和同步记录读的是同一个函数。
     const allLabel = SyncManagerFactory.getSyncTypeDisplayName('all');
     expect(allLabel, "账号拉取那一笔的名字要说出它拉的是什么，不能只写「全部」").not.toBe('全部');
     expect(allLabel).toContain('已观看');

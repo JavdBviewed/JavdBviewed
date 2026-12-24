@@ -150,8 +150,7 @@ describe('数据同步页 · 获取登录态只复用现成通道与现成事件
   it('采集与上传只由点击发起：接线页把两个按钮接到按钮层', () => {
     const wiring = readSource(WIRING);
     expect(wiring).toContain('fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents)');
-    expect(wiring).toContain('fetchAllSessions: () => fetchEverySiteSession(this.cardSiteIds(), sessionFetchEvents)');
-    // 站点清单跟着这一页画出来的卡走，不在接线里写死站点名
-    expect(wiring).toContain('this.lastSources?.model.sites ?? []');
+    expect(wiring, '逐站批量取登录态已取消，页面只允许按当前站点取一次').not.toContain('fetchAllSessions');
+    expect(wiring).not.toContain('fetchEverySiteSession');
   });
 });

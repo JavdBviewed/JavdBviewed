@@ -30,11 +30,9 @@ function entry(overrides: Partial<SiteSyncEntryInput> & { siteId: string }): Sit
 function makeView(sites: readonly SiteSyncEntryInput[]) {
   const calls = { syncContent: [] as string[], syncSite: [] as string[] };
   const actions: SiteSyncActions = {
-    syncAll: async () => '',
     syncSite: async siteId => { calls.syncSite.push(siteId); return '已发起'; },
     syncContent: async (siteId, row) => { calls.syncContent.push(`${siteId}/${row}`); return '已发起'; },
     fetchSession: async () => '',
-    fetchAllSessions: async () => '',
     canSyncSite: siteId => siteId === 'javdb' || siteId === 'stripchat',
     sitePullHint: () => '把这一站账号里的记录取回来',
 

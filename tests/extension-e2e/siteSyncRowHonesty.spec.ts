@@ -69,14 +69,12 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     await page.addInitScript(PROBE);
     await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-sync'), { waitUntil: 'domcontentloaded' });
 
-    // —— 1. 顶部那枚与卡片上那枚：两个名字，两件不同的事
-    const cloudButton = page.locator('#sync-site-overview [data-sync-action="sync-all"]');
-    await expect(cloudButton).toBeVisible({ timeout: 40_000 });
-    const cloudLabel = (await cloudButton.innerText()).trim();
-    const fetchAllLabel = (await page.locator('#sync-site-overview [data-sync-action="fetch-all"]').first().innerText()).trim();
-    readings.overviewLabels = [cloudLabel, fetchAllLabel];
-    expect(cloudLabel).toContain('云端');
-    expect(cloudLabel).not.toContain('立即同步');
+    // —— 1. 页面不再提供云端核对/逐站取登录态的批量动作，只保留按站点触发的动作
+    await expect(page.locator('#sync-site-overview [data-sync-action="sync-all"]')).toHaveCount(0);
+    await expect(page.locator('#sync-site-overview [data-sync-action="fetch-all"]')).toHaveCount(0);
+    await expect(page.locator('#sync-site-overview .sync-hero-actions')).toHaveCount(0);
+    expect(await page.locator('#sync-site-overview').innerText()).not.toContain('把全部数据与云端核对一遍');
+    expect(await page.locator('#sync-site-overview').innerText()).not.toContain('逐站取登录态');
 
     const javdbCard = page.locator('[data-site-card="javdb"]');
     await expect(javdbCard).toBeVisible();
@@ -88,11 +86,7 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     // 断言钉语义（已观看 + 想看两样都点到），不再钉某句旧文案的前缀，免得文案一改测试就红。
     expect(cardLabel).toContain('已观看');
     expect(cardLabel).toContain('想看');
-    expect(cardLabel).not.toBe(cloudLabel);
     expect(cardLabel.includes('立即同步')).toBe(false);
-    // 两个名字互不为子串：摆在一起时不会读成"同一件事的全部版与单站版"
-    expect(cloudLabel.includes(cardLabel)).toBe(false);
-    expect(cardLabel.includes(cloudLabel)).toBe(false);
 
     // —— 2. 默认选中第一站 JavDB，右侧同步区逐行看形状
     await expect(page.locator('#sync-site-container')).toHaveAttribute('data-open-site', 'javdb');

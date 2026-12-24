@@ -10,7 +10,7 @@ import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
 import { resolveSyncRowExecutor } from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
-import { fetchEverySiteSession, fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
+import { fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
@@ -145,37 +145,6 @@ export class SyncTab {
             displayNameOf: (siteId: string): string => this.lastSources?.displayNameOf(siteId) || siteId,
         };
         const actions: SiteSyncActions = {
-            syncAll: async () => {
-                const { runCloudSyncExclusive } = await import('../../features/cloudSync');
-                const startedAt = Date.now();
-                try {
-                    const result = await runCloudSyncExclusive();
-                    await recordSyncRun({
-                        kind: 'cloud',
-                        siteId: null,
-                        label: '云端同步',
-                        startedAt,
-                        outcome: 'ok',
-                        message: `上行 ${result.pushed} 条，下行 ${result.pulled} 条`,
-                        syncedCount: (result.pushed || 0) + (result.pulled || 0),
-                        progressPercent: 100,
-                    });
-                    // 云端同步跑完会重画一次，让「最近一次同步结果」与时刻当场更新
-                    await this.refreshView();
-                    return `云端同步完成：上行 ${result.pushed} 条，下行 ${result.pulled} 条`;
-                } catch (error: any) {
-                    await recordSyncRun({
-                        kind: 'cloud',
-                        siteId: null,
-                        label: '云端同步',
-                        startedAt,
-                        outcome: 'failed',
-                        message: error?.message || '和云端的连接没成功',
-                    });
-                    await this.refreshView();
-                    throw error;
-                }
-            },
             syncSite,
             // 这一站的站点级那一趟会带回什么：照 SITE_ACTION_HANDLERS 真跑的流程逐站说，不写通用套话。
             // 按钮上的字按"这一趟真会带回什么"给：StripChat 带回来的是关注的主播，
@@ -207,7 +176,6 @@ export class SyncTab {
                 return `已开始拉取这一站的${rowName}，进度显示在页面下方`;
             },
             fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents),
-            fetchAllSessions: () => fetchEverySiteSession(this.cardSiteIds(), sessionFetchEvents),
             canSyncSite: siteId => Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId),
             siteActionHint: siteId => {
                 if (Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId)) return '';
@@ -253,10 +221,6 @@ export class SyncTab {
         }
     }
 
-    /** 这一页画出来的站点清单（「全部获取」就按它逐站跑，不在接线里写死站点名） */
-    private cardSiteIds(): string[] {
-        return (this.lastSources?.model.sites ?? []).map(entry => entry.siteId);
-    }
 
     /**
      * 设置事件监听器

@@ -64,18 +64,14 @@ function makeView(
   history: readonly SyncRunRecord[] = [],
 ) {
   const calls = {
-    syncAll: 0,
     syncSite: [] as string[],
     syncContent: [] as string[],
     fetchSession: [] as string[],
-    fetchAll: 0,
   };
   const actions: SiteSyncActions = {
-    syncAll: async () => { calls.syncAll += 1; return '全部同步已发起'; },
     syncSite: async siteId => { calls.syncSite.push(siteId); return `${siteId} 已发起`; },
     syncContent: async (siteId, row) => { calls.syncContent.push(`${siteId}/${row}`); return '内容已发起'; },
     fetchSession: async siteId => { calls.fetchSession.push(siteId); return `${siteId}：已获取 3 项登录态，并传上云端`; },
-    fetchAllSessions: async () => { calls.fetchAll += 1; return '1 站已获取并传上云端（共 3 项）'; },
     canSyncSite: siteId => siteId !== 'javbus',
     sitePullHint: () => '把账号里的记录取回来',
 
@@ -324,22 +320,22 @@ describe('数据同步页 · 同步只能由人点出来', () => {
       const { calls } = makeView(THREE_SITES);
       vi.advanceTimersByTime(60 * 60 * 1000);
       await Promise.resolve();
-      expect(calls.syncAll).toBe(0);
       expect(calls.syncSite).toEqual([]);
       expect(calls.syncContent).toEqual([]);
       // 获取登录态也一样：不开页即取、不定时重试，只有人点才动
       expect(calls.fetchSession).toEqual([]);
-      expect(calls.fetchAll).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('只有点击「把全部数据与云端核对一遍」才发起一次', async () => {
-    const { calls } = makeView(THREE_SITES);
-    (document.querySelector('[data-sync-action="sync-all"]') as HTMLElement).click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(calls.syncAll).toBe(1);
+  it('数据同步页不再提供云端核对与逐站批量动作', () => {
+    makeView(THREE_SITES);
+    expect(document.querySelector('[data-sync-action="sync-all"]')).toBeNull();
+    expect(document.querySelector('[data-sync-action="fetch-all"]')).toBeNull();
+    expect(document.querySelector('.sync-hero-actions')).toBeNull();
+    expect(document.body.textContent || '').not.toContain('把全部数据与云端核对一遍');
+    expect(document.body.textContent || '').not.toContain('逐站取登录态');
   });
 
   it('点同步区那一枚会转给该站的单独动作，只此一次', async () => {
@@ -347,7 +343,6 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     (container().querySelector('[data-sync-action="sync-site"]') as HTMLElement).click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.syncSite).toEqual(['javdb']);
-    expect(calls.syncAll).toBe(0);
   });
 
   it('站点同步区的按钮文字取自这一趟真会带回什么', () => {
@@ -389,14 +384,6 @@ describe('数据同步页 · 获取登录态入口不重复', () => {
     }
   });
 
-  it('总览顶部「逐站取登录态」摆在「把全部数据与云端核对一遍」旁边', () => {
-    makeView(THREE_SITES);
-    const group = document.querySelector('.sync-hero-actions') as HTMLElement;
-    expect(group).toBeTruthy();
-    const labels = Array.from(group.querySelectorAll('button')).map(node => node.textContent);
-    expect(labels).toEqual(['把全部数据与云端核对一遍', '逐站取登录态']);
-  });
-
   it('容器底部也有这一站的「获取登录态」', () => {
     const { calls } = makeView(THREE_SITES);
     openSite('javdb');
@@ -404,11 +391,6 @@ describe('数据同步页 · 获取登录态入口不重复', () => {
     expect(button, '容器动作条里少了「获取登录态」').toBeTruthy();
     button?.click();
     expect(calls.fetchSession).toEqual(['javdb']);
-  });
-
-  it('页面只保留一枚「逐站取登录态」，不重复摆同一个动作', () => {
-    makeView(THREE_SITES);
-    expect(document.querySelectorAll('[data-sync-action="fetch-all"]')).toHaveLength(1);
   });
 
   it('点同步区按钮只取这一站一次，并把结果那句话提示出来', async () => {
@@ -419,22 +401,11 @@ describe('数据同步页 · 获取登录态入口不重复', () => {
     button.click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls.fetchSession).toEqual(['javbus', 'javbus']);
-    expect(calls.fetchAll).toBe(0);
     expect(calls.syncSite).toEqual([]);
     expect(notes).toEqual([
       'javbus：已获取 3 项登录态，并传上云端',
       'javbus：已获取 3 项登录态，并传上云端',
     ]);
-  });
-
-  it('点「逐站取登录态」只走一次全部动作，不顺手触发同步', async () => {
-    const { calls, notes } = makeView(THREE_SITES);
-    (document.querySelector('[data-sync-action="fetch-all"]') as HTMLElement).click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(calls.fetchAll).toBe(1);
-    expect(calls.fetchSession).toEqual([]);
-    expect(calls.syncAll).toBe(0);
-    expect(notes).toEqual(['1 站已获取并传上云端（共 3 项）']);
   });
 
   it('三种结果的话术各说各话，且都不下有效性结论', () => {

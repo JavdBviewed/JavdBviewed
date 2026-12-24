@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   describeSiteSessionFetch,
-  fetchEverySiteSession,
   fetchOneSiteSession,
 } from './siteSessionFetch';
 import type { SiteSessionFetchResult } from '../../../../features/cloudSync/siteSessionVault';
@@ -115,48 +114,5 @@ describe('获取登录态 · 三种结果分开如实说', () => {
         expect(text).not.toContain(banned);
       }
     }
-  });
-});
-
-describe('全部获取 · 逐站跑一遍再报总数', () => {
-  it('按传入的站点清单逐站各取一次，不写死站点名', async () => {
-    const { value, fetched } = deps({
-      javdb: FETCHED,
-      javbus: ABSENT,
-      stripchat: UNLISTED,
-      unknownsite: UNLISTED_NEEDED,
-      missav: FAILED,
-    });
-
-    const text = await fetchEverySiteSession(['javdb', 'javbus', 'stripchat', 'unknownsite', 'missav'], value);
-
-    expect(value.fetchSite).toHaveBeenCalledTimes(5);
-    expect(text).toContain('1 站已获取并传上云端（共 3 项）');
-    expect(text).toContain('1 站浏览器里没有该站登录态');
-    // 没登记的站点一并计数；不再有"本来就不需要上传"这种分类
-    expect(text).toContain('2 站还没登记要取哪些登录态');
-    expect(text).not.toContain('本来就不需要上传');
-    expect(text).toContain('1 站没传上云端');
-    expect(fetched).toEqual([{ siteIds: ['javdb'], cookieCount: 3 }]);
-  });
-
-  it('一站都没取成：不发"完成"，发一条已有事件让界面照样重看', async () => {
-    const { value, fetched, notFetched } = deps({ javbus: ABSENT, stripchat: UNLISTED });
-
-    await fetchEverySiteSession(['javbus', 'stripchat'], value);
-
-    expect(fetched).toEqual([]);
-    expect(notFetched).toEqual([{ error: 'all-sessions-not-fetched' }]);
-  });
-
-  it('空清单不炸，也不谎报取到了东西', async () => {
-    const { value, fetched, notFetched } = deps({});
-
-    const text = await fetchEverySiteSession([], value);
-
-    expect(value.fetchSite).not.toHaveBeenCalled();
-    expect(text).toContain('0 站已获取并传上云端（共 0 项）');
-    expect(notFetched).toEqual([{ error: 'all-sessions-not-fetched' }]);
-    expect(fetched).toEqual([]);
   });
 });
