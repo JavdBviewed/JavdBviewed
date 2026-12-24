@@ -3138,10 +3138,6 @@ input:checked + .toggle-slider:before {
     box-shadow: none;
 }
 
-.new-works-page button[hidden] {
-    display: none !important;
-}
-
 .new-works-page button.btn-primary,
 .new-works-page button.btn-action,
 .new-works-page .visit-btn {
