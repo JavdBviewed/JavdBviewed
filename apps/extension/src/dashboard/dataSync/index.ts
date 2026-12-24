@@ -476,7 +476,7 @@ export function getSyncStatus() {
 /**
  * 重置同步状态
  */
-export function resetSyncState(): void {
+export function resetSyncState(options: { keepProgressForResume?: boolean } = {}): void {
     try {
         const ui = SyncUI.getInstance();
 
@@ -484,7 +484,11 @@ export function resetSyncState(): void {
         SyncManagerFactory.cancelAllSync();
         stopHeartbeat();
         if (activeProgressFlow) {
-            void markSyncSessionStopped(activeProgressFlow.flowType, activeProgressFlow.userEmail);
+            // 页面关闭/刷新时来不及写中断记录：保留运行标记，让下次打开按停掉的心跳补记一条，
+            // 不能在这里写「已记过中断」，否则下次打开会把这一趟的中断吞掉。
+            if (!options.keepProgressForResume) {
+                void markSyncSessionStopped(activeProgressFlow.flowType, activeProgressFlow.userEmail);
+            }
             activeProgressFlow = null;
         }
 
@@ -558,8 +562,8 @@ function cleanup(): void {
         // handleActorGenderSyncRequest 函数已移除，性别信息现在直接从分类页面获取
         window.removeEventListener('beforeunload', cleanup);
 
-        // 重置状态
-        resetSyncState();
+        // 重置状态：页面卸载时断点留给下次打开补记中断
+        resetSyncState({ keepProgressForResume: true });
 
         logAsync('INFO', '数据同步模块资源已清理');
     } catch (error: any) {
