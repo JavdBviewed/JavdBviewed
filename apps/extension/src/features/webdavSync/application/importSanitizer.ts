@@ -5,10 +5,14 @@
  */
 import type { WebDAVClientProfile, WebDAVKnownDevice } from '../domain/types';
 import { mergeKnownDevices } from './deviceRegistry';
+import { SETTINGS_FIELD_STAMPS_KEY } from '../../../shared/settingsFieldSync';
 
 export function sanitizeImportedSettings(importedSettings: any, currentSettings: any): any {
   if (!importedSettings || typeof importedSettings !== 'object') return importedSettings;
   const next = { ...importedSettings, webdav: { ...(importedSettings.webdav || {}) } };
+  // 备份里的字段时间戳来自导出设备；恢复是用户明确覆盖，不能拿旧时间戳挡住本机当前值。
+  // 去掉后保存路径会把导入值统一按本次恢复时间重新打戳。
+  delete next[SETTINGS_FIELD_STAMPS_KEY];
   const currentWebdav = currentSettings?.webdav || {};
   next.webdav.clientId = currentWebdav.clientId || next.webdav.clientId || '';
   next.webdav.deviceLabel = currentWebdav.deviceLabel || next.webdav.deviceLabel || '';

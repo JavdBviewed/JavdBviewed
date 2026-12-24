@@ -150,6 +150,7 @@ export class NewWorksScheduler {
 
       const result = await this.collector!.checkMultipleActors(activeSubscriptions, config);
       await this.processResults(result);
+      await this.persistCheckedSubscriptions(result.checkedActorIds);
 
       await this.manager!.updateGlobalConfig({
         lastGlobalCheck: Date.now(),
@@ -267,6 +268,7 @@ export class NewWorksScheduler {
 
       const result = await this.collector!.checkMultipleActors(activeSubscriptions, config);
       await this.processResults(result);
+      await this.persistCheckedSubscriptions(result.checkedActorIds);
 
       await this.manager!.updateGlobalConfig({
         lastGlobalCheck: Date.now(),
@@ -283,6 +285,19 @@ export class NewWorksScheduler {
         discovered: 0,
         errors: [error instanceof Error ? error.message : '未知错误'],
       };
+    }
+  }
+
+  /**
+   * 持久化本轮检查成功完成的演员订阅 lastCheckTime（失败的不更新）
+   */
+  private async persistCheckedSubscriptions(actorIds?: string[]): Promise<void> {
+    const ids = Array.isArray(actorIds) ? actorIds.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+    if (ids.length === 0) return;
+    try {
+      await this.manager!.markSubscriptionsChecked(ids);
+    } catch (error) {
+      log.warn('NewWorksScheduler: 保存订阅最后检查时间失败:', error);
     }
   }
 

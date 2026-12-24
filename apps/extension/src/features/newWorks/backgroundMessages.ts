@@ -114,6 +114,8 @@ function handleManualCheck(sendResponse: SendResponse, confirmRequired = false):
       let identifiedTotal = 0;
       let effectiveTotal = 0;
       const errors: string[] = [];
+      // 成功检查完成的演员（取消/失败的不在内），扫描结束后统一持久化 lastCheckTime
+      const checkedActorIds: string[] = [];
       let savedTotal = 0;
       let failedTotal = 0;
       // confirm 模式：只收集不入库，弹窗确认后由 new-works-manual-commit 落库
@@ -218,6 +220,7 @@ function handleManualCheck(sendResponse: SendResponse, confirmRequired = false):
             effectiveTotal += det.effective || 0;
             discovered += det.works.length;
             processed++;
+            checkedActorIds.push(sub.actorId);
 
             activeById.delete(sub.actorId);
             emitProgress([...activeById.values()], sub.actorName);
@@ -258,6 +261,11 @@ function handleManualCheck(sendResponse: SendResponse, confirmRequired = false):
         }
       }
 
+      try {
+        if (checkedActorIds.length > 0) await newWorksManager.markSubscriptionsChecked(checkedActorIds);
+      } catch (e) {
+        console.warn('[Background] 更新订阅最后检查时间失败:', e);
+      }
       try { await newWorksManager.updateGlobalConfig({ lastGlobalCheck: Date.now() }); } catch {}
       const result: any = {
         discovered,

@@ -779,15 +779,60 @@ export class NewWorksManager {
      * 标记某订阅刚完成一次检查（更新 lastCheckTime 并持久化）
      */
     async markSubscriptionChecked(actorId: string): Promise<void> {
+        await this.markSubscriptionsChecked([actorId]);
+    }
+
+    /**
+     * 批量标记订阅刚完成一次检查（只更新传入的成功演员；不存在/已删除的跳过）
+     * 一次落盘 + 一次入队，避免批量检查时逐演员全量回写。
+     */
+    async markSubscriptionsChecked(actorIds: string[]): Promise<void> {
+        if (!actorIds.length) return;
         await this.initialize();
         // SW 可能在该订阅创建之前就已启动（initialize 幂等，内存订阅表陈旧）：
         // 先与存储双向同步（并入他处新增 / 移除他处已删），再处理目标订阅
         await this.syncSubscriptionsFromStorage();
-        const subscription = this.subscriptions.get(actorId);
-        if (!subscription) return;
-        subscription.lastCheckTime = Date.now();
-        this.dirtySubscriptionIds.add(actorId);
+        const checkedAt = Date.now();
+        const updated: ActorSubscription[] = [];
+        for (const actorId of new Set(actorIds)) {
+            const subscription = this.subscriptions.get(actorId);
+            if (!subscription) continue;
+            subscription.lastCheckTime = checkedAt;
+            this.dirtySubscriptionIds.add(actorId);
+            updated.push(subscription);
+        }
+        if (!updated.length) return;
         await this.saveSubscriptions();
-        log.verbose(`[NewWorks] 已更新订阅最后检查时间: ${subscription.actorName}`);
+        updated.forEach((subscription) => {
+            log.verbose(`[NewWorks] 已更新订阅最后检查时间: ${subscription.actorName}`);
+        });
+    }
+
+    /**
+     * 重读存储中的订阅并合并进内存（不改动本实例未落盘的脏改动与本地删除）。
+     * 供 dashboard 弹窗等持有长期缓存实例的页面展示后台 / 云同步写入的最新订阅字段。
+     */
+    async reloadSubscriptionsFromStorage(): Promise<void> {
+        await this.initialize();
+        let stored: Record<string, ActorSubscription> | null = null;
+        try {
+            stored = await getValue<Record<string, ActorSubscription>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
+        } catch (e) {
+            log.warn('[NewWorks] 刷新订阅存储失败，按内存状态继续', e);
+            return;
+        }
+        // 先走既有同步：并入他处新增、移除他处已删（baseline 语义不变）
+        await this.syncSubscriptionsFromStorage();
+        const storedMap = new Map<string, ActorSubscription>();
+        Object.entries(stored ?? {}).forEach(([id, sub]) => {
+            if (sub) storedMap.set(id, sub);
+        });
+        // 已有订阅以存储最新值覆盖，跳过本实例未落盘的本地改动与待删项
+        storedMap.forEach((sub, id) => {
+            if (this.localDeletedSubscriptionIds.has(id)) return;
+            if (this.dirtySubscriptionIds.has(id)) return;
+            if (sub.enabled === undefined) sub.enabled = true;
+            this.subscriptions.set(id, sub);
+        });
     }
 }

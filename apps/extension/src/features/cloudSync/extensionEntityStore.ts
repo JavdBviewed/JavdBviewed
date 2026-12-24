@@ -41,6 +41,7 @@ import {
   ensureInitialPending,
   listCloudPending,
   refreshCloudPendingWatchedFields,
+  upsertCloudPending,
 } from './chromePendingStore';
 import {
   CLOUD_SETTINGS_STORAGE_KEY,
@@ -51,13 +52,17 @@ import { markCloudStorageWrite } from './storageChangeGate';
 import { isDevicePrivacyEntity, filterOutgoingSyncEntities, shouldSyncStorageItemKey, shouldReceiveStorageItemKey, STORAGE_ITEM_TYPE } from './storageItemPolicy';
 import type { TypeCountMap } from './syncStats';
 import { mergeMediaCleanupStorageValue } from '../mediaCleanup';
-import { mergeEmbyMediaServersForPull, stripEmbySessionFieldsFromValue } from '../../shared/embyMediaServerSync';
+import { stripEmbySessionFieldsFromValue } from '../../shared/embyMediaServerSync';
 import {
   reconcileEmbyLibraryIndexAfterSettingsChange,
   requestEmbyLibrarySyncAfterConfigChange,
 } from '../embyLibrary/libraryIndexReconcile';
-import { mergeDrive115SessionForPull } from '../../shared/drive115SessionSync';
-import { mergeJavdbRoutesForPull } from '../../shared/javdbRouteSync';
+import {
+  latestSettingsFieldStamp,
+  mergeSettingsFieldsForPull,
+  readSettingsFieldStamps,
+  SETTINGS_FIELD_STAMPS_KEY,
+} from '../../shared/settingsFieldSync';
 import { mergePendingRenameReviews } from '../actors/renameReviewStore';
 import { hydrateLocalIndexImages } from '../embyLibrary/domain/localIndexImages';
 import { entryCopyId } from '../embyLibrary/domain/serverIdentity';
@@ -74,8 +79,14 @@ import {
   readNativeWriteJournalEntry,
   upsertNativeWriteJournalFromRemote,
 } from '../../platform/storage/nativeWriteJournalStore';
-import { imageSearchRecordToSyncEntity, nativeWriteJournalToSyncEntity, siteMovieToSyncEntity } from './toSyncEntity';
+import {
+  imageSearchRecordToSyncEntity,
+  nativeWriteJournalToSyncEntity,
+  siteMovieToSyncEntity,
+  storageItemToSyncEntity,
+} from './toSyncEntity';
 import { enqueuePersistentLog } from '../../platform/logging/persistentLogQueue';
+import { enqueueSubscriptionChange } from './enqueueLocalChange';
 
 export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
   'video',
@@ -120,30 +131,106 @@ function asRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
 }
 
+/** 云扫描 new_work 命中演员后要推进的订阅最后检查时间 */
+interface CloudScanSubscriptionHint {
+  actorId: string;
+  time: number;
+}
+
+/**
+ * 从云扫描 new_work 记录提取「演员 → 扫描时间」。
+ * 时间只取记录自身的 discoveredAt，缺失时回退远端实体 updatedAt；
+ * 两者都没有时放弃（不得用扩展收到实体的时间冒充扫描时间）。
+ */
+function cloudScanSubscriptionHint(record: Record<string, unknown>, entityUpdatedAt?: number): CloudScanSubscriptionHint | null {
+  if (record.sourceType !== 'cloud-scan') return null;
+  const actorId = typeof record.actorId === 'string' ? record.actorId.trim() : '';
+  if (!actorId) return null;
+  const discoveredAt = Number(record.discoveredAt);
+  const updatedAt = Number(entityUpdatedAt);
+  const time = Number.isFinite(discoveredAt) && discoveredAt > 0
+    ? discoveredAt
+    : Number.isFinite(updatedAt) && updatedAt > 0
+      ? updatedAt
+      : 0;
+  if (!time) return null;
+  return { actorId, time };
+}
+
+/**
+ * 云扫描命中演员：推进本机已存在订阅的 lastCheckTime（保留其他字段），
+ * 并把更新后的订阅实体入队上行，避免后续云同步用旧订阅实体回写覆盖。
+ */
+async function advanceSubscriptionsLastCheckFromCloudScan(hints: CloudScanSubscriptionHint[]): Promise<void> {
+  if (!hints.length) return;
+  const latestByActor = new Map<string, number>();
+  for (const hint of hints) {
+    const prev = latestByActor.get(hint.actorId) || 0;
+    if (hint.time > prev) latestByActor.set(hint.actorId, hint.time);
+  }
+  if (!latestByActor.size) return;
+  let subs: Record<string, unknown>;
+  try {
+    subs = await getValue<Record<string, unknown>>(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, {});
+  } catch {
+    return;
+  }
+  if (!subs || typeof subs !== 'object') return;
+  const changed: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  latestByActor.forEach((time, actorId) => {
+    const sub = subs[actorId];
+    if (!sub || typeof sub !== 'object') return;
+    const current = Number((sub as { lastCheckTime?: unknown }).lastCheckTime) || 0;
+    if (time <= current) return;
+    const next = { ...(sub as Record<string, unknown>), lastCheckTime: time };
+    subs[actorId] = next;
+    changed.push({ id: actorId, payload: next });
+  });
+  if (!changed.length) return;
+  await setValue(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, subs);
+  for (const item of changed) {
+    try {
+      await enqueueSubscriptionChange(item.id, item.payload);
+    } catch (error) {
+      console.warn('[cloudSync] 云扫描命中后订阅上行入队失败', error);
+    }
+  }
+}
+
 function ownValue(record: Record<string, unknown>, key: string): unknown {
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
 /**
- * settings 拉取合并基座：emby / drive115 / routes 保持既有专用合并；
- * 本机有未推送保存（protectLocal=true）时，其余顶层设置以本机为准，
- * 同时保留远端新增的本机没有的顶层键（既有跨设备结果不丢）。
+ * settings 拉取合并：emby / drive115 / routes 保持既有专用合并；
+ * 其余顶层字段按共享的字段时间戳判定较新方（详见 shared/settingsFieldSync.ts）。
+ * 本机有未推送保存（protectLocal=true）时沿用原语义：本机已有的顶层设置以本机为准，
+ * 同时保留远端新增的本机没有的顶层键。
  */
-function mergeSettingsStorageForPull(localValue: unknown, remoteValue: unknown, protectLocal: boolean): unknown {
-  const merged = mergeJavdbRoutesForPull(
-    localValue,
-    mergeDrive115SessionForPull(localValue, mergeEmbyMediaServersForPull(localValue, remoteValue)),
-  );
-  if (!protectLocal) return merged;
-  const localRecord = asRecord(localValue);
-  if (!localRecord || typeof localValue !== 'object' || Array.isArray(localValue)) return merged;
-  if (!merged || typeof merged !== 'object' || Array.isArray(merged)) return localValue;
-  const next = { ...(merged as Record<string, unknown>) };
-  for (const [key, value] of Object.entries(localRecord)) {
-    if (key === 'emby' || key === 'drive115' || key === 'routes') continue;
-    next[key] = value;
+function mergeSettingsStorageForPull(
+  localValue: unknown,
+  remoteValue: unknown,
+  protectLocal: boolean,
+  remoteUpdatedAt: number,
+): { value: unknown; localWinsKeys: string[] } {
+  return mergeSettingsFieldsForPull(localValue, remoteValue, protectLocal, remoteUpdatedAt);
+}
+
+/**
+ * 拉取时发现本机字段比云端新（未推送标记已清，但字段时间戳更晚）：
+ * 保留本机值后把当前 settings 重新补入 pending，下一次同步用本机较新字段修复云端。
+ */
+async function enqueueSettingsRepairFromPull(settingsValue: unknown): Promise<void> {
+  try {
+    const entity = storageItemToSyncEntity(
+      STORAGE_KEYS.SETTINGS,
+      stripEmbySessionFieldsFromValue(settingsValue),
+      Date.now(),
+    );
+    if (entity) await upsertCloudPending([entity]);
+  } catch (error) {
+    console.warn('[cloudSync] 本机较新设置补入队失败', error);
   }
-  return next;
 }
 
 function stringField(record: Record<string, unknown>, key: string): string {
@@ -781,6 +868,8 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       }
       const rec = { ...(asRecord(payload) as unknown as NewWorkRecord), id: entity.id };
       await newWorksBulkPut([rec], { skipCloudEnqueue: true });
+      const hint = cloudScanSubscriptionHint(rec as unknown as Record<string, unknown>, Number(entity.updatedAt) || 0);
+      if (hint) await advanceSubscriptionsLastCheckFromCloudScan([hint]);
       return;
     }
     case 'magnet': {
@@ -836,7 +925,19 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       if (entity.deletedAt) {
         delete subs[entity.id];
       } else {
-        subs[entity.id] = payload;
+        // lastCheckTime 只前进不后退：云扫描命中已把本机推进到更新时间后，
+        // 远端旧订阅实体（如另一轮同步里的陈旧副本）不得把它退回旧值。
+        const existing = subs[entity.id];
+        const incoming = payload && typeof payload === 'object' ? payload as Record<string, unknown> : payload;
+        const existingTime = existing && typeof existing === 'object'
+          ? Number((existing as { lastCheckTime?: unknown }).lastCheckTime) || 0
+          : 0;
+        const incomingTime = incoming && typeof incoming === 'object'
+          ? Number((incoming as { lastCheckTime?: unknown }).lastCheckTime) || 0
+          : 0;
+        subs[entity.id] = existing && existingTime > incomingTime && incoming && typeof incoming === 'object'
+          ? { ...(incoming as Record<string, unknown>), lastCheckTime: existingTime }
+          : incoming;
       }
       await setValue(STORAGE_KEYS.NEW_WORKS_SUBSCRIPTIONS, subs);
       return;
@@ -867,8 +968,25 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       if (!['display', 'dataSync', 'actorLibrary'].includes(key)) return;
       // 本机有未推送的 settings 保存时，旧 preference 也不得覆盖本机设置
       if ((await readLocalSettingsChangedAt()) !== undefined) return;
+      const localSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
+      const localStamps = readSettingsFieldStamps(localSettings);
+      const localStamp = localStamps[key] ?? 0;
+      const incomingStamp = Number(entity.updatedAt) || 0;
+      // 本机该字段的修改时间不早于旧 preference 实体：不得用旧快照覆盖本机较新设置
+      if (localStamp > 0 && incomingStamp > 0 && localStamp >= incomingStamp) return;
       const settings = await getSettings();
-      const next = { ...settings, [key]: body.value } as any;
+      const next = {
+        ...settings,
+        [key]: body.value,
+        ...(incomingStamp > 0
+          ? {
+              [SETTINGS_FIELD_STAMPS_KEY]: {
+                ...readSettingsFieldStamps(settings),
+                [key]: Math.max(localStamp, incomingStamp),
+              },
+            }
+          : {}),
+      } as any;
       markCloudStorageWrite(STORAGE_KEYS.SETTINGS, next);
       await setValue(STORAGE_KEYS.SETTINGS, next);
       return;
@@ -885,7 +1003,17 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       }
       if (entity.deletedAt) {
         // 本机刚保存的 settings 尚未确认推送：云端整包删除同样不得抹掉本机设置
-        if (key === STORAGE_KEYS.SETTINGS && (await readLocalSettingsChangedAt()) !== undefined) return;
+        if (key === STORAGE_KEYS.SETTINGS) {
+          if ((await readLocalSettingsChangedAt()) !== undefined) return;
+          const localSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
+          const localStamp = latestSettingsFieldStamp(localSettings);
+          const deleteStamp = Math.max(Number(entity.deletedAt) || 0, Number(entity.updatedAt) || 0);
+          if (localSettings !== undefined && localStamp > 0 && localStamp >= deleteStamp) {
+            // 本机有比云端删除标记更新的人工修改：不删设置，并把本机设置重新入队修复云端
+            await enqueueSettingsRepairFromPull(localSettings);
+            return;
+          }
+        }
         // Cloud 连接配置删除不抹掉本机 deviceId 身份
         if (key === CLOUD_SETTINGS_STORAGE_KEY) return;
         markCloudStorageWrite(key);
@@ -930,15 +1058,29 @@ async function applyOne(entity: SyncEntity): Promise<void> {
         (await readLocalSettingsChangedAt()) !== undefined;
       // settings 键（X2）：按源 id 并集合并 + 丢弃远端会话 + 墓碑前移到 pull 应用层（替换整 blob LWW）
       // settings 键（10-13）：115 会话逐键方向性保护——local 非空 + 远端空 → 保 local（防另一台设备无关设置写抹会话）
-      const mergedValue =
-        key === STORAGE_KEYS.SETTINGS
-          ? mergeSettingsStorageForPull(localValue, value, protectLocalSettings)
-          : key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS
-            ? mergePendingRenameReviews(localValue, value)
-            : mergeMediaCleanupStorageValue(key, localValue, value);
+      let mergedValue: unknown;
+      let localWonSettingsFields = false;
+      if (key === STORAGE_KEYS.SETTINGS) {
+        const resolved = mergeSettingsStorageForPull(
+          localValue,
+          value,
+          protectLocalSettings,
+          Number(entity.updatedAt) || 0,
+        );
+        mergedValue = resolved.value;
+        // 无未推送标记但字段时间戳更新：本机字段获胜，需把本机设置重新入队修复云端
+        localWonSettingsFields = !protectLocalSettings && resolved.localWinsKeys.length > 0;
+      } else if (key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS) {
+        mergedValue = mergePendingRenameReviews(localValue, value);
+      } else {
+        mergedValue = mergeMediaCleanupStorageValue(key, localValue, value);
+      }
       markCloudStorageWrite(key, mergedValue);
       await setValue(key, mergedValue);
       if (key === STORAGE_KEYS.SETTINGS) {
+        if (localWonSettingsFields) {
+          await enqueueSettingsRepairFromPull(mergedValue);
+        }
         await rehydrateLocalEmbyIndexImages();
         // emby 入库设置已落到本地（云 pull-apply）→ 索引孤儿条目即时对账（fail-open）
         void reconcileLibraryIndexAfterCloudApply(localValue, mergedValue);
@@ -966,6 +1108,7 @@ export function createExtensionEntityStore(): LocalEntityStore {
       const actors: ActorRecord[] = [];
       const lists: ListRecord[] = [];
       const works: NewWorkRecord[] = [];
+      const workEntityUpdatedAt = new Map<string, number>();
       const workDeletes: string[] = [];
       const others: SyncEntity[] = [];
 
@@ -989,6 +1132,7 @@ export function createExtensionEntityStore(): LocalEntityStore {
             workDeletes.push(e.id);
           } else {
             works.push({ ...(asRecord(e.payload) as unknown as NewWorkRecord), id: e.id });
+            workEntityUpdatedAt.set(e.id, Number(e.updatedAt) || 0);
           }
         } else if (e.type === 'preference' && hasSettingsStorageItem) {
           continue;
@@ -1007,6 +1151,17 @@ export function createExtensionEntityStore(): LocalEntityStore {
         const suppressed = await filterSuppressedNewWorkIds(works.map((w: any) => w.id));
         const alive = suppressed.size ? works.filter((w: any) => !suppressed.has(String(w.id))) : works;
         if (alive.length) await newWorksBulkPut(alive, { skipCloudEnqueue: true });
+        // 云扫描命中的演员：推进对应订阅 lastCheckTime（即使本机已删过该作品，扫描事实成立）
+        const hints = works
+          .map((w) => cloudScanSubscriptionHint(w as unknown as Record<string, unknown>, workEntityUpdatedAt.get(w.id)))
+          .filter((hint): hint is CloudScanSubscriptionHint => hint !== null);
+        if (hints.length) {
+          try {
+            await advanceSubscriptionsLastCheckFromCloudScan(hints);
+          } catch (error) {
+            console.warn('[cloudSync] 云扫描命中后更新订阅失败', error);
+          }
+        }
       }
       for (const e of others) {
         await applyOne(e);

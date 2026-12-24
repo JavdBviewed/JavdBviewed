@@ -14,11 +14,23 @@ import {
 import { applyEmbyDeletedServerTombstones } from '../shared/embyDeletedServers';
 import { stampEmbyMediaServerUpdateTimes } from '../shared/embyMediaServerSync';
 import { LOCAL_SETTINGS_CHANGED_AT_KEY } from '../shared/localSettingsChange';
+import { stampLocalSettingsChange } from '../shared/settingsFieldSync';
 import { backfillSiteAdRemovalSettings } from '../features/siteAdRemoval';
 import { createChromeStorage } from '../platform/storage/chromeStorage';
 
 const VIEWED_RECORDS_STORAGE_KEY = 'viewed';
 const IDB_MIGRATED_STORAGE_KEY = 'idb_migrated';
+
+/**
+ * 最近一次成功加载或保存的设置快照。
+ * chrome.storage 只有异步读取接口；dashboard 启动时已调用 getSettings()，
+ * 设置页首帧可从这里同步取值，避免本地配置已就绪时仍显示加载骨架。
+ */
+let cachedSettingsSnapshot: ExtensionSettings | null = null;
+
+export function getCachedSettingsSnapshot(): ExtensionSettings | null {
+  return cachedSettingsSnapshot;
+}
 
 const chromeStorage = createChromeStorage({
   largeKeys: [VIEWED_RECORDS_STORAGE_KEY],
@@ -393,6 +405,7 @@ export async function getSettings(): Promise<ExtensionSettings> {
     (storedSettings as any).searchEnginesRemovedBundledIds,
   );
 
+  cachedSettingsSnapshot = mergedSettings;
   log.storage('Merged settings privacy config', mergedSettings.privacy);
   return mergedSettings;
 }
@@ -406,19 +419,24 @@ export async function saveSettings(settings: ExtensionSettings): Promise<void> {
   });
   // Emby 源删除永久墓碑：与存储中的原始 settings diff，记录消失的 server id。
   // fail-open：任何异常只记日志，不阻断主保存。
+  let previousSettings: unknown = undefined;
   try {
+    previousSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
     if (settings && typeof settings === 'object') {
-      const prev = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
-      applyEmbyDeletedServerTombstones(prev, settings as unknown as Record<string, unknown>);
+      applyEmbyDeletedServerTombstones(previousSettings, settings as unknown as Record<string, unknown>);
       // X2：条目级 updatedAt 戳（同 id 冲突 last-write 依据；与墓碑钩点同址，fail-open）
-      stampEmbyMediaServerUpdateTimes(prev, settings as unknown as Record<string, unknown>);
+      stampEmbyMediaServerUpdateTimes(previousSettings, settings as unknown as Record<string, unknown>);
     }
   } catch (error) {
     log.storage('Emby deletedServerIds tombstone apply failed (fail-open)', error);
   }
+  const savedAt = Date.now();
+  // 顶层字段时间戳：真实变化的字段才推进；基于旧快照回写的字段保留存储里的较新值。
   // 本机手动保存：settings 与修改标记同一批写入，重载后 Cloud 同步仍能识别本地未推送改动。
-  return chromeStorage.setValues({
-    [STORAGE_KEYS.SETTINGS]: settings,
-    [LOCAL_SETTINGS_CHANGED_AT_KEY]: Date.now(),
+  const stampedSettings = stampLocalSettingsChange(previousSettings, settings, savedAt);
+  await chromeStorage.setValues({
+    [STORAGE_KEYS.SETTINGS]: stampedSettings,
+    [LOCAL_SETTINGS_CHANGED_AT_KEY]: savedAt,
   });
+  cachedSettingsSnapshot = stampedSettings;
 }

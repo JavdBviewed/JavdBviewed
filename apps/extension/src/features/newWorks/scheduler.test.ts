@@ -42,6 +42,7 @@ function createManagerMock(config: {
       { actorId: 'a1', actorName: 'Actor', enabled: true },
     ]),
     addNewWorks: vi.fn(async () => ({ total: 0, saved: 0, failed: 0 })),
+    markSubscriptionsChecked: vi.fn(async () => undefined),
   };
 }
 
@@ -232,6 +233,50 @@ describe('NewWorksScheduler alarms', () => {
     );
   });
 
+  it('periodic check persists lastCheckTime only for successfully checked actors', async () => {
+    const scheduler = new NewWorksScheduler();
+    const manager = createManagerMock({
+      autoCheckEnabled: true,
+      checkInterval: 1,
+      lastGlobalCheck: Date.now(),
+    });
+    const collector = createCollectorMock();
+    (collector.checkMultipleActors as any).mockResolvedValue({
+      discovered: 0,
+      errors: ['检查演员 B 失败'],
+      newWorks: [],
+      checkedActorIds: ['a1'],
+    });
+    scheduler.setDependencies(manager as any, collector as any);
+
+    await scheduler.handleAlarm(NEW_WORKS_CHECK_ALARM);
+
+    expect(manager.markSubscriptionsChecked).toHaveBeenCalledTimes(1);
+    expect(manager.markSubscriptionsChecked).toHaveBeenCalledWith(['a1']);
+  });
+
+  it('manual trigger persists lastCheckTime for successfully checked actors', async () => {
+    const scheduler = new NewWorksScheduler();
+    const manager = createManagerMock({
+      autoCheckEnabled: true,
+      checkInterval: 1,
+      lastGlobalCheck: Date.now(),
+    });
+    const collector = createCollectorMock();
+    (collector.checkMultipleActors as any).mockResolvedValue({
+      discovered: 0,
+      errors: ['检查演员 B 失败'],
+      newWorks: [],
+      checkedActorIds: ['a1', 'a2'],
+    });
+    scheduler.setDependencies(manager as any, collector as any);
+
+    await scheduler.triggerManualCheck();
+
+    expect(manager.markSubscriptionsChecked).toHaveBeenCalledTimes(1);
+    expect(manager.markSubscriptionsChecked).toHaveBeenCalledWith(['a1', 'a2']);
+  });
+
   it('manual check failure logs an ERROR entry to the log center', async () => {
     const scheduler = new NewWorksScheduler();
     const manager = createManagerMock({
@@ -252,6 +297,7 @@ describe('NewWorksScheduler alarms', () => {
     }
 
     expect(result).toEqual({ discovered: 0, errors: ['boom'] });
+    expect(manager.markSubscriptionsChecked).not.toHaveBeenCalled();
     expect(logCenterMock.recordLogCenter).toHaveBeenCalledWith(
       'ERROR',
       '[NEWWORKS] 手动检查新作品失败',

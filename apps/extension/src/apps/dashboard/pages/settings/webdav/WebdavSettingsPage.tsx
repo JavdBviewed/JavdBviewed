@@ -15,6 +15,7 @@ import { SettingToggleRow } from '../../../../../ui/patterns/SettingToggleRow/Se
 import { SettingsPageFrame } from '../shared/settingsPageFrame';
 import { showConfirm } from '../../../../../dashboard/components/confirmModal';
 import {
+  getCachedSettingsSnapshot,
   getSettings,
   useDebouncedSettingsSave,
 } from '../shared/settingsPersist';
@@ -187,15 +188,20 @@ function DeviceCard({ profile, isCurrent, busy, onSaveLabel }: DeviceCardProps) 
  * WebDAV 同步完整页面
  */
 export function WebdavSettingsPage() {
-  const [form, setForm] = useState<WebdavSettingsFormState>(DEFAULT_WEBDAV_SETTINGS_FORM);
-  const [loading, setLoading] = useState(true);
+  const hasCachedSettingsRef = useRef(false);
+  // 首帧优先使用本地已加载的设置快照同步呈现，避免异步读取期间显示伪加载骨架
+  const [form, setForm] = useState<WebdavSettingsFormState>(() => {
+    const cached = getCachedSettingsSnapshot();
+    hasCachedSettingsRef.current = cached !== null;
+    return cached ? mapSettingsToWebdavForm(cached) : DEFAULT_WEBDAV_SETTINGS_FORM;
+  });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [nextSyncLabel, setNextSyncLabel] = useState('');
   const [clients, setClients] = useState<WebdavClientsSnapshot>({
     current: null,
     others: [],
   });
-  const [clientsLoading, setClientsLoading] = useState(false);
+  const [clientsLoading, setClientsLoading] = useState(true);
   const [deviceBusy, setDeviceBusy] = useState(false);
 
   const [testing, setTesting] = useState(false);
@@ -216,14 +222,27 @@ export function WebdavSettingsPage() {
   const lastValidNumbers = useRef({ interval: 30, retention: 10, warning: 7 });
   const formRef = useRef(form);
   formRef.current = form;
+  // 表单是否已有可信的本地基线（有缓存时首帧即可保存）；无缓存时首次读取完成前不落盘
+  const hydratedRef = useRef(hasCachedSettingsRef.current);
+  // 用户开始编辑后，迟到的存储读取不得覆盖表单
+  const userTouchedRef = useRef(false);
+  // 首次读取完成前的用户编辑：读取到达后叠加到存储基线，再按既有防抖节奏保存
+  const pendingFormEditsRef = useRef<
+    Array<(prev: WebdavSettingsFormState) => WebdavSettingsFormState>
+  >([]);
+  const pendingImmediateSaveRef = useRef(false);
+
+  const readFormFromStorage = useCallback(async () => {
+    const settings = await getSettings();
+    return mapSettingsToWebdavForm(settings);
+  }, []);
 
   const reloadFromStorage = useCallback(async () => {
-    const settings = await getSettings();
-    const nextForm = mapSettingsToWebdavForm(settings);
+    const nextForm = await readFormFromStorage();
     formRef.current = nextForm;
     setForm(nextForm);
     return nextForm;
-  }, []);
+  }, [readFormFromStorage]);
 
   const refreshNextSync = useCallback(async (nextForm: WebdavSettingsFormState) => {
     if (!nextForm.enabled || !nextForm.autoSync) {
@@ -264,36 +283,78 @@ export function WebdavSettingsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    let clientsRequested = false;
+    // 设备信息是真正的异步后台数据：拿到配置基线后立即独立加载，不阻塞配置表单呈现
+    const startClientsLoad = () => {
+      if (cancelled || clientsRequested) return;
+      clientsRequested = true;
+      void refreshClients(formRef.current.clientId);
+    };
     (async () => {
       try {
-        const nextForm = await reloadFromStorage();
+        const nextForm = await readFormFromStorage();
         if (cancelled) return;
-        // 旧配置迁移后立刻落盘
-        if (
-          nextForm.configs.length > 0 &&
-          !(await getSettings() as any)?.webdav?.configs?.length
-        ) {
-          await persistWebdavForm(nextForm, { skipValidation: true, setupAlarms: false });
-          await toast('✓ 已自动迁移旧配置', 'success');
+
+        if (userTouchedRef.current) {
+          // 首次读取到达前用户已开始编辑：把编辑叠加到存储基线，不用旧值覆盖输入
+          const pendingEdits = pendingFormEditsRef.current;
+          if (pendingEdits.length > 0) {
+            const mergedForm = pendingEdits.reduce(
+              (prev, edit) => edit(prev),
+              nextForm,
+            );
+            pendingFormEditsRef.current = [];
+            formRef.current = mergedForm;
+            setForm(mergedForm);
+            hydratedRef.current = true;
+            if (pendingImmediateSaveRef.current) {
+              pendingImmediateSaveRef.current = false;
+              void flush(mergedForm);
+            } else {
+              scheduleSave(mergedForm);
+            }
+          }
+        } else {
+          formRef.current = nextForm;
+          setForm(nextForm);
         }
-        await refreshNextSync(nextForm);
-        await refreshClients(nextForm.clientId);
+        hydratedRef.current = true;
+        startClientsLoad();
+
+        // 旧配置迁移后立刻落盘（用户已开始编辑时不代写，避免覆盖刚输入的内容）
+        if (nextForm.configs.length > 0) {
+          const storedHasConfigs = !!(await getSettings() as any)?.webdav?.configs?.length;
+          if (!cancelled && !storedHasConfigs && !userTouchedRef.current) {
+            await persistWebdavForm(nextForm, { skipValidation: true, setupAlarms: false });
+            await toast('✓ 已自动迁移旧配置', 'success');
+          }
+        }
+        if (cancelled) return;
+        await refreshNextSync(formRef.current);
       } catch (err) {
         console.error('[WebdavSettingsPage] load failed', err);
+        startClientsLoad();
       } finally {
-        if (!cancelled) setLoading(false);
+        hydratedRef.current = true;
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [reloadFromStorage, refreshNextSync, refreshClients]);
+  }, [readFormFromStorage, refreshNextSync, refreshClients, scheduleSave, flush]);
 
   const updateForm = useCallback(
     (updater: (prev: WebdavSettingsFormState) => WebdavSettingsFormState, immediate = false) => {
       const next = updater(formRef.current);
       formRef.current = next;
       setForm(next);
+      userTouchedRef.current = true;
+      if (!hydratedRef.current) {
+        // 还没有可信的本地基线：先记下编辑，待首次读取完成并合并后再保存
+        pendingFormEditsRef.current.push(updater);
+        if (immediate) pendingImmediateSaveRef.current = true;
+        return;
+      }
       if (immediate) void flush(next);
       else scheduleSave(next);
     },
@@ -410,6 +471,7 @@ export function WebdavSettingsPage() {
     const nextForm = switchActiveConfig(nextFormBase, nextActiveConfigId || savedConfigId);
 
     formRef.current = nextForm;
+    userTouchedRef.current = true;
     setForm(nextForm);
     const result = await persistWebdavForm(nextForm, { skipValidation: true });
     if (!result.success) {
@@ -555,6 +617,7 @@ export function WebdavSettingsPage() {
         if (isCurrent) {
           const next = { ...formRef.current, deviceLabel: label.trim() };
           formRef.current = next;
+          userTouchedRef.current = true;
           setForm(next);
         }
         setDeviceSavedHint(true);
@@ -609,18 +672,7 @@ export function WebdavSettingsPage() {
       rootDataAttrs={{ 'data-webdav-settings-react': '1' }}
       pageId="webdav-settings"
     >
-      {loading ? (
-        <div aria-busy="true" className="flex flex-col gap-3">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-[96px] animate-pulse rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)]"
-            />
-          ))}
-          <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">加载中…</p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4" id="webdav-settings">
+      <div className="flex flex-col gap-4" id="webdav-settings">
           <SettingSection
             title="主开关"
             icon={<i className="fas fa-server" />}
@@ -1300,7 +1352,6 @@ export function WebdavSettingsPage() {
             </div>
           </Modal>
         </div>
-      )}
     </SettingsPageFrame>
   );
 }

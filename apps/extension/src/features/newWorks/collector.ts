@@ -1000,6 +1000,8 @@ export class NewWorksCollector {
         discovered: number;
         errors: string[];
         newWorks: NewWorkRecord[];
+        /** 本轮检查成功完成的演员 id（失败/未检查的不在其中），供调用方持久化 lastCheckTime */
+        checkedActorIds: string[];
     }> {
         this.roundOpen = true;
         this.roundWallActors = [];
@@ -1018,11 +1020,13 @@ export class NewWorksCollector {
         discovered: number;
         errors: string[];
         newWorks: NewWorkRecord[];
+        checkedActorIds: string[];
     }> {
         const results = {
             discovered: 0,
             errors: [] as string[],
-            newWorks: [] as NewWorkRecord[]
+            newWorks: [] as NewWorkRecord[],
+            checkedActorIds: [] as string[]
         };
 
         const activeSubscriptions = subscriptions.filter(sub => sub.enabled);
@@ -1046,6 +1050,7 @@ export class NewWorksCollector {
                     return {
                         success: true,
                         works,
+                        actorId: subscription.actorId,
                         actorName: subscription.actorName
                     };
                 } catch (error) {
@@ -1067,6 +1072,7 @@ export class NewWorksCollector {
                 if (result.success && result.works) {
                     results.newWorks.push(...result.works);
                     results.discovered += result.works.length;
+                    if (result.actorId) results.checkedActorIds.push(result.actorId);
                     console.log(`[NewWorksCollector] 演员 ${result.actorName} 发现 ${result.works.length} 个新作品`);
                 } else if (!result.success && result.error) {
                     results.errors.push(result.error);

@@ -5,6 +5,7 @@ import { logAsync } from './logger';
 import { showMessage } from './ui/toast';
 import { getDisplayVersionInfo } from '../shared/utils/versionInfo';
 import { siteIcon } from '../shared/siteIdentity';
+import { stampLocalSettingsChange } from '../shared/settingsFieldSync';
 // dbClient 改为调用点动态 import（S1-C）：dashboard 入口首屏只需用一次 dbViewedCount 判断走哪条记录路径，
 // 动态加载后 dbClient 子树（~22.6KB 源码）不再进 dashboard 入口闭包。
 
@@ -125,6 +126,8 @@ export async function initializeGlobalState(): Promise<void> {
 
         // Save settings if any changes were made
         if (settingsChanged) {
+            const previousSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
+            settings = stampLocalSettingsChange(previousSettings, settings);
             await setValue(STORAGE_KEYS.SETTINGS, settings);
             await logAsync('INFO', '[Dashboard] 设置已更新并保存。');
         }
@@ -189,7 +192,7 @@ export async function initializeGlobalState(): Promise<void> {
  */
 export async function cleanupSearchEngines(): Promise<void> {
     try {
-        const settings = await getValue(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+        let settings = await getValue(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
 
         if (!settings.searchEngines || !Array.isArray(settings.searchEngines)) {
             return;
@@ -212,6 +215,8 @@ export async function cleanupSearchEngines(): Promise<void> {
         const cleanedCount = settings.searchEngines.length;
 
         if (cleanedCount !== originalCount) {
+            const previousSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
+            settings = stampLocalSettingsChange(previousSettings, settings);
             await setValue(STORAGE_KEYS.SETTINGS, settings);
             await logAsync('INFO', `搜索引擎清理完成，移除了 ${originalCount - cleanedCount} 个包含测试数据的引擎`);
 

@@ -5,10 +5,10 @@
  */
 import { useCallback, useEffect, useRef } from 'react';
 import type { ExtensionSettings } from '../../../../../types';
-import { getSettings, saveSettings } from '../../../../../utils/storage';
+import { getCachedSettingsSnapshot, getSettings, saveSettings } from '../../../../../utils/storage';
 import { sendToInjectableSiteTabs } from '../../../../../utils/injectableSiteTabs';
 
-export { getSettings, saveSettings };
+export { getCachedSettingsSnapshot, getSettings, saveSettings };
 
 /**
  * 模块级待写链：任一时刻只有一个设置页处于激活态。

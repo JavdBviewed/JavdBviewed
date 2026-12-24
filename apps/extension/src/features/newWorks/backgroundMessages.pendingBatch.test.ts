@@ -16,6 +16,7 @@ const { fns, storageState, fakeStorage } = vi.hoisted(() => {
     getSubscriptions: vi.fn(),
     addNewWorks: vi.fn(),
     markSubscriptionChecked: vi.fn(),
+    markSubscriptionsChecked: vi.fn(),
     updateGlobalConfig: vi.fn(),
     checkActorNewWorksDetailed: vi.fn(),
     sendMessage: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('./index', () => ({
     getSubscriptions: fns.getSubscriptions,
     addNewWorks: fns.addNewWorks,
     markSubscriptionChecked: fns.markSubscriptionChecked,
+    markSubscriptionsChecked: fns.markSubscriptionsChecked,
     updateGlobalConfig: fns.updateGlobalConfig,
   },
   newWorksCollector: { checkActorNewWorksDetailed: fns.checkActorNewWorksDetailed },
@@ -125,6 +127,7 @@ beforeEach(async () => {
   fns.getSubscriptions.mockResolvedValue([]);
   fns.addNewWorks.mockResolvedValue({ total: 0, saved: 0, failed: 0 });
   fns.markSubscriptionChecked.mockResolvedValue(undefined);
+  fns.markSubscriptionsChecked.mockResolvedValue(undefined);
   fns.updateGlobalConfig.mockResolvedValue(undefined);
   fns.checkActorNewWorksDetailed.mockResolvedValue(makeDetailed());
   fns.sendMessage.mockImplementation(() => undefined);

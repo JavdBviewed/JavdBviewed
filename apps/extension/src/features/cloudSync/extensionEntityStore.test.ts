@@ -23,6 +23,11 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('../../platform/storage/indexedDb', () => spies);
 
+const cloudEnqueue = vi.hoisted(() => ({
+  enqueueSubscriptionChange: vi.fn(async () => undefined),
+}));
+vi.mock('./enqueueLocalChange', () => cloudEnqueue);
+
 // 定责（2026-11-24 测试债 batch-3）：unit 配置未覆写 testTimeout（默认 5000ms）。多路并发全量下，
 // 首用例体内的 `await import('./extensionEntityStore')` 要付整张 cloudSync/sync-client 图的
 // 冷 transform + eval（负载实测可达数秒至 30s，file duration 20547–31102ms），直接烧穿 5s 预算：
@@ -506,5 +511,141 @@ describe('storage_item actor_rename_reviews 云下行并集合并', () => {
     }]);
 
     expect(storageValues['dashboard_last_page']).toEqual({ page: 'remote' });
+  });
+});
+
+
+describe('云扫描 new_work 更新订阅最后检查时间', () => {
+  let storageValues: Record<string, any>;
+  let storageSet: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    storageValues = {
+      new_works_subscriptions: {
+        'actor-1': { actorId: 'actor-1', actorName: '演员一', subscribedAt: 1, enabled: true },
+      },
+    };
+    storageSet = vi.fn((values: Record<string, unknown>, callback?: () => void) => {
+      Object.assign(storageValues, structuredClone(values));
+      if (typeof callback === 'function') {
+        queueMicrotask(() => callback());
+        return undefined;
+      }
+      return Promise.resolve();
+    });
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn((keys: string | string[], callback?: (values: Record<string, unknown>) => void) => {
+            const result: Record<string, unknown> = {};
+            for (const key of Array.isArray(keys) ? keys : [keys]) {
+              if (Object.prototype.hasOwnProperty.call(storageValues, key)) {
+                result[key] = structuredClone(storageValues[key]);
+              }
+            }
+            if (typeof callback === 'function') {
+              queueMicrotask(() => callback(result));
+              return undefined;
+            }
+            return Promise.resolve(result);
+          }),
+          set: storageSet,
+          remove: vi.fn((keys: string | string[], callback?: () => void) => {
+            for (const key of Array.isArray(keys) ? keys : [keys]) delete storageValues[key];
+            if (typeof callback === 'function') {
+              queueMicrotask(() => callback());
+              return undefined;
+            }
+            return Promise.resolve();
+          }),
+        },
+      },
+      runtime: { lastError: undefined },
+    });
+    await import('./extensionEntityStore');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('批量路径：cloud-scan 记录按 discoveredAt 推进订阅 lastCheckTime 并入队上行', async () => {
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([
+      {
+        type: 'new_work',
+        id: 'nw-scan-1',
+        payload: {
+          id: 'nw-scan-1',
+          actorId: 'actor-1',
+          actorName: '演员一',
+          sourceType: 'cloud-scan',
+          discoveredAt: 1700000000000,
+          title: 'W',
+        },
+        updatedAt: 1700000009000,
+      },
+    ]);
+
+    const sub = storageValues.new_works_subscriptions['actor-1'];
+    expect(sub.lastCheckTime).toBe(1700000000000);
+    expect(sub.actorName).toBe('演员一');
+    expect(sub.enabled).toBe(true);
+    expect(cloudEnqueue.enqueueSubscriptionChange).toHaveBeenCalledWith(
+      'actor-1',
+      expect.objectContaining({ actorId: 'actor-1', lastCheckTime: 1700000000000 }),
+    );
+  });
+
+  it('缺少 discoveredAt 时回退远端实体 updatedAt，不用本机接收时间', async () => {
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([
+      {
+        type: 'new_work',
+        id: 'nw-scan-2',
+        payload: { id: 'nw-scan-2', actorId: 'actor-1', sourceType: 'cloud-scan', title: 'W' },
+        updatedAt: 1700000009000,
+      },
+    ]);
+
+    expect(storageValues.new_works_subscriptions['actor-1'].lastCheckTime).toBe(1700000009000);
+  });
+
+  it('无对应订阅或非 cloud-scan 记录不更新，且不把已有更新的时间回退', async () => {
+    storageValues.new_works_subscriptions['actor-1'].lastCheckTime = 1800000000000;
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([
+      { type: 'new_work', id: 'nw-local-1', payload: { id: 'nw-local-1', actorId: 'actor-1', discoveredAt: 1900000000000, title: 'W' }, updatedAt: 1900000000000 },
+      { type: 'new_work', id: 'nw-scan-3', payload: { id: 'nw-scan-3', actorId: 'ghost', sourceType: 'cloud-scan', discoveredAt: 1900000000000, title: 'W' }, updatedAt: 1900000000000 },
+      { type: 'new_work', id: 'nw-scan-4', payload: { id: 'nw-scan-4', actorId: 'actor-1', sourceType: 'cloud-scan', discoveredAt: 1700000000000, title: 'W' }, updatedAt: 1700000000000 },
+    ]);
+
+    expect(storageValues.new_works_subscriptions['actor-1'].lastCheckTime).toBe(1800000000000);
+    expect(storageValues.new_works_subscriptions.ghost).toBeUndefined();
+    expect(cloudEnqueue.enqueueSubscriptionChange).not.toHaveBeenCalled();
+  });
+
+  it('远端旧订阅实体回写不回退本机已推进的 lastCheckTime', async () => {
+    storageValues.new_works_subscriptions['actor-1'].lastCheckTime = 1800000000000;
+    const { createExtensionEntityStore } = await import('./extensionEntityStore');
+
+    await createExtensionEntityStore().applyRemote([
+      {
+        type: 'new_work_subscription',
+        id: 'actor-1',
+        payload: { actorId: 'actor-1', actorName: '演员一', subscribedAt: 1, enabled: false, lastCheckTime: 100 },
+        updatedAt: 1,
+      },
+    ]);
+
+    const sub = storageValues.new_works_subscriptions['actor-1'];
+    expect(sub.lastCheckTime).toBe(1800000000000);
+    // 其他字段仍按远端实体更新
+    expect(sub.enabled).toBe(false);
   });
 });

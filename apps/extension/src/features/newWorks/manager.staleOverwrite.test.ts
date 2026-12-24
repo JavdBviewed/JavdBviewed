@@ -173,6 +173,43 @@ describe('NewWorksManager 跨上下文陈旧快照防复活（S1.1-F1）', () =>
     expect(manager.subscriptions.has('A')).toBe(false);
   });
 
+  it('markSubscriptionsChecked 只更新传入且存在的订阅，其余保持不变', async () => {
+    storageData = {
+      new_works_subscriptions: { A: makeSub('A'), B: makeSub('B') },
+      new_works_records: {},
+    };
+    const manager = await initManager();
+
+    await manager.markSubscriptionsChecked(['A', 'missing']);
+
+    const written = lastSetValue('new_works_subscriptions');
+    expect(written.A.lastCheckTime).toBeTypeOf('number');
+    expect(written.B.lastCheckTime).toBeUndefined();
+    expect(written.B.actorName).toBe('演员 B');
+  });
+
+  it('reloadSubscriptionsFromStorage 取到他处写入的最新 lastCheckTime，不覆盖本实例未落盘的本地改动', async () => {
+    storageData = {
+      new_works_subscriptions: { A: { ...makeSub('A'), lastCheckTime: 100 }, B: { ...makeSub('B'), lastCheckTime: 100 } },
+      new_works_records: {},
+    };
+    const manager = await initManager();
+
+    // 后台 / 云同步已把新时间写入存储
+    storageData = {
+      new_works_subscriptions: { A: { ...makeSub('A'), lastCheckTime: 200 }, B: { ...makeSub('B'), lastCheckTime: 300 } },
+      new_works_records: {},
+    };
+    // 本实例对 B 有未落盘的本地改动
+    manager.subscriptions.get('B').lastCheckTime = 50;
+    manager.dirtySubscriptionIds.add('B');
+
+    await manager.reloadSubscriptionsFromStorage();
+
+    expect(manager.subscriptions.get('A').lastCheckTime).toBe(200);
+    expect(manager.subscriptions.get('B').lastCheckTime).toBe(50);
+  });
+
   it('他处删除订阅 A 后，本实例新增订阅 C 不回写 A（脏白名单保护 C）', async () => {
     storageData = {
       new_works_subscriptions: { A: makeSub('A'), B: makeSub('B') },

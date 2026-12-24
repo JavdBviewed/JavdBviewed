@@ -15,6 +15,7 @@ const { fns } = vi.hoisted(() => ({
     getSubscriptions: vi.fn(),
     addNewWorks: vi.fn(),
     markSubscriptionChecked: vi.fn(),
+    markSubscriptionsChecked: vi.fn(),
     updateGlobalConfig: vi.fn(),
     checkActorNewWorksDetailed: vi.fn(),
     sendMessage: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('./index', () => ({
     getSubscriptions: fns.getSubscriptions,
     addNewWorks: fns.addNewWorks,
     markSubscriptionChecked: fns.markSubscriptionChecked,
+    markSubscriptionsChecked: fns.markSubscriptionsChecked,
     updateGlobalConfig: fns.updateGlobalConfig,
   },
   newWorksCollector: { checkActorNewWorksDetailed: fns.checkActorNewWorksDetailed },
@@ -93,6 +95,7 @@ beforeEach(() => {
   fns.getSubscriptions.mockResolvedValue([]);
   fns.addNewWorks.mockResolvedValue({ total: 0, saved: 0, failed: 0 });
   fns.markSubscriptionChecked.mockResolvedValue(undefined);
+  fns.markSubscriptionsChecked.mockResolvedValue(undefined);
   fns.updateGlobalConfig.mockResolvedValue(undefined);
   fns.checkActorNewWorksDetailed.mockResolvedValue(makeDetailed());
   fns.sendMessage.mockImplementation(() => undefined);
@@ -202,6 +205,27 @@ describe("'new-works-manual-check' confirmRequired=true（收集-确认-入库�
     expect(response.result.identifiedTotal).toBe(9);
     expect(response.result.pendingWorks.map((w: any) => w.id)).toEqual(['AAA111', 'BBB222']);
     expect(fns.addNewWorks).not.toHaveBeenCalled();
+    // 取消时只给已完成检查的演员更新最后检查时间，未开始的 st3 不更新
+    expect(fns.markSubscriptionsChecked).toHaveBeenCalledTimes(1);
+    expect(fns.markSubscriptionsChecked).toHaveBeenCalledWith(['st1', 'st2']);
+  });
+
+  it('扫描成功完成的演员批量标记最后检查时间，失败的演员不标记', async () => {
+    fns.getSubscriptions.mockResolvedValue([
+      makeSub('st1', 'Alice'),
+      makeSub('st2', 'Bob'),
+      { actorId: 'off', actorName: 'Zoe', enabled: false, subscribedAt: 1 },
+    ]);
+    fns.checkActorNewWorksDetailed
+      .mockResolvedValueOnce(makeDetailed({ works: [makeWork('AAA111')], identified: 1 }))
+      .mockRejectedValueOnce(new Error('站点 B 失败'));
+
+    const response = await send({ type: 'new-works-manual-check', confirmRequired: true });
+    await flush();
+
+    expect(response.success).toBe(true);
+    expect(fns.markSubscriptionsChecked).toHaveBeenCalledTimes(1);
+    expect(fns.markSubscriptionsChecked).toHaveBeenCalledWith(['st1']);
   });
 
   it('采集异常按演员进 errors，不影响其余演员与新链收集', async () => {

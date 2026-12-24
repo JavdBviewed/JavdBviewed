@@ -117,7 +117,11 @@ export class NewWorksTab {
         getSubscriptions: () => newWorksManager.getSubscriptions(),
         showActorSelector: (subscribedIds, onSelected) => actorSelector.showSelector(subscribedIds, onSelected),
         addSubscription: actorId => newWorksManager.addSubscription(actorId),
-        getGlobalSubscriptionsForModal: () => newWorksManager.getSubscriptions(),
+        // 弹窗展示后台 / 云同步写入的最新订阅字段：先重读存储再取列表
+        getGlobalSubscriptionsForModal: async () => {
+            await newWorksManager.reloadSubscriptionsFromStorage();
+            return newWorksManager.getSubscriptions();
+        },
         openSubscriptionManagementModal,
         toggleSubscription: (actorId, enabled) => newWorksManager.toggleSubscription(actorId, enabled),
         removeSubscription: actorId => newWorksManager.removeSubscription(actorId),
