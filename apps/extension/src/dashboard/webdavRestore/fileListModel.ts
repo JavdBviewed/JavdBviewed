@@ -128,7 +128,7 @@ export function buildFileListItemHtml(item: FileListItemViewModel): string {
                 </div>
             </div>
             <button class="btn btn-sm btn-outline file-download-btn" title="下载此备份到本地" data-filepath="${filePath}" data-filename="${fileName}">
-                <i class="fas fa-download"></i>
+                <i class="fas fa-download"></i> 下载此备份
             </button>
         `;
 }

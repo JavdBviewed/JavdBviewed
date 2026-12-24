@@ -123,7 +123,7 @@ export function buildRestoreExecuteConfirmHtml(input: {
   return `
             <div style="line-height: 1.8;">
                 <div class="alert-error">
-                    <p>⚠️ 确认恢复策略</p>
+                    <p>确认恢复策略</p>
                     <p>覆盖类别会先清空本地同类数据；合并类别会保留本地独有数据并按记录标识去重。来源资料只补充缺失内容，保留当前收藏、状态、关联和订阅发现；站点数据本地镜像固定合并写入，不覆盖本地已有数据。导入不会自动开始检查。</p>
                 </div>
                 

@@ -23,7 +23,7 @@ describe('WebDAV config modal fidelity', () => {
     expect(pageSource).toContain('webdav-modal-input-action webdav-modal-copy-action');
     expect(pageSource).toContain('webdav-modal-input-action webdav-modal-toggle-action');
     expect(pageSource).not.toContain('复制地址</Button>');
-    expect(pageSource).not.toContain("{passwordVisible ? '隐藏' : '显示'}");
+    expect(pageSource).toContain("{passwordVisible ? '隐藏' : '显示'}");
   });
 
   it('keeps legacy modal dimensions, spacing, and green test action', () => {

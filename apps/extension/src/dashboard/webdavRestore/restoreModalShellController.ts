@@ -1,4 +1,5 @@
 import { buildRestoreFooterButtonSpecs } from './restoreFooterModel';
+import { setRestoreStep } from './restoreSteps';
 import {
   buildRestoreErrorState,
   buildRestoreFileListBackState,
@@ -85,6 +86,7 @@ export class WebDAVRestoreModalShellController {
 
     this.options.setSelectedFile(null);
     this.resetModalState();
+    setRestoreStep(1);
 
     modal.classList.remove('hidden');
     modal.classList.add('visible');
@@ -143,6 +145,13 @@ export class WebDAVRestoreModalShellController {
 
     const errorMessage = this.queryInModal<HTMLElement>('#' + state.errorMessageElementId);
     if (errorMessage) errorMessage.textContent = message;
+
+    const heading = this.queryInModal<HTMLElement>('#webdavRestoreError h4');
+    if (heading) {
+      heading.textContent = message.includes('未找到任何备份文件')
+        ? '云端还没有备份'
+        : '获取文件列表失败';
+    }
   }
 
   applyRestoreFileListBackState(): void {

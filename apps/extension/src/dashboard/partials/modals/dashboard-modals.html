@@ -340,7 +340,7 @@
         </button>
         <button id="smartRestoreConfirm" class="btn btn-primary">
           <i class="fas fa-check"></i>
-          确定
+          确认快速恢复
         </button>
       </div>
     </div>
@@ -412,6 +412,12 @@
           </div>
 
           <div class="modal-body">
+              <div id="webdavRestoreSteps" class="restore-steps" aria-label="恢复步骤">
+                  <div class="restore-step active" data-step="1"><span class="restore-step-num">1</span><span>选择备份</span></div>
+                  <div class="restore-step" data-step="2"><span class="restore-step-num">2</span><span>选择内容</span></div>
+                  <div class="restore-step" data-step="3"><span class="restore-step-num">3</span><span>执行恢复</span></div>
+                  <div class="restore-step" data-step="4"><span class="restore-step-num">4</span><span>完成</span></div>
+              </div>
               <div id="webdavRestoreLoading" class="restore-loading hidden">
                   <div class="loading-spinner">
                       <i class="fas fa-spinner fa-spin"></i>
@@ -758,7 +764,6 @@
                               <!-- 动态生成影响预览内容 -->
                           </div>
                       </div>
-                      </div> <!-- 关闭 expertMode -->
 
                   </div> <!-- 关闭 webdavDataPreview -->
 
@@ -931,7 +936,6 @@
                   </div>
               </div>
 
-              </div> <!-- 关闭 webdavRestoreContent -->
 
               <div id="webdavRestoreError" class="restore-error hidden">
                   <div class="error-icon">

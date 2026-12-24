@@ -588,7 +588,7 @@ export function formatNextSyncLabel(
   if (!scheduledTime) return '';
   try {
     const d = new Date(scheduledTime);
-    return `下次：${d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
+    return `下次同步：${d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
   } catch {
     return '';
   }

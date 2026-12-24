@@ -76,7 +76,7 @@ export class WebDAVRestoreUnifiedExecutorController {
       const autoBackupBeforeRestore = this.readCheckboxValue(['webdavAutoBackupBeforeRestore'], true);
 
       const confirmed = await this.options.showConfirm({
-        title: '⚠️ 确认恢复策略',
+        title: '确认恢复策略',
         message: buildRestoreExecuteConfirmHtml({ categories, categoryModes, autoBackupBeforeRestore }),
         confirmText: '确定恢复',
         cancelText: '取消',

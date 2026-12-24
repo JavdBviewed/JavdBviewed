@@ -1,4 +1,5 @@
 import { detectBackupVersion, migrateBackupData } from '../../features/webdavSync/application/backupMigration';
+import { setRestoreStep } from './restoreSteps';
 import {
   buildBackupDateRangeLabel,
   buildFileListItemHtml,
@@ -152,6 +153,7 @@ export class WebDAVRestoreFilePreviewController {
 
       this.options.configureRestoreOptions(cloudData);
       this.applyCloudPreviewEnterState();
+      setRestoreStep(2);
       this.cleanupLegacyImpactPreview();
       this.bindQuickRestoreButton();
 
@@ -174,11 +176,11 @@ export class WebDAVRestoreFilePreviewController {
       const fp = dlBtn.dataset.filepath!;
       const fn = dlBtn.dataset.filename!;
       dlBtn.disabled = true;
-      dlBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+      dlBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 下载中…';
 
       this.options.sendRuntimeMessage({ type: 'webdav-download-file', filename: fp }, (resp) => {
         dlBtn.disabled = false;
-        dlBtn.innerHTML = '<i class="fas fa-download"></i>';
+        dlBtn.innerHTML = '<i class="fas fa-download"></i> 下载此备份';
 
         if (!resp?.success) {
           this.options.showMessage(`下载失败: ${resp?.error || '未知错误'}`, 'error');
@@ -401,10 +403,10 @@ export class WebDAVRestoreFilePreviewController {
       this.options.logInfo('WebDAV恢复：检测到旧版本备份，正在自动迁移');
       this.options.showMessage('检测到旧版本备份数据，正在自动迁移...', 'info');
       normalized = migrateBackupData(normalized, { logger: this.logMigrationMessage });
-      this.options.showMessage('✓ 旧版本数据迁移成功', 'success');
+      this.options.showMessage('旧版本数据迁移成功', 'success');
     } else if (version === 'unknown') {
       this.options.logWarn('WebDAV恢复：无法识别备份版本，尝试原样处理');
-      this.options.showMessage('⚠️ 备份数据格式未知，将尝试兼容处理', 'warn');
+      this.options.showMessage('备份数据格式未知，将尝试兼容处理', 'warn');
     }
 
     return normalized;

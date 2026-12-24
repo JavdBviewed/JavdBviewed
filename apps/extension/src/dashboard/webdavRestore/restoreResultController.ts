@@ -1,3 +1,4 @@
+import { setRestoreStep } from './restoreSteps';
 import {
   buildOperationSummaryHtml,
   buildOperationSummaryItems,
@@ -26,6 +27,7 @@ export class WebDAVRestoreResultController {
   constructor(private readonly options: WebDAVRestoreResultControllerOptions) {}
 
   show(mergeResult: RestoreResultLike): void {
+    setRestoreStep(4);
     const state = buildRestoreResultModalShowState();
     document.getElementById(state.currentModalId)?.classList.add(...state.currentModalClassNamesToAdd);
 

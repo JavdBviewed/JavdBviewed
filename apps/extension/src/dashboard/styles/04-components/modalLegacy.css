@@ -6153,3 +6153,329 @@ html[data-theme="dark"] .list-sync-confirm-modal .delete-section .change-section
         font-size: 11px;
     }
 }
+
+/* ===== WebDAV 恢复弹窗优化稿（中性色 + 蓝色主色） ===== */
+.webdav-restore-modal {
+    width: min(96vw, 1300px);
+    max-width: 1300px;
+    height: min(92vh, 1080px);
+}
+
+.webdav-restore-modal .modal-header {
+    background: #F8FAFC;
+    color: #0F172A;
+    padding: 16px 24px;
+    border-bottom: 1px solid #E5E7EB;
+}
+
+.webdav-restore-modal .modal-header::before { display: none; }
+
+.webdav-restore-modal .modal-header h3 {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0F172A;
+    text-shadow: none;
+    gap: 8px;
+}
+
+.webdav-restore-modal .modal-header h3 i {
+    font-size: 18px;
+    color: #3B82F6;
+    filter: none;
+}
+
+.webdav-restore-modal .modal-close {
+    background: transparent;
+    border: none;
+    color: #64748B;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 20px;
+    border-radius: 6px;
+}
+
+.webdav-restore-modal .modal-close:hover {
+    background: #E2E8F0;
+    color: #0F172A;
+    transform: none;
+}
+
+.webdav-restore-modal .modal-body {
+    background: #F5F7FB;
+    padding: 20px 24px;
+}
+
+.webdav-restore-modal .modal-footer {
+    background: #FFFFFF;
+    border-top: 1px solid #E5E7EB;
+    padding: 14px 24px;
+}
+
+.webdav-restore-modal .btn-primary {
+    background: #3B82F6;
+    border-color: #3B82F6;
+    color: #FFFFFF;
+    border-radius: 8px;
+}
+
+.webdav-restore-modal .btn-primary:hover:not(:disabled) {
+    background: #2563EB;
+    border-color: #2563EB;
+}
+
+.webdav-restore-modal .btn-secondary,
+.webdav-restore-modal .btn-outline {
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    color: #334155;
+    border-radius: 8px;
+}
+
+.webdav-restore-modal .btn-secondary:hover:not(:disabled),
+.webdav-restore-modal .btn-outline:hover:not(:disabled) {
+    background: #F1F5F9;
+}
+
+.restore-loading {
+    background: transparent;
+    border: none;
+    padding: 28px 8px;
+    text-align: left;
+}
+
+#webdavRestoreLoading .loading-spinner {
+    width: 32px;
+    height: 32px;
+    margin: 0 0 12px;
+}
+
+#webdavRestoreLoading .loading-spinner::before {
+    border-width: 3px;
+    border-color: #3B82F6;
+    border-top-color: transparent;
+}
+
+.restore-loading p {
+    font-size: 13px;
+    color: #475569;
+}
+
+.file-list-container {
+    background: #FFFFFF;
+    border: 1px solid #E6ECF5;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.webdav-file-item {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+.webdav-file-item:hover {
+    border-color: #3B82F6;
+}
+
+.webdav-file-item.selected {
+    border-color: #3B82F6;
+    background: #EFF6FF;
+}
+
+.webdav-file-item .file-download-btn {
+    background: #3B82F6;
+    border-color: #3B82F6;
+    color: #FFFFFF;
+    border-radius: 8px;
+}
+
+.webdav-file-item .file-download-btn:hover {
+    background: #2563EB;
+    border-color: #2563EB;
+}
+
+/* ===== 冲突解决弹窗：头部改为中性色 ===== */
+.conflict-resolution-modal .modal-header {
+    background: #F8FAFC !important;
+    color: #0F172A !important;
+    border-bottom: 1px solid #E5E7EB !important;
+    padding: 16px 24px !important;
+}
+
+.conflict-resolution-modal .modal-header h3 {
+    color: #0F172A !important;
+    font-size: 16px !important;
+}
+
+.conflict-resolution-modal .modal-header h3 i {
+    color: #3B82F6 !important;
+}
+
+.conflict-resolution-modal .modal-header .modal-close {
+    background: transparent !important;
+    border: none !important;
+    color: #64748B !important;
+    width: 28px !important;
+    height: 28px !important;
+    border-radius: 6px !important;
+}
+
+.conflict-resolution-modal .modal-header .modal-close:hover {
+    background: #E2E8F0 !important;
+    transform: none !important;
+}
+
+/* ===== WebDAV 恢复步骤条 ===== */
+.restore-steps {
+    display: flex;
+    gap: 10px;
+    margin: 0 0 16px;
+}
+
+.restore-step {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid #E5E7EB;
+    background: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+    color: #64748B;
+}
+
+.restore-step-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #475569;
+    font-size: 12px;
+}
+
+.restore-step.active {
+    border-color: #3B82F6;
+    background: #EFF6FF;
+    color: #1D4ED8;
+}
+
+.restore-step.active .restore-step-num {
+    background: #3B82F6;
+    color: #FFFFFF;
+}
+
+.restore-step.done {
+    border-color: #A7F3D0;
+    background: #ECFDF5;
+    color: #065F46;
+}
+
+.restore-step.done .restore-step-num {
+    background: #059669;
+    color: #FFFFFF;
+}
+
+/* ===== 确认弹窗（恢复策略等）优化稿：中性色头部 + 蓝色主操作 ===== */
+.confirm-modal-content {
+    max-width: 720px !important;
+    border-radius: 16px !important;
+}
+
+.confirm-modal .modal-header {
+    background: #F8FAFC !important;
+    padding: 16px 24px !important;
+    border-bottom: 1px solid #E5E7EB !important;
+}
+
+.confirm-modal .modal-header h3,
+.confirm-modal[data-type="info"] .modal-header h3,
+.confirm-modal[data-type="warning"] .modal-header h3,
+.confirm-modal[data-type="danger"] .modal-header h3 {
+    color: #0F172A !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+}
+
+.confirm-modal .modal-body {
+    padding: 20px 24px !important;
+    background: #FFFFFF !important;
+}
+
+.confirm-modal .modal-footer {
+    padding: 14px 24px !important;
+    background: #F8FAFC !important;
+    border-top: 1px solid #E5E7EB !important;
+}
+
+.confirm-modal .btn-secondary {
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    color: #334155 !important;
+    border-radius: 8px !important;
+}
+
+.confirm-modal .btn-primary {
+    background: #3B82F6 !important;
+    border-color: #3B82F6 !important;
+    border-radius: 8px !important;
+}
+
+.confirm-modal .btn-danger {
+    background: #EF4444 !important;
+    border-color: #EF4444 !important;
+    border-radius: 8px !important;
+}
+
+/* ===== 一键智能恢复 / 快速恢复确认弹窗：中性头部 ===== */
+.smart-restore-modal {
+    max-width: 700px;
+}
+
+.smart-restore-modal .modal-header {
+    background: #F8FAFC;
+    color: #0F172A;
+    padding: 16px 24px;
+    border-bottom: 1px solid #E5E7EB;
+}
+
+.smart-restore-modal .modal-header::before { display: none; }
+
+.smart-restore-modal .modal-header h3 {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0F172A;
+    text-shadow: none;
+}
+
+.smart-restore-modal .modal-header h3 i {
+    color: #3B82F6;
+    filter: none;
+    font-size: 18px;
+}
+
+.smart-restore-modal .modal-close {
+    background: transparent;
+    border: none;
+    color: #64748B;
+}
+
+.smart-restore-modal .modal-close:hover {
+    background: #E2E8F0;
+    color: #0F172A;
+}
+
+.smart-restore-modal .modal-body {
+    background: #F5F7FB;
+}
+
+.smart-restore-modal .modal-footer {
+    background: #FFFFFF;
+    border-top: 1px solid #E5E7EB;
+}

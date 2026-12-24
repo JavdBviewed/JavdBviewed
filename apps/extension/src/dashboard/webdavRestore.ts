@@ -27,6 +27,7 @@ import { WebDAVRestoreAnalysisController } from './webdavRestore/restoreAnalysis
 import { WebDAVRestoreOptionsController } from './webdavRestore/restoreOptionsController';
 import { WebDAVRestoreUnifiedExecutorController } from './webdavRestore/restoreUnifiedExecutorController';
 import { WebDAVRestoreModalShellController } from './webdavRestore/restoreModalShellController';
+import { setRestoreStep } from './webdavRestore/restoreSteps';
 import { WebDAVSettingsDifferenceController } from './webdavRestore/settingsDifferenceController';
 import {
     type RestoreMode,
@@ -260,6 +261,7 @@ const restoreUnifiedExecutorController = new WebDAVRestoreUnifiedExecutorControl
     showConfirm,
     showMessage,
     showRestoreProgress: (taskId) => {
+        setRestoreStep(3);
         restoreProgressResultsController.showProgress(taskId);
     },
     bindRestoreProgressListener: (taskId) => {
@@ -277,6 +279,7 @@ const restoreUnifiedExecutorController = new WebDAVRestoreUnifiedExecutorControl
         restoreProgressResultsController.updateProgress(event);
     },
     showRestoreResults: (summary, cloudData) => {
+        setRestoreStep(4);
         restoreProgressResultsController.showResults(summary, cloudData);
     },
     clearProgressTimer: () => {

@@ -2081,3 +2081,43 @@
         border-radius: 0;
     }
 }
+
+/* 优化稿：弹窗字段内操作按钮改为文字按钮（复制 / 显示 / 隐藏） */
+.webdav-config-modal-react .webdav-modal-input-action {
+    width: auto;
+    min-width: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 24px;
+    white-space: nowrap;
+}
+
+.webdav-config-modal-react .webdav-modal-copy-action {
+    right: 6px;
+    padding: 0 4px;
+}
+
+.webdav-config-modal-react .webdav-modal-toggle-action {
+    right: 58px;
+}
+
+.webdav-config-modal-react .webdav-modal-label-action {
+    width: auto;
+    min-width: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+}
+
+
+/* 优化稿：弹窗「测试连接」为次操作（白底描边），保存才是主操作 */
+.webdav-config-modal-react .webdav-modal-test-button {
+    border-color: #CBD5E1;
+    background: #FFFFFF;
+    color: #334155;
+}
+
+.webdav-config-modal-react .webdav-modal-test-button:hover {
+    border-color: #94A3B8;
+    background: #F1F5F9;
+    color: #334155;
+}

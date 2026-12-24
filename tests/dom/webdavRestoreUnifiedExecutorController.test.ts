@@ -80,7 +80,7 @@ describe('WebDAV restore unified executor controller', () => {
       message: '恢复云端备份将修改本地数据，请先完成密码验证。',
     });
     expect(options.showConfirm).toHaveBeenCalledWith(expect.objectContaining({
-      title: '⚠️ 确认恢复策略',
+      title: '确认恢复策略',
       confirmText: '确定恢复',
       cancelText: '取消',
       type: 'danger',

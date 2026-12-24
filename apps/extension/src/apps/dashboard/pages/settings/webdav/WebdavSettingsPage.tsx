@@ -67,6 +67,7 @@ type DeviceCardProps = {
 
 function DeviceCard({ profile, isCurrent, busy, onSaveLabel }: DeviceCardProps) {
   const [label, setLabel] = useState(profile.deviceLabel || '');
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     setLabel(profile.deviceLabel || '');
   }, [profile.clientId, profile.deviceLabel]);
@@ -76,84 +77,108 @@ function DeviceCard({ profile, isCurrent, busy, onSaveLabel }: DeviceCardProps) 
   const lastSyncSource = profile.lastSyncAt || profile.lastSeenAt;
   const lastSync = lastSyncSource ? formatDeviceTime(lastSyncSource) : '从未';
   const remote = (profile as WebDAVKnownDeviceView).currentRemote;
+  const title = isCurrent
+    ? profile.deviceLabel ? `当前设备 · ${profile.deviceLabel}` : '当前设备'
+    : preferredName;
 
   return (
     <div
-      className={`rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 transition-[background-color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-2)] hover:shadow-[var(--shadow-1)] ${
-        isCurrent ? 'border-[var(--color-primary)]' : ''
+      className={`rounded-[12px] border bg-[var(--color-surface)] px-3 py-2.5 ${
+        isCurrent ? 'border-[var(--color-primary)]' : 'border-[var(--color-border)]'
       }`}
+      data-device-card={isCurrent ? 'current' : 'other'}
     >
-      <div className="mb-1 text-[13.5px] font-semibold leading-tight text-[var(--color-fg)]">
-        {isCurrent ? '当前设备' : preferredName}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[13.5px] font-semibold leading-tight text-[var(--color-fg)]">
+            {title}
+          </div>
+          <div className="mt-1 text-[12px] leading-snug text-[var(--color-fg-muted)]">
+            {profile.browserName || 'Unknown'} · 最近同步 {lastSync}
+            {profile.extensionVersion ? ` · 扩展 ${profile.extensionVersion}` : ''}
+          </div>
+          {remote ? (
+            <div className="mt-1 flex flex-wrap gap-2 text-[12px]">
+              <span
+                className={
+                  remote.hasClientProfile
+                    ? 'text-[var(--color-success,#27ae60)]'
+                    : 'text-[var(--color-fg-muted)]'
+                }
+              >
+                {remote.hasClientProfile ? '当前端有设备记录' : '当前端暂无设备记录'}
+              </span>
+              <span
+                className={
+                  remote.hasBackup
+                    ? 'text-[var(--color-success,#27ae60)]'
+                    : 'text-[var(--color-fg-muted)]'
+                }
+              >
+                {remote.hasBackup ? '当前端有备份' : '当前端暂无备份'}
+              </span>
+            </div>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="shrink-0 rounded px-1.5 py-1 text-[12px] text-[var(--color-primary)] hover:bg-[var(--color-surface-2)]"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? '收起详情' : '展开详情 ›'}
+        </button>
       </div>
-      {remote ? (
-        <div className="mb-1 flex flex-wrap gap-2 text-[12px]">
-          <span
-            className={
-              remote.hasClientProfile
-                ? 'text-[var(--color-success,#27ae60)]'
-                : 'text-[var(--color-fg-muted)]'
-            }
-          >
-            {remote.hasClientProfile ? '当前端有设备记录' : '当前端暂无设备记录'}
-          </span>
-          <span
-            className={
-              remote.hasBackup
-                ? 'text-[var(--color-success,#27ae60)]'
-                : 'text-[var(--color-fg-muted)]'
-            }
-          >
-            {remote.hasBackup ? '当前端有备份' : '当前端暂无备份'}
-          </span>
+      {expanded ? (
+        <div className="mt-2 border-t border-[var(--color-border)] pt-2">
+          <div className="mb-2 grid gap-0.5 text-[12.5px] leading-tight text-[var(--color-fg-muted)]">
+            <div>
+              <strong className="text-[var(--color-fg)]">设备名称：</strong>
+              {preferredName}
+            </div>
+            <div>
+              <strong className="text-[var(--color-fg)]">设备 ID：</strong>
+              <span className="break-all font-mono text-[11.5px]">{profile.clientId}</span>
+            </div>
+            <div>
+              <strong className="text-[var(--color-fg)]">浏览器：</strong>
+              {profile.browserName || 'Unknown'}
+            </div>
+            <div>
+              <strong className="text-[var(--color-fg)]">最近在线：</strong>
+              {lastSeen}
+            </div>
+            <div>
+              <strong className="text-[var(--color-fg)]">最近同步：</strong>
+              {lastSync}
+            </div>
+            <div>
+              <strong className="text-[var(--color-fg)]">扩展版本：</strong>
+              {profile.extensionVersion || 'unknown'}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[180px] flex-1">
+              <label className="mb-1 block text-[12px] text-[var(--color-fg-muted)]">
+                设备备注名称
+              </label>
+              <Input
+                value={label}
+                placeholder="例如：办公室电脑 / 家里笔记本"
+                onChange={(e) => setLabel(e.currentTarget.value)}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => onSaveLabel(profile.clientId, label, isCurrent)}
+            >
+              <i className="fas fa-save" aria-hidden="true" /> 保存名称
+            </Button>
+          </div>
         </div>
       ) : null}
-      <div className="mb-2 grid gap-0.5 text-[12.5px] leading-tight text-[var(--color-fg-muted)]">
-        <div>
-          <strong className="text-[var(--color-fg)]">设备名称：</strong>
-          {preferredName}
-        </div>
-        <div>
-          <strong className="text-[var(--color-fg)]">设备 ID：</strong>
-          <span className="break-all font-mono text-[11.5px]">{profile.clientId}</span>
-        </div>
-        <div>
-          <strong className="text-[var(--color-fg)]">浏览器：</strong>
-          {profile.browserName || 'Unknown'}
-        </div>
-        <div>
-          <strong className="text-[var(--color-fg)]">最近在线：</strong>
-          {lastSeen}
-        </div>
-        <div>
-          <strong className="text-[var(--color-fg)]">最近同步：</strong>
-          {lastSync}
-        </div>
-        <div>
-          <strong className="text-[var(--color-fg)]">扩展版本：</strong>
-          {profile.extensionVersion || 'unknown'}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[180px] flex-1">
-          <label className="mb-1 block text-[12px] text-[var(--color-fg-muted)]">
-            设备备注名称
-          </label>
-          <Input
-            value={label}
-            placeholder="例如：办公室电脑 / 家里笔记本"
-            onChange={(e) => setLabel(e.currentTarget.value)}
-          />
-        </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={busy}
-          onClick={() => onSaveLabel(profile.clientId, label, isCurrent)}
-        >
-          <i className="fas fa-save" aria-hidden="true" /> 保存名称
-        </Button>
-      </div>
     </div>
   );
 }
@@ -183,6 +208,12 @@ export function WebdavSettingsPage() {
   const [draft, setDraft] = useState<WebdavConfigModalDraft>(EMPTY_CONFIG_MODAL_DRAFT);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [modalTesting, setModalTesting] = useState(false);
+  const [modalFeedback, setModalFeedback] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null);
+  const [modalErrors, setModalErrors] = useState<{ name?: string; url?: string; username?: string; password?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{ tone: 'info' | 'success' | 'warning' | 'error'; title: string; text: string } | null>(null);
+  const [deviceSavedHint, setDeviceSavedHint] = useState(false);
+  const lastValidNumbers = useRef({ interval: 30, retention: 10, warning: 7 });
   const formRef = useRef(form);
   formRef.current = form;
 
@@ -280,6 +311,8 @@ export function WebdavSettingsPage() {
     setEditingId(null);
     setDraft({ ...EMPTY_CONFIG_MODAL_DRAFT });
     setPasswordVisible(false);
+    setModalFeedback(null);
+    setModalErrors({});
     setModalOpen(true);
   };
 
@@ -292,6 +325,8 @@ export function WebdavSettingsPage() {
     setEditingId(configId);
     setDraft(draftFromConfig(config));
     setPasswordVisible(false);
+    setModalFeedback(null);
+    setModalErrors({});
     setModalOpen(true);
   };
 
@@ -300,6 +335,8 @@ export function WebdavSettingsPage() {
     setEditingId(null);
     setDraft({ ...EMPTY_CONFIG_MODAL_DRAFT });
     setPasswordVisible(false);
+    setModalFeedback(null);
+    setModalErrors({});
   };
 
   const onProviderChange = (value: string) => {
@@ -315,20 +352,41 @@ export function WebdavSettingsPage() {
     });
   };
 
+  const copyWithInlineFeedback = async (text: string, emptyMessage: string, okMessage: string) => {
+    const ok = await copyText(text, emptyMessage, okMessage);
+    if (ok) setModalFeedback({ tone: 'success', text: okMessage });
+  };
+
+  const computeModalFieldErrors = () => {
+    const errors: { name?: string; url?: string; username?: string; password?: string } = {};
+    if (!draft.name.trim()) errors.name = '请输入配置名称';
+    const fullUrl = combineUrl(draft.url.trim(), draft.folder.trim());
+    if (!fullUrl) errors.url = '请输入 WebDAV 地址';
+    else if (!/^https?:\/\//i.test(fullUrl)) errors.url = '地址需以 http:// 或 https:// 开头';
+    if (!draft.username.trim()) errors.username = '请输入用户名';
+    if (!draft.password) errors.password = '请输入密码或应用密钥';
+    return errors;
+  };
+
   const onCopyModalUrl = () => {
-    void copyText(
+    void copyWithInlineFeedback(
       combineUrl(draft.url.trim(), draft.folder.trim()),
       '地址为空，无法复制',
-      '✓ 已复制完整地址',
+      '已复制完整地址',
     );
   };
 
   const onSaveModal = async () => {
+    const fieldErrors = computeModalFieldErrors();
+    setModalErrors(fieldErrors);
     const v = validateConfigModalDraft(draft, true);
     if (!v.ok || !v.fullUrl) {
+      setModalFeedback({ tone: 'warning', text: v.message || '输入无效' });
       await toast(v.message || '输入无效', 'warning');
       return;
     }
+    setSaving(true);
+    try {
 
     const { configs: nextConfigs, savedConfigId } = upsertConfigFromDraft(
       form.configs,
@@ -355,23 +413,34 @@ export function WebdavSettingsPage() {
     setForm(nextForm);
     const result = await persistWebdavForm(nextForm, { skipValidation: true });
     if (!result.success) {
+      setModalFeedback({ tone: 'error', text: result.error || '保存配置失败' });
       await toast(result.error || '保存配置失败', 'error');
       return;
     }
     closeModal();
     await toast(editingId ? '✓ 配置已更新' : '✓ 配置已添加', 'success');
     await refreshClients(nextForm.clientId);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const onTestModal = async () => {
     const v = validateConfigModalDraft(draft, false);
     if (!v.ok || !v.fullUrl) {
+      setModalFeedback({ tone: 'warning', text: v.message || '输入无效' });
       await toast(v.message || '输入无效', 'warning');
       return;
     }
     setModalTesting(true);
+    setModalFeedback({ tone: 'warning', text: '正在测试连接，请稍候…' });
     try {
-      await testTempWebdavConfig(draft, v.fullUrl);
+      const result = await testTempWebdavConfig(draft, v.fullUrl);
+      setModalFeedback(
+        result.success
+          ? { tone: 'success', text: '连接成功 · 可读取并写入备份目录。' }
+          : { tone: 'error', text: result.error || '连接失败' },
+      );
     } finally {
       setModalTesting(false);
     }
@@ -403,8 +472,14 @@ export function WebdavSettingsPage() {
 
   const onBackupOne = async (configId: string) => {
     setBackingUpId(configId);
+    setActionFeedback({ tone: 'info', title: '立即备份', text: '正在备份，请稍候…' });
     try {
-      await backupWebdavConfig(configId);
+      const result = await backupWebdavConfig(configId);
+      setActionFeedback(
+        result.success
+          ? { tone: 'success', title: '立即备份 · 成功', text: result.message || '备份已完成。' }
+          : { tone: 'error', title: '立即备份 · 失败', text: result.error || '备份失败' },
+      );
       const next = await reloadFromStorage();
       await refreshClients(next.clientId);
     } finally {
@@ -414,8 +489,14 @@ export function WebdavSettingsPage() {
 
   const onBackupAll = async () => {
     setBackingUpAll(true);
+    setActionFeedback({ tone: 'info', title: '备份到全部备份端', text: '正在备份，请稍候…' });
     try {
-      await backupAllWebdavConfigs();
+      const result = await backupAllWebdavConfigs();
+      setActionFeedback(
+        result.success
+          ? { tone: 'success', title: '全部备份 · 成功', text: result.message || '已完成全部备份端的备份。' }
+          : { tone: 'error', title: '全部备份 · 失败', text: result.error || '备份失败' },
+      );
       const next = await reloadFromStorage();
       await refreshClients(next.clientId);
     } finally {
@@ -425,8 +506,14 @@ export function WebdavSettingsPage() {
 
   const onTest = async () => {
     setTesting(true);
+    setActionFeedback({ tone: 'info', title: '测试连接', text: '正在验证地址、账号与写入权限，通常需要 3–8 秒。' });
     try {
-      await testActiveWebdavConnection(form);
+      const result = await testActiveWebdavConnection(formRef.current);
+      setActionFeedback(
+        result.success
+          ? { tone: 'success', title: '测试连接 · 成功', text: result.message || '连接成功，可读取并写入备份目录。' }
+          : { tone: 'error', title: '测试连接 · 失败', text: result.error || '连接失败' },
+      );
     } finally {
       setTesting(false);
     }
@@ -434,8 +521,19 @@ export function WebdavSettingsPage() {
 
   const onDiagnose = async () => {
     setDiagnosing(true);
+    setActionFeedback({ tone: 'info', title: '诊断连接', text: '正在逐项检查网络与权限…' });
     try {
-      await diagnoseActiveWebdavConnection(form);
+      const result = await diagnoseActiveWebdavConnection(formRef.current);
+      const d = result.diagnostic;
+      const parts: string[] = [];
+      if (d?.serverType) parts.push(`服务器类型：${d.serverType}`);
+      if (d?.issues && d.issues.length > 0) parts.push(`问题：${d.issues.join('；')}`);
+      if (d?.recommendations && d.recommendations.length > 0) parts.push(`建议：${d.recommendations.join('；')}`);
+      setActionFeedback({
+        tone: d ? (d.success ? 'success' : 'warning') : 'error',
+        title: '诊断连接 · 结果',
+        text: parts.join(' · ') || result.message || result.error || '诊断完成',
+      });
     } finally {
       setDiagnosing(false);
     }
@@ -459,6 +557,8 @@ export function WebdavSettingsPage() {
           formRef.current = next;
           setForm(next);
         }
+        setDeviceSavedHint(true);
+        window.setTimeout(() => setDeviceSavedHint(false), 3000);
         await refreshClients(form.clientId);
       }
     } finally {
@@ -471,6 +571,29 @@ export function WebdavSettingsPage() {
     const { baseUrl, folder } = splitUrl(alistHint.suggestedUrl);
     setDraft((prev) => ({ ...prev, url: baseUrl, folder }));
   };
+
+  const numberErrors = useMemo(() => ({
+    interval: form.syncInterval < 1 || form.syncInterval > 1440 ? '请输入 1–1440 之间的整数' : '',
+    retention: form.retentionDays < 0 || form.retentionDays > 9999 ? '请输入 0–9999 之间的整数' : '',
+    warning: form.warningDays < 0 || form.warningDays > 3650 ? '请输入 0–3650 之间的整数' : '',
+  }), [form.syncInterval, form.retentionDays, form.warningDays]);
+
+  useEffect(() => {
+    if (!numberErrors.interval) lastValidNumbers.current.interval = form.syncInterval;
+    if (!numberErrors.retention) lastValidNumbers.current.retention = form.retentionDays;
+    if (!numberErrors.warning) lastValidNumbers.current.warning = form.warningDays;
+  }, [form.syncInterval, form.retentionDays, form.warningDays, numberErrors]);
+
+  const restoreLastValidNumbers = () => {
+    updateForm((prev) => ({
+      ...prev,
+      syncInterval: lastValidNumbers.current.interval,
+      retentionDays: lastValidNumbers.current.retention,
+      warningDays: lastValidNumbers.current.warning,
+    }), true);
+  };
+
+  const hasNumberError = !!(numberErrors.interval || numberErrors.retention || numberErrors.warning);
 
   const updateBackupRange = (key: keyof WebdavBackupRange, value: boolean) => {
     updateForm((prev) => ({
@@ -487,19 +610,52 @@ export function WebdavSettingsPage() {
       pageId="webdav-settings"
     >
       {loading ? (
-        <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">加载中…</p>
+        <div aria-busy="true" className="flex flex-col gap-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-[96px] animate-pulse rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)]"
+            />
+          ))}
+          <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">加载中…</p>
+        </div>
       ) : (
         <div className="flex flex-col gap-4" id="webdav-settings">
-          <SettingSection title="主开关" icon={<i className="fas fa-server" />}>
+          <SettingSection
+            title="主开关"
+            icon={<i className="fas fa-server" />}
+            description="关闭后，所有配置、设备与同步设置暂停生效；已保存的配置不会丢失。"
+          >
             <SettingToggleRow
               id="webdavEnabled"
-              label="启用 WebDAV 同步"
+              label={
+                <span className="inline-flex items-center gap-2">
+                  启用 WebDAV 同步
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${
+                      form.enabled ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'bg-[#F1F5F9] text-[#64748B]'
+                    }`}
+                  >
+                    {form.enabled ? '已开启' : '已关闭'}
+                  </span>
+                </span>
+              }
               checked={form.enabled}
               onChange={(v) =>
                 updateForm((prev) => ({ ...prev, enabled: v }), true)
               }
             />
           </SettingSection>
+
+          {!sectionsEnabled ? (
+            <div
+              role="note"
+              className="flex items-center gap-2 rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12.5px] text-[#92400E]"
+            >
+              <i className="fas fa-lock" aria-hidden="true" />
+              添加或修改配置前，请先打开上方「启用 WebDAV 同步」。开启后以下区域自动恢复可编辑。
+            </div>
+          ) : null}
 
           <div
             className={
@@ -556,7 +712,10 @@ export function WebdavSettingsPage() {
               <div id="webdavConfigList" className="flex flex-col gap-2 px-2 py-2">
                 {form.configs.length === 0 ? (
                   <div className="rounded-[var(--radius-2)] border border-dashed border-[var(--color-border)] px-3 py-6 text-center text-[13px] text-[var(--color-fg-muted)]">
-                    暂无保存的配置，点击「添加配置」创建新配置
+                    <span className="block font-semibold text-[var(--color-fg)]">还没有 WebDAV 配置</span>
+                    <span className="mt-1 block text-[12px]">
+                      开启主开关后点击「添加配置」，填写地址、用户名和应用密码即可开始第一次备份。
+                    </span>
                   </div>
                 ) : (
                   form.configs.map((config) => {
@@ -633,6 +792,26 @@ export function WebdavSettingsPage() {
                   })
                 )}
               </div>
+              <div className="px-2 pb-2 text-[12px] leading-relaxed text-[var(--color-fg-muted)]">
+                点击左侧单选或「设为默认」切换默认备份端；切换后自动同步与「从云端恢复」立即使用新的默认备份端。
+              </div>
+              {actionFeedback ? (
+                <div
+                  role="status"
+                  data-webdav-action-feedback={actionFeedback.tone}
+                  className={`mx-2 mb-2 rounded-[10px] border px-3 py-2 text-[12.5px] leading-relaxed ${
+                    actionFeedback.tone === 'success'
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                      : actionFeedback.tone === 'error'
+                        ? 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+                        : actionFeedback.tone === 'warning'
+                          ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                          : 'border-[#D6E4FF] bg-[#EFF6FF] text-[#1D4ED8]'
+                  }`}
+                >
+                  <strong>{actionFeedback.title}</strong>：{actionFeedback.text}
+                </div>
+              ) : null}
             </SettingSection>
 
             <SettingSection
@@ -660,9 +839,11 @@ export function WebdavSettingsPage() {
 
               <div id="webdavClientProfile" className="flex flex-col gap-2 px-2 py-2">
                 {clientsLoading && !clients.current ? (
-                  <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">
-                    正在加载当前客户端信息...
-                  </p>
+                  <div className="animate-pulse space-y-2 py-1" aria-busy="true" aria-label="正在加载设备信息">
+                    <div className="h-3 w-40 rounded bg-[var(--color-border)]" />
+                    <div className="h-3 w-64 rounded bg-[var(--color-border)]" />
+                    <div className="h-3 w-48 rounded bg-[var(--color-border)]" />
+                  </div>
                 ) : clients.current ? (
                   <DeviceCard
                     profile={clients.current}
@@ -696,18 +877,25 @@ export function WebdavSettingsPage() {
                     暂无其他已知设备
                   </p>
                 ) : (
-                  clients.others.map((client) => (
-                    <DeviceCard
-                      key={client.clientId}
-                      profile={client}
-                      isCurrent={false}
-                      busy={deviceBusy}
-                      onSaveLabel={(id, label, isCurrent) =>
-                        void onSaveDeviceLabel(id, label, isCurrent)
-                      }
-                    />
-                  ))
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {clients.others.map((client) => (
+                      <DeviceCard
+                        key={client.clientId}
+                        profile={client}
+                        isCurrent={false}
+                        busy={deviceBusy}
+                        onSaveLabel={(id, label, isCurrent) =>
+                          void onSaveDeviceLabel(id, label, isCurrent)
+                        }
+                      />
+                    ))}
+                  </div>
                 )}
+                {deviceSavedHint ? (
+                  <p role="status" className="m-0 text-[12px] text-[#059669]">
+                    备注名称已保存，其他设备会同步显示。
+                  </p>
+                ) : null}
               </div>
             </SettingSection>
 
@@ -715,6 +903,7 @@ export function WebdavSettingsPage() {
               <SettingToggleRow
                 id="webdavAutoSync"
                 label="自动上传"
+                description={form.autoSync ? '开启后按间隔自动上传到默认备份端' : '关闭后不会按间隔自动上传，但可以随时手动备份。'}
                 checked={form.autoSync}
                 onChange={(v) =>
                   updateForm((prev) => ({ ...prev, autoSync: v }), true)
@@ -725,7 +914,15 @@ export function WebdavSettingsPage() {
                   id="webdav-sync-interval"
                   label="同步间隔（分钟）"
                   description={
-                    nextSyncLabel ? <span id="webdav-next-sync-time">{nextSyncLabel}</span> : undefined
+                    !form.autoSync ? (
+                      <span>自动上传关闭时同步间隔不生效；下次同步时间不计算。</span>
+                    ) : numberErrors.interval ? (
+                      <span className="text-[#B91C1C]">
+                        {numberErrors.interval}；当前值未保存，仍使用上一次的 {lastValidNumbers.current.interval} 分钟。
+                      </span>
+                    ) : nextSyncLabel ? (
+                      <span id="webdav-next-sync-time">{nextSyncLabel}</span>
+                    ) : undefined
                   }
                 >
                   <Input
@@ -733,6 +930,7 @@ export function WebdavSettingsPage() {
                     type="number"
                     min={1}
                     max={1440}
+                    disabled={!form.autoSync}
                     value={String(form.syncInterval)}
                     onChange={(e) => {
                       const n = parseInt(e.currentTarget.value, 10);
@@ -741,7 +939,19 @@ export function WebdavSettingsPage() {
                     }}
                   />
                 </SettingField>
-                <SettingField id="webdav-retention-days" label="每设备保留（个）">
+                <SettingField
+                  id="webdav-retention-days"
+                  label="每设备保留（个）"
+                  description={
+                    numberErrors.retention ? (
+                      <span className="text-[#B91C1C]">
+                        {numberErrors.retention}；当前值未保存，仍使用上一次的 {lastValidNumbers.current.retention} 个。
+                      </span>
+                    ) : (
+                      <span>0–9999；超过后清理最旧的备份。</span>
+                    )
+                  }
+                >
                   <Input
                     id="webdav-retention-days"
                     type="number"
@@ -755,7 +965,19 @@ export function WebdavSettingsPage() {
                     }}
                   />
                 </SettingField>
-                <SettingField id="webdav-warning-days" label="预警天数（天）">
+                <SettingField
+                  id="webdav-warning-days"
+                  label="预警天数（天）"
+                  description={
+                    numberErrors.warning ? (
+                      <span className="text-[#B91C1C]">
+                        {numberErrors.warning}；当前值未保存，仍使用上一次的 {lastValidNumbers.current.warning} 天。
+                      </span>
+                    ) : (
+                      <span>超过后显示需要同步提醒；设为 0 表示不显示备份预警。</span>
+                    )
+                  }
+                >
                   <Input
                     id="webdav-warning-days"
                     type="number"
@@ -770,6 +992,14 @@ export function WebdavSettingsPage() {
                   />
                 </SettingField>
               </div>
+              {hasNumberError ? (
+                <div className="flex items-center gap-3 px-2 pb-2 text-[12px] leading-relaxed text-[#B91C1C]">
+                  <span>数值超出范围，修改尚未保存。</span>
+                  <Button variant="secondary" size="sm" onClick={restoreLastValidNumbers}>
+                    恢复上次有效值
+                  </Button>
+                </div>
+              ) : null}
             </SettingSection>
 
             <SettingSection
@@ -778,7 +1008,7 @@ export function WebdavSettingsPage() {
               icon={<i className="fas fa-database" />}
               description="选择要备份到云端的数据类型；未勾选的类别不会纳入备份，恢复时该类别不处理，本地数据不受影响"
             >
-              <div className="flex flex-col gap-1 px-2 py-2">
+              <div className="grid gap-1 px-2 py-2 sm:grid-cols-2">
                 {BACKUP_RANGE_OPTIONS.map((opt) => (
                   <label
                     key={opt.key}
@@ -802,7 +1032,7 @@ export function WebdavSettingsPage() {
                   </label>
                 ))}
                 {/* 本地清单始终包含在备份中（备份管线无条件收集 lists），以固定项呈现，不做装饰性开关 */}
-                <div className="flex items-start gap-2 rounded-[var(--radius-2)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-1.5 text-[13px] text-[var(--color-fg)]">
+                <div className="flex items-start gap-2 rounded-[var(--radius-2)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-1.5 text-[13px] text-[var(--color-fg)] sm:col-span-2">
                   <span className="mt-0.5 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[11px] text-[var(--color-fg-muted)]">
                     始终包含
                   </span>
@@ -813,6 +1043,12 @@ export function WebdavSettingsPage() {
                     </span>
                   </span>
                 </div>
+              </div>
+              <div className="px-2 pb-2 text-[12px] leading-relaxed text-[var(--color-fg-muted)]">
+                已选择 {BACKUP_RANGE_OPTIONS.filter((opt) => form.backupRange[opt.key]).length} / {BACKUP_RANGE_OPTIONS.length} 类
+                {BACKUP_RANGE_OPTIONS.filter((opt) => !form.backupRange[opt.key]).length > 0
+                  ? ` · 未勾选：${BACKUP_RANGE_OPTIONS.filter((opt) => !form.backupRange[opt.key]).map((opt) => opt.label).join('、')}`
+                  : ''}
               </div>
             </SettingSection>
           </div>
@@ -854,15 +1090,36 @@ export function WebdavSettingsPage() {
                   id="saveWebdavConfigModal"
                   variant="primary"
                   className="webdav-modal-save-button"
+                  disabled={saving || modalTesting}
                   onClick={() => void onSaveModal()}
                 >
-                  保存
+                  {saving ? '保存中…' : '保存'}
                 </Button>
               </>
             }
           >
+            {modalFeedback ? (
+              <div
+                role="status"
+                data-webdav-modal-feedback={modalFeedback.tone}
+                className={`mb-3 rounded-[10px] border px-3 py-2 text-[12.5px] leading-relaxed ${
+                  modalFeedback.tone === 'success'
+                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                    : modalFeedback.tone === 'error'
+                      ? 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+                      : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                }`}
+              >
+                {modalFeedback.text}
+              </div>
+            ) : null}
             <div className="webdav-modal-fields text-[var(--color-fg)]">
-              <SettingField id="modalConfigName" label="配置名称" className="webdav-modal-field">
+              <SettingField
+                id="modalConfigName"
+                label="配置名称"
+                className="webdav-modal-field"
+                description={modalErrors.name ? <span className="text-[#B91C1C]">{modalErrors.name}</span> : undefined}
+              >
                 <Input
                   id="modalConfigName"
                   value={draft.name}
@@ -889,7 +1146,7 @@ export function WebdavSettingsPage() {
                       aria-label="复制完整地址"
                       onClick={onCopyModalUrl}
                     >
-                      <i className="fas fa-copy" aria-hidden="true" />
+                      <i className="fas fa-copy" aria-hidden="true" /> 复制
                     </Button>
                   </span>
                 }
@@ -926,6 +1183,9 @@ export function WebdavSettingsPage() {
                 <p className="webdav-modal-field-description">
                   选择厂商后会自动填充服务器地址，文件夹为远端存储路径（可选，留空则使用根目录）
                 </p>
+                {modalErrors.url ? (
+                  <p className="m-0 mt-1 text-[12px] leading-snug text-[#B91C1C]">{modalErrors.url}</p>
+                ) : null}
                 <div
                   id="modalWebdavAlistHint"
                   hidden={!alistHint}
@@ -948,11 +1208,16 @@ export function WebdavSettingsPage() {
                 </div>
               </SettingField>
 
-              <SettingField id="modalWebdavUser" label="用户名" className="webdav-modal-field">
+              <SettingField
+                id="modalWebdavUser"
+                label="用户名"
+                className="webdav-modal-field"
+                description={modalErrors.username ? <span className="text-[#B91C1C]">{modalErrors.username}</span> : undefined}
+              >
                 <div className="webdav-modal-input-wrap">
                   <Input
                     id="modalWebdavUser"
-                    className="webdav-modal-input pr-11"
+                    className="webdav-modal-input pr-16"
                     value={draft.username}
                     onChange={(e) => {
                       const value = e.currentTarget.value;
@@ -970,23 +1235,28 @@ export function WebdavSettingsPage() {
                     title="复制用户名"
                     aria-label="复制用户名"
                     onClick={() =>
-                      void copyText(
+                      void copyWithInlineFeedback(
                         draft.username.trim(),
                         '用户名为空，无法复制',
-                        '✓ 已复制用户名',
+                        '已复制用户名到剪贴板',
                       )
                     }
                   >
-                    <i className="fas fa-copy" aria-hidden="true" />
+                    <i className="fas fa-copy" aria-hidden="true" /> 复制
                   </Button>
                 </div>
               </SettingField>
 
-              <SettingField id="modalWebdavPass" label="密码/应用密钥" className="webdav-modal-field">
+              <SettingField
+                id="modalWebdavPass"
+                label="密码/应用密钥"
+                className="webdav-modal-field"
+                description={modalErrors.password ? <span className="text-[#B91C1C]">{modalErrors.password}</span> : undefined}
+              >
                 <div className="webdav-modal-input-wrap">
                   <Input
                     id="modalWebdavPass"
-                    className="webdav-modal-input webdav-modal-password-input pr-20"
+                    className="webdav-modal-input webdav-modal-password-input pr-24"
                     type={passwordVisible ? 'text' : 'password'}
                     value={draft.password}
                     onChange={(e) => {
@@ -1009,7 +1279,8 @@ export function WebdavSettingsPage() {
                     <i
                       className={`fas ${passwordVisible ? 'fa-eye-slash' : 'fa-eye'}`}
                       aria-hidden="true"
-                    />
+                    />{' '}
+                    {passwordVisible ? '隐藏' : '显示'}
                   </Button>
                   <Button
                     id="modalCopyWebdavPass"
@@ -1019,10 +1290,10 @@ export function WebdavSettingsPage() {
                     title="复制密码"
                     aria-label="复制密码"
                     onClick={() =>
-                      void copyText(draft.password, '密码为空，无法复制', '✓ 已复制密码')
+                      void copyWithInlineFeedback(draft.password, '密码为空，无法复制', '已复制密码')
                     }
                   >
-                    <i className="fas fa-copy" aria-hidden="true" />
+                    <i className="fas fa-copy" aria-hidden="true" /> 复制
                   </Button>
                 </div>
               </SettingField>

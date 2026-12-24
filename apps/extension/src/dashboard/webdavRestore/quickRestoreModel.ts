@@ -37,7 +37,7 @@ export function buildQuickRestoreConfirmHtml(diffResult: any): string {
                 </div>
                 
                 <div class="alert-warning">
-                    <p>⚠️ 注意：此操作将修改您的本地数据，建议在操作前确保已备份重要信息。</p>
+                    <p>注意：此操作将修改您的本地数据，建议在操作前确保已备份重要信息。</p>
                 </div>
             </div>
         `;
