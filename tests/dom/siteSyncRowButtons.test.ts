@@ -12,6 +12,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView';
+import { SyncSettingsPanel } from '../../apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel';
+import { DEFAULT_SYNC_SETTINGS_FORM } from '../../apps/extension/src/apps/dashboard/pages/settings/sync/syncSettingsModel';
 import type { SiteSyncEntryInput, SiteSyncModelInput } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel';
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
@@ -45,7 +47,14 @@ function makeView(sites: readonly SiteSyncEntryInput[]) {
     lastFailure: null,
     now: NOW,
   };
-  const view = new SiteSyncView({ actions, notify: () => {} });
+  const settings = new SyncSettingsPanel({
+    readForm: () => ({ ...DEFAULT_SYNC_SETTINGS_FORM }),
+    saveForm: async form => form,
+    saveActorEnabled: async enabled => enabled,
+    testConnection: async () => ({ tone: 'success', message: '连接测试成功！可以访问演员列表页面。' }),
+    testParsing: async () => ({ tone: 'info', message: '解析测试暂未开放' }),
+  });
+  const view = new SiteSyncView({ actions, notify: () => {}, settings });
   view.render(model, []);
   return { view, calls };
 }

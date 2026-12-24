@@ -119,12 +119,6 @@ export async function mountTabIfNeeded(tabId: string): Promise<void> {
               console.debug('[mount] 设置子页：React 全页 webdav-settings');
               return;
             }
-            if (subSection === 'sync-settings') {
-              const { mountSyncSettingsPage } = await import('../../apps/dashboard/pages/settings/sync/mountSyncSettingsPage');
-              mountSyncSettingsPage('#tab-settings');
-              console.debug('[mount] 设置子页：React 全页 sync-settings');
-              return;
-            }
             if (subSection === 'insights-settings') {
               const { mountInsightsSettingsPage } = await import('../../apps/dashboard/pages/settings/insights/mountInsightsSettingsPage');
               mountInsightsSettingsPage('#tab-settings');

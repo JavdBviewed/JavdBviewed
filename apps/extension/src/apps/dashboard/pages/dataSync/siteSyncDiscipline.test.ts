@@ -21,6 +21,7 @@ function readSource(relativePath: string): string {
 /** 渲染层与取数层：这些文件里出现"记时刻"就说明写在了界面上，而不是同步结束处。 */
 const UI_LAYERS = [
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncSources.ts',
   'apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch.ts',
@@ -66,6 +67,7 @@ describe('数据同步页 · 界面不排定时器', () => {
 describe('数据同步页 · 界面只说事实', () => {
   it.each([
     'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
+    'apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel.ts',
     'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel.ts',
     'apps/extension/src/dashboard/partials/tabs/sync.html',
     'apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch.ts',

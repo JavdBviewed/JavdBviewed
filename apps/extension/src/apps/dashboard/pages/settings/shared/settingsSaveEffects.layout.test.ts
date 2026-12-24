@@ -16,7 +16,6 @@ const pageFiles = [
   'ai/AISettingsPage.tsx',
   'privacy/PrivacySettingsPage.tsx',
   'webdav/WebdavSettingsPage.tsx',
-  'sync/SyncSettingsPage.tsx',
   'insights/InsightsSettingsPage.tsx',
   'log/LogSettingsPage.tsx',
   'advanced/AdvancedSettingsPage.tsx',

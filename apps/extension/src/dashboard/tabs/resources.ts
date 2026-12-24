@@ -143,13 +143,6 @@ export const TAB_PARTIALS: Partial<Record<string, TabPartialResource>> = {
       './styles/05-pages/settings/webdav.css',
     ],
   },
-  'tab-settings-sync': {
-    name: 'tabs/settings-sync.html',
-    styles: [
-      './styles/05-pages/settings/settings.css',
-      './styles/05-pages/settings/sync.css',
-    ],
-  },
   'tab-settings-drive115': {
     name: 'tabs/settings-drive115.html',
     styles: [

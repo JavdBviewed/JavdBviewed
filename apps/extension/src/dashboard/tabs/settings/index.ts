@@ -83,7 +83,6 @@ export async function initAllSettingsPanels(): Promise<void> {
         const { settingsPanelManager } = await import('./base/SettingsPanelManager');
         const { getSearchEngineSettings } = await import('./searchEngine');
         const { getWebdavSettings } = await import('./webdav');
-        const { getSyncSettings } = await import('./sync');
         const { getEnhancementSettings } = await import('./enhancement');
         const { getNetworkTestSettings } = await import('./networkTest');
         const { getGlobalActionsSettings } = await import('./globalActions');
@@ -100,7 +99,6 @@ export async function initAllSettingsPanels(): Promise<void> {
         // 所有主要设置模块都已完成迁移！（display-settings 已于 2026-09-27 迁入 enhancement-settings/list，面板注册移除）
         settingsPanelManager.registerPanel(await getSearchEngineSettings());
         settingsPanelManager.registerPanel(await getWebdavSettings());
-        settingsPanelManager.registerPanel(await getSyncSettings());
         settingsPanelManager.registerPanel(await getEnhancementSettings());
         settingsPanelManager.registerPanel(await getNetworkTestSettings());
         settingsPanelManager.registerPanel(await getGlobalActionsSettings());
@@ -223,10 +221,6 @@ export async function initSettingsPage(): Promise<void> {
                 const { getWebdavSettings } = await import('./webdav');
                 (await getWebdavSettings()).init();
             },
-            'sync-settings': async () => {
-                const { getSyncSettings } = await import('./sync');
-                (await getSyncSettings()).init();
-            },
             'drive-settings': async () => {
                 const { getDrive115SettingsV2 } = await import('./drive115');
                 (await getDrive115SettingsV2()).init();
@@ -339,10 +333,6 @@ export async function initSettingsTab(): Promise<void> {
             'webdav-settings': async () => {
                 const { getWebdavSettings } = await import('./webdav');
                 (await getWebdavSettings()).init();
-            },
-            'sync-settings': async () => {
-                const { getSyncSettings } = await import('./sync');
-                (await getSyncSettings()).init();
             },
             'drive-settings': async () => {
                 const { getDrive115SettingsV2 } = await import('./drive115');

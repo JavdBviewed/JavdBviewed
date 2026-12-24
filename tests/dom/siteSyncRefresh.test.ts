@@ -37,6 +37,7 @@ vi.mock('../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncSources'
 import { emit } from '../../apps/extension/src/dashboard/services/eventBus';
 import { dashboardTabLifecycle } from '../../apps/extension/src/dashboard/tabs/tabLifecycle';
 import { syncTab } from '../../apps/extension/src/dashboard/tabs/sync';
+import { showMessage } from '../../apps/extension/src/dashboard/ui/toast';
 import { collectSiteSyncSources } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncSources';
 import { runStripchatFollowRound } from '../../apps/extension/src/dashboard/stripchatFollowsEntry';
 import { runCloudSyncExclusive } from '../../apps/extension/src/features/cloudSync';
@@ -185,5 +186,51 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     expect(collectMock.mock.calls.length).toBe(before);
     expect(syncRequested).toBe(0);
     expect(cloudSyncMock).not.toHaveBeenCalled();
+  });
+
+  it('同步设置深链会展开页面内的同步设置卡片，并把地址收敛回数据同步页', async () => {
+    dashboardTabLifecycle.notify('dispose', 'tab-sync');
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-sync/settings');
+    queueModel(makeModel({ lastSyncAt: NOW - 1000 }));
+
+    await syncTab.initSyncTab();
+    await flush();
+
+    expect(window.location.hash).toBe('#tab-tasks-sync');
+    expect(document.getElementById('sync-settings-body')?.hasAttribute('hidden')).toBe(false);
+    window.history.replaceState({}, '', '/dashboard/dashboard.html');
+  });
+
+  it('演员同步关闭时点演员库的「同步」只给出引导，不派发同步请求', async () => {
+    dashboardTabLifecycle.notify('dispose', 'tab-sync');
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-sync');
+    queueModel(makeModel({ lastSyncAt: NOW - 1000 }));
+    const originalGet = chrome.storage.local.get;
+    chrome.storage.local.get = vi.fn((key: string | string[], callback: (data: Record<string, unknown>) => void) => {
+      const keys = Array.isArray(key) ? key : [key];
+      if (keys.includes('settings')) {
+        callback({ settings: { actorSync: { enabled: false } } });
+        return;
+      }
+      callback({});
+    }) as unknown as typeof chrome.storage.local.get;
+
+    try {
+      await syncTab.initSyncTab();
+      await flush();
+
+      const button = document.querySelector('.sync-row[data-row="演员库"] [data-sync-action="sync-content"]') as HTMLElement | null;
+      expect(button, 'JavDB 演员库行应有「同步」按钮').toBeTruthy();
+      button?.click();
+      await flush();
+
+      expect(syncRequested).toBe(0);
+      expect(showMessage).toHaveBeenCalledWith(
+        '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。',
+        'info',
+      );
+    } finally {
+      chrome.storage.local.get = originalGet;
+    }
   });
 });

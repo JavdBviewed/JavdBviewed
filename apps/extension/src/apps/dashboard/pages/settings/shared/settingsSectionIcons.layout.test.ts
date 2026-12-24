@@ -20,7 +20,6 @@ describe('settings section icon fidelity', () => {
   const cases = [
     ['ai/AISettingsPage.tsx', ['fa-cog', 'fa-brain', 'fa-vial', 'fa-tools']],
     ['privacy/PrivacySettingsPage.tsx', ['fa-camera', 'fa-lock', 'fa-life-ring']],
-    ['sync/SyncSettingsPage.tsx', ['fa-video', 'fa-users', 'fa-cog', 'fa-vial']],
     ['log/LogSettingsPage.tsx', ['fa-sliders-h', 'fa-paint-brush', 'fa-th-large', 'fa-cogs']],
     ['networkTest/NetworkTestSettingsPage.tsx', ['fa-rocket', 'fa-route', 'fa-edit']],
     ['webdav/WebdavSettingsPage.tsx', ['fa-server', 'fa-laptop-house', 'fa-users', 'fa-cog', 'fa-database']],

@@ -17,7 +17,6 @@
 /* display.css 已随 2026-09-27 IA 裁决删除（显示设置迁入 enhancement-settings/list） */
 @import url('./searchEngine.css');
 @import url('./webdav.css');
-@import url('./sync.css');
 @import url('./enhancement.css');
 @import url('./globalActions.css');
 @import url('./advanced.css');

@@ -37,10 +37,11 @@ function readSource(relativePath: string): string {
 
 /** 设置页的四个出口：React 页 / React 模型 / 遗留面板类 / 遗留 HTML 模板。 */
 const SETTINGS_SURFACES = [
-  'apps/extension/src/apps/dashboard/pages/settings/sync/SyncSettingsPage.tsx',
   'apps/extension/src/apps/dashboard/pages/settings/sync/syncSettingsModel.ts',
-  'apps/extension/src/dashboard/tabs/settings/sync/SyncSettings.ts',
-  'apps/extension/src/dashboard/partials/tabs/settings-sync.html',
+  'apps/extension/src/apps/dashboard/pages/settings/sync/syncSettingsStore.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView.ts',
+  'apps/extension/src/dashboard/tabs/sync.ts',
 ];
 
 const RETIRED_CONTROL_IDS = [

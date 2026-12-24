@@ -32,7 +32,6 @@ export const REACT_FULL_SETTINGS_PAGE_IDS = new Set<string>([
   'privacy-settings',
   // W4.6 第二批：备份、同步与诊断配置页
   'webdav-settings',
-  'sync-settings',
   'insights-settings',
   'log-settings',
   // W4.6 第三批：工具与诊断配置页

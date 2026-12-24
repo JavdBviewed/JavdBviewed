@@ -325,6 +325,21 @@ describe('Dashboard 9C navigation runtime', () => {
     expect(navigationMocks.mountTabIfNeeded).toHaveBeenCalledWith('tab-settings');
     expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-settings');
   });
+
+  it('redirects the retired sync settings hash to the data sync tab with its settings section', async () => {
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-settings/sync-settings');
+
+    const { initTabs } = await import('../../apps/extension/src/dashboard/tabs/navigation');
+    await initTabs();
+    await flushNavigationTasks();
+
+    expect(window.location.hash).toBe('#tab-tasks-sync/settings');
+    expect(document.querySelector('.dashboard-main-tab.active')?.textContent).toBe('任务与备份');
+    expect(document.querySelector('.dashboard-sub-tab.active')?.textContent).toBe('数据同步');
+    expect(document.getElementById('tab-sync')?.classList.contains('active')).toBe(true);
+    expect(navigationMocks.mountTabIfNeeded).toHaveBeenCalledWith('tab-sync');
+    expect(navigationMocks.initializeTabById).toHaveBeenCalledWith('tab-sync');
+  });
 });
 
 // 12-13 锚点改名：地址栏用「分区前缀 + 一眼看懂」的锚点，旧锚点（= 改造前的 tabId）打开后

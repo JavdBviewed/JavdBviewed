@@ -699,4 +699,13 @@ describe('settings search feature', () => {
     const advanced = SETTINGS_NAV_ITEMS.find((item) => item.id === 'advanced-settings');
     expect(advanced?.description).toContain('全局');
   });
+
+  it('no longer exposes the retired sync settings page through the settings search sources', () => {
+    const resourcesSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/extension/src/dashboard/tabs/resources.ts'),
+      'utf8',
+    );
+    expect(resourcesSource).not.toContain("'tab-settings-sync'");
+    expect(SETTINGS_NAV_ITEMS.some((item) => item.id === 'sync-settings')).toBe(false);
+  });
 });

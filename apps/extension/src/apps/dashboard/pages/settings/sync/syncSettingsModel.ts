@@ -29,9 +29,45 @@ export const DEFAULT_SYNC_SETTINGS_FORM: SyncSettingsFormState = {
   actorMaxRetries: 3,
 };
 
+/** 需要范围校验的数值字段（与旧页校验口径一致） */
+export const SYNC_NUMERIC_FIELDS = [
+  'requestInterval',
+  'batchSize',
+  'maxRetries',
+  'actorRequestInterval',
+  'actorMaxRetries',
+] as const;
+
+export type SyncNumericField = (typeof SYNC_NUMERIC_FIELDS)[number];
+
+export const SYNC_NUMERIC_FIELD_RULES: Readonly<Record<SyncNumericField, {
+  min: number;
+  max: number;
+  message: string;
+}>> = {
+  requestInterval: { min: 1, max: 60, message: '视频同步请求间隔必须在1-60秒之间' },
+  batchSize: { min: 10, max: 100, message: '视频同步批量处理大小必须在10-100之间' },
+  maxRetries: { min: 1, max: 10, message: '视频同步最大重试次数必须在1-10之间' },
+  actorRequestInterval: { min: 3, max: 60, message: '演员同步请求间隔必须在3-60秒之间' },
+  actorMaxRetries: { min: 1, max: 10, message: '演员同步最大重试次数必须在1-10之间' },
+};
+
 function n(v: unknown, def: number): number {
   const x = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);
   return Number.isFinite(x) ? x : def;
+}
+
+/** 单个数值字段的校验错误；通过时返回 null。非有限数（输入中留空）同样不通过。 */
+export function getSyncFormFieldError(
+  form: SyncSettingsFormState,
+  field: SyncNumericField,
+): string | null {
+  const value = form[field];
+  const rule = SYNC_NUMERIC_FIELD_RULES[field];
+  if (!Number.isFinite(value) || value < rule.min || value > rule.max) {
+    return rule.message;
+  }
+  return null;
 }
 
 export function mapSettingsToSyncForm(
@@ -85,25 +121,42 @@ export function applySyncFormToSettings(
   };
 }
 
+/**
+ * 只改演员同步开关，其余字段保持存储里的原样。
+ * 开关走即时保存，不拿页面上的草稿去覆盖其它字段。
+ */
+export function applyActorEnabledToSettings(
+  current: ExtensionSettings,
+  enabled: boolean,
+): ExtensionSettings {
+  return {
+    ...current,
+    actorSync: {
+      ...(current.actorSync || {}),
+      enabled,
+    },
+  };
+}
+
+/** 保存前整理：地址去掉首尾空白，留空回落到默认地址（与旧面板一致）。 */
+export function normalizeSyncFormForSave(form: SyncSettingsFormState): SyncSettingsFormState {
+  return {
+    ...form,
+    wantWatchUrl: form.wantWatchUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.wantWatchUrl,
+    watchedVideosUrl: form.watchedVideosUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.watchedVideosUrl,
+    actorCollectionUrl:
+      form.actorCollectionUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl,
+  };
+}
+
 export function validateSyncForm(form: SyncSettingsFormState): {
   isValid: boolean;
   errors: string[];
 } {
   const errors: string[] = [];
-  if (form.requestInterval < 1 || form.requestInterval > 60) {
-    errors.push('视频同步请求间隔必须在1-60秒之间');
-  }
-  if (form.batchSize < 10 || form.batchSize > 100) {
-    errors.push('视频同步批量处理大小必须在10-100之间');
-  }
-  if (form.maxRetries < 1 || form.maxRetries > 10) {
-    errors.push('视频同步最大重试次数必须在1-10之间');
-  }
-  if (form.actorRequestInterval < 3 || form.actorRequestInterval > 60) {
-    errors.push('演员同步请求间隔必须在3-60秒之间');
-  }
-  if (form.actorMaxRetries < 1 || form.actorMaxRetries > 10) {
-    errors.push('演员同步最大重试次数必须在1-10之间');
+  for (const field of SYNC_NUMERIC_FIELDS) {
+    const error = getSyncFormFieldError(form, field);
+    if (error) errors.push(error);
   }
   return { isValid: errors.length === 0, errors };
 }

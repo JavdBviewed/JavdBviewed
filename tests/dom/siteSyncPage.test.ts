@@ -5,6 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncView';
+import { SyncSettingsPanel } from '../../apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel';
+import { DEFAULT_SYNC_SETTINGS_FORM } from '../../apps/extension/src/apps/dashboard/pages/settings/sync/syncSettingsModel';
 import { describeSiteSessionFetch } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSessionFetch';
 import type { SiteSyncEntryInput, SiteSyncModelInput } from '../../apps/extension/src/apps/dashboard/pages/dataSync/siteSyncModel';
 import type { SyncRunRecord } from '../../apps/extension/src/platform/storage/syncHistory';
@@ -79,7 +81,14 @@ function makeView(
     siteActionHint: siteId => (siteId === 'javbus' ? 'JavBus 还没有按站点单独拉取现成流程' : ''),
   };
   const notes: string[] = [];
-  const view = new SiteSyncView({ actions, notify: text => notes.push(text) });
+  const settings = new SyncSettingsPanel({
+    readForm: () => ({ ...DEFAULT_SYNC_SETTINGS_FORM }),
+    saveForm: async form => form,
+    saveActorEnabled: async enabled => enabled,
+    testConnection: async () => ({ tone: 'success', message: '连接测试成功！可以访问演员列表页面。' }),
+    testParsing: async () => ({ tone: 'info', message: '解析测试暂未开放' }),
+  });
+  const view = new SiteSyncView({ actions, notify: text => notes.push(text), settings });
   view.render(model(sites, extra), history);
   return { view, calls, notes };
 }
@@ -329,11 +338,14 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     }
   });
 
-  it('数据同步页不再提供云端核对与逐站批量动作', () => {
+  it('数据同步页不再提供云端核对与逐站批量动作，页头只留「同步设置」入口', () => {
     makeView(THREE_SITES);
     expect(document.querySelector('[data-sync-action="sync-all"]')).toBeNull();
     expect(document.querySelector('[data-sync-action="fetch-all"]')).toBeNull();
-    expect(document.querySelector('.sync-hero-actions')).toBeNull();
+    const heroActions = document.querySelector('.sync-hero-actions');
+    expect(heroActions?.querySelectorAll('button')).toHaveLength(1);
+    expect(heroActions?.querySelector('button')?.textContent).toBe('同步设置');
+    expect(heroActions?.querySelector('[data-sync-action="open-sync-settings"]')).not.toBeNull();
     expect(document.body.textContent || '').not.toContain('把全部数据与云端核对一遍');
     expect(document.body.textContent || '').not.toContain('逐站取登录态');
   });

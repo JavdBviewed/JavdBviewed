@@ -3136,3 +3136,371 @@
 .sync-history-log-link:hover {
     background: var(--hover-bg, #eef2ff);
 }
+
+/* ===================================================================
+   数据同步 · 同步设置（原「设置 → 同步设置」页并入本页）
+   ================================================================ */
+
+.sync-settings {
+    padding: 16px 20px 18px;
+    border: 1px solid var(--border-primary);
+    border-radius: 16px;
+    background: var(--surface-primary);
+}
+
+.sync-settings-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.sync-settings-head-main {
+    min-width: 0;
+}
+
+.sync-settings-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.sync-settings-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.sync-settings-state {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid var(--border-primary);
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.sync-settings-state[data-tone='ok'] {
+    border-color: color-mix(in srgb, #0f766e 26%, var(--border-primary));
+    background: color-mix(in srgb, #0f766e 10%, transparent);
+    color: #0f766e;
+}
+
+.sync-settings-state[data-tone='warn'] {
+    border-color: color-mix(in srgb, var(--sync-warning) 30%, var(--border-primary));
+    background: color-mix(in srgb, var(--sync-warning) 12%, transparent);
+    color: var(--sync-warning);
+}
+
+[data-theme='dark'] .sync-settings-state[data-tone='ok'] {
+    color: #5eead4;
+}
+
+[data-theme='dark'] .sync-settings-state[data-tone='warn'] {
+    color: #fbbf24;
+}
+
+.sync-settings-desc {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
+.sync-settings-toggle {
+    flex: 0 0 auto;
+}
+
+.sync-settings-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-primary);
+}
+
+.sync-settings-body[hidden],
+.sync-settings-group-body[hidden],
+.sync-settings-field-error[hidden],
+.sync-settings-test-result[hidden],
+.sync-settings-feedback[hidden] {
+    display: none;
+}
+
+.sync-settings-group {
+    border: 1px solid var(--border-primary);
+    border-radius: 12px;
+    background: var(--surface-primary);
+}
+
+.sync-settings-group-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 14px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sync-settings-group-head:hover {
+    background: var(--surface-secondary);
+}
+
+.sync-settings-group-head:focus-visible {
+    outline: 2px solid color-mix(in srgb, #0f766e 50%, transparent);
+    outline-offset: -2px;
+}
+
+.sync-settings-group-title {
+    flex: 0 0 auto;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.sync-settings-group-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.sync-settings-group-chevron {
+    flex: 0 0 auto;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--text-secondary);
+    transition: transform 0.15s ease;
+}
+
+.sync-settings-group-head[aria-expanded='true'] .sync-settings-group-chevron {
+    transform: rotate(90deg);
+}
+
+.sync-settings-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 14px 14px;
+    border-top: 1px solid var(--border-primary);
+}
+
+.sync-settings-group-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
+.sync-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.sync-settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.sync-settings-field-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.sync-settings-input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    background: var(--surface-secondary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.sync-settings-input:focus {
+    outline: none;
+    border-color: #0f766e;
+    box-shadow: 0 0 0 2px color-mix(in srgb, #0f766e 22%, transparent);
+}
+
+[data-theme='dark'] .sync-settings-input:focus {
+    border-color: #5eead4;
+    box-shadow: 0 0 0 2px color-mix(in srgb, #5eead4 24%, transparent);
+}
+
+.sync-settings-input[aria-invalid='true'] {
+    border-color: var(--sync-danger);
+}
+
+.sync-settings-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.sync-settings-field-hint {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.sync-settings-field-error {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--sync-danger);
+}
+
+.sync-settings-tests {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-primary);
+}
+
+.sync-settings-tests-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.sync-settings-tests-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.sync-settings-tests-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.sync-settings-tests-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.sync-settings-test-result {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
+.sync-settings-test-result[data-tone='success'] {
+    color: var(--sync-success);
+}
+
+.sync-settings-test-result[data-tone='error'] {
+    color: var(--sync-danger);
+}
+
+.sync-settings-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.sync-settings-feedback {
+    margin-right: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.sync-settings-feedback[data-tone='success'] {
+    color: var(--sync-success);
+}
+
+.sync-settings-feedback[data-tone='error'] {
+    color: var(--sync-danger);
+}
+
+/* 演员库行的演员同步开关（即时保存） */
+.sync-row-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-left: auto;
+}
+
+.sync-row-controls .sync-btn {
+    margin-left: 0;
+}
+
+.sync-row-switch {
+    gap: 8px;
+}
+
+.sync-row-switch-label {
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--text-secondary);
+}
+
+.sync-row-switch-feedback {
+    font-size: 11.5px;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--text-secondary);
+}
+
+.sync-row-switch-feedback[data-tone='success'] {
+    color: var(--sync-success);
+}
+
+.sync-row-switch-feedback[data-tone='error'] {
+    color: var(--sync-danger);
+}
+
+@media (max-width: 900px) {
+    .sync-settings-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 760px) {
+    .sync-settings {
+        padding: 14px 16px 16px;
+    }
+
+    .sync-settings-head {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .sync-settings-toggle {
+        align-self: flex-start;
+    }
+
+    .sync-row-controls {
+        margin-left: 0;
+        justify-content: flex-start;
+    }
+}

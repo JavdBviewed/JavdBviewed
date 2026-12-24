@@ -9,8 +9,19 @@ import { emit, on } from '../services/eventBus';
 import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
+import { SyncSettingsPanel } from '../../apps/dashboard/pages/dataSync/syncSettingsPanel';
 import { resolveSyncRowExecutor } from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
 import { fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
+import { getSettings } from '../../utils/storage';
+import {
+    readCachedSyncSettingsForm,
+    saveActorSyncEnabled,
+    saveSyncSettingsForm,
+} from '../../apps/dashboard/pages/settings/sync/syncSettingsStore';
+import {
+    testActorSyncConnection,
+    testActorSyncParsing,
+} from '../../apps/dashboard/pages/settings/sync/syncSettingsActions';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
@@ -108,16 +119,37 @@ export class SyncTab {
     private lifecycleUnregister: (() => void) | null = null;
 
     /**
+     * 旧「设置 → 同步设置」深链（已并入本页）：
+     * 展开页面底部同步设置卡片并滚过去。展开后把地址收敛为不含子路径的规范地址，
+     * 这样用户手动收起后，下次切回这一页不会被再次自动展开。
+     */
+    private revealSyncSettingsFromHash(): void {
+        const raw = window.location.hash.replace(/^#/, '').split('?')[0];
+        const [head = '', second = ''] = raw.split('/');
+        const legacy = head === 'tab-settings' && second === 'sync-settings';
+        const deep = (head === 'tab-tasks-sync' || head === 'tab-sync') && second === 'settings';
+        if (!legacy && !deep) return;
+        this.view?.openSettings(true);
+        if (this.view) {
+            history.replaceState(null, '', '#tab-tasks-sync');
+        }
+    }
+
+    /**
      * 初始化数据同步标签页
      */
     async initSyncTab(): Promise<void> {
-        if (this.isInitialized) return;
+        if (this.isInitialized) {
+            this.revealSyncSettingsFromHash();
+            return;
+        }
 
         try {
             await this.setupDataSync();
             this.setupEventListeners();
             await this.refreshView();
             this.isInitialized = true;
+            this.revealSyncSettingsFromHash();
         } catch (error: any) {
             console.error('[Sync] Failed to initialize sync tab:', error);
             showMessage('初始化数据同步页面失败', 'error');
@@ -172,6 +204,13 @@ export class SyncTab {
                     // 界面已经不给这一行画按钮；真走到这里说明有人绕过了界面，如实说不冒充。
                     return `${rowName}：这一项没有单独的一次可做`;
                 }
+                if (executor.syncType === 'actors') {
+                    const settings = await getSettings();
+                    if (!settings.actorSync?.enabled) {
+                        // 旧提示会让人去已删除的设置页；开关现在就挂在同一行，直接指回来。
+                        return '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。';
+                    }
+                }
                 dispatchSyncType(executor.syncType);
                 return `已开始拉取这一站的${rowName}，进度显示在页面下方`;
             },
@@ -183,7 +222,18 @@ export class SyncTab {
                 return `${name} 还在适配中，同步功能暂不可用`;
             },
         };
-        return new SiteSyncView({ actions, notify: (text, tone) => showMessage(text, tone || 'info') });
+        const settingsPanel = new SyncSettingsPanel({
+            readForm: readCachedSyncSettingsForm,
+            saveForm: saveSyncSettingsForm,
+            saveActorEnabled: saveActorSyncEnabled,
+            testConnection: testActorSyncConnection,
+            testParsing: testActorSyncParsing,
+        });
+        return new SiteSyncView({
+            actions,
+            notify: (text, tone) => showMessage(text, tone || 'info'),
+            settings: settingsPanel,
+        });
     }
 
     /**

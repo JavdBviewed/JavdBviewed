@@ -69,7 +69,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
       await suppressReleaseAnnouncementForTest(context);
       const page = await context.newPage();
 
-      for (const pageId of ['enhancement-settings', 'webdav-settings', 'sync-settings', 'log-settings']) {
+      for (const pageId of ['enhancement-settings', 'webdav-settings', 'log-settings']) {
         await page.goto(extensionPageUrl(extensionId, `dashboard/dashboard.html#tab-settings/${pageId}`), {
           waitUntil: 'domcontentloaded',
         });

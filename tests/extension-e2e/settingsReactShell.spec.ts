@@ -1,6 +1,6 @@
 /**
  * @file settingsReactShell.spec.ts
- * @description 覆盖 #tab-settings 首页与 11 张 React 设置页共用的外壳契约：路由重定向、页签根锚点、
+ * @description 覆盖 #tab-settings 首页与 10 张 React 设置页共用的外壳契约：路由重定向、页签根锚点、
  * 右侧分段导航、窄屏与长页滚动、主题下的输入可读性。不按单一 tab 归属，跨全部设置页跑。
  * @module tests/extension-e2e
  */
@@ -21,7 +21,6 @@ const SETTINGS_REACT_PAGES = [
   { id: 'ai-settings', marker: 'data-ai-settings-react' },
   { id: 'privacy-settings', marker: 'data-privacy-settings-react' },
   { id: 'webdav-settings', marker: 'data-webdav-settings-react' },
-  { id: 'sync-settings', marker: 'data-sync-settings-react' },
   { id: 'insights-settings', marker: 'data-insights-settings-react' },
   { id: 'log-settings', marker: 'data-log-settings-react' },
   { id: 'advanced-settings', marker: 'data-advanced-settings-react' },
@@ -244,7 +243,6 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
         ['ai-settings', 'data-ai-settings-react', '[id="ai-settings"]'],
         ['privacy-settings', 'data-privacy-settings-react', '[id="privacy-settings"]'],
         ['webdav-settings', 'data-webdav-settings-react', '[id="webdav-settings"]'],
-        ['sync-settings', 'data-sync-settings-react', '[id="sync-settings"]'],
         ['advanced-settings', 'data-advanced-settings-react', '[id="advanced-settings"]'],
         ['network-test-settings', 'data-network-test-settings-react', '[id="network-test-settings"]'],
       ] as const;
@@ -303,7 +301,6 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
         'ai-settings',
         'privacy-settings',
         'webdav-settings',
-        'sync-settings',
         'insights-settings',
         'log-settings',
         'advanced-settings',
@@ -388,13 +385,11 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
   });
 
   /**
-   * 2026-12-08：演员「自动同步」开关撤除后的现场读数。
-   * 断言只读 DOM 文本与元素计数，不截图：演员区块撤前有 5 个控件
-   *（启用开关、自动同步开关、同步间隔、收藏演员 URL、演员详情 URL 模板），
-   * 撤后只剩 2 个（启用开关、收藏演员 URL）；通用同步行为配置从 6 个输入变 5 个。
-   * 同时确认留下来的演员设置照常可改，不是被一起禁掉的死控件。
+   * 2026-12-25：同步设置已并入数据同步页。
+   * 旧 hash 兼容落到数据同步页并展开同步设置卡片；旧设置页不再挂载，
+   * 演员开关仍在演员库行可点、即时保存，关闭时演员相关输入禁用。
    */
-  test('drops the actor auto-sync controls and keeps the remaining actor settings editable', async ({}, testInfo) => {
+  test('sync settings live inside the data sync page and the retired page route redirects there', async ({}, testInfo) => {
     test.setTimeout(120_000);
     const harnessOptions = resolveExtensionHarnessOptions({
       ...process.env,
@@ -413,51 +408,36 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await gotoExtensionPage(
         page,
         extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-settings/sync-settings'),
-        page.locator('[data-sync-settings-react="1"]').last(),
+        page.locator('[data-sync-action="open-sync-settings"]').last(),
       );
 
-      const readings = await page.evaluate(() => {
-        const sections = Array.from(
-          document.querySelectorAll('[data-ui-pattern="setting-section"]'),
-        ) as HTMLElement[];
-        const sectionByTitle = (needle: string): HTMLElement | undefined =>
-          sections.find((section) => (section.querySelector('h3')?.textContent || '').includes(needle));
-        const controlIds = (root: HTMLElement | undefined): string[] =>
-          root
-            ? Array.from(root.querySelectorAll('input, select, textarea'))
-                .map((element) => (element as HTMLInputElement).id)
-                .filter((id) => id !== '')
-            : [];
-        const actorSection = sectionByTitle('演员数据同步配置');
-        const commonSection = sectionByTitle('通用同步行为配置');
-        return {
-          actorControlIds: controlIds(actorSection),
-          commonControlIds: controlIds(commonSection),
-          actorSectionText: (actorSection?.innerText || '').replace(/\s+/g, ' ').trim(),
-          retiredIdsOnPage: [
-            'actorAutoSync',
-            'actorSyncInterval',
-            'actorSyncBatchSize',
-            'actorSyncDetailUrl',
-          ].filter((id) => document.getElementById(id) !== null),
-        };
-      });
+      await expect(page.locator('[data-sync-settings-react="1"]')).toHaveCount(0);
+      await expect(page.locator('#sync-settings-card')).toBeVisible();
+      await expect(page.locator('#sync-settings-body')).toBeVisible();
+      await expect.poll(async () => page.evaluate(() => window.location.hash)).toBe('#tab-tasks-sync');
 
-      expect(readings.retiredIdsOnPage).toEqual([]);
-      expect(readings.actorControlIds).toEqual(['actorSyncEnabled', 'actorSyncCollectionUrl']);
-      expect(readings.commonControlIds).toEqual([
+      await page.locator('[data-sync-settings-group="addresses"]').click();
+      await page.locator('[data-sync-settings-group="params"]').click();
+      for (const id of [
+        'actorSyncEnabled',
+        'actorSyncCollectionUrl',
         'dataSyncRequestInterval',
         'dataSyncBatchSize',
         'dataSyncMaxRetries',
         'actorSyncRequestInterval',
         'actorSyncMaxRetries',
-      ]);
-      expect(readings.actorSectionText).not.toContain('自动同步');
-      expect(readings.actorSectionText).not.toContain('演员详情');
-      // 读数进报告，失败时也能直接看到撤后这一段到底剩什么。
-      console.log(`READINGS ${JSON.stringify(readings)}`);
+        'dataSyncWantWatchUrl',
+        'dataSyncWatchedVideosUrl',
+      ]) {
+        await expect(page.locator(`#${id}`), id).toHaveCount(1);
+      }
 
-      // 留下来的演员设置照常可改：URL、请求间隔、重试次数三项逐个写值，开关两次都生效。
+      const retiredIdsOnPage = await page.evaluate(() =>
+        ['actorAutoSync', 'actorSyncInterval', 'actorSyncBatchSize', 'actorSyncDetailUrl']
+          .filter((id) => document.getElementById(id) !== null),
+      );
+      expect(retiredIdsOnPage).toEqual([]);
+
       await page.locator('#actorSyncCollectionUrl').fill('https://javdb.com/users/collection_actors');
       await expect(page.locator('#actorSyncCollectionUrl')).toHaveValue(
         'https://javdb.com/users/collection_actors',
@@ -467,14 +447,16 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await page.locator('#actorSyncMaxRetries').fill('4');
       await expect(page.locator('#actorSyncMaxRetries')).toHaveValue('4');
 
-      // 开关的 input 是 h-0 w-0 opacity-0 的隐藏控件（视觉由同 label 的两个 span 画），
-      // 直接点 input 会因为不可见而一直等；点它的 label 才是用户路径。
+      // 演员开关在演员库行，改动即时保存；关闭后演员相关输入禁用并就地反馈。
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).not.toBeChecked();
       await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
+      await expect(page.locator('#actorSyncCollectionUrl')).toBeDisabled();
+      await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已关闭，已保存');
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
       await expect(page.locator('#actorSyncRequestInterval')).toBeEnabled();
+      await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已开启，已保存');
     } finally {
       await context.close();
     }

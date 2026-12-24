@@ -57,11 +57,6 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     beta: true,
   },
   {
-    id: 'sync-settings',
-    title: '同步设置',
-    description: 'JavDB数据同步配置',
-    icon: 'fa-sync-alt',
-  },  {
     id: 'drive-settings',
     title: '网盘设置',
     description: '115 授权、离线下载与 OpenList 推送',
@@ -166,4 +161,3 @@ export function resolveSettingsSubpageMeta(subSection: string): SettingsSubpageM
     panelRootId: subSection,
   };
 }
-

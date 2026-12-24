@@ -16,6 +16,19 @@ import {
   buildSiteContentRows,
   buildTodayMetrics,
 } from './siteSyncModel';
+import {
+  SYNC_SETTINGS_ADDRESSES_ID,
+  SYNC_SETTINGS_CARD_ID,
+  SYNC_SETTINGS_PARAMS_ID,
+  SyncSettingsPanel,
+  type SyncSettingsGroup,
+} from './syncSettingsPanel';
+import {
+  SYNC_NUMERIC_FIELDS,
+  getSyncFormFieldError,
+  type SyncNumericField,
+  type SyncSettingsFormState,
+} from '../settings/sync/syncSettingsModel';
 import { openLogCenter } from '../../../../dashboard/utils/logCenterLink';
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
@@ -41,6 +54,8 @@ export interface SiteSyncViewDeps {
   actions: SiteSyncActions;
   /** 轻提示（用现成的 toast，不用 alert） */
   notify: (text: string, tone?: 'info' | 'warn' | 'error') => void;
+  /** 页内「同步设置」面板（状态/渲染；读写由接线层注入） */
+  settings: SyncSettingsPanel;
 }
 
 const OVERVIEW_ID = 'sync-site-overview';
@@ -81,11 +96,14 @@ export class SiteSyncView {
   private model: SiteSyncModelInput | null = null;
   private history: readonly SyncRunRecord[] = [];
   private cards: SiteSyncCardModel[] = [];
+  private readonly settingsPanel: SyncSettingsPanel;
   /** 左侧当前选中的站点；右侧同步区显示这一站。没选过时默认第一站。 */
   private selectedSiteId: string | null = null;
   private bound = false;
 
-  constructor(private readonly deps: SiteSyncViewDeps) {}
+  constructor(private readonly deps: SiteSyncViewDeps) {
+    this.settingsPanel = deps.settings;
+  }
 
   /** 换一份数据重画；选中的站点如果还在清单里就保持选中，否则回到第一站。 */
   render(model: SiteSyncModelInput, history: readonly SyncRunRecord[] = []): void {
@@ -107,6 +125,17 @@ export class SiteSyncView {
     this.paint();
   }
 
+  /** 展开「同步设置」卡片；页头按钮与旧路由深链都用这一个入口。 */
+  openSettings(scroll = false): void {
+    this.settingsPanel.setExpanded(true);
+    this.paint();
+    if (!scroll) return;
+    const card = document.getElementById(SYNC_SETTINGS_CARD_ID);
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   private overviewRoot(): HTMLElement | null {
     return document.getElementById(OVERVIEW_ID);
   }
@@ -117,11 +146,35 @@ export class SiteSyncView {
     const overview = this.overviewRoot();
     overview?.addEventListener('click', event => {
       const target = (event.target as HTMLElement | null)?.closest('[data-sync-action]');
-      if (!target) return;
+      if (!target) {
+        this.handleSettingsGroupClick(event.target);
+        return;
+      }
       const action = target.getAttribute('data-sync-action');
       const siteId = target.getAttribute('data-site') || '';
       if (action === 'select-site') {
         this.selectSite(siteId);
+        return;
+      }
+      if (action === 'open-sync-settings') {
+        this.openSettings(true);
+        return;
+      }
+      if (action === 'toggle-sync-settings') {
+        this.settingsPanel.toggleExpanded();
+        this.paint();
+        return;
+      }
+      if (action === 'save-sync-settings') {
+        void this.saveSyncSettings();
+        return;
+      }
+      if (action === 'test-actor-connection') {
+        void this.runActorTest('connection');
+        return;
+      }
+      if (action === 'test-actor-parsing') {
+        void this.runActorTest('parsing');
         return;
       }
       if (action === 'open-sync-logs') {
@@ -134,6 +187,120 @@ export class SiteSyncView {
         void this.run(this.deps.actions.syncContent(siteId, target.getAttribute('data-row') || ''));
       }
     });
+    overview?.addEventListener('input', event => this.handleSettingsInput(event.target));
+    overview?.addEventListener('change', event => this.handleActorToggle(event.target));
+  }
+
+  private handleSettingsGroupClick(rawTarget: EventTarget | null): void {
+    const button = (rawTarget as HTMLElement | null)?.closest('[data-sync-settings-group]');
+    if (!button) return;
+    const group = button.getAttribute('data-sync-settings-group');
+    if (group !== 'addresses' && group !== 'params') return;
+    const open = this.settingsPanel.toggleGroup(group as SyncSettingsGroup);
+    button.setAttribute('aria-expanded', String(open));
+    const bodyId = group === 'addresses' ? SYNC_SETTINGS_ADDRESSES_ID : SYNC_SETTINGS_PARAMS_ID;
+    const body = document.getElementById(bodyId);
+    if (body) body.hidden = !open;
+  }
+
+  private handleSettingsInput(rawTarget: EventTarget | null): void {
+    const input = rawTarget as HTMLInputElement | null;
+    const field = input?.getAttribute('data-sync-settings-field');
+    if (!input || !field) return;
+    this.settingsPanel.updateField(field as keyof SyncSettingsFormState, input.value);
+    this.patchSettingsFieldFeedback(field);
+    this.patchSettingsStateLabel();
+    const feedback = document.querySelector<HTMLElement>('#sync-settings-feedback');
+    if (feedback) {
+      feedback.hidden = true;
+      feedback.textContent = '';
+    }
+  }
+
+  private patchSettingsFieldFeedback(field: string): void {
+    if (!(SYNC_NUMERIC_FIELDS as readonly string[]).includes(field)) return;
+    const error = getSyncFormFieldError(this.settingsPanel.form, field as SyncNumericField);
+    const errorEl = document.getElementById(`syncSettingError_${field}`);
+    if (errorEl) {
+      errorEl.textContent = error ?? '';
+      errorEl.hidden = !error;
+    }
+    const input = document.querySelector<HTMLInputElement>(`[data-sync-settings-field="${field}"]`);
+    input?.setAttribute('aria-invalid', error ? 'true' : 'false');
+  }
+
+  private patchSettingsStateLabel(): void {
+    const stateEl = document.querySelector<HTMLElement>('[data-sync-settings-state]');
+    if (!stateEl) return;
+    const busy = this.settingsPanel.isBusy();
+    const dirty = this.settingsPanel.isDirty();
+    stateEl.textContent = busy ? '保存中…' : dirty ? '有未保存的修改' : '已保存';
+    stateEl.setAttribute('data-tone', busy ? 'info' : dirty ? 'warn' : 'ok');
+  }
+
+  private handleActorToggle(rawTarget: EventTarget | null): void {
+    const input = rawTarget as HTMLInputElement | null;
+    if (!input || input.getAttribute('data-sync-settings-toggle') !== 'actorEnabled') return;
+    if (this.settingsPanel.isBusy()) return;
+    void this.setActorSyncEnabled(input.checked);
+  }
+
+  private async setActorSyncEnabled(enabled: boolean): Promise<void> {
+    const panel = this.settingsPanel;
+    const previous = panel.savedForm.actorEnabled;
+    panel.markActorSaving(enabled);
+    this.paint();
+    try {
+      const actual = await panel.gateway.saveActorEnabled(enabled);
+      panel.markActorSaved(actual);
+      this.deps.notify(actual ? '演员同步已开启并保存' : '演员同步已关闭并保存', 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      panel.markActorSaveFailed(previous, message || '操作没有完成');
+      this.deps.notify(`演员同步开关保存失败：${message || '操作没有完成'}`, 'error');
+    }
+    this.paint();
+  }
+
+  private async saveSyncSettings(): Promise<void> {
+    const panel = this.settingsPanel;
+    if (panel.isBusy()) return;
+    const errors = panel.validationErrors();
+    if (errors.length > 0) {
+      panel.status = { tone: 'error', text: `保存失败：${errors[0]}` };
+      this.paint();
+      this.deps.notify(errors[0] || '校验失败', 'warn');
+      return;
+    }
+    panel.markSaving();
+    this.paint();
+    try {
+      const saved = await panel.gateway.saveForm(panel.form);
+      panel.markSaved(saved);
+      this.deps.notify('同步设置已保存', 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      panel.markSaveFailed(message || '操作没有完成');
+      this.deps.notify(`同步设置保存失败：${message || '操作没有完成'}`, 'error');
+    }
+    this.paint();
+  }
+
+  private async runActorTest(kind: 'connection' | 'parsing'): Promise<void> {
+    const panel = this.settingsPanel;
+    if (panel.testing || panel.isBusy()) return;
+    panel.markTesting(kind);
+    this.paint();
+    try {
+      const result = kind === 'connection'
+        ? await panel.gateway.testConnection(panel.form.actorCollectionUrl)
+        : await panel.gateway.testParsing();
+      panel.markTestResult(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      panel.markTestResult({ tone: 'error', message: `测试失败：${message || '未知错误'}` });
+    }
+    this.paint();
   }
 
   private async run(task: string | Promise<string>): Promise<void> {
@@ -175,6 +342,9 @@ export class SiteSyncView {
       `</div>`,
       `<p class="sync-desc">各站的登录状态、可同步内容与最近一次同步集中在这里。左边选站点，右边看这一站能做什么。</p>`,
       `</div>`,
+      `<div class="sync-hero-actions">`,
+      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="open-sync-settings">同步设置</button>`,
+      `</div>`,
       `</div>`,
       `<div class="sync-layout">`,
       `<aside class="sync-sidebar" aria-label="站点列表">`,
@@ -201,6 +371,7 @@ export class SiteSyncView {
       this.renderHistory(),
       `</section>`,
       this.renderExplainCard(),
+      this.settingsPanel.renderCard(),
       `</div>`,
     ].join('');
   }
@@ -289,17 +460,25 @@ export class SiteSyncView {
     const hint = this.deps.actions.siteActionHint(siteId);
     const badge = siteBadge(card);
 
-    const rowHtml = rows.map(row => [
-      `<div class="sync-row" data-row="${escapeHtml(row.name)}"${row.description ? ` title="${escapeHtml(row.description)}"` : ''}>`,
-      `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
-      `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
-      row.hasOwnSync && canSync
-        ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
+    const rowHtml = rows.map(row => {
+      const withActorSwitch = row.name === '演员库' && siteId === 'javdb';
+      const actorDisabled = withActorSwitch && !this.settingsPanel.form.actorEnabled;
+      const syncButton = row.hasOwnSync && canSync
+        ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}"${actorDisabled ? ' title="演员同步未开启：打开本行开关后再点「同步」"' : ''}>同步</button>`
         // 没有「按这一站单独做这一项」的现成流程，就不画按钮：摆一枚灰按钮或一枚派发别件事的按钮，
         // 都是让行名继续骗人。这里改把人话写在行尾（出处：syncRowExecutors.ts）。
-        : `<span class="sync-row-handled"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${escapeHtml(row.handledElsewhere)}</span>`,
-      `</div>`,
-    ].join('')).join('');
+        : `<span class="sync-row-handled"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${escapeHtml(row.handledElsewhere)}</span>`;
+      const rowControls = withActorSwitch
+        ? `<div class="sync-row-controls">${this.settingsPanel.renderActorControls()}${syncButton}</div>`
+        : syncButton;
+      return [
+        `<div class="sync-row" data-row="${escapeHtml(row.name)}"${row.description ? ` title="${escapeHtml(row.description)}"` : ''}>`,
+        `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
+        `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
+        rowControls,
+        `</div>`,
+      ].join('');
+    }).join('');
 
     return [
       `<div class="sync-site-head">`,

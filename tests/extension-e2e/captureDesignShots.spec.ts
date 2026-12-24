@@ -216,7 +216,7 @@ function seedStoragePayload(): Record<string, unknown> {
       },
       actorSync: {
         enabled: true,
-        requestInterval: 0,
+        requestInterval: 3,
         maxRetries: 1,
         urls: { collectionActors: 'https://example.test/users/collection_actors' },
       },
@@ -1022,13 +1022,15 @@ test.describe('设计稿实采 · 扩展真实界面整页截图', () => {
         engines: '#search-engine-settings [data-engine-id]',
       }));
 
-      // 8. 设置 · 数据同步
-      await go('tab-settings/sync-settings');
+      // 8. 数据同步 · 同步设置（已并入数据同步页，深链自动展开）
+      await go('tab-tasks-sync/settings');
+      await expect(page.locator('#sync-settings-body')).toBeVisible({ timeout: 30_000 });
+      await page.locator('[data-sync-settings-group="addresses"]').click();
       await expect(page.locator('#dataSyncWantWatchUrl')).toHaveValue(/example\.test\/users\/want_watch_videos/, { timeout: 30_000 });
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
       const syncSettingsPath = path.join(OUT_DIR, 'settings-data-sync.png');
       report.push(await captureFullPage(page, syncSettingsPath, {
-        fields: '#sync-settings input, #sync-settings select',
+        fields: '#sync-settings-card input, #sync-settings-card select',
       }));
 
       console.log(`\n[captureDesignShots] 出图目录：${OUT_DIR}`);
@@ -1558,12 +1560,14 @@ test.describe('设计稿实采 · 1920×1080（1080P 显示器口径）', () => 
         firstRow: '#search-engine-settings [data-engine-id]',
       }));
 
-      // 8. 设置 · 数据同步
-      await go('tab-settings/sync-settings');
+      // 8. 数据同步 · 同步设置（已并入数据同步页，深链自动展开）
+      await go('tab-tasks-sync/settings');
+      await expect(page.locator('#sync-settings-body')).toBeVisible({ timeout: 30_000 });
+      await page.locator('[data-sync-settings-group="addresses"]').click();
       await expect(page.locator('#dataSyncWantWatchUrl')).toHaveValue(/example\.test\/users\/want_watch_videos/, { timeout: 30_000 });
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
       report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-data-sync.png'), {
-        fields: '#sync-settings input, #sync-settings select',
+        fields: '#sync-settings-card input, #sync-settings-card select',
       }));
       report.push(await measureRects(page, 'settings-data-sync', {
         container: '.dashboard-container',

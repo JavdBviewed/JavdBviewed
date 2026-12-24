@@ -20,9 +20,13 @@ describe('React full settings pages', () => {
   });
 
   it('includes the second remaining settings batch in the React full-page allowlist', () => {
-    for (const pageId of ['webdav-settings', 'sync-settings', 'insights-settings', 'log-settings']) {
+    for (const pageId of ['webdav-settings', 'insights-settings', 'log-settings']) {
       expect(isReactFullSettingsPage(pageId), pageId).toBe(true);
     }
+  });
+
+  it('retires sync-settings after merging it into the data sync tab', () => {
+    expect(isReactFullSettingsPage('sync-settings')).toBe(false);
   });
 
   it('includes the final remaining settings batch in the React full-page allowlist', () => {

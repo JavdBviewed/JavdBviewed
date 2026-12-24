@@ -14,7 +14,8 @@ const auditedFiles = [
   'apps/extension/src/dashboard/tabs/insights/samplePreviewModel.ts',
   'apps/extension/src/dashboard/tabs/insights/reportExportModel.ts',
   'apps/extension/src/dashboard/tabs/insights/reportGenerationModel.ts',
-  'apps/extension/src/dashboard/tabs/settings/sync/SyncSettings.ts',
+  'apps/extension/src/apps/dashboard/pages/dataSync/syncSettingsPanel.ts',
+  'apps/extension/src/apps/dashboard/pages/settings/sync/syncSettingsActions.ts',
 ];
 
 function readAuditedSource(): string {

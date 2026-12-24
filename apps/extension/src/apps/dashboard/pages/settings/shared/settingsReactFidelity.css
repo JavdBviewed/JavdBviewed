@@ -45,7 +45,6 @@
 .ssp-page[data-settings-stack='react-full'] #ai-settings,
 .ssp-page[data-settings-stack='react-full'] #privacy-settings,
 .ssp-page[data-settings-stack='react-full'] #webdav-settings,
-.ssp-page[data-settings-stack='react-full'] #sync-settings,
 .ssp-page[data-settings-stack='react-full'] #insights-settings,
 .ssp-page[data-settings-stack='react-full'] #log-settings,
 .ssp-page[data-settings-stack='react-full'] #advanced-settings,
@@ -119,7 +118,6 @@
   [data-ai-settings-react='1'],
   [data-privacy-settings-react='1'],
   [data-webdav-settings-react='1'],
-  [data-sync-settings-react='1'],
   [data-advanced-settings-react='1'],
   [data-network-test-settings-react='1']
 ) {
@@ -132,7 +130,6 @@
 .ssp-page[data-settings-stack='react-full'] [data-ai-settings-react='1']::before,
 .ssp-page[data-settings-stack='react-full'] [data-privacy-settings-react='1']::before,
 .ssp-page[data-settings-stack='react-full'] [data-webdav-settings-react='1']::before,
-.ssp-page[data-settings-stack='react-full'] [data-sync-settings-react='1']::before,
 .ssp-page[data-settings-stack='react-full'] [data-advanced-settings-react='1']::before,
 .ssp-page[data-settings-stack='react-full'] [data-network-test-settings-react='1']::before {
   position: absolute;
@@ -159,10 +156,6 @@
 
 .ssp-page[data-settings-stack='react-full'] [data-webdav-settings-react='1']::before {
   background: linear-gradient(135deg, rgba(139, 90, 43, 0.05), rgba(160, 132, 92, 0.05) 50%, rgba(214, 199, 168, 0.05));
-}
-
-.ssp-page[data-settings-stack='react-full'] [data-sync-settings-react='1']::before {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.05), rgba(52, 211, 153, 0.05) 50%, rgba(110, 231, 183, 0.05));
 }
 
 .ssp-page[data-settings-stack='react-full'] [data-advanced-settings-react='1']::before {
@@ -201,10 +194,6 @@
   color: var(--webdav-primary, #8b5a2b);
 }
 
-.ssp-page[data-settings-stack='react-full']:has([data-sync-settings-react='1']) [data-ui-pattern='page-header'] h2 {
-  color: var(--sync-primary, #10b981);
-}
-
 .ssp-page[data-settings-stack='react-full']:has([data-advanced-settings-react='1']) [data-ui-pattern='page-header'] h2 {
   color: var(--advanced-primary, #6366f1);
 }
@@ -227,10 +216,6 @@
 
 .ssp-page[data-settings-stack='react-full']:has([data-webdav-settings-react='1']) [data-ui-pattern='page-header'] h2::before {
   content: '📁';
-}
-
-.ssp-page[data-settings-stack='react-full']:has([data-sync-settings-react='1']) [data-ui-pattern='page-header'] h2::before {
-  content: '🔄';
 }
 
 .ssp-page[data-settings-stack='react-full']:has([data-advanced-settings-react='1']) [data-ui-pattern='page-header'] h2::before {

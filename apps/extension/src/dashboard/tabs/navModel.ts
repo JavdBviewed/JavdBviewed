@@ -246,7 +246,18 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
     return findMediaState(subPath);
   }
 
+  // 旧「设置 → 同步设置」页已并入数据同步页：旧 hash 转到数据同步页，
+  // 子路径 settings 让同步页展开并滚到「同步设置」卡片（见 tabs/sync.ts）。
+  if (tabId === 'tab-settings' && pathSegments[0] === 'sync-settings') {
+    return findStateByTabId('tab-sync', 'settings') ?? getDefaultNavState();
+  }
+
   if (tabId === 'tab-settings' || tabId === 'tab-drive115-tasks') {
+    return findStateByTabId(tabId, subPath) ?? getDefaultNavState();
+  }
+
+  // 数据同步页的 settings 子路径是「展开同步设置卡片」的深链，保留在地址里。
+  if (tabId === 'tab-sync' && subPath === 'settings') {
     return findStateByTabId(tabId, subPath) ?? getDefaultNavState();
   }
 

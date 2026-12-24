@@ -20,9 +20,11 @@ describe('settingsNavModel', () => {
 
   it('drops the global-actions card after merging it into advanced settings', () => {
     // 2026-10-03 IA 裁决：全局操作三区块并入高级配置页，设置索引少一张卡
-    // 2026-10-03 252 线新增 new-works-settings 卡：14→15
-    expect(SETTINGS_NAV_ITEMS).toHaveLength(15);
+    // 2026-10-03 252 线新增 new-works-settings 卡：14→15；
+    // 2026-12-25 同步设置并入数据同步页（#tab-tasks-sync），目录卡 15→14。
+    expect(SETTINGS_NAV_ITEMS).toHaveLength(14);
     expect(SETTINGS_NAV_ITEMS.some((i) => i.id === 'global-actions')).toBe(false);
+    expect(SETTINGS_NAV_ITEMS.some((i) => i.id === 'sync-settings')).toBe(false);
     const advanced = SETTINGS_NAV_ITEMS.find((i) => i.id === 'advanced-settings');
     expect(advanced?.title).toBe('高级配置');
     expect(advanced?.description).toBe('原始配置编辑与全局数据操作');
