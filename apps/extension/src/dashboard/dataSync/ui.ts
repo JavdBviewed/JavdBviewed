@@ -6,7 +6,7 @@ import { emit } from '../services/eventBus';
 import type { SyncProgress, SyncResult } from './types';
 import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { JAVDB_ACTOR_SOURCE } from '../../shared/records/actorSource';
-import { openLogCenterWithQuery } from '../utils/logCenterLink';
+import { openLogCenter } from '../utils/logCenterLink';
 
 /**
  * 同步结果条的节点标识：这块条在模板里就一个出处
@@ -104,11 +104,11 @@ export class SyncUI {
         }
     }
 
-    /** 进度面板里的日志入口：带关键字「同步」跳到日志中心 */
+    /** 进度面板里的日志入口：按同步类别筛到日志中心（兼容历史「同步」文案） */
     private bindLogEntryEvent(): void {
         const logBtn = document.getElementById('syncProgressLogBtn');
         logBtn?.addEventListener('click', () => {
-            openLogCenterWithQuery('同步');
+            openLogCenter({ category: 'SYNC' });
         });
     }
 

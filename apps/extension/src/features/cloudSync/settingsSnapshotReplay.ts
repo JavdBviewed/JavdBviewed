@@ -17,6 +17,7 @@ import { STORAGE_KEYS } from '../../utils/config';
 import { stripEmbySessionFieldsFromValue } from '../../shared/embyMediaServerSync';
 import { storageItemToSyncEntity } from './toSyncEntity';
 import { forceUpsertCloudPending } from './chromePendingStore';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 /** 上次 settings 成功推送时间戳（chrome.storage.local，毫秒） */
 export const CLOUD_LAST_SETTINGS_PUSH_AT_KEY = 'cloud_sync_last_settings_push_at_v1';
@@ -106,6 +107,6 @@ export async function replaySettingsSnapshotIfNeeded(params: {
   );
   if (!entity) return false;
   await forceUpsertCloudPending([entity]);
-  console.info('[cloudSync] settings 快照到期重播：已强制入队，随下一次同步上行');
+  recordLogCenter('INFO', '[SYNC] 设置快照到期重播已入队，随下一次同步上行');
   return true;
 }

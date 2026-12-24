@@ -8,6 +8,7 @@
 import { AI_STORAGE_KEYS, type AIModel, type AISettings } from '../../types/ai';
 import { createChromeStorage } from '../../platform/storage/chromeStorage';
 import { NewApiClient } from './newApiClient';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 
 /**
  * 模型缓存数据
@@ -56,7 +57,7 @@ export class ModelManager {
                 this.cache = cached;
             }
         } catch (error) {
-            console.warn('加载模型缓存失败:', error);
+            recordLogCenter('WARN', '[AI] 加载模型缓存失败', { error: describeLogError(error) });
         }
     }
 
@@ -69,7 +70,7 @@ export class ModelManager {
         try {
             await modelCacheStorage.setValue(AI_STORAGE_KEYS.MODELS_CACHE, this.cache);
         } catch (error) {
-            console.warn('保存模型缓存失败:', error);
+            recordLogCenter('WARN', '[AI] 保存模型缓存失败', { error: describeLogError(error) });
         }
     }
 
@@ -89,7 +90,7 @@ export class ModelManager {
         try {
             await modelCacheStorage.removeKeys([AI_STORAGE_KEYS.MODELS_CACHE]);
         } catch (error) {
-            console.warn('清除模型缓存失败:', error);
+            recordLogCenter('WARN', '[AI] 清除模型缓存失败', { error: describeLogError(error) });
         }
     }
 
@@ -119,7 +120,7 @@ export class ModelManager {
         } catch (error) {
             // 如果API请求失败，尝试使用过期缓存
             if (this.cache) {
-                console.warn('获取模型列表失败，使用缓存数据:', error);
+                recordLogCenter('WARN', '[AI] 获取模型列表失败，使用缓存数据', { error: describeLogError(error) });
                 return this.cache.models;
             }
             throw error;

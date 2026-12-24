@@ -849,7 +849,7 @@ html[data-theme="dark"] #tab-logs .log-view-switch .switch-btn.active {
 
 #tab-logs .log-header {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
     padding: 11px 14px 11px 16px;
@@ -877,6 +877,19 @@ html[data-theme="dark"] #tab-logs .log-view-switch .switch-btn.active {
     color: var(--text-secondary);
     font-size: 11px;
     font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#tab-logs .log-source {
+    max-width: 96px;
+    padding: 4px 8px;
+    overflow: hidden;
+    border: 1px solid var(--logs-console-border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1040,7 +1053,7 @@ html[data-theme="dark"] #tab-logs .log-view-switch .switch-btn.active {
     }
 
     #tab-logs .log-header {
-        grid-template-columns: auto 1fr;
+        grid-template-columns: auto auto auto 1fr;
         align-items: start;
     }
 

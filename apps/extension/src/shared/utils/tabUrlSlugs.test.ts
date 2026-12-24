@@ -69,4 +69,11 @@ describe('地址栏锚点表', () => {
     // 新锚点自己再改写一次不变（幂等）
     expect(canonicalTabHash('#tab-tasks-sync/115')).toBe('#tab-tasks-sync/115');
   });
+
+  it('保留日志中心等深链的查询参数', () => {
+    expect(canonicalTabHash('#tab-logs?category=SYNC&query=%E5%90%8C%E6%AD%A5')).toBe(
+      '#tab-reports-logs?category=SYNC&query=%E5%90%8C%E6%AD%A5',
+    );
+    expect(canonicalTabHash('#tab-reports-logs?query=abc')).toBe('#tab-reports-logs?query=abc');
+  });
 });

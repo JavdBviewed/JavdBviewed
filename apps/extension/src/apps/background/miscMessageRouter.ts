@@ -77,6 +77,7 @@ import { handleCrosslineSessionMessage } from './crosslineSessionMessageHandler'
 import { handleCrosslinePromptMessage } from './crosslinePromptMessageHandler';
 import { handleScoutDomains, handleScoutInject } from './scoutDomainRegister';
 import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
+import { toLogEntries } from './dbLogMessageHandlers';
 
 export { registerEmbyDynamicScripts };
 
@@ -91,7 +92,10 @@ async function log(level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG', message: string, 
   const logFunction = consoleMap[level] || console.log;
   if (data !== undefined) logFunction(message, data); else logFunction(message);
   try {
-    const entry = { timestamp: new Date().toISOString(), level, message, data } as any;
+    // 兼容旧 'log-message' 消息：与 DB:LOGS_ADD/BULK 同一脱敏口径（消息里的番号先掩码再入日志中心）。
+    const entries = toLogEntries([{ timestamp: new Date().toISOString(), level, message, data }]);
+    const entry = entries[0];
+    if (!entry) return;
     await idbLogsAdd(entry);
   } catch (e) {
     console.error('[Background] Failed to write log to IDB:', e);

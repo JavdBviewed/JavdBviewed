@@ -9,6 +9,7 @@ import { SourceSubscriptionError, parseSourceSubscriptionRequest, type SourceSub
 import { changeSubscription, changeDiscoveryState, validateActorUrl } from '../../features/sourceSubscriptions';
 import { createContentSiteRegistry } from '../shared/siteRegistry';
 import { getSettings } from '../../utils/storage';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 export async function isSourceActorSenderAllowed(sender: chrome.runtime.MessageSender, ref: ActorRef): Promise<boolean> {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || typeof sender.tab?.id !== 'number' || !sender.url) return false;
   try {
@@ -55,7 +56,10 @@ export async function handleSourceSubscription(message: unknown, sender: chrome.
         await updateSourceDiscovery(request.key, previous => changeDiscoveryState(previous, request.field, request.value, request.expectedRevision, Date.now()));
         return { success: true };
     }
-  } catch (error) { return { success: false, error: error instanceof SourceSubscriptionError ? error.message : '订阅操作失败，请重试' }; }
+  } catch (error) {
+    recordLogCenter('WARN', '[BG] 来源订阅操作失败', { error: describeLogError(error) });
+    return { success: false, error: error instanceof SourceSubscriptionError ? error.message : '订阅操作失败，请重试' };
+  }
 }
 export function registerSourceSubscriptionMessageRouter(): void {
   initializeSourceSubscriptionScheduling();

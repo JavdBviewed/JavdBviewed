@@ -7,6 +7,7 @@ import { isLocalMovieList } from '../../shared/protocols/siteMovie';
 import { querySiteMovieList } from '../../features/workMetadata/siteMovieLists';
 import { scanSiteMovieRecords } from '../../platform/storage/siteMovieStore';
 import { listsGet, listsGetAll, viewedPatchListIds, viewedQuery } from '../../platform/storage/indexedDb';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 export async function patchLocalLegacyList(id: string, listId: string, included: boolean) {
  const result = await viewedPatchListIds(id, listId, included ? 'add' : 'remove', { requireLocalList: true });
  if (!result.record) throw new Error('关联记录已删除或不存在');
@@ -22,5 +23,8 @@ export async function handleSiteListMessage(message: unknown, sender: chrome.run
    legacyPage: async (listId, offset, limit) => { const result = await viewedQuery({ listIds: [listId], offset, limit }); return { items: result.items, hasMore: offset + result.items.length < result.total }; },
   });
   return { success: true, page };
- } catch (error) { return { success: false, error: error instanceof Error && error.message === '本地清单已删除或不可用' ? error.message : '清单读取或修改失败，请刷新后重试' }; }
+ } catch (error) {
+  recordLogCenter('WARN', '[BG] 清单读取或修改失败', { error: describeLogError(error) });
+  return { success: false, error: error instanceof Error && error.message === '本地清单已删除或不可用' ? error.message : '清单读取或修改失败，请刷新后重试' };
+ }
 }

@@ -12,6 +12,7 @@ import { newWorksManager, newWorksScheduler } from '../../features/newWorks';
 import { handleTelemetryAlarm, syncTelemetryHeartbeatAlarm, TELEMETRY_HEARTBEAT_ALARM } from '../../features/telemetry';
 import { getSettings } from '../../utils/storage';
 import { registerDynamicContentScripts } from './dynamicContentScripts';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 import {
   EMBY_LIBRARY_SYNC_ALARM,
   handleEmbyLibraryAlarm,
@@ -62,7 +63,7 @@ export function initializeBackgroundAlarmWiring(): void {
   syncInsightsMonthlyAlarmFromSettings();
   syncEmbyLibrarySyncAlarmFromCurrentSettings().catch(() => {});
   void import('../../features/media/mediaScanPersistence').then(({ backfillMediaScan }) => backfillMediaScan()).catch(() => {
-    console.warn('[Media] 观看历史和资料回补未完成，将在下次扫描时重试');
+    recordLogCenter('WARN', '[MEDIA] 观看历史和资料回补未完成，将在下次扫描时重试');
   });
   ensureDrive115MediaLibraryResumeAlarm().catch(() => {});
   registerNewWorksStartupInitializer();
@@ -81,7 +82,7 @@ export function initializeBackgroundAlarmWiring(): void {
   } catch {}
   // 冷启动也 ensure 新作品 alarm（onStartup 之外）
   newWorksScheduler.initialize().catch((e: any) => {
-    console.warn('[Background] Failed to initialize new works scheduler on boot:', e?.message || e);
+    recordLogCenter('WARN', '[NEWWORKS] 启动时初始化新作品调度失败', { error: describeLogError(e) });
   });
 }
 
@@ -134,7 +135,7 @@ export function registerNewWorksStartupInitializer(): void {
           }
         } catch {}
       } catch (e: any) {
-        console.warn('[Background] Failed to initialize new works scheduler:', e?.message || e);
+        recordLogCenter('WARN', '[NEWWORKS] 初始化新作品调度失败', { error: describeLogError(e) });
       }
     });
   } catch {}
@@ -313,7 +314,7 @@ export function registerBackgroundSettingsChangeRouter(): void {
           //（同一 try 会被整体跳过，配置变更后 alarm 停留在旧状态）。
           await newWorksManager.reloadGlobalConfig();
         } catch (e) {
-          console.warn('[NewWorks] reloadGlobalConfig 失败（alarm 重同步仍继续）:', e);
+          recordLogCenter('WARN', '[NEWWORKS] 重新加载新作品全局配置失败', { error: describeLogError(e) });
         }
         try {
           await newWorksScheduler.initialize();

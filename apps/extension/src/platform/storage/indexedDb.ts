@@ -24,7 +24,13 @@ import { enqueueVideoChange, enqueueVideoChanges, scheduleEnqueue } from '../../
 import { legacyInheritOnDeleted, legacyInheritOnPatched } from '../../features/siteData/legacyWriteBridge';
 import type { ViewsDaily, ReportMonthly } from '../../types/insights';
 import { initDB, resetDBConnection } from './indexedDbConnection';
-import { buildLogsIndexedCursorSource, deriveLogCategory, deriveLogSource } from './indexedDbLogFields';
+import {
+  buildLogsIndexedCursorSource,
+  deriveLogCategory,
+  deriveLogSource,
+  resolveLogCategory,
+  resolveLogSource,
+} from './indexedDbLogFields';
 import {
   MAX_INDEX_NUMBER,
   type MagnetCacheRecord,
@@ -1404,12 +1410,10 @@ export async function logsQuery(params: LogsQueryParams): Promise<{ items: Persi
     return rank(minLevel as LogEntry['level']);
   })();
 
-  const canUseExactIndexedPage = !q && !hasDataOnly && !minLevel && (
-    (!!level && source === 'ALL' && !normalizedCategory) ||
-    (!level && source !== 'ALL' && !normalizedCategory) ||
-    (!level && source === 'ALL' && !!normalizedCategory) ||
-    (!level && source === 'ALL' && !normalizedCategory)
-  );
+  // 类别/来源筛选需要按消息重新归类（兼容历史条目里过时的 category/source），走逐条过滤路径；
+  // 只有无文字/数据/类别/来源筛选时才用索引分页快路径。
+  const canUseExactIndexedPage = !q && !hasDataOnly && !minLevel
+    && source === 'ALL' && !normalizedCategory;
 
   if (canUseExactIndexedPage) {
     const { source: cursorSource, range } = buildLogsIndexedCursorSource(store, {
@@ -1455,8 +1459,8 @@ export async function logsQuery(params: LogsQueryParams): Promise<{ items: Persi
   let total = 0;
   for (let cursor = await cursorSource.openCursor(range as any, dir); cursor; cursor = await cursor.continue()) {
     const v = cursor.value as PersistedLogEntry;
-    const sourceValue = v.source || deriveLogSource(String(v.message || ''));
-    const categoryValue = (v.category || deriveLogCategory(String(v.message || ''))).toUpperCase();
+    const sourceValue = resolveLogSource(v);
+    const categoryValue = resolveLogCategory(v);
 
     if (level && v.level !== level) continue;
     if (minRank != null && minRank !== Infinity && rank(v.level as any) < minRank) continue;

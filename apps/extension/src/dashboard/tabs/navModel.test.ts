@@ -84,6 +84,13 @@ describe('Dashboard 9C navigation model', () => {
       expect(buildDashboardNavHash(resolveDashboardNavState(legacy))).toBe(canonical);
     }
   });
+
+  it('resolves the log center deep link with query parameters to the logs tab', () => {
+    const state = resolveDashboardNavState('#tab-reports-logs?category=SYNC&query=%E5%90%8C%E6%AD%A5&source=GENERAL&level=ERROR');
+    expect(state.tabId).toBe('tab-logs');
+    expect(state.groupId).toBeTruthy();
+    expect(resolveDashboardNavState('#tab-logs?category=SYNC').tabId).toBe('tab-logs');
+  });
   it('defines the accepted top-level groups with full second-level labels', () => {
     expect(DASHBOARD_NAV_GROUPS.map(group => group.label)).toEqual([
       '首页',

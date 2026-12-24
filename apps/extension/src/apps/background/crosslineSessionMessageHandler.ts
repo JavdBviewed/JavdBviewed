@@ -1,5 +1,6 @@
 import { copyJavdbCrosslineSession, describeCrosslineError, getJavdbCrosslineStatus, refreshJavdbCrosslineSessions, setJavdbCrosslineEnabled } from '../../features/routeManagement/crosslineCookieBridge';
 import type { CrosslineSessionResponse } from '../../shared/protocols/crosslineSession';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 /** Dashboard 也可能带 sender.tab，以扩展来源核验，不能据此拒绝。 */
 export async function handleCrosslineSessionMessage(
@@ -28,6 +29,7 @@ export async function handleCrosslineSessionMessage(
     return { success: true, status };
   } catch (error) {
     const diagnostic = describeCrosslineError(error);
+    recordLogCenter('WARN', '[SYNC] 跨线路登录态操作失败', { stage: diagnostic.stage });
     return { success: false, error: diagnostic.message, stage: diagnostic.stage };
   }
 }

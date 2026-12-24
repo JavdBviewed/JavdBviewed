@@ -134,23 +134,25 @@ export function registerCloudSyncMessageHandler(): void {
       if (message.type === 'CLOUD_SYNC_NOW') {
         runCloudSyncExclusive()
           .then((result) => sendResponse({ success: true, result }))
-          .catch((e: unknown) =>
+          .catch((e: unknown) => {
+            recordLogCenter('ERROR', '[SYNC] 手动云同步失败', { error: describeLogError(e) });
             sendResponse({
               success: false,
               error: e instanceof Error ? e.message : String(e),
-            }),
-          );
+            });
+          });
         return true;
       }
       if (message.type === 'CLOUD_SYNC_SETUP_ALARM') {
         setupCloudAutoSyncAlarm()
           .then(() => sendResponse({ success: true }))
-          .catch((e: unknown) =>
+          .catch((e: unknown) => {
+            recordLogCenter('WARN', '[SYNC] 云同步定时任务设置失败', { error: describeLogError(e) });
             sendResponse({
               success: false,
               error: e instanceof Error ? e.message : String(e),
-            }),
-          );
+            });
+          });
         return true;
       }
       return false;

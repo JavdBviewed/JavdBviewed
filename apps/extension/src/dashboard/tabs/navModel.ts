@@ -225,10 +225,12 @@ export function resolveDashboardNavState(hash: string | null | undefined): Dashb
   }
 
   // 地址栏给的是锚点 slug，内部一律折回 tabId：旧锚点（= 改造前的 tabId）经别名表折到新锚点。
-  const [rawTabHead = '', ...pathSegments] = normalized.split('/');
+  const queryIndex = normalized.indexOf('?');
+  const pathOnly = queryIndex >= 0 ? normalized.slice(0, queryIndex) : normalized;
+  const [rawTabHead = '', ...pathSegments] = pathOnly.split('/');
   const tabId = fromTabSlug(rawTabHead);
   // 子路径的几个判定函数读的是整段 canonical hash，这里先按新锚点拼好，别让旧锚点漏过判定。
-  const canonicalHash = canonicalTabHash(`#${normalized}`);
+  const canonicalHash = canonicalTabHash(`#${pathOnly}`);
   const subPath = tabId === 'tab-settings' && pathSegments.length > 0
     ? normalizeSettingsSubPath(pathSegments.join('/'))
     : pathSegments[0];
