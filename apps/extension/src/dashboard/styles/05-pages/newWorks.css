@@ -3107,7 +3107,7 @@ input:checked + .toggle-slider:before {
     justify-content: center;
     gap: 8px;
     cursor: pointer;
-    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
     box-shadow: var(--nw-shadow-soft);
 }
 
@@ -3138,6 +3138,10 @@ input:checked + .toggle-slider:before {
     box-shadow: none;
 }
 
+.new-works-page button[hidden] {
+    display: none !important;
+}
+
 .new-works-page button.btn-primary,
 .new-works-page button.btn-action,
 .new-works-page .visit-btn {
@@ -3150,6 +3154,12 @@ input:checked + .toggle-slider:before {
     background: var(--nw-card-soft);
     color: var(--text-primary) !important;
     border-color: var(--nw-border);
+}
+
+.new-works-page button.btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    border-color: var(--border-hover);
+    color: var(--text-primary) !important;
 }
 
 .new-works-page button.btn-success,

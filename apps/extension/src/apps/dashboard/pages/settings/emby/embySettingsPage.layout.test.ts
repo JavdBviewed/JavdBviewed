@@ -50,7 +50,7 @@ describe('EmbySettingsPage media server layout', () => {
   });
 
   it('re-points every emby.css page-scoped selector to the new root id', () => {
-    expect(countOf(embyCssSource, '#media-library-settings'), '#media-library-settings 计数').toBe(29);
+    expect(countOf(embyCssSource, '#media-library-settings'), '#media-library-settings 计数').toBe(35);
     expect(countOf(embyCssSource, '#emby-settings'), '#emby-settings 残留计数').toBe(0);
   });
 

@@ -382,7 +382,7 @@ div.url-item input.url-input:disabled {
     margin-bottom: 16px;
 }
 
-.test-buttons-group .btn {
+.test-buttons-group #media-library-settings .btn {
     flex: 1;
     min-width: 140px;
 }
@@ -813,26 +813,26 @@ div.url-item input.url-input:disabled {
     text-decoration: none;
 }
 
-.btn:disabled {
+#media-library-settings .btn:disabled {
     opacity: 0.6;
     cursor: not-allowed;
 }
 
-.btn-primary {
+#media-library-settings .btn-primary {
     background-color: var(--primary);
     color: var(--text-inverse);
 }
 
-.btn-primary:hover:not(:disabled) {
+#media-library-settings .btn-primary:hover:not(:disabled) {
     background-color: var(--primary-hover);
 }
 
-.btn-secondary {
+#media-library-settings .btn-secondary {
     background-color: var(--text-secondary);
     color: var(--text-inverse);
 }
 
-.btn-secondary:hover:not(:disabled) {
+#media-library-settings .btn-secondary:hover:not(:disabled) {
     background-color: var(--text-primary);
 }
 
