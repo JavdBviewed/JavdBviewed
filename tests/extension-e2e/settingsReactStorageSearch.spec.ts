@@ -140,7 +140,10 @@ test.describe('settings React pages in Chromium · WebDAV / 网络 / 搜索引�
       await expect(page.locator('#webdavClientsSection')).toBeVisible();
       await expect(page.locator('#webdavSyncSection')).toBeVisible();
       await expect(page.locator('#webdavBackupSection')).toBeVisible();
-      await expect(page.locator('#webdav-next-sync-time')).toHaveCount(1);
+      // 12-24 WebDAV 优化稿：下次同步时间只在自动上传开启且已有排程时渲染，
+      // 关闭时改由间隔字段的说明交代「下次同步时间不计算」。
+      await expect(page.locator('#webdav-next-sync-time')).toHaveCount(0);
+      await expect(page.locator('#webdav-sync-interval')).toBeVisible();
 
       await expect(page.locator('#webdavConfigModal')).toHaveCount(1);
       await expect(page.locator('#modalConfigName')).toHaveCount(1);
@@ -427,7 +430,8 @@ test.describe('settings React pages in Chromium · WebDAV / 网络 / 搜索引�
       expect(modalStyle.headerPadding).toBe('20px 24px');
       expect(modalStyle.bodyPadding).toBe('24px');
       expect(modalStyle.footerPadding).toBe('16px 24px');
-      expect(modalStyle.testBackground).toBe('rgb(34, 197, 94)');
+      // 优化稿：测试连接是次操作（白底描边），保存才是主操作
+      expect(modalStyle.testBackground).toBe('rgb(255, 255, 255)');
       expect(modalStyle.providerWidth).toBe('120px');
       expect(modalStyle.folderWidth).toBe('150px');
       expect(modalStyle.copyUserPosition).toBe('absolute');

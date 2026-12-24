@@ -33,7 +33,16 @@ async function selectEnhancementCard(
   page: import('@playwright/test').Page,
   slug: string,
 ): Promise<void> {
+  await expect(page.locator('[data-enh-v4="tree"]')).toBeVisible({ timeout: 25_000 });
   const row = page.locator(`[data-enh-tree-slug="${slug}"]`);
+  // 功能树默认只展开「列表页」分组；选中其他分组的卡前先展开对应分组（设计稿默认折叠）。
+  if (!(await row.isVisible().catch(() => false))) {
+    const collapsedHeads = page.locator('.enh-v4-tree-group-head[aria-expanded="false"]');
+    while ((await collapsedHeads.count()) > 0) {
+      await collapsedHeads.first().click();
+      if (await row.isVisible().catch(() => false)) break;
+    }
+  }
   await expect(row).toBeVisible();
   await row.click();
   await expect(row).toHaveClass(/is-selected/);
