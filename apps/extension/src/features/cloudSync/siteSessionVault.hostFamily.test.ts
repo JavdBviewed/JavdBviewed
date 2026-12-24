@@ -155,11 +155,34 @@ describe('数据同步页探针 · 按域族判', () => {
   });
 
   it('只登记了域名清单的站点（missav）不跟着放宽：镜像域外的写法照样判不出', async () => {
+    makeChromeStub([{ name: 'laravel_session', value: SENTINEL, domain: '.missav998.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(false);
     makeChromeStub([{ name: 'PHPSESSID', value: SENTINEL, domain: '.missav998.ws' }]);
     const found = await readLocalSiteSessionPresence('missav');
     expect(found.present).toBe(false);
+    makeChromeStub([{ name: 'laravel_session', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(true);
     makeChromeStub([{ name: 'PHPSESSID', value: SENTINEL, domain: '.missav.ws' }]);
     expect((await readLocalSiteSessionPresence('missav')).present).toBe(true);
+  });
+
+  it('MissAV 真实会话键 missav_session 命中，XSRF-TOKEN 与 cf_clearance 单独存在仍不算登录', async () => {
+    makeChromeStub([{ name: 'missav_session', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(true);
+
+    makeChromeStub([{ name: 'XSRF-TOKEN', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(false);
+
+    makeChromeStub([{ name: 'cf_clearance', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(false);
+  });
+
+  it('MissAV 真实 remember_web 会话键按模式命中，user_uuid 不单独算登录', async () => {
+    makeChromeStub([{ name: 'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(true);
+
+    makeChromeStub([{ name: 'user_uuid', value: SENTINEL, domain: '.missav.ws' }]);
+    expect((await readLocalSiteSessionPresence('missav')).present).toBe(false);
   });
 });
 

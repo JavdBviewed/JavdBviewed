@@ -37,6 +37,8 @@ import {
   isSessionIrrelevantCookieName,
   isSiteSessionCookieName,
   isSiteSessionPolicyUsable,
+  MISSAV_CORE_SESSION_COOKIE_NAMES,
+  MISSAV_SESSION_COOKIE_NAMES,
   listedSessionCookieSites,
   siteSessionCookiePolicy,
   type SiteSessionCookiePolicy,
@@ -165,10 +167,11 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     itemId: kindOf('missav'),
     kind: kindOf('missav'),
     salt: saltOf('missav'),
-    // Laravel 会话 + CSRF + CF 传输令牌；MissAV 键名无 repo 实勘证据，按站点栈常识设计（待实勘核实）
-    cookieNames: ['PHPSESSID', 'XSRF-TOKEN', 'cf_clearance'],
+    // Laravel 会话 + CSRF + CF 传输令牌；保留 PHPSESSID 兼容旧部署。
+    // MissAV 正常登录使用 laravel_session，不能只按 PHP 默认键判断登录态。
+    cookieNames: MISSAV_SESSION_COOKIE_NAMES,
     cookiePatterns: [],
-    coreCookieNames: ['PHPSESSID'],
+    coreCookieNames: MISSAV_CORE_SESSION_COOKIE_NAMES,
     neverRestoreNames: ['cf_clearance'],
     // 注入域表派生自 SITE_LINE_TYPE_META.missav.builtinHosts（2026-11-20 定案：唯一域名表，禁止在此另写字面量族）；
     // 三分法（官方族/仿冒 farm/存疑掉线）判定注释见 shared/siteLines.ts missav 块。

@@ -81,6 +81,27 @@ export interface SiteSessionCookiePolicy {
 }
 
 /**
+ * MissAV 登录态实测键名（只记录名字，不记录任何值）。
+ * `user_uuid` 属于匿名浏览器标识，`XSRF-TOKEN` 与 `cf_clearance` 分别是 CSRF/CF 辅助键，
+ * 因此不进入核心会话键；Laravel 的 remember 键与主会话键都能恢复登录态，纳入核心集合。
+ */
+export const MISSAV_SESSION_COOKIE_NAMES: readonly string[] = [
+  'missav_session',
+  'laravel_session',
+  'PHPSESSID',
+  'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d',
+  'XSRF-TOKEN',
+  'cf_clearance',
+];
+
+export const MISSAV_CORE_SESSION_COOKIE_NAMES: readonly string[] = [
+  'missav_session',
+  'laravel_session',
+  'PHPSESSID',
+  'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d',
+];
+
+/**
  * 按站点登记的取用清单。
  *
  * JavDB 三项是仓里既有实现的现值，逐字不动：
@@ -118,6 +139,16 @@ export const SITE_SESSION_COOKIE_POLICIES: Readonly<Record<string, SiteSessionCo
     // 域名家族按站点主域后缀匹配（zh./de. 等语言子域自然覆盖）
     builtinHosts: ['stripchat.com'],
     // 不写域族形状规则：这一族只定过 stripchat.com 一个可注册域，语言子域靠后缀匹配就够。
+    pendingRecon: false,
+    reconQuestions: [],
+  },
+  missav: {
+    siteId: 'missav',
+    sessionCookieNames: MISSAV_SESSION_COOKIE_NAMES,
+    sessionCookieSuffixes: [],
+    storeOnlyNames: ['cf_clearance'],
+    builtinHosts: SITE_LINE_TYPE_META.missav.builtinHosts,
+    hostFamilyRules: SITE_LINE_TYPE_META.missav.hostFamilyRules,
     pendingRecon: false,
     reconQuestions: [],
   },

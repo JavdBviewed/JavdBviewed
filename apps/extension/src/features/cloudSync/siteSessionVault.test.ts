@@ -157,6 +157,12 @@ describe('spec 常量锁', () => {
     expect(SITE_SESSION_SPECS.missav).toMatchObject({
       itemId: 'missav-session', kind: 'missav-session', salt: 'missav-session-v1',
     });
+    expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('laravel_session');
+    expect(SITE_SESSION_SPECS.missav.coreCookieNames).toContain('laravel_session');
+    expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('missav_session');
+    expect(SITE_SESSION_SPECS.missav.coreCookieNames).toContain('missav_session');
+    expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d');
+    expect(SITE_SESSION_SPECS.missav.coreCookieNames).toContain('remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d');
     expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('PHPSESSID');
     expect(SITE_SESSION_SPECS.missav.cookieNames).toContain('cf_clearance');
     expect(SITE_SESSION_PBKDF2_ITERATIONS).toBe(210000);
@@ -225,13 +231,23 @@ describe('filterSiteSessionCookies（采集裁剪）', () => {
   });
   it('missav 上行含 cf_clearance（上行保留，仅注入侧剔除）', () => {
     const cookies: CookieStub[] = [
+      { name: 'laravel_session', value: 'laravel-1', domain: '.missav.ws' },
+      { name: 'missav_session', value: 'missav-1', domain: '.missav.ws' },
+      { name: 'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d', value: 'remember-1', domain: '.missav.ws' },
       { name: 'PHPSESSID', value: 'm1', domain: '.missav.ws' },
       { name: 'cf_clearance', value: 'cf1', domain: '.missav.ws' },
       { name: 'XSRF-TOKEN', value: 'x1', domain: '.missav.ws' },
       { name: 'i18n-redirect', value: 'ignore', domain: '.missav.ws' },
     ];
     const snap = filterSiteSessionCookies(cookies, SITE_SESSION_SPECS.missav, SITE_SESSION_SPECS.missav.builtinHosts);
-    expect(Object.keys(snap.cookies).sort()).toEqual(['PHPSESSID', 'XSRF-TOKEN', 'cf_clearance'].sort());
+    expect(Object.keys(snap.cookies).sort()).toEqual([
+      'PHPSESSID',
+      'XSRF-TOKEN',
+      'cf_clearance',
+      'laravel_session',
+      'missav_session',
+      'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d',
+    ].sort());
   });
   it('value 非字符串跳过', () => {
     const snap = filterSiteSessionCookies(
@@ -352,6 +368,60 @@ describe('restoreSiteSessionVaultCookies（下行恢复）', () => {
     const r = await restoreSiteSessionVaultCookies('javbus', { vaultApi: vaultWith(ct) as never });
     expect(r).toMatchObject({ ok: true, sets: 0, skipped: 'local-present' });
     expect(stub.getSetCalls()).toHaveLength(0);
+  });
+  it('MissAV 本地已有 missav_session → local-present 跳过恢复，零注入', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON,
+      cloudSettings: CLOUD_SETTINGS,
+      cookies: [{ name: 'missav_session', value: 'local', domain: '.missav.ws' }],
+    });
+    const ct = await encryptSiteSessionPayload(
+      { cookies: { missav_session: 'cloud', cf_clearance: 'cf' }, obtainedAt: 1 },
+      'vector-test-pw',
+      'missav-session-v1',
+    );
+    const item: VaultItem = {
+      id: 'missav-session',
+      kind: 'missav-session',
+      ciphertext: ct,
+      revision: 1,
+      updatedAt: 1,
+      updatedByDeviceId: 'dev-1',
+    };
+    const api = makeVaultApi({ listVault: vi.fn(async () => ({ protocolVersion: PROTOCOL_VERSION, items: [item] })) });
+
+    const r = await restoreSiteSessionVaultCookies('missav', { vaultApi: api as never });
+
+    expect(r).toMatchObject({ ok: true, sets: 0, skipped: 'local-present' });
+    expect(stub.getSetCalls()).toHaveLength(0);
+  });
+  it('MissAV 下行恢复保留会话键并排除 cf_clearance', async () => {
+    const stub = makeChromeStub({
+      config: SCAN_ON,
+      cloudSettings: CLOUD_SETTINGS,
+      cookies: [],
+      routes: { missav: { primary: 'https://missav.ws', alternatives: [] } },
+    });
+    const ct = await encryptSiteSessionPayload(
+      { cookies: { missav_session: 'cloud', 'XSRF-TOKEN': 'csrf', cf_clearance: 'cf' }, obtainedAt: 1 },
+      'vector-test-pw',
+      'missav-session-v1',
+    );
+    const item: VaultItem = {
+      id: 'missav-session',
+      kind: 'missav-session',
+      ciphertext: ct,
+      revision: 1,
+      updatedAt: 1,
+      updatedByDeviceId: 'dev-1',
+    };
+    const api = makeVaultApi({ listVault: vi.fn(async () => ({ protocolVersion: PROTOCOL_VERSION, items: [item] })) });
+
+    const r = await restoreSiteSessionVaultCookies('missav', { vaultApi: api as never });
+
+    expect(r).toMatchObject({ ok: true, sets: 2, origin: 'https://missav.ws' });
+    expect(stub.getSetCalls().map((entry) => entry.name).sort()).toEqual(['XSRF-TOKEN', 'missav_session']);
+    expect(stub.getSetCalls().map((entry) => entry.name)).not.toContain('cf_clearance');
   });
   it('云端无该 item → no-vault-item，零注入', async () => {
     const stub = makeChromeStub({ config: SCAN_ON, cloudSettings: CLOUD_SETTINGS, cookies: [] });
