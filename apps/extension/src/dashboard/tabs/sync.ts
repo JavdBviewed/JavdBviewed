@@ -212,7 +212,7 @@ export class SyncTab {
             siteActionHint: siteId => {
                 if (Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId)) return '';
                 const name = this.lastSources?.displayNameOf(siteId) || siteId;
-                return `${name} 还没有按站点单独拉取现成流程：这一站的记录要等接入对应的拉取流程才能单独同步`;
+                return `${name} 还在适配中，同步功能暂不可用`;
             },
         };
         return new SiteSyncView({ actions, notify: (text, tone) => showMessage(text, tone || 'info') });

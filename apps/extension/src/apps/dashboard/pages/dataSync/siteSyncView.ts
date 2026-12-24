@@ -297,8 +297,8 @@ export class SiteSyncView {
     if (!card) return '';
     const model = this.model as SiteSyncModelInput;
     const entry = model.sites.find(item => item.siteId === siteId);
-    const rows = entry ? buildSiteContentRows(entry, model) : [];
     const canSync = this.deps.actions.canSyncSite(siteId);
+    const rows = entry ? buildSiteContentRows(entry, model, { hasSiteSync: canSync }) : [];
     const hint = this.deps.actions.siteActionHint(siteId);
     const badge = siteBadge(card);
 
@@ -351,7 +351,7 @@ export class SiteSyncView {
         ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">${escapeHtml(this.deps.actions.sitePullActionLabel(siteId))}</button>`
         // 这一站没有单独拉取能力时，动作条只留「获取登录态」+ 一句淡字说明它为什么没有，
         // 不画一枚灰按钮冒充能力。
-        : `<span class="sync-site-container-note"${hint ? ` title="${escapeHtml(hint)}"` : ''}>这一站还没有单独拉取流程</span>`,
+        : `<span class="sync-site-container-note"${hint ? ` title="${escapeHtml(hint)}"` : ''}>这一站同步功能暂不可用</span>`,
       `</div>`,
     ].join('');
   }

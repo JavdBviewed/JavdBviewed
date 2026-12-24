@@ -296,7 +296,7 @@ describe('数据同步页 · 左侧站点栏与右侧同步区', () => {
     expect(actions.querySelector('[data-sync-action="sync-site"]')).toBeNull();
     expect(actions.querySelector('button[disabled]')).toBeNull();
     const note = actions.querySelector('.sync-site-container-note') as HTMLElement;
-    expect(note.textContent).toContain('这一站还没有单独拉取流程');
+    expect(note.textContent).toContain('这一站同步功能暂不可用');
     expect(note.title).toContain('还没有按站点单独拉取现成流程');
   });
 
@@ -308,7 +308,7 @@ describe('数据同步页 · 左侧站点栏与右侧同步区', () => {
     expect(buttons.map(node => node.textContent)).toEqual(['获取登录态']);
     expect(actions.querySelector('button[disabled]'), '灰按钮等于换个形状继续骗人').toBeNull();
     expect(actions.querySelector('.sync-site-container-note')?.textContent)
-      .toBe('这一站还没有单独拉取流程');
+      .toBe('这一站同步功能暂不可用');
 
     openSite('javdb');
     actions = container().querySelector('.sync-site-container-actions') as HTMLElement;
@@ -359,7 +359,7 @@ describe('数据同步页 · 同步只能由人点出来', () => {
     // 替身里 javbus 被设成不可同步：不放灰按钮（灰按钮读起来像"权限不够"），
     // 只留一行淡字说明能力边界，左侧站点项仍可点。
     openSite('javbus');
-    expect(container().textContent).toContain('这一站还没有单独拉取流程');
+    expect(container().textContent).toContain('这一站同步功能暂不可用');
     expect(container().querySelector('button[disabled]')).toBeNull();
   });
 

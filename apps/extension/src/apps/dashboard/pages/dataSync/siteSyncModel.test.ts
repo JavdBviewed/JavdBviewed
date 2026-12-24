@@ -274,6 +274,16 @@ describe('数据同步页 · 条数只来自现成统计', () => {
     expect(withoutCount?.countText).toBeNull();
   });
 
+  it('没有站点级同步的站点，行尾显示暂不可用，不说「跟着上面」', () => {
+    const rows = buildSiteContentRows(
+      entry({ siteId: 'javbus', dataKinds: ['video'] }),
+      model([]),
+      { hasSiteSync: false },
+    );
+    expect(rows.map(row => row.name)).toEqual(['演员库', '番号库']);
+    expect(rows.map(row => row.handledElsewhere)).toEqual(['暂不可用', '暂不可用']);
+  });
+
   it('新作品队列是全站共用的，不写成这一站的条数', () => {
     const row = buildSiteContentRows(
       entry({ siteId: 'javdb', dataKinds: ['newWork'] }),

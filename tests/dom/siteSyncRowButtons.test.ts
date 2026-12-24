@@ -129,5 +129,11 @@ describe('站点容器 · 行级按钮只跟着真执行者走', () => {
     expect(rowOf('演员库')?.querySelector('button')).toBeNull();
     expect(rowOf('演员库')?.querySelector('.sync-row-handled')?.textContent)
       .toBe('跟着上面那一次一起处理');
+
+    // 整站没有接入同步的站点：上面没有那枚按钮，行尾不能再说「跟着上面」。
+    openSite('javbus');
+    expect(rowOf('演员库')?.querySelector('.sync-row-handled')?.textContent).toBe('暂不可用');
+    expect(rowOf('番号库')?.querySelector('.sync-row-handled')?.textContent).toBe('暂不可用');
+    expect(document.getElementById('sync-site-overview')?.textContent).toContain('这一站同步功能暂不可用');
   });
 });
