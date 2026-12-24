@@ -803,29 +803,26 @@ export class ApiClient {
                             if (!verificationResult.success) {
                                 throw new Error(`Cloudflare 人机验证未完成：${verificationResult.error || 'Cloudflare 验证失败'}`);
                             }
-                            
-                            // 验证成功，重新请求
-                            logAsync('INFO', 'Cloudflare 验证成功，重新请求', { url });
-                            const retryRes = await fetch(url, { ...init, signal });
-                            
-                            // 再次检查是否还是验证页面
-                            if (retryRes.ok || retryRes.status === 403 || retryRes.status === 503) {
-                                const retryContentType = retryRes.headers.get('content-type') || '';
-                                if (retryContentType.includes('text/html')) {
-                                    const retryHtml = await retryRes.text();
-                                    if (isCloudflareChallenge(retryHtml)) {
-                                        throw new Error('验证后仍然遇到 Cloudflare 挑战，请稍后重试');
-                                    }
-                                    // 返回包含HTML的响应（需要重新构造）
-                                    return new Response(retryHtml, {
-                                        status: retryRes.status,
-                                        statusText: retryRes.statusText,
-                                        headers: retryRes.headers
-                                    });
-                                }
+
+                            // 验证完成后，验证标签页里的完整 HTML 已经拿回来了：直接交给调用方解析。
+                            // 不再用验证前创建的超时信号二次请求（人工验证通常超过 30 秒，旧信号早已过期），
+                            // 也避免二次请求又被挑战页拦住、或列表页因没带登录态而拿不到内容。
+                            const verifiedHtml = verificationResult.html;
+                            if (!verifiedHtml) {
+                                throw new Error('Cloudflare 验证没有拿到页面内容，请重试');
                             }
-                            
-                            return retryRes;
+                            if (isCloudflareChallenge(verifiedHtml)) {
+                                throw new Error('验证后仍然遇到 Cloudflare 挑战，请稍后重试');
+                            }
+                            logAsync('INFO', 'Cloudflare 验证成功，直接使用验证页面内容', {
+                                url,
+                                htmlLength: verifiedHtml.length,
+                            });
+                            return new Response(verifiedHtml, {
+                                status: 200,
+                                statusText: 'OK',
+                                headers: { 'content-type': 'text/html; charset=utf-8' }
+                            });
                         }
                         
                         // 不是验证页面，返回包含HTML的响应
@@ -934,7 +931,9 @@ export class ApiClient {
                     'Sec-Fetch-Mode': 'navigate',
                     'Sec-Fetch-Site': 'none',
                     'Cache-Control': 'max-age=0'
-                }
+                },
+                // 这份列表要按账号登录态取：不带 cookie 时重试/验证后可能拿到空页
+                credentials: 'include'
             });
 
             logAsync('INFO', `${syncConfig.displayName}视频页面响应`, {

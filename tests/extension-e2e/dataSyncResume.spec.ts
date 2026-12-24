@@ -108,6 +108,8 @@ interface SyncStubConfig {
     cfDetail?: string;
     /** 挑战页最多返回几次（与内核默认重试 3 次对齐） */
     cfCount?: number;
+    /** 是否 stub 验证标签页相关 API：验证完成后 executeScript 返回正常详情页 HTML */
+    verifyHtml?: boolean;
 }
 
 function installSyncStubs(config: SyncStubConfig): void {
@@ -160,6 +162,26 @@ function installSyncStubs(config: SyncStubConfig): void {
         }
         return originalFetch(input, init);
     }) as typeof window.fetch;
+
+    if (config.verifyHtml) {
+        const verifiedTab = { id: 9001, url: 'https://javdb.test.invalid/v/' + (config.cfDetail || 'w3'), title: 'Security Verification' };
+        const tabsAny = chrome.tabs as unknown as Record<string, unknown>;
+        tabsAny.create = ((createProps: { url?: string }, callback?: (tab: typeof verifiedTab) => void) => {
+            const tab = { ...verifiedTab, url: createProps?.url || verifiedTab.url };
+            if (typeof callback === 'function') {
+                setTimeout(() => callback(tab), 0);
+                return undefined;
+            }
+            return Promise.resolve(tab);
+        }) as unknown;
+        tabsAny.get = ((_tabId: number, callback?: (tab: typeof verifiedTab) => void) => {
+            if (typeof callback === 'function') setTimeout(() => callback(verifiedTab), 0);
+        }) as unknown;
+        tabsAny.remove = (() => Promise.resolve()) as unknown;
+        tabsAny.onRemoved = { addListener: () => undefined, removeListener: () => undefined } as unknown;
+        const scriptingAny = chrome.scripting as unknown as Record<string, unknown>;
+        scriptingAny.executeScript = (async () => [{ result: detailHtml(config.cfDetail || 'w3') }]) as unknown;
+    }
 
     const originalSendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = ((message: unknown, callback?: (response: unknown) => void) => {
@@ -531,6 +553,55 @@ test('真实 Cloudflare 挑战弹窗取消后：保留页内索引，续传从�
         expect(requests.filter(id => id === 'w4')).toHaveLength(1);
         expect(requests.filter(id => id === 'w5')).toHaveLength(1);
         await page.screenshot({ path: info.outputPath('08-real-cf-resumed.png'), fullPage: true });
+    } finally {
+        await context.close();
+    }
+});
+
+
+test('Cloudflare 真实验证完成后自动继续：直接使用验证页内容，不再二次请求', async ({}, info) => {
+    test.setTimeout(240_000);
+    const stub: SyncStubConfig = {
+        email: REAL_EMAIL, wantCount: 5, watchedCount: 0, itemCount: 5,
+        // 一直返回挑战页：如果验证完成后还去二次请求，会再次被拦住
+        cfDetail: 'w3', cfCount: 99, verifyHtml: true,
+    };
+    const { context, page } = await bootStubbed(info.outputPath('profile-cf-verified'), stub);
+    try {
+        await page.locator('[data-sync-action="sync-site"][data-site="javdb"]').click();
+        await expect(page.locator('#syncProgress')).toBeVisible({ timeout: 20_000 });
+
+        // 第一条挑战：真实确认弹窗 → 开始验证 → 验证中弹窗 → 验证完成
+        const confirmModal = page.locator('.cloudflare-verification-modal');
+        await expect(confirmModal).toBeVisible({ timeout: 20_000 });
+        await expect(confirmModal).toContainText('需要人机验证');
+        await confirmModal.locator('.verification-complete-btn').click();
+
+        const promptModal = page.locator('.cloudflare-verification-modal .verification-prompt');
+        await expect(promptModal).toBeVisible({ timeout: 10_000 });
+        await expect(promptModal).toContainText('正在进行人机验证');
+        await promptModal.locator('.verification-complete-btn').click();
+
+        // 不取消、不再点任何东西：同步应自动继续并跑完
+        await expect(page.locator('#syncResult')).toBeVisible({ timeout: 60_000 });
+        await expect(page.locator('#syncResult')).toContainText('同步 5 个视频');
+        await expect.poll(async () => (await readLatestHistory(page)).outcome, { timeout: 20_000 }).toBe('ok');
+        const latest = await readLatestHistory(page);
+        expect(latest).toMatchObject({ outcome: 'ok', syncedCount: 5 });
+        expect(String(latest.label)).toContain('JavDB · 已观看+想看');
+
+        const records = (await readViewedRecords(page)).filter(record => /^W-00[1-5]$/.test(String(record.id)));
+        expect(records).toHaveLength(5);
+        expect((await readProgressMap(page))[`${REAL_EMAIL}::all`]).toBeUndefined();
+
+        // 验证页返回的 HTML 被直接使用：w3 的详情只发过挑战那一次请求，验证后没有再走网络
+        const requests: string[] = await page.evaluate(() => JSON.parse(sessionStorage.getItem('e2e-detail-requests') || '[]'));
+        expect(requests.filter(id => id === 'w1')).toHaveLength(1);
+        expect(requests.filter(id => id === 'w2')).toHaveLength(1);
+        expect(requests.filter(id => id === 'w3')).toHaveLength(1);
+        expect(requests.filter(id => id === 'w4')).toHaveLength(1);
+        expect(requests.filter(id => id === 'w5')).toHaveLength(1);
+        await page.screenshot({ path: info.outputPath('09-real-cf-verified-done.png'), fullPage: true });
     } finally {
         await context.close();
     }
