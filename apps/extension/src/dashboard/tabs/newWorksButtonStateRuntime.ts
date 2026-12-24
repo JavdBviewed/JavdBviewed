@@ -1,12 +1,15 @@
 export interface UpdateBatchOpenUnreadButtonStateInput {
   loading?: boolean;
   cooldownSeconds: number;
+  /** 每批打开数量 */
   maxOpenCount: number;
+  /** 批次间隔秒数（默认 10） */
+  batchIntervalSeconds?: number;
   doc?: Document;
 }
 
 export function updateBatchOpenUnreadButtonState(input: UpdateBatchOpenUnreadButtonStateInput): void {
-  const { loading, cooldownSeconds, maxOpenCount, doc = document } = input;
+  const { loading, cooldownSeconds, maxOpenCount, batchIntervalSeconds = 10, doc = document } = input;
   const btn = doc.getElementById('batchOpenUnreadBtn') as HTMLButtonElement | null;
   if (!btn) return;
 
@@ -18,13 +21,13 @@ export function updateBatchOpenUnreadButtonState(input: UpdateBatchOpenUnreadBut
 
   if (cooldownSeconds > 0) {
     btn.disabled = true;
-    btn.title = `打开当前页所有未读新作品（最多 ${maxOpenCount} 个，冷却剩余 ${cooldownSeconds} 秒）`;
+    btn.title = `打开当前页所有未读新作品（每批 ${maxOpenCount} 个，批次间隔 ${batchIntervalSeconds} 秒，冷却剩余 ${cooldownSeconds} 秒）`;
     btn.innerHTML = `<i class="fas fa-hourglass-half"></i> 冷却中（${cooldownSeconds}s）`;
     return;
   }
 
   btn.disabled = false;
-  btn.title = `打开当前页所有未读新作品（最多 ${maxOpenCount} 个，15 秒冷却）`;
+  btn.title = `打开当前页所有未读新作品（每批 ${maxOpenCount} 个，批次间隔 ${batchIntervalSeconds} 秒，15 秒冷却）`;
   btn.innerHTML = '<i class="fas fa-external-link-alt"></i> 批量打开未读（当页）';
 }
 

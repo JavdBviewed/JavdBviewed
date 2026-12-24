@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
     DEFAULT_NEW_WORKS_PAGE_SIZE,
-    MAX_UNREAD_BATCH_OPEN_COUNT,
     MAX_NEW_WORKS_BATCH_OPEN_COUNT,
     UNREAD_BATCH_OPEN_COOLDOWN_MS,
     UNREAD_NEW_WORKS_PAGE_SIZE,
+    UNREAD_BATCH_OPEN_SIZE,
+    UNREAD_BATCH_OPEN_INTERVAL_MS,
     getNewWorksPageSize,
     clampNewWorksPageSize,
     getUnreadBatchOpenCooldownRemaining,
@@ -56,13 +57,14 @@ describe('new works batch open policy', () => {
         }
     });
 
-    it('picks only unread targets up to the batch limit', () => {
+    it('picks all unread targets on the page by default, with optional limit', () => {
         const works = Array.from({ length: 15 }, (_, index) => makeWork(index + 1, false));
         const targets = pickUnreadBatchOpenTargets(works);
 
-        expect(targets).toHaveLength(MAX_UNREAD_BATCH_OPEN_COUNT);
-        expect(MAX_NEW_WORKS_BATCH_OPEN_COUNT).toBe(6);
-        expect(targets.map(work => work.id)).toEqual(works.slice(0, 6).map(work => work.id));
+        expect(targets).toHaveLength(15);
+        expect(UNREAD_BATCH_OPEN_SIZE).toBe(5);
+        expect(UNREAD_BATCH_OPEN_INTERVAL_MS).toBe(10_000);
+        expect(pickUnreadBatchOpenTargets(works, 5).map(work => work.id)).toEqual(works.slice(0, 5).map(work => work.id));
 
         const mixedWorks = [makeWork(1, true), makeWork(2, false), makeWork(3, false)];
         expect(pickUnreadBatchOpenTargets(mixedWorks).map(work => work.id)).toEqual(['work-2', 'work-3']);

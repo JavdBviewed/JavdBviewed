@@ -24,6 +24,7 @@ function deps(overrides: Partial<Parameters<typeof runUnreadBatchOpenWorkflow>[0
     confirm: vi.fn(async () => true),
     openWorkUrl: vi.fn(async () => undefined),
     markAsRead: vi.fn(async () => undefined),
+    wait: vi.fn(async () => undefined),
     startCooldown: vi.fn(),
     render: vi.fn(async () => undefined),
     showMessage: vi.fn(),
@@ -114,5 +115,32 @@ describe('new works unread batch open workflow', () => {
     expect(runtimeDeps.startCooldown).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.render).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个未读作品并标为已读', 'success');
+    expect(runtimeDeps.wait).not.toHaveBeenCalled();
+  });
+
+  it('opens every unread work on the page in batches of 5, waiting 10 seconds between batches', async () => {
+    const works = Array.from({ length: 12 }, (_, index) => work(String(index + 1)));
+    const runtimeDeps = deps({
+      getNewWorks: vi.fn(async () => ({ works, total: 12, hasMore: false })),
+    });
+
+    await runUnreadBatchOpenWorkflow({
+      filters: { filter: 'unread' },
+      page: 2,
+      pageSize: 50,
+      deps: runtimeDeps,
+    });
+
+    expect(runtimeDeps.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('当前页共有 12 个未读作品，将分 3 批'),
+    }));
+    expect(runtimeDeps.openWorkUrl).toHaveBeenCalledTimes(12);
+    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(1, ['1', '2', '3', '4', '5']);
+    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(2, ['6', '7', '8', '9', '10']);
+    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(3, ['11', '12']);
+    expect(runtimeDeps.wait).toHaveBeenCalledTimes(2);
+    expect(runtimeDeps.wait).toHaveBeenNthCalledWith(1, 10_000);
+    expect(runtimeDeps.wait).toHaveBeenNthCalledWith(2, 10_000);
+    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 12 个未读作品并标为已读', 'success');
   });
 });

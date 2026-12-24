@@ -24,6 +24,7 @@ describe('new works button state runtime', () => {
       loading: true,
       cooldownSeconds: 0,
       maxOpenCount: 5,
+      batchIntervalSeconds: 10,
     });
 
     expect(button.disabled).toBe(true);
@@ -32,6 +33,7 @@ describe('new works button state runtime', () => {
     updateBatchOpenUnreadButtonState({
       cooldownSeconds: 9,
       maxOpenCount: 5,
+      batchIntervalSeconds: 10,
     });
 
     expect(button.disabled).toBe(true);
@@ -41,10 +43,12 @@ describe('new works button state runtime', () => {
     updateBatchOpenUnreadButtonState({
       cooldownSeconds: 0,
       maxOpenCount: 5,
+      batchIntervalSeconds: 10,
     });
 
     expect(button.disabled).toBe(false);
-    expect(button.title).toContain('最多 5 个');
+    expect(button.title).toContain('每批 5 个');
+    expect(button.title).toContain('批次间隔 10 秒');
     expect(button.innerHTML).toContain('批量打开未读');
   });
 

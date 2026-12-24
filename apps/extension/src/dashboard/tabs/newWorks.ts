@@ -9,7 +9,8 @@ import { actorSelector } from '../components/actorSelector';
 import { showMessage } from '../ui/toast';
 import { showConfirm, showDanger } from '../components/confirmModal';
 import {
-    MAX_UNREAD_BATCH_OPEN_COUNT,
+    UNREAD_BATCH_OPEN_INTERVAL_SECONDS,
+    UNREAD_BATCH_OPEN_SIZE,
     NEW_WORKS_PAGE_SIZE_DEFAULT,
     getNewWorksPageSize,
 } from './newWorksBatchOpenPolicy';
@@ -243,6 +244,7 @@ export class NewWorksTab {
                 confirm: options => showConfirm(options),
                 openWorkUrl: url => this.openNewWorkUrl(url),
                 markAsRead: workIds => newWorksManager.markAsRead(workIds),
+                wait: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
                 startCooldown: () => this.startUnreadBatchOpenCooldown(),
                 render: () => this.render(),
                 showMessage,
@@ -317,7 +319,8 @@ export class NewWorksTab {
         updateBatchOpenUnreadButtonState({
             loading: options?.loading,
             cooldownSeconds: this.getUnreadBatchOpenCooldownSeconds(),
-            maxOpenCount: MAX_UNREAD_BATCH_OPEN_COUNT,
+            maxOpenCount: UNREAD_BATCH_OPEN_SIZE,
+            batchIntervalSeconds: UNREAD_BATCH_OPEN_INTERVAL_SECONDS,
         });
     }
 

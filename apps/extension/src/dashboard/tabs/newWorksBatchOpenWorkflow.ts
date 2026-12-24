@@ -1,8 +1,10 @@
 import type { NewWorkRecord } from '../../types';
 import type { NewWorksQueryFilters } from './newWorksFilterTypes';
 import {
-  MAX_UNREAD_BATCH_OPEN_COUNT,
   NEW_WORKS_BATCH_OPEN_PERFORMANCE_NOTICE,
+  UNREAD_BATCH_OPEN_INTERVAL_MS,
+  UNREAD_BATCH_OPEN_INTERVAL_SECONDS,
+  UNREAD_BATCH_OPEN_SIZE,
   pickUnreadBatchOpenTargets,
 } from './newWorksBatchOpenPolicy';
 
@@ -32,6 +34,8 @@ export interface UnreadBatchOpenWorkflowDeps {
   confirm(options: NewWorksConfirmOptions): Promise<boolean>;
   openWorkUrl(url: string): Promise<void>;
   markAsRead(workIds: string[]): Promise<void>;
+  /** 批次之间的等待（默认由调用方注入 setTimeout 包装，测试可替换） */
+  wait?(ms: number): Promise<void>;
   startCooldown(): void;
   render(): Promise<void>;
   showMessage(message: string, type: MessageType): void;
@@ -63,17 +67,19 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
       pageSize: input.pageSize,
     });
 
-    const unread = result.works.filter(work => !work.isRead);
     const targets = pickUnreadBatchOpenTargets(result.works);
     if (targets.length === 0) {
       deps.showMessage('当前页没有未读作品', 'info');
       return;
     }
 
+    const batchCount = Math.ceil(targets.length / UNREAD_BATCH_OPEN_SIZE);
     const confirmed = await deps.confirm({
       title: '批量打开未读',
-      message: unread.length > MAX_UNREAD_BATCH_OPEN_COUNT
-        ? buildBatchOpenConfirmMessage(`当前页共有 ${unread.length} 个未读作品，本次将打开前 ${targets.length} 个新标签页，并标记为已读，继续吗？`)
+      message: targets.length > UNREAD_BATCH_OPEN_SIZE
+        ? buildBatchOpenConfirmMessage(
+            `当前页共有 ${targets.length} 个未读作品，将分 ${batchCount} 批在新标签页打开（每批 ${UNREAD_BATCH_OPEN_SIZE} 个，批次间隔 ${UNREAD_BATCH_OPEN_INTERVAL_SECONDS} 秒），并标记为已读，继续吗？`,
+          )
         : buildBatchOpenConfirmMessage(`将打开 ${targets.length} 个未读作品的新标签页，并标记为已读，继续吗？`),
       confirmText: '继续',
       cancelText: '取消',
@@ -82,18 +88,26 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
     });
     if (!confirmed) return;
 
-    for (const work of targets) {
-      try {
-        await deps.openWorkUrl(work.javdbUrl);
-      } catch (error) {
-        deps.logWarn('打开标签页失败:', error);
+    const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (let start = 0; start < targets.length; start += UNREAD_BATCH_OPEN_SIZE) {
+      const batch = targets.slice(start, start + UNREAD_BATCH_OPEN_SIZE);
+      for (const work of batch) {
+        try {
+          await deps.openWorkUrl(work.javdbUrl);
+        } catch (error) {
+          deps.logWarn('打开标签页失败:', error);
+        }
       }
-    }
 
-    try {
-      await deps.markAsRead(targets.map(work => work.id));
-    } catch (error) {
-      deps.logWarn('批量标记已读失败:', error);
+      try {
+        await deps.markAsRead(batch.map(work => work.id));
+      } catch (error) {
+        deps.logWarn('批量标记已读失败:', error);
+      }
+
+      if (start + UNREAD_BATCH_OPEN_SIZE < targets.length) {
+        await wait(UNREAD_BATCH_OPEN_INTERVAL_MS);
+      }
     }
 
     deps.startCooldown();
