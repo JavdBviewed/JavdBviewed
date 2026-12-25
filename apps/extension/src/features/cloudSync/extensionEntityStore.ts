@@ -65,6 +65,8 @@ import {
 } from '../../shared/settingsFieldSync';
 import { mergePendingRenameReviews } from '../actors/renameReviewStore';
 import { hydrateLocalIndexImages } from '../embyLibrary/domain/localIndexImages';
+import { rehydrateLocalEmbyIndexImages } from './embyIndexImageRehydrate';
+export { rehydrateLocalEmbyIndexImages } from './embyIndexImageRehydrate';
 import { entryCopyId } from '../embyLibrary/domain/serverIdentity';
 /* 3b site_movie 实体通道：新域行读写 + 墓碑计数（日志中心既有姿势）+ canonical key 编解码 */
 import { openMultisiteDatabase } from '../../platform/storage/multisiteDatabase';
@@ -86,6 +88,7 @@ import {
   storageItemToSyncEntity,
 } from './toSyncEntity';
 import { enqueuePersistentLog } from '../../platform/logging/persistentLogQueue';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 import { enqueueSubscriptionChange } from './enqueueLocalChange';
 
 export const EXTENSION_SYNC_ENTITY_TYPES: readonly SyncEntityType[] = [
@@ -212,7 +215,7 @@ function mergeSettingsStorageForPull(
   remoteValue: unknown,
   protectLocal: boolean,
   remoteUpdatedAt: number,
-): { value: unknown; localWinsKeys: string[] } {
+): ReturnType<typeof mergeSettingsFieldsForPull> {
   return mergeSettingsFieldsForPull(localValue, remoteValue, protectLocal, remoteUpdatedAt);
 }
 
@@ -220,16 +223,38 @@ function mergeSettingsStorageForPull(
  * 拉取时发现本机字段比云端新（未推送标记已清，但字段时间戳更晚）：
  * 保留本机值后把当前 settings 重新补入 pending，下一次同步用本机较新字段修复云端。
  */
-async function enqueueSettingsRepairFromPull(settingsValue: unknown): Promise<void> {
+async function enqueueSettingsRepairFromPull(
+  settingsValue: unknown,
+  fields: string[],
+  trigger: 'field-merge' | 'delete-protection',
+): Promise<void> {
   try {
+    const now = Date.now();
     const entity = storageItemToSyncEntity(
       STORAGE_KEYS.SETTINGS,
       stripEmbySessionFieldsFromValue(settingsValue),
-      Date.now(),
+      now,
     );
-    if (entity) await upsertCloudPending([entity]);
+    if (!entity) return;
+    const queued = await upsertCloudPending([entity]);
+    if (!queued) return;
+    const stamps = readSettingsFieldStamps(settingsValue);
+    const fieldStamps: Record<string, number> = {};
+    for (const field of fields) {
+      if (typeof stamps[field] === 'number') fieldStamps[field] = stamps[field];
+    }
+    recordLogCenter('INFO', '[SYNC] 本机较新设置已补入上行队列修复云端', {
+      trigger,
+      fields,
+      fieldStamps,
+      entityUpdatedAt: Number(entity.updatedAt) || now,
+    });
   } catch (error) {
-    console.warn('[cloudSync] 本机较新设置补入队失败', error);
+    recordLogCenter('WARN', '[SYNC] 本机较新设置补入队失败', {
+      trigger,
+      fields,
+      error: describeLogError(error),
+    });
   }
 }
 
@@ -704,17 +729,6 @@ async function reconcileLibraryIndexAfterCloudApply(prevValue: unknown, nextValu
   }
 }
 
-/** Refresh locally authenticated images after settings arrive or credentials rotate. */
-export async function rehydrateLocalEmbyIndexImages(): Promise<void> {
-  const settings = await getSettings();
-  const value = await getValue<unknown>(STORAGE_KEYS.EMBY_LIBRARY_STATE, undefined);
-  if (!value || typeof value !== 'object') return;
-  const hydrated = hydrateLocalIndexImages(value, settings);
-  if (JSON.stringify(hydrated) === JSON.stringify(value)) return;
-  markCloudStorageWrite(STORAGE_KEYS.EMBY_LIBRARY_STATE, hydrated);
-  await setValue(STORAGE_KEYS.EMBY_LIBRARY_STATE, hydrated);
-}
-
 /**
  * 3b 下行 site_movie 丢弃告警：可计数 WARN 直入日志中心（enqueuePersistentLog 既有姿势，不走 console 噪声）。
  * 隐私面（11-24 抽验整改）：entity.id 是 canonical key＝内含番号明文，而日志脱敏尺只盖 message 不盖 data
@@ -967,13 +981,27 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       // 旧客户端兼容：新版本用 storage_item/settings 同步完整设置
       if (!['display', 'dataSync', 'actorLibrary'].includes(key)) return;
       // 本机有未推送的 settings 保存时，旧 preference 也不得覆盖本机设置
-      if ((await readLocalSettingsChangedAt()) !== undefined) return;
+      if ((await readLocalSettingsChangedAt()) !== undefined) {
+        recordLogCenter('INFO', '[SYNC] 旧设置偏好拉取跳过：本机有未推送保存', {
+          field: key,
+          incomingStamp: Number(entity.updatedAt) || 0,
+        });
+        return;
+      }
       const localSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
       const localStamps = readSettingsFieldStamps(localSettings);
       const localStamp = localStamps[key] ?? 0;
       const incomingStamp = Number(entity.updatedAt) || 0;
       // 本机该字段的修改时间不早于旧 preference 实体：不得用旧快照覆盖本机较新设置
-      if (localStamp > 0 && incomingStamp > 0 && localStamp >= incomingStamp) return;
+      // incomingStamp 缺失/为 0 的旧实体同样不能盖掉已打戳的本机字段。
+      if (localStamp > 0 && (incomingStamp <= 0 || localStamp >= incomingStamp)) {
+        recordLogCenter('INFO', '[SYNC] 旧设置偏好拉取跳过：本机字段更新', {
+          field: key,
+          localStamp,
+          incomingStamp,
+        });
+        return;
+      }
       const settings = await getSettings();
       const next = {
         ...settings,
@@ -989,6 +1017,11 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       } as any;
       markCloudStorageWrite(STORAGE_KEYS.SETTINGS, next);
       await setValue(STORAGE_KEYS.SETTINGS, next);
+      recordLogCenter('INFO', '[SYNC] 旧设置偏好已应用到本机设置', {
+        field: key,
+        localStamp,
+        incomingStamp,
+      });
       return;
     }
     case STORAGE_ITEM_TYPE: {
@@ -1004,15 +1037,24 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       if (entity.deletedAt) {
         // 本机刚保存的 settings 尚未确认推送：云端整包删除同样不得抹掉本机设置
         if (key === STORAGE_KEYS.SETTINGS) {
-          if ((await readLocalSettingsChangedAt()) !== undefined) return;
-          const localSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
-          const localStamp = latestSettingsFieldStamp(localSettings);
           const deleteStamp = Math.max(Number(entity.deletedAt) || 0, Number(entity.updatedAt) || 0);
-          if (localSettings !== undefined && localStamp > 0 && localStamp >= deleteStamp) {
-            // 本机有比云端删除标记更新的人工修改：不删设置，并把本机设置重新入队修复云端
-            await enqueueSettingsRepairFromPull(localSettings);
+          if ((await readLocalSettingsChangedAt()) !== undefined) {
+            recordLogCenter('INFO', '[SYNC] 云端设置删除跳过：本机有未推送保存', { deleteStamp });
             return;
           }
+          const localSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
+          const localStamp = latestSettingsFieldStamp(localSettings);
+          if (localSettings !== undefined && localStamp > 0 && localStamp >= deleteStamp) {
+            // 本机有比云端删除标记更新的人工修改：不删设置，并把本机设置重新入队修复云端
+            recordLogCenter('WARN', '[SYNC] 云端设置删除被本机较新改动挡下', { localStamp, deleteStamp });
+            await enqueueSettingsRepairFromPull(
+              localSettings,
+              Object.keys(readSettingsFieldStamps(localSettings)),
+              'delete-protection',
+            );
+            return;
+          }
+          recordLogCenter('INFO', '[SYNC] 云端设置删除已应用', { localStamp, deleteStamp });
         }
         // Cloud 连接配置删除不抹掉本机 deviceId 身份
         if (key === CLOUD_SETTINGS_STORAGE_KEY) return;
@@ -1060,6 +1102,9 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       // settings 键（10-13）：115 会话逐键方向性保护——local 非空 + 远端空 → 保 local（防另一台设备无关设置写抹会话）
       let mergedValue: unknown;
       let localWonSettingsFields = false;
+      let settingsLocalWinsKeys: string[] = [];
+      let settingsRemoteAppliedKeys: string[] = [];
+      let settingsFieldDecisions: ReturnType<typeof mergeSettingsFieldsForPull>['fieldDecisions'] = [];
       if (key === STORAGE_KEYS.SETTINGS) {
         const resolved = mergeSettingsStorageForPull(
           localValue,
@@ -1068,8 +1113,11 @@ async function applyOne(entity: SyncEntity): Promise<void> {
           Number(entity.updatedAt) || 0,
         );
         mergedValue = resolved.value;
-        // 无未推送标记但字段时间戳更新：本机字段获胜，需把本机设置重新入队修复云端
-        localWonSettingsFields = !protectLocalSettings && resolved.localWinsKeys.length > 0;
+        settingsLocalWinsKeys = resolved.localWinsKeys;
+        // 本机字段按时间戳/旧数据保护胜出：把合并后的本机设置补入 pending 修复云端（pending 已存在时会更新为合并值）。
+        localWonSettingsFields = resolved.localWinsKeys.length > 0;
+        settingsRemoteAppliedKeys = resolved.remoteAppliedKeys;
+        settingsFieldDecisions = resolved.fieldDecisions;
       } else if (key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS) {
         mergedValue = mergePendingRenameReviews(localValue, value);
       } else {
@@ -1078,8 +1126,19 @@ async function applyOne(entity: SyncEntity): Promise<void> {
       markCloudStorageWrite(key, mergedValue);
       await setValue(key, mergedValue);
       if (key === STORAGE_KEYS.SETTINGS) {
+        if (settingsFieldDecisions.length > 0) {
+          // 只记录字段名、时间戳、胜方与判定依据；设置值本体（WebDAV 地址、令牌等）不进日志。
+          recordLogCenter('INFO', '[SYNC] 云端设置字段合并', {
+            remoteUpdatedAt: Number(entity.updatedAt) || 0,
+            remoteRevision: Number(entity.revision) || 0,
+            pendingLocal: protectLocalSettings,
+            remoteAppliedKeys: settingsRemoteAppliedKeys,
+            localKeptKeys: settingsLocalWinsKeys,
+            decisions: settingsFieldDecisions,
+          });
+        }
         if (localWonSettingsFields) {
-          await enqueueSettingsRepairFromPull(mergedValue);
+          await enqueueSettingsRepairFromPull(mergedValue, settingsLocalWinsKeys, 'field-merge');
         }
         await rehydrateLocalEmbyIndexImages();
         // emby 入库设置已落到本地（云 pull-apply）→ 索引孤儿条目即时对账（fail-open）

@@ -32,6 +32,10 @@ const SPECIAL_SETTINGS_KEYS : ReadonlySet<string> = new Set([
  */
 const BOOKKEEPING_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   'lastSync',
+  'clientId',
+  'browserName',
+  'clientInstalledAt',
+  'deviceLabel',
   'clientLastSeenAt',
   'clientLastSyncAt',
   'clientLastSyncStatus',
@@ -88,6 +92,25 @@ function configValuesEqual(left: unknown, right: unknown): boolean {
   return valuesEqual(stripBookkeeping(left), stripBookkeeping(right));
 }
 
+/**
+ * 用出厂默认值补齐旧数据缺失的字段后再比较：旧版本存下来的对象没有新版新增的默认子字段，
+ * 读取时 getSettings 会把它们补上；这种纯默认补齐不是用户编辑，不能把整节标成刚修改。
+ * 数组与已有非对象值一律保留原值，不拿默认值覆盖用户数据。
+ */
+function fillMissingDefaults(defaults: unknown, current: unknown): unknown {
+  if (current === undefined) return defaults;
+  const defaultRecord = asPlainRecord(defaults);
+  const currentRecord = asPlainRecord(current);
+  if (!defaultRecord || !currentRecord) return current;
+  const out: PlainRecord = { ...currentRecord };
+  for (const key of Object.keys(defaultRecord)) {
+    out[key] = hasOwn(currentRecord, key)
+      ? fillMissingDefaults(defaultRecord[key], currentRecord[key])
+      : defaultRecord[key];
+  }
+  return out;
+}
+
 function normalizeStampMap(raw: unknown): Record<string, number> {
   const record = asPlainRecord(raw);
   const stamps: Record<string, number> = {};
@@ -137,8 +160,24 @@ export function latestSettingsFieldStamp(settingsValue: unknown): number {
 
 function collectTopLevelKeys(left: PlainRecord, right: PlainRecord): string[] {
   const keys = new Set<string>([...Object.keys(left), ...Object.keys(right)]);
-  return [...keys].filter((key) => !SPECIAL_SETTINGS_KEYS.has(key)).sort();
+  // 顶层记账字段（lastSync / knownDevices / client*）与嵌在 webdav 里的同名记账字段一样，
+  // 不属于用户配置：既不参与冲突裁决，也不打时间戳，更不能触发「本机有未推送改动」。
+  return [...keys]
+    .filter((key) => !SPECIAL_SETTINGS_KEYS.has(key) && !BOOKKEEPING_SETTINGS_KEYS.has(key))
+    .sort();
 }
+
+export type SettingsStampSaveReport = {
+  /** 本次真正写入新时间戳的顶层字段 */
+  stampedKeys: string[];
+  /** 调用方拿着旧快照、被存储中更晚版本挡下的字段 */
+  protectedStaleKeys: string[];
+};
+
+export type SettingsStampSaveResult<T> = {
+  value: T;
+  report: SettingsStampSaveReport;
+};
 
 /**
  * 本地保存前处理 settings：
@@ -146,14 +185,17 @@ function collectTopLevelKeys(left: PlainRecord, right: PlainRecord): string[] {
  *   当前时间戳时，说明调用方的该字段是旧快照，保留存储里的较新值，不被它覆盖；
  * - 只给真正变化的顶层字段写入新的单调时间戳（Unix 毫秒）。
  * 调用方不带时间表时保持原写入内容，仅补上变化字段的时间戳。
+ * knownDefaults 给出时，只有等于默认值的「补齐字段」不算编辑；恢复备份时本地原本
+ * 不存在的非默认字段也会正常打戳，避免刚恢复就被旧云端快照盖回。
  */
-export function stampLocalSettingsChange<T>(
+export function stampLocalSettingsChangeDetailed<T>(
   previousValue: unknown,
   nextValue: T,
   now: number = Date.now(),
-): T {
+  knownDefaults?: Readonly<Record<string, unknown>>,
+): SettingsStampSaveResult<T> {
   const nextRecord = asPlainRecord(nextValue);
-  if (!nextRecord) return nextValue;
+  if (!nextRecord) return { value: nextValue, report: { stampedKeys: [], protectedStaleKeys: [] } };
   const previousRecord = asPlainRecord(previousValue) ?? {};
   const previousStamps = readSettingsFieldStamps(previousRecord);
   const callerHasStamps = hasOwn(nextRecord, SETTINGS_FIELD_STAMPS_KEY);
@@ -161,15 +203,21 @@ export function stampLocalSettingsChange<T>(
   const mergedStamps = mergeSettingsFieldStamps(previousStamps, callerStamps);
   // 原地写回：调用方（如设置页缓存快照）持有的对象引用与落盘结果保持同一份
   const result: PlainRecord = nextRecord;
+  const protectedStaleKeys: string[] = [];
 
   if (callerHasStamps) {
     for (const key of collectTopLevelKeys(previousRecord, result)) {
       const previousStamp = previousStamps[key] ?? 0;
       const callerStamp = callerStamps[key] ?? 0;
       if (previousStamp <= callerStamp) continue;
+      const existedBefore = hasOwn(previousRecord, key);
+      const existsInCaller = hasOwn(result, key);
+      const callerValueDiffers = existedBefore !== existsInCaller
+        || (existedBefore && !configValuesEqual(previousRecord[key], result[key]));
       // 调用方尚未看到存储里的更晚修改：该字段沿用存储值（含远端刚拉到的较新值）
       if (hasOwn(previousRecord, key)) result[key] = previousRecord[key];
       else delete result[key];
+      if (callerValueDiffers) protectedStaleKeys.push(key);
     }
   }
 
@@ -177,20 +225,33 @@ export function stampLocalSettingsChange<T>(
   for (const key of collectTopLevelKeys(previousRecord, result)) {
     const existedBefore = hasOwn(previousRecord, key);
     const existsNow = hasOwn(result, key);
-    if (!existedBefore || !existsNow || !configValuesEqual(previousRecord[key], result[key])) {
+    const previousForCompare = knownDefaults
+      ? fillMissingDefaults(knownDefaults[key], previousRecord[key])
+      : previousRecord[key];
+    const nextForCompare = knownDefaults
+      ? fillMissingDefaults(knownDefaults[key], result[key])
+      : result[key];
+    if (!existedBefore || !existsNow || !configValuesEqual(previousForCompare, nextForCompare)) {
       changedKeys.push(key);
     }
   }
   const hadPreviousConfig = Object.keys(previousRecord).some((key) => !SPECIAL_SETTINGS_KEYS.has(key));
+  const stampNow = Number.isFinite(now) ? Math.trunc(now) : Date.now();
+  const stampedKeys: string[] = [];
   for (const key of changedKeys) {
     // 已有本地设置时，只给「原来就存在的字段」打时间戳：保存时被 getSettings 补进来的
     // 默认值不算用户编辑，不能抢走其他设备对同名字段的较新修改。
-    if (hadPreviousConfig && !hasOwn(previousRecord, key)) continue;
+    // 调用方给出默认值表后，仅跳过与默认值相同的补齐；备份恢复的新字段照常打戳。
+    if (hadPreviousConfig && !hasOwn(previousRecord, key)) {
+      if (!knownDefaults) continue;
+      if (hasOwn(knownDefaults as PlainRecord, key) && valuesEqual(result[key], knownDefaults[key])) continue;
+    }
     mergedStamps[key] = Math.max(
-      Number.isFinite(now) ? Math.trunc(now) : Date.now(),
+      stampNow,
       (previousStamps[key] ?? 0) + 1,
       (callerStamps[key] ?? 0) + 1,
     );
+    stampedKeys.push(key);
   }
 
   if (Object.keys(mergedStamps).length > 0) {
@@ -198,14 +259,48 @@ export function stampLocalSettingsChange<T>(
   } else {
     delete result[SETTINGS_FIELD_STAMPS_KEY];
   }
-  return result as T;
+  return { value: result as T, report: { stampedKeys, protectedStaleKeys } };
 }
+
+/** 本地保存前处理 settings，只返回落盘值（详细报告走 stampLocalSettingsChangeDetailed）。 */
+export function stampLocalSettingsChange<T>(
+  previousValue: unknown,
+  nextValue: T,
+  now: number = Date.now(),
+  knownDefaults?: Readonly<Record<string, unknown>>,
+): T {
+  return stampLocalSettingsChangeDetailed(previousValue, nextValue, now, knownDefaults).value;
+}
+
+export type SettingsFieldDecisionReason =
+  | 'pending-local'
+  | 'pending-local-new-remote-field'
+  | 'pending-local-stamp-over-unstamped-remote'
+  | 'local-stamp-newer'
+  | 'remote-stamp-newer'
+  | 'local-stamp-tie'
+  | 'local-stamp-vs-remote-updated-at'
+  | 'remote-entity-time-newer'
+  | 'remote-stamp-only'
+  | 'remote-legacy-wins';
+
+export type SettingsFieldDecision = {
+  field: string;
+  winner: 'local' | 'remote';
+  reason: SettingsFieldDecisionReason;
+  localStamp: number;
+  remoteStamp: number;
+};
 
 export type SettingsFieldMergeResult = {
   /** 合并后的 settings 值 */
   value: unknown;
   /** 本机字段较新而被保留、且与远端内容不同的字段名（供重新入队修复云端） */
   localWinsKeys: string[];
+  /** 本次实际采用了远端值/远端删除、且与本机原值不同的字段名（供日志追溯） */
+  remoteAppliedKeys: string[];
+  /** 仅包含两侧确实不同、需要裁决的字段；只带字段名与时间戳，不携带设置值 */
+  fieldDecisions: SettingsFieldDecision[];
 };
 
 /**
@@ -213,8 +308,8 @@ export type SettingsFieldMergeResult = {
  * - emby / drive115 / routes 仍走既有专用合并；
  * - 其它顶层字段：两侧都有时间戳时取时间戳较新的一方（平手但值不同取本机）；
  *   远端没有该字段时间戳（旧版客户端/云端脚本写入）时用实体 updatedAt 兜底；
- * - 本机有未推送保存（protectLocal）时沿用原语义：本机已有的顶层字段全部保留，
- *   同时保留远端新增的本机没有的字段。
+ * - 字段有时间戳时始终按真实修改时间裁决（本机 pending 只保护「本机带戳且对方无戳」
+ *   或两侧都无戳的旧数据）；pending 标记不再把本机无戳旧基线抬成比云端带戳新值更新。
  */
 export function mergeSettingsFieldsForPull(
   localValue: unknown,
@@ -230,7 +325,7 @@ export function mergeSettingsFieldsForPull(
   const remoteRecord = asPlainRecord(remoteValue);
   const baseRecord = asPlainRecord(baseValue);
   if (!localRecord || !remoteRecord || !baseRecord) {
-    return { value: baseValue, localWinsKeys: [] };
+    return { value: baseValue, localWinsKeys: [], remoteAppliedKeys: [], fieldDecisions: [] };
   }
 
   const result: PlainRecord = { ...baseRecord };
@@ -238,32 +333,64 @@ export function mergeSettingsFieldsForPull(
   const remoteStamps = readSettingsFieldStamps(remoteRecord);
   const mergedStamps = mergeSettingsFieldStamps(localStamps, remoteStamps);
   const localWinsKeys: string[] = [];
+  const remoteAppliedKeys: string[] = [];
+  const fieldDecisions: SettingsFieldDecision[] = [];
 
   for (const key of collectTopLevelKeys(localRecord, remoteRecord)) {
     const hasLocal = hasOwn(localRecord, key);
     const hasRemote = hasOwn(remoteRecord, key);
     const localStamp = localStamps[key] ?? 0;
     const remoteStamp = remoteStamps[key] ?? 0;
+    const differs = hasLocal !== hasRemote
+      || (hasLocal && hasRemote && !configValuesEqual(localRecord[key], remoteRecord[key]));
     let preferLocal = false;
-    if (protectLocal) {
-      preferLocal = hasLocal;
-    } else if (localStamp > 0) {
+    let reason: SettingsFieldDecisionReason;
+    if (localStamp > 0) {
       if (remoteStamp > 0) {
-        preferLocal = localStamp > remoteStamp
-          || (localStamp === remoteStamp && !configValuesEqual(localRecord[key], remoteRecord[key]));
+        if (localStamp > remoteStamp) {
+          preferLocal = true;
+          reason = 'local-stamp-newer';
+        } else if (localStamp < remoteStamp) {
+          reason = 'remote-stamp-newer';
+        } else {
+          preferLocal = differs;
+          reason = 'local-stamp-tie';
+        }
+      } else if (protectLocal) {
+        // 本机有待推送保存且带字段戳，对方是无戳旧包：仍按本机较新配置保留。
+        preferLocal = hasLocal;
+        reason = 'pending-local-stamp-over-unstamped-remote';
       } else {
         preferLocal = remoteUpdatedAt <= 0 || localStamp >= remoteUpdatedAt;
+        reason = preferLocal ? 'local-stamp-vs-remote-updated-at' : 'remote-entity-time-newer';
       }
+    } else if (remoteStamp > 0) {
+      // 本机字段没有修改戳（旧版本留下的基线），云端有明确修改戳：云端较新，即使本机有 pending 标记也采用云端。
+      reason = 'remote-stamp-only';
+    } else if (protectLocal) {
+      // 两侧都没有字段戳的旧数据：维持旧的粗粒度保护，本机已有字段优先。
+      preferLocal = hasLocal;
+      reason = hasLocal ? 'pending-local' : 'pending-local-new-remote-field';
+    } else {
+      reason = 'remote-legacy-wins';
     }
 
     if (preferLocal) {
       if (hasLocal) result[key] = localRecord[key];
       else delete result[key];
-      if (!hasLocal || !hasRemote || !configValuesEqual(localRecord[key], remoteRecord[key])) {
+      if (differs) {
         localWinsKeys.push(key);
+        fieldDecisions.push({ field: key, winner: 'local', reason, localStamp, remoteStamp });
       }
     } else if (!hasRemote) {
       delete result[key];
+      if (differs) {
+        remoteAppliedKeys.push(key);
+        fieldDecisions.push({ field: key, winner: 'remote', reason, localStamp, remoteStamp });
+      }
+    } else if (differs) {
+      remoteAppliedKeys.push(key);
+      fieldDecisions.push({ field: key, winner: 'remote', reason, localStamp, remoteStamp });
     }
   }
 
@@ -272,5 +399,5 @@ export function mergeSettingsFieldsForPull(
   } else {
     delete result[SETTINGS_FIELD_STAMPS_KEY];
   }
-  return { value: result, localWinsKeys };
+  return { value: result, localWinsKeys, remoteAppliedKeys, fieldDecisions };
 }

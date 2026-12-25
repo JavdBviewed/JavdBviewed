@@ -29,6 +29,9 @@ import {
   enqueueUnsyncedLocalSettings,
 } from './localSettingsChangeGuard';
 import { getValue, setValue } from '../../utils/storage';
+import { STORAGE_KEYS } from '../../utils/config';
+import { readSettingsFieldStamps } from '../../shared/settingsFieldSync';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 const CLOUD_LOG_CLEANUP_MARKER = 'cloud_sync_log_cleanup_v2';
 
@@ -201,6 +204,24 @@ export async function runCloudSyncNow(
   // openlist-bidir 增量A：本次会话若成功推送/合并了 settings，落重播参照戳（无 results 或 chrome 不可用时静默）
   await recordSettingsPushStampFromResults(response.results);
   await clearLocalSettingsChangeAfterPush(response.results, pendingSettingsUpdatedAt);
+  const settingsResult = (response.results ?? []).find(
+    (item) => item.type === 'storage_item' && item.id === STORAGE_KEYS.SETTINGS,
+  );
+  if (settingsResult || pendingSettingsUpdatedAt > 0) {
+    let returnedFieldStamps: Record<string, number> | undefined;
+    if (settingsResult?.status === 'merged') {
+      const payload = settingsResult.entity.payload && typeof settingsResult.entity.payload === 'object'
+        ? settingsResult.entity.payload as Record<string, unknown>
+        : {};
+      returnedFieldStamps = readSettingsFieldStamps(payload.value);
+    }
+    recordLogCenter('INFO', '[SYNC] 设置上行回执', {
+      status: settingsResult?.status ?? 'not-in-response',
+      revision: settingsResult && 'revision' in settingsResult ? Number(settingsResult.revision) || 0 : 0,
+      pushedUpdatedAt: pendingSettingsUpdatedAt,
+      returnedFieldStamps,
+    });
+  }
   const totalDurationMs = Date.now() - startedAt;
   const { requestBytes, uncompressedRequestBytes, sessionDurationMs } = result.metrics;
   const averageSessionRateBytesPerSecond =

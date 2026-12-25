@@ -14,9 +14,10 @@ import {
 import { applyEmbyDeletedServerTombstones } from '../shared/embyDeletedServers';
 import { stampEmbyMediaServerUpdateTimes } from '../shared/embyMediaServerSync';
 import { LOCAL_SETTINGS_CHANGED_AT_KEY } from '../shared/localSettingsChange';
-import { stampLocalSettingsChange } from '../shared/settingsFieldSync';
+import { readSettingsFieldStamps, stampLocalSettingsChangeDetailed } from '../shared/settingsFieldSync';
 import { backfillSiteAdRemovalSettings } from '../features/siteAdRemoval';
 import { createChromeStorage } from '../platform/storage/chromeStorage';
+import { recordLogCenter } from '../platform/logging/logCenter';
 
 const VIEWED_RECORDS_STORAGE_KEY = 'viewed';
 const IDB_MIGRATED_STORAGE_KEY = 'idb_migrated';
@@ -433,10 +434,35 @@ export async function saveSettings(settings: ExtensionSettings): Promise<void> {
   const savedAt = Date.now();
   // 顶层字段时间戳：真实变化的字段才推进；基于旧快照回写的字段保留存储里的较新值。
   // 本机手动保存：settings 与修改标记同一批写入，重载后 Cloud 同步仍能识别本地未推送改动。
-  const stampedSettings = stampLocalSettingsChange(previousSettings, settings, savedAt);
-  await chromeStorage.setValues({
-    [STORAGE_KEYS.SETTINGS]: stampedSettings,
-    [LOCAL_SETTINGS_CHANGED_AT_KEY]: savedAt,
-  });
+  const previousFieldStamps = readSettingsFieldStamps(previousSettings);
+  const callerFieldStamps = readSettingsFieldStamps(settings);
+  const { value: stampedSettings, report } = stampLocalSettingsChangeDetailed(
+    previousSettings,
+    settings,
+    savedAt,
+    DEFAULT_SETTINGS as unknown as Record<string, unknown>,
+  );
+  // 只有真实配置字段发生变化才落「本机有未推送改动」标记。
+  // lastSync / knownDevices / client* 这类后台记账刷新仍要写回 settings，
+  // 但不能把整包设置标成待推送，否则拉取时全字段保本地，会把本机旧 WebDAV 顶回去。
+  const marksPendingLocalChange = report.stampedKeys.length > 0;
+  const writes: Record<string, unknown> = { [STORAGE_KEYS.SETTINGS]: stampedSettings };
+  if (marksPendingLocalChange) writes[LOCAL_SETTINGS_CHANGED_AT_KEY] = savedAt;
+  await chromeStorage.setValues(writes);
   cachedSettingsSnapshot = stampedSettings;
+  if (report.stampedKeys.length > 0 || report.protectedStaleKeys.length > 0) {
+    const resultFieldStamps = readSettingsFieldStamps(stampedSettings);
+    recordLogCenter('INFO', '[SYNC] 本地设置已保存', {
+      savedAt,
+      stampedKeys: report.stampedKeys,
+      protectedStaleKeys: report.protectedStaleKeys,
+      marksPendingLocalChange,
+      stampTrace: report.stampedKeys.map((field) => ({
+        field,
+        previousStamp: previousFieldStamps[field] ?? 0,
+        callerStamp: callerFieldStamps[field] ?? 0,
+        resultStamp: resultFieldStamps[field] ?? 0,
+      })),
+    });
+  }
 }

@@ -14,6 +14,7 @@ import {
 import { upsertCloudPending } from './chromePendingStore';
 import { STORAGE_ITEM_TYPE } from './storageItemPolicy';
 import { storageItemToSyncEntity } from './toSyncEntity';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 /**
  * 本机 settings 有未确认推送的保存时，把它补进 pending 队列。
@@ -30,8 +31,16 @@ export async function enqueueUnsyncedLocalSettings(now = Date.now()): Promise<nu
     now,
   );
   if (!entity) return 0;
-  await upsertCloudPending([entity]);
-  return Number(entity.updatedAt) || now;
+  const queued = await upsertCloudPending([entity]);
+  const updatedAt = Number(entity.updatedAt) || now;
+  if (queued) {
+    recordLogCenter('INFO', '[SYNC] 本机未确认的设置保存已补入上行队列', {
+      changedAt,
+      entityUpdatedAt: updatedAt,
+    });
+    return updatedAt;
+  }
+  return 0;
 }
 
 /** 本次会话成功推送 settings 后清除本机修改标记（只清到本次推送覆盖的时间点）。 */
@@ -47,7 +56,15 @@ export async function clearLocalSettingsChangeAfterPush(
       (item.status === 'accepted' || item.status === 'merged'),
   );
   if (!pushed) return;
+  const changedAt = await readLocalSettingsChangedAt();
   await clearLocalSettingsChangedUpTo(
     pushedSettingsUpdatedAt > 0 ? pushedSettingsUpdatedAt : fallbackNow,
   );
+  const remainingChangedAt = await readLocalSettingsChangedAt();
+  recordLogCenter('INFO', '[SYNC] 设置推送确认后的本机改动标记', {
+    pushedUpdatedAt: pushedSettingsUpdatedAt > 0 ? pushedSettingsUpdatedAt : fallbackNow,
+    changedAt: changedAt ?? null,
+    cleared: changedAt !== undefined && remainingChangedAt === undefined,
+    remainingChangedAt: remainingChangedAt ?? null,
+  });
 }

@@ -5,6 +5,7 @@ import {
   mergeSettingsFieldsForPull,
   readSettingsFieldStamps,
   stampLocalSettingsChange,
+  stampLocalSettingsChangeDetailed,
 } from './settingsFieldSync';
 
 function settingsWithWebdav(url: string, stamp?: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -99,6 +100,115 @@ describe('stampLocalSettingsChange', () => {
     const stamped = stampLocalSettingsChange(previous, next, 5000) as Record<string, unknown>;
     expect(readSettingsFieldStamps(stamped)).toEqual({ webdav: 1000 });
   });
+
+  it('保存报告列出实际打戳字段与被挡下的旧快照字段', () => {
+    const stored = settingsWithWebdav('https://new', 2000, {
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 2000, display: 2000 },
+    });
+    const stalePageSnapshot = settingsWithWebdav('https://old', 1000, {
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000, display: 2000 },
+      display: { theme: 'dark' },
+    });
+    const { value, report } = stampLocalSettingsChangeDetailed(stored, stalePageSnapshot, 3000);
+    expect((value as { webdav: { url: string } }).webdav.url).toBe('https://new');
+    expect(readSettingsFieldStamps(value)).toEqual({ webdav: 2000, display: 3000 });
+    expect(report).toEqual({ stampedKeys: ['display'], protectedStaleKeys: ['webdav'] });
+  });
+
+  it('给出默认值表时，备份恢复新增的非默认字段也会打戳，补默认值仍不算编辑', () => {
+    const previous = { webdav: { url: 'https://new' }, [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 } };
+    const restored: Record<string, unknown> = {
+      webdav: { url: 'https://new' },
+      display: { theme: 'light' },
+      ai: { selectedModel: 'restored-non-default' },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const defaults = {
+      webdav: { url: 'https://default' },
+      display: { theme: 'light' },
+      ai: { selectedModel: 'default-model' },
+    };
+    const { value, report } = stampLocalSettingsChangeDetailed(previous, restored, 5000, defaults);
+    expect(readSettingsFieldStamps(value)).toEqual({ webdav: 1000, ai: 5000 });
+    expect(report.stampedKeys).toEqual(['ai']);
+  });
+
+  it('只有后台记账变化时不产生任何字段时间戳', () => {
+    const previous = {
+      webdav: { url: 'https://new', lastSync: 'old' },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const next = {
+      webdav: { url: 'https://new', lastSync: 'new' },
+      knownDevices: [{ clientId: 'c1' }],
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const { report } = stampLocalSettingsChangeDetailed(previous, next, 5000, {});
+    expect(report.stampedKeys).toEqual([]);
+  });
+
+  it('旧版本已存在的顶层节被新版默认子字段补齐时，不算用户编辑、不抢新时间戳', () => {
+    const previous = {
+      webdav: {
+        enabled: true,
+        url: 'https://kept.example/dav/',
+        configs: [{ id: 'old', name: '旧备份端', url: 'https://kept.example/dav/' }],
+      },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const defaults = {
+      webdav: {
+        enabled: false,
+        autoSync: true,
+        syncInterval: 30,
+        retentionDays: 10,
+        url: '',
+        configs: [],
+        clientId: '',
+        deviceLabel: '',
+      },
+    };
+    // getSettings 会把默认子字段补进来；configs 数组和用户值原样保留。
+    const next = {
+      webdav: {
+        enabled: true,
+        autoSync: true,
+        syncInterval: 30,
+        retentionDays: 10,
+        url: 'https://kept.example/dav/',
+        configs: [{ id: 'old', name: '旧备份端', url: 'https://kept.example/dav/' }],
+        clientId: '',
+        deviceLabel: '',
+      },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const { report } = stampLocalSettingsChangeDetailed(previous, next, 5000, defaults);
+    expect(report).toEqual({ stampedKeys: [], protectedStaleKeys: [] });
+  });
+
+  it('WebDAV 客户端身份自动补全（clientId/browserName/clientInstalledAt/deviceLabel）不把整节标成用户刚修改', () => {
+    const previous = {
+      webdav: {
+        enabled: true,
+        url: 'https://kept.example/dav/',
+        configs: [{ id: 'old', name: '旧备份端', url: 'https://kept.example/dav/' }],
+        activeConfigId: 'old',
+      },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const next = {
+      webdav: {
+        ...previous.webdav,
+        clientId: 'auto-generated-uuid',
+        browserName: 'Chrome',
+        clientInstalledAt: '2026-12-25T10:00:00.000Z',
+        deviceLabel: 'Chrome',
+      },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    const { report } = stampLocalSettingsChangeDetailed(previous, next, 5000, { webdav: {} });
+    expect(report).toEqual({ stampedKeys: [], protectedStaleKeys: [] });
+  });
 });
 
 describe('mergeSettingsFieldsForPull', () => {
@@ -108,6 +218,10 @@ describe('mergeSettingsFieldsForPull', () => {
     const result = mergeSettingsFieldsForPull(local, remote, false, 9000);
     expect((result.value as { webdav: { url: string } }).webdav.url).toBe('https://new');
     expect(result.localWinsKeys).toEqual(['webdav']);
+    expect(result.remoteAppliedKeys).toEqual([]);
+    expect(result.fieldDecisions).toEqual([
+      { field: 'webdav', winner: 'local', reason: 'local-stamp-newer', localStamp: 2000, remoteStamp: 1000 },
+    ]);
   });
 
   it('远端字段时间戳更新时应用远端修改（多端正常同步）', () => {
@@ -116,6 +230,10 @@ describe('mergeSettingsFieldsForPull', () => {
     const result = mergeSettingsFieldsForPull(local, remote, false, 9000);
     expect((result.value as { webdav: { url: string } }).webdav.url).toBe('https://old');
     expect(result.localWinsKeys).toEqual([]);
+    expect(result.remoteAppliedKeys).toEqual(['webdav']);
+    expect(result.fieldDecisions).toEqual([
+      { field: 'webdav', winner: 'remote', reason: 'remote-stamp-newer', localStamp: 2000, remoteStamp: 3000 },
+    ]);
     expect(readSettingsFieldStamps(result.value)).toEqual({ webdav: 3000 });
   });
 
@@ -124,15 +242,61 @@ describe('mergeSettingsFieldsForPull', () => {
     const staleLegacyRemote = settingsWithWebdav('https://old');
     expect(((mergeSettingsFieldsForPull(local, staleLegacyRemote, false, 1500).value) as { webdav: { url: string } }).webdav.url).toBe('https://new');
     expect(((mergeSettingsFieldsForPull(local, staleLegacyRemote, false, 4000).value) as { webdav: { url: string } }).webdav.url).toBe('https://old');
+    const applied = mergeSettingsFieldsForPull(local, staleLegacyRemote, false, 4000);
+    expect(applied.fieldDecisions).toEqual([
+      { field: 'webdav', winner: 'remote', reason: 'remote-entity-time-newer', localStamp: 2000, remoteStamp: 0 },
+    ]);
   });
 
-  it('未推送标记存在时仍以本机顶层字段为准，并保留远端新增字段', () => {
+  it('本机 pending 的旧戳字段遇到云端更晚的带戳修改：采用云端新值，不被 pending 标记硬保本机', () => {
     const local = settingsWithWebdav('https://new', 1000);
     const remote = settingsWithWebdav('https://old', 9000, { remoteOnly: { keep: true } });
     const result = mergeSettingsFieldsForPull(local, remote, true, 9000);
     const merged = result.value as Record<string, unknown>;
+    expect((merged.webdav as { url: string }).url).toBe('https://old');
+    expect(merged.remoteOnly).toEqual({ keep: true });
+    expect(result.localWinsKeys).toEqual([]);
+    expect(result.remoteAppliedKeys).toEqual(['remoteOnly', 'webdav']);
+    expect(result.fieldDecisions).toEqual([
+      { field: 'remoteOnly', winner: 'remote', reason: 'pending-local-new-remote-field', localStamp: 0, remoteStamp: 0 },
+      { field: 'webdav', winner: 'remote', reason: 'remote-stamp-newer', localStamp: 1000, remoteStamp: 9000 },
+    ]);
+  });
+
+  it('本机 pending 的带戳字段确实更新时保留本机，并照常吸收远端新增字段', () => {
+    const local = settingsWithWebdav('https://new', 2000);
+    const remote = settingsWithWebdav('https://old', 1000, { remoteOnly: { keep: true } });
+    const result = mergeSettingsFieldsForPull(local, remote, true, 9000);
+    const merged = result.value as Record<string, unknown>;
     expect((merged.webdav as { url: string }).url).toBe('https://new');
     expect(merged.remoteOnly).toEqual({ keep: true });
+    expect(result.localWinsKeys).toEqual(['webdav']);
+    expect(result.remoteAppliedKeys).toEqual(['remoteOnly']);
+    expect(result.fieldDecisions).toEqual([
+      { field: 'remoteOnly', winner: 'remote', reason: 'pending-local-new-remote-field', localStamp: 0, remoteStamp: 0 },
+      { field: 'webdav', winner: 'local', reason: 'local-stamp-newer', localStamp: 2000, remoteStamp: 1000 },
+    ]);
+  });
+
+  it('本机 pending 带戳字段遇到无戳旧整包时保留本机，不被实体 updatedAt 盖掉', () => {
+    const local = settingsWithWebdav('https://new', 2000);
+    const remote = settingsWithWebdav('https://old');
+    const result = mergeSettingsFieldsForPull(local, remote, true, 9000);
+    expect((result.value as { webdav: { url: string } }).webdav.url).toBe('https://new');
+    expect(result.fieldDecisions).toEqual([
+      { field: 'webdav', winner: 'local', reason: 'pending-local-stamp-over-unstamped-remote', localStamp: 2000, remoteStamp: 0 },
+    ]);
+  });
+
+  it('两侧都无字段戳的旧数据仍按本机 pending 粗粒度保护', () => {
+    const local = settingsWithWebdav('https://new');
+    const remote = settingsWithWebdav('https://old');
+    const result = mergeSettingsFieldsForPull(local, remote, true, 9000);
+    expect((result.value as { webdav: { url: string } }).webdav.url).toBe('https://new');
+    expect(result.localWinsKeys).toEqual(['webdav']);
+    expect(result.fieldDecisions).toEqual([
+      { field: 'webdav', winner: 'local', reason: 'pending-local', localStamp: 0, remoteStamp: 0 },
+    ]);
   });
 
   it('字段时间戳只比较非专用字段，emby/drive115/routes 不进时间表', () => {

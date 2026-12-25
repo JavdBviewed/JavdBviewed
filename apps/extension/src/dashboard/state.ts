@@ -5,7 +5,8 @@ import { logAsync } from './logger';
 import { showMessage } from './ui/toast';
 import { getDisplayVersionInfo } from '../shared/utils/versionInfo';
 import { siteIcon } from '../shared/siteIdentity';
-import { stampLocalSettingsChange } from '../shared/settingsFieldSync';
+import { stampLocalSettingsChangeDetailed } from '../shared/settingsFieldSync';
+import { recordLogCenter } from '../platform/logging/logCenter';
 // dbClient 改为调用点动态 import（S1-C）：dashboard 入口首屏只需用一次 dbViewedCount 判断走哪条记录路径，
 // 动态加载后 dbClient 子树（~22.6KB 源码）不再进 dashboard 入口闭包。
 
@@ -127,8 +128,22 @@ export async function initializeGlobalState(): Promise<void> {
         // Save settings if any changes were made
         if (settingsChanged) {
             const previousSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
-            settings = stampLocalSettingsChange(previousSettings, settings);
+            const savedAt = Date.now();
+            const stamped = stampLocalSettingsChangeDetailed(
+                previousSettings, settings, savedAt,
+                DEFAULT_SETTINGS as unknown as Record<string, unknown>,
+            );
+            settings = stamped.value;
             await setValue(STORAGE_KEYS.SETTINGS, settings);
+            if (stamped.report.stampedKeys.length > 0 || stamped.report.protectedStaleKeys.length > 0) {
+                recordLogCenter('INFO', '[SYNC] 本地设置已保存', {
+                    savedAt,
+                    source: 'dashboard-init-migration',
+                    stampedKeys: stamped.report.stampedKeys,
+                    protectedStaleKeys: stamped.report.protectedStaleKeys,
+                    marksPendingLocalChange: false,
+                });
+            }
             await logAsync('INFO', '[Dashboard] 设置已更新并保存。');
         }
 
@@ -216,8 +231,22 @@ export async function cleanupSearchEngines(): Promise<void> {
 
         if (cleanedCount !== originalCount) {
             const previousSettings = await getValue<unknown>(STORAGE_KEYS.SETTINGS, undefined);
-            settings = stampLocalSettingsChange(previousSettings, settings);
+            const savedAt = Date.now();
+            const stamped = stampLocalSettingsChangeDetailed(
+                previousSettings, settings, savedAt,
+                DEFAULT_SETTINGS as unknown as Record<string, unknown>,
+            );
+            settings = stamped.value;
             await setValue(STORAGE_KEYS.SETTINGS, settings);
+            if (stamped.report.stampedKeys.length > 0 || stamped.report.protectedStaleKeys.length > 0) {
+                recordLogCenter('INFO', '[SYNC] 本地设置已保存', {
+                    savedAt,
+                    source: 'dashboard-cleanup-search-engines',
+                    stampedKeys: stamped.report.stampedKeys,
+                    protectedStaleKeys: stamped.report.protectedStaleKeys,
+                    marksPendingLocalChange: false,
+                });
+            }
             await logAsync('INFO', `搜索引擎清理完成，移除了 ${originalCount - cleanedCount} 个包含测试数据的引擎`);
 
             // 更新全局状态

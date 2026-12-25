@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
+  logEntries: [] as Array<{ level: string; message: string; data?: unknown }>,
 }));
 
 vi.mock('../platform/storage/chromeStorage', () => {
@@ -44,10 +45,17 @@ vi.mock('./logController', () => ({
   },
 }));
 
+vi.mock('../platform/logging/logCenter', () => ({
+  recordLogCenter: (level: string, message: string, data?: unknown) => {
+    mocks.logEntries.push({ level, message, data });
+  },
+}));
+
 describe('设置同步快照缓存', () => {
   beforeEach(() => {
     vi.resetModules();
     mocks.store.clear();
+    mocks.logEntries.length = 0;
   });
 
   it('getSettings 成功后可从同步快照读取，saveSettings 成功后快照同步更新', async () => {
@@ -88,5 +96,62 @@ describe('设置同步快照缓存', () => {
     };
     await storage.saveSettings(next);
     expect(storage.getCachedSettingsSnapshot()).toBe(next);
+  });
+
+  it('后台只刷新 lastSync / knownDevices 时不写本机改动标记，也不产生字段时间戳', async () => {
+    const { STORAGE_KEYS } = await import('./config');
+    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../shared/localSettingsChange');
+    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../shared/settingsFieldSync');
+    const raw = {
+      webdav: { enabled: true, url: 'https://dav.example', lastSync: 'old' },
+      display: { theme: 'light' },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    mocks.store.set(STORAGE_KEYS.SETTINGS, raw);
+    mocks.store.set(LOCAL_SETTINGS_CHANGED_AT_KEY, 777);
+    const storage = await import('./storage');
+    await storage.saveSettings({
+      ...raw,
+      webdav: { ...raw.webdav, lastSync: 'new' },
+      knownDevices: [{ clientId: 'c1' }],
+    } as any);
+    const saved = mocks.store.get(STORAGE_KEYS.SETTINGS) as Record<string, unknown>;
+    expect((saved.webdav as { lastSync: string }).lastSync).toBe('new');
+    expect(readSettingsFieldStamps(saved)).toEqual({ webdav: 1000 });
+    expect(mocks.store.get(LOCAL_SETTINGS_CHANGED_AT_KEY)).toBe(777);
+    expect(mocks.logEntries).toEqual([]);
+  });
+
+  it('真实修改 WebDAV 字段时写时间戳与本机改动标记，并留下字段级保存日志', async () => {
+    const { STORAGE_KEYS } = await import('./config');
+    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../shared/localSettingsChange');
+    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../shared/settingsFieldSync');
+    const raw = {
+      webdav: { enabled: true, url: 'https://old.example', lastSync: 'old' },
+      display: { theme: 'light' },
+      [SETTINGS_FIELD_STAMPS_KEY]: { webdav: 1000 },
+    };
+    mocks.store.set(STORAGE_KEYS.SETTINGS, raw);
+    const startedAt = Date.now();
+    const storage = await import('./storage');
+    await storage.saveSettings({
+      ...raw,
+      webdav: { ...raw.webdav, url: 'https://new.example' },
+    } as any);
+    const saved = mocks.store.get(STORAGE_KEYS.SETTINGS) as Record<string, unknown>;
+    const changedAt = mocks.store.get(LOCAL_SETTINGS_CHANGED_AT_KEY) as number;
+    expect(changedAt).toBeGreaterThanOrEqual(startedAt);
+    expect(readSettingsFieldStamps(saved)).toEqual({ webdav: changedAt });
+    expect(mocks.logEntries).toContainEqual({
+      level: 'INFO',
+      message: '[SYNC] 本地设置已保存',
+      data: {
+        savedAt: changedAt,
+        stampedKeys: ['webdav'],
+        protectedStaleKeys: [],
+        marksPendingLocalChange: true,
+        stampTrace: [{ field: 'webdav', previousStamp: 1000, callerStamp: 1000, resultStamp: changedAt }],
+      },
+    });
   });
 });
