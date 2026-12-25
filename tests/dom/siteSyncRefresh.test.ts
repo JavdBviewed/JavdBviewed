@@ -226,7 +226,7 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     window.history.replaceState({}, '', '/dashboard/dashboard.html');
   });
 
-  it('演员同步关闭时点演员库的「同步」只给出引导，不派发同步请求', async () => {
+  it('存储里的 actorSync.enabled 为 false 时，演员库行「同步」仍派发 actors', async () => {
     dashboardTabLifecycle.notify('dispose', 'tab-sync');
     window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-sync');
     queueModel(makeModel({ lastSyncAt: NOW - 1000 }));
@@ -244,16 +244,26 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
       await syncTab.initSyncTab();
       await flush();
 
-      const button = document.querySelector('.sync-row[data-row="演员库"] [data-sync-action="sync-content"]') as HTMLElement | null;
-      expect(button, 'JavDB 演员库行应有「同步」按钮').toBeTruthy();
-      button?.click();
-      await flush();
+      const types: string[] = [];
+      const listener = (event: Event): void => {
+        types.push(String((event as CustomEvent).detail?.type ?? ''));
+      };
+      document.addEventListener('sync-requested', listener);
+      try {
+        const button = document.querySelector('.sync-row[data-row="演员库"] [data-sync-action="sync-content"]') as HTMLElement | null;
+        expect(button, 'JavDB 演员库行应有「同步」按钮').toBeTruthy();
+        button?.click();
+        await flush();
 
-      expect(syncRequested).toBe(0);
-      expect(showMessage).toHaveBeenCalledWith(
-        '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。',
-        'info',
-      );
+        expect(types.length).toBeGreaterThan(0);
+        expect(types.every(type => type === 'actors')).toBe(true);
+        expect(showMessage).not.toHaveBeenCalledWith(
+          '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。',
+          'info',
+        );
+      } finally {
+        document.removeEventListener('sync-requested', listener);
+      }
     } finally {
       chrome.storage.local.get = originalGet;
     }

@@ -1,6 +1,6 @@
 /**
  * @file syncSettingsPanel.test.ts
- * @description 数据同步页「同步设置」弹窗：打开/关闭、同步参数展示、校验、显式保存、演员开关
+ * @description 数据同步页「同步设置」弹窗：打开/关闭、同步参数展示、校验、显式保存
  * @module tests/dom
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,13 +42,11 @@ function makeActions(): SiteSyncActions {
 
 function makeGateway(form: Partial<SyncSettingsFormState> = {}): SyncSettingsPanelGateway & {
   saveForm: ReturnType<typeof vi.fn>;
-  saveActorEnabled: ReturnType<typeof vi.fn>;
 } {
   const initial = { ...DEFAULT_SYNC_SETTINGS_FORM, ...form };
   return {
     readForm: () => ({ ...initial }),
     saveForm: vi.fn(async (next: SyncSettingsFormState) => ({ ...next })),
-    saveActorEnabled: vi.fn(async (enabled: boolean) => enabled),
   };
 }
 
@@ -121,7 +119,7 @@ describe('数据同步页 · 同步设置弹窗', () => {
   });
 
   it('弹窗标题是「同步参数」，直接展示 5 个同步参数，不再有地址折叠组与测试区块', () => {
-    renderView(makeGateway({ actorEnabled: true }));
+    renderView(makeGateway());
     openModal();
 
     expect(modal().querySelector('.sync-settings-title')?.textContent).toBe('同步参数');
@@ -130,6 +128,7 @@ describe('数据同步页 · 同步设置弹窗', () => {
     expect(desc).toContain('请求间隔、批量大小与重试次数');
     expect(desc).not.toContain('想看列表');
     expect(desc).not.toContain('演员库地址');
+    expect(desc).not.toContain('演员同步开关');
 
     for (const id of [
       'dataSyncRequestInterval',
@@ -148,11 +147,12 @@ describe('数据同步页 · 同步设置弹窗', () => {
     expect(document.getElementById('actorSyncCollectionUrl')).toBeNull();
     expect(document.getElementById('testActorSyncConnection')).toBeNull();
     expect(document.getElementById('testActorSyncParsing')).toBeNull();
+    expect(document.getElementById('actorSyncEnabled')).toBeNull();
     expect(modal().querySelector('[data-sync-action^="test-"]')).toBeNull();
   });
 
   it('输入校验错误就地提示且不会保存，改回合法值后才写入存储', async () => {
-    const gateway = makeGateway({ actorEnabled: true });
+    const gateway = makeGateway();
     renderView(gateway);
     openModal();
 
@@ -184,7 +184,7 @@ describe('数据同步页 · 同步设置弹窗', () => {
   });
 
   it('保存失败时保留草稿并在弹窗内显示错误', async () => {
-    const gateway = makeGateway({ actorEnabled: true });
+    const gateway = makeGateway();
     gateway.saveForm.mockRejectedValueOnce(new Error('存储不可用'));
     renderView(gateway);
     openModal();
@@ -200,47 +200,19 @@ describe('数据同步页 · 同步设置弹窗', () => {
   });
 });
 
-describe('数据同步页 · 演员库行的演员同步开关', () => {
-  it('开关挂在 JavDB 演员库行，改动即时保存并回写状态', async () => {
-    const gateway = makeGateway({ actorEnabled: false });
-    renderView(gateway);
-    const toggle = document.getElementById('actorSyncEnabled') as HTMLInputElement;
-    expect(toggle).toBeTruthy();
-    expect(toggle.checked).toBe(false);
+describe('数据同步页 · 演员库行只保留同步按钮', () => {
+  it('演员库行不渲染开关与标签，演员参数在弹窗里始终可编辑', () => {
+    renderView(makeGateway());
+    const actorRow = document.querySelector('.sync-row[data-row="演员库"]');
+    expect(actorRow?.querySelector('[data-sync-action="sync-content"]')?.textContent).toBe('同步');
+    expect(document.getElementById('actorSyncEnabled')).toBeNull();
+    expect(actorRow?.querySelector('input')).toBeNull();
+    expect(actorRow?.querySelector('.sync-row-switch')).toBeNull();
+    expect(actorRow?.querySelector('[data-sync-settings-toggle]')).toBeNull();
 
     openModal();
-    const actorInterval = document.getElementById('actorSyncRequestInterval') as HTMLInputElement;
-    expect(actorInterval.disabled).toBe(true);
-
-    const liveToggle = document.getElementById('actorSyncEnabled') as HTMLInputElement;
-    liveToggle.checked = true;
-    liveToggle.dispatchEvent(new Event('change', { bubbles: true }));
-    await flush();
-    expect(gateway.saveActorEnabled).toHaveBeenCalledWith(true);
-    expect((document.getElementById('actorSyncEnabled') as HTMLInputElement).checked).toBe(true);
-    expect(document.querySelector('[data-actor-sync-feedback]')?.textContent).toBe('已开启，已保存');
     expect((document.getElementById('actorSyncRequestInterval') as HTMLInputElement).disabled).toBe(false);
-  });
-
-  it('开关保存失败时回退到已保存值并显示错误', async () => {
-    const gateway = makeGateway({ actorEnabled: false });
-    gateway.saveActorEnabled.mockRejectedValueOnce(new Error('写入失败'));
-    renderView(gateway);
-    const toggle = document.getElementById('actorSyncEnabled') as HTMLInputElement;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    await flush();
-    expect((document.getElementById('actorSyncEnabled') as HTMLInputElement).checked).toBe(false);
-    expect(document.querySelector('[data-actor-sync-feedback]')?.textContent).toBe('保存失败：写入失败');
-  });
-
-  it('未开启演员同步时演员相关参数禁用，并提示去演员库行打开开关', () => {
-    renderView(makeGateway({ actorEnabled: false }));
-    openModal();
-    expect((document.getElementById('actorSyncRequestInterval') as HTMLInputElement).disabled).toBe(true);
-    expect((document.getElementById('actorSyncMaxRetries') as HTMLInputElement).disabled).toBe(true);
-    const hint = modal().querySelector('label[for="actorSyncRequestInterval"] .sync-settings-field-hint')?.textContent
-      ?? '';
-    expect(hint).toContain('先在 JavDB 的「演员库」一行打开开关');
+    expect((document.getElementById('actorSyncMaxRetries') as HTMLInputElement).disabled).toBe(false);
+    expect(modal().querySelector('.sync-row-switch')).toBeNull();
   });
 });

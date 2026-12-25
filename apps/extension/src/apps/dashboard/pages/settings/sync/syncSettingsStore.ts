@@ -6,7 +6,6 @@
 import type { ExtensionSettings } from '../../../../../types';
 import { getCachedSettingsSnapshot, getSettings, saveSettings } from '../../../../../utils/storage';
 import {
-  applyActorEnabledToSettings,
   applySyncFormToSettings,
   DEFAULT_SYNC_SETTINGS_FORM,
   mapSettingsToSyncForm,
@@ -32,7 +31,7 @@ async function syncDashboardState(settings: ExtensionSettings): Promise<void> {
 
 /**
  * 保存同步设置表单：先校验，再读最新设置合并，避免陈旧整包覆盖。
- * 演员同步开关由单独的即时保存入口维护，这里沿用存储里的当前值，不随手写回草稿里的开关。
+ * 只写 5 个数值参数；存储里已有的 actorSync.enabled 等字段保持原样。
  */
 export async function saveSyncSettingsForm(
   form: SyncSettingsFormState,
@@ -43,23 +42,7 @@ export async function saveSyncSettingsForm(
   }
   const current = await getSettings();
   const next = applySyncFormToSettings(current, form);
-  next.actorSync = {
-    ...(next.actorSync || {}),
-    enabled: !!current.actorSync?.enabled,
-  };
   await saveSettings(next);
   await syncDashboardState(next);
   return mapSettingsToSyncForm(next);
-}
-
-/**
- * 演员同步开关即时保存：只改 actorSync.enabled，其余草稿/存储字段原样保留。
- * 返回落盘后的真实开关状态（可能因存储里更新的字段时间戳保护而与入参不同）。
- */
-export async function saveActorSyncEnabled(enabled: boolean): Promise<boolean> {
-  const current = await getSettings();
-  const next = applyActorEnabledToSettings(current, enabled);
-  await saveSettings(next);
-  await syncDashboardState(next);
-  return !!next.actorSync?.enabled;
 }

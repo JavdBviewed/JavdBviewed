@@ -9,7 +9,6 @@ export type SyncSettingsFormState = {
   requestInterval: number;
   batchSize: number;
   maxRetries: number;
-  actorEnabled: boolean;
   actorRequestInterval: number;
   actorMaxRetries: number;
 };
@@ -18,7 +17,6 @@ export const DEFAULT_SYNC_SETTINGS_FORM: SyncSettingsFormState = {
   requestInterval: 3,
   batchSize: 20,
   maxRetries: 3,
-  actorEnabled: false,
   actorRequestInterval: 3,
   actorMaxRetries: 3,
 };
@@ -73,7 +71,6 @@ export function mapSettingsToSyncForm(
     requestInterval: n(dataSync?.requestInterval, 3),
     batchSize: n(dataSync?.batchSize, 20),
     maxRetries: n(dataSync?.maxRetries, 3),
-    actorEnabled: !!actorSync?.enabled,
     actorRequestInterval: n(actorSync?.requestInterval, 3),
     actorMaxRetries: n(actorSync?.maxRetries, 3),
   };
@@ -93,26 +90,8 @@ export function applySyncFormToSettings(
     },
     actorSync: {
       ...(current.actorSync || {}),
-      enabled: form.actorEnabled,
       maxRetries: form.actorMaxRetries,
       requestInterval: form.actorRequestInterval,
-    },
-  };
-}
-
-/**
- * 只改演员同步开关，其余字段保持存储里的原样。
- * 开关走即时保存，不拿页面上的草稿去覆盖其它字段。
- */
-export function applyActorEnabledToSettings(
-  current: ExtensionSettings,
-  enabled: boolean,
-): ExtensionSettings {
-  return {
-    ...current,
-    actorSync: {
-      ...(current.actorSync || {}),
-      enabled,
     },
   };
 }

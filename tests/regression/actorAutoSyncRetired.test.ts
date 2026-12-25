@@ -93,9 +93,10 @@ describe('演员自动同步开关撤除锁', () => {
     expect(telemetryTypes).not.toContain('actorAutoSyncEnabled');
   });
 
-  it('keeps the actor sync fields that the executor actually reads', () => {
+  it('keeps the actor sync fields that the executor actually reads and drops the retired pre-switch gate', () => {
     const service = readSource('apps/extension/src/features/actors/actorSync.ts');
-    expect(service).toContain('config.enabled');
+    expect(service, '演员同步不再需要 actorSync.enabled 预开关').not.toContain('config.enabled');
+    expect(service).not.toContain('演员同步功能未启用');
     expect(service).toContain('config.urls?.collectionActors');
     expect(service).toContain('config.requestInterval');
     expect(service).toContain('config.maxRetries');

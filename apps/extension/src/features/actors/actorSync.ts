@@ -119,10 +119,6 @@ export class ActorSyncService {
             const settings = await getSettings();
             const config = settings.actorSync;
 
-            if (!config.enabled) {
-                throw new Error('演员同步功能未启用，请在设置中启用演员同步功能');
-            }
-
             // 使用优化的方法：逐页解析并保存演员信息
             onProgress?.({
                 stage: 'pages',

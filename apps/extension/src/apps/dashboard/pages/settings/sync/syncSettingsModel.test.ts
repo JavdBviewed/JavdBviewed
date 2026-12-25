@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  applyActorEnabledToSettings,
   applySyncFormToSettings,
   DEFAULT_SYNC_SETTINGS_FORM,
   getSyncFormFieldError,
@@ -17,16 +16,15 @@ describe('syncSettingsModel', () => {
   it('defaults match legacy SyncSettings', () => {
     expect(DEFAULT_SYNC_SETTINGS_FORM.requestInterval).toBe(3);
     expect(DEFAULT_SYNC_SETTINGS_FORM.actorRequestInterval).toBe(3);
-    expect(DEFAULT_SYNC_SETTINGS_FORM.actorEnabled).toBe(false);
+    expect(DEFAULT_SYNC_SETTINGS_FORM).not.toHaveProperty('actorEnabled');
   });
 
   it('maps empty to defaults', () => {
     expect(mapSettingsToSyncForm(undefined)).toEqual(DEFAULT_SYNC_SETTINGS_FORM);
   });
 
-  it('only carries sync parameters and the actor toggle, never sync URLs', () => {
+  it('only carries the five sync parameters, never sync URLs or the actor switch', () => {
     expect(Object.keys(DEFAULT_SYNC_SETTINGS_FORM).sort()).toEqual([
-      'actorEnabled',
       'actorMaxRetries',
       'actorRequestInterval',
       'batchSize',
@@ -44,7 +42,7 @@ describe('syncSettingsModel', () => {
       },
     } as any);
     expect(mapped.requestInterval).toBe(8);
-    expect(mapped.actorEnabled).toBe(true);
+    expect(mapped).not.toHaveProperty('actorEnabled');
     expect(mapped).not.toHaveProperty('wantWatchUrl');
     expect(mapped).not.toHaveProperty('watchedVideosUrl');
     expect(mapped).not.toHaveProperty('actorCollectionUrl');
@@ -80,7 +78,6 @@ describe('syncSettingsModel', () => {
       requestInterval: 5,
       batchSize: 30,
       maxRetries: 4,
-      actorEnabled: true,
       actorRequestInterval: 6,
       actorMaxRetries: 5,
     });
@@ -89,7 +86,8 @@ describe('syncSettingsModel', () => {
     expect(next.dataSync.maxRetries).toBe(4);
     expect(next.actorSync.requestInterval).toBe(6);
     expect(next.actorSync.maxRetries).toBe(5);
-    expect(next.actorSync?.enabled).toBe(true);
+    // 旧的 actorSync.enabled 字段保留原值，保存参数不再写它
+    expect(next.actorSync.enabled).toBe(false);
     expect(next.dataSync.urls).toEqual(current.dataSync.urls);
     expect(next.actorSync.urls).toEqual(current.actorSync.urls);
   });
@@ -126,21 +124,4 @@ describe('syncSettingsModel', () => {
     expect(errors).toEqual(['演员同步请求间隔必须在3-60秒之间']);
   });
 
-  it('patches only actorSync.enabled for the immediate toggle save', () => {
-    const current = {
-      actorSync: {
-        enabled: false,
-        requestInterval: 9,
-        maxRetries: 7,
-        urls: { collectionActors: 'https://example.com/actors' },
-      },
-      dataSync: { requestInterval: 5, urls: { wantWatch: 'https://example.com/want' } },
-    } as any;
-    const next = applyActorEnabledToSettings(current, true);
-    expect(next.actorSync.enabled).toBe(true);
-    expect(next.actorSync.requestInterval).toBe(9);
-    expect(next.actorSync.maxRetries).toBe(7);
-    expect(next.actorSync.urls.collectionActors).toBe('https://example.com/actors');
-    expect(next.dataSync).toEqual(current.dataSync);
-  });
 });

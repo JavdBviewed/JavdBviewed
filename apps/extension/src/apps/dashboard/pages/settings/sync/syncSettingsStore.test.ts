@@ -1,6 +1,6 @@
 /**
  * @file syncSettingsStore.test.ts
- * @description 同步设置存储读写：基于最新设置合并、演员开关只改 enabled、校验失败不落盘
+ * @description 同步设置存储读写：基于最新设置合并 5 个参数、校验失败不落盘、旧开关键保留原值
  * @module apps/dashboard/pages/settings/sync
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +23,6 @@ vi.mock('../../../../../dashboard/state', () => ({
 
 import {
   readCachedSyncSettingsForm,
-  saveActorSyncEnabled,
   saveSyncSettingsForm,
 } from './syncSettingsStore';
 import { DEFAULT_SYNC_SETTINGS_FORM } from './syncSettingsModel';
@@ -67,18 +66,17 @@ describe('syncSettingsStore', () => {
     });
     const form = readCachedSyncSettingsForm();
     expect(form.requestInterval).toBe(7);
-    expect(form.actorEnabled).toBe(true);
+    expect(form).not.toHaveProperty('actorEnabled');
     expect(form).not.toHaveProperty('wantWatchUrl');
     expect(form).not.toHaveProperty('actorCollectionUrl');
   });
 
-  it('merges the edited form onto fresh stored settings and keeps the stored actor toggle', async () => {
+  it('merges the edited form onto fresh stored settings and keeps the retired actor switch untouched', async () => {
     mocks.getSettings.mockResolvedValueOnce(currentSettings());
     const saved = await saveSyncSettingsForm({
       ...DEFAULT_SYNC_SETTINGS_FORM,
       requestInterval: 5,
       batchSize: 25,
-      actorEnabled: false,
     });
 
     expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
@@ -89,10 +87,10 @@ describe('syncSettingsStore', () => {
     // 地址由程序内置，表单保存不得覆盖或清空存储里的地址字段
     expect(stored.dataSync.urls).toEqual(currentSettings().dataSync.urls);
     expect(stored.actorSync.urls).toEqual(currentSettings().actorSync.urls);
-    // 开关有独立的即时保存入口：表单保存不得拿草稿里的开关覆盖存储里的当前值
+    // 演员同步预开关已退役：表单只保存 5 个数值参数，存储里旧的 enabled 字段保持原值
     expect(stored.actorSync.enabled).toBe(true);
-    expect(saved.actorEnabled).toBe(true);
     expect(saved.requestInterval).toBe(5);
+    expect(saved).not.toHaveProperty('actorEnabled');
     expect(saved).not.toHaveProperty('wantWatchUrl');
   });
 
@@ -103,14 +101,4 @@ describe('syncSettingsStore', () => {
     expect(mocks.saveSettings).not.toHaveBeenCalled();
   });
 
-  it('saves the actor toggle by changing only actorSync.enabled', async () => {
-    mocks.getSettings.mockResolvedValueOnce(currentSettings());
-    const actual = await saveActorSyncEnabled(false);
-    expect(actual).toBe(false);
-    const stored = mocks.saveSettings.mock.calls[0][0];
-    expect(stored.actorSync.enabled).toBe(false);
-    expect(stored.actorSync.requestInterval).toBe(6);
-    expect(stored.actorSync.urls.collectionActors).toBe('https://example.com/old-actors');
-    expect(stored.dataSync).toEqual(currentSettings().dataSync);
-  });
 });

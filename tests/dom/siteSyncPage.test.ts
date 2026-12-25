@@ -80,7 +80,6 @@ function makeView(
   const settings = new SyncSettingsPanel({
     readForm: () => ({ ...DEFAULT_SYNC_SETTINGS_FORM }),
     saveForm: async form => form,
-    saveActorEnabled: async enabled => enabled,
   });
   const view = new SiteSyncView({ actions, notify: text => notes.push(text), settings });
   view.render(model(sites, extra), history);

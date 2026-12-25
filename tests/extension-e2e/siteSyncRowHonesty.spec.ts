@@ -29,8 +29,8 @@ function seeded(): Record<string, unknown> {
     settings: {
       cloudSync: { enabled: false },
       newWorks: { enabled: false },
-      // 演员同步这条链要能真跑起来，设置里的开关必须是开的（内核读同一份设置）
-      actorSync: { enabled: true, requestInterval: 3, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors' } },
+      // 旧的演员同步预开关已退役：即使存储里还是 false，行级「同步」也应能直接跑演员流程
+      actorSync: { enabled: false, requestInterval: 3, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors' } },
       emby: { enabled: false, mediaServers: [] },
       display: {},
       libraryMatchStatus: {},

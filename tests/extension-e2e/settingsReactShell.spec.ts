@@ -421,7 +421,6 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await expect(page.locator('.sync-settings-desc')).toContainText('所有站点共用');
       await expect(page.locator('[data-sync-settings-group]')).toHaveCount(0);
       for (const id of [
-        'actorSyncEnabled',
         'dataSyncRequestInterval',
         'dataSyncBatchSize',
         'dataSyncMaxRetries',
@@ -442,6 +441,7 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
           'actorSyncCollectionUrl',
           'testActorSyncConnection',
           'testActorSyncParsing',
+          'actorSyncEnabled',
         ].filter((id) => document.getElementById(id) !== null),
       );
       expect(removedIdsOnPage).toEqual([]);
@@ -451,29 +451,21 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await page.locator('#actorSyncMaxRetries').fill('4');
       await expect(page.locator('#actorSyncMaxRetries')).toHaveValue('4');
 
-      // 弹窗遮罩盖住整页：先关闭弹窗，再操作页面底下的演员库行开关。
+      // 保存只更新 5 个数值参数；旧演员开关不再出现在演员库行。
+      await page.locator('#sync-settings-modal [data-sync-action="save-sync-settings"]').click();
+      await expect(page.locator('#sync-settings-feedback')).toHaveText('设置已保存');
+      await expect(page.locator('[data-sync-settings-state]')).toHaveText('已保存');
+      await expect(page.locator('#actorSyncEnabled')).toHaveCount(0);
+      await expect(page.locator('#sync-site-container .sync-row[data-row="演员库"] [data-sync-action="sync-content"]')).toBeVisible();
+
       await page.locator('#sync-settings-modal .sync-settings-modal-close').click();
       await expect(page.locator('#sync-settings-modal')).toHaveCount(0);
 
-      // 演员开关在演员库行，改动即时保存并就地反馈。
-      await page.locator('label[for="actorSyncEnabled"]').click();
-      await expect(page.locator('#actorSyncEnabled')).not.toBeChecked();
-      await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已关闭，已保存');
-
-      // 重新打开弹窗：演员同步关闭后演员相关参数禁用。
-      await page.locator('[data-sync-action="open-sync-settings"]').click();
-      await expect(page.locator('#sync-settings-modal')).toBeVisible();
-      await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
-
-      // 再关闭弹窗、把开关打开，重新打开后参数恢复可编辑。
-      await page.locator('#sync-settings-modal .sync-settings-modal-close').click();
-      await expect(page.locator('#sync-settings-modal')).toHaveCount(0);
-      await page.locator('label[for="actorSyncEnabled"]').click();
-      await expect(page.locator('#actorSyncEnabled')).toBeChecked();
-      await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已开启，已保存');
       await page.locator('[data-sync-action="open-sync-settings"]').click();
       await expect(page.locator('#sync-settings-modal')).toBeVisible();
       await expect(page.locator('#actorSyncRequestInterval')).toBeEnabled();
+      await expect(page.locator('#actorSyncRequestInterval')).toHaveValue('5');
+      await expect(page.locator('#actorSyncMaxRetries')).toHaveValue('4');
     } finally {
       await context.close();
     }

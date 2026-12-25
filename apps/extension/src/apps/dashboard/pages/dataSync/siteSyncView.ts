@@ -177,7 +177,6 @@ export class SiteSyncView {
   private bindRootListeners(root: HTMLElement): void {
     root.addEventListener('click', event => this.handleRootClick(event));
     root.addEventListener('input', event => this.handleSettingsInput(event.target));
-    root.addEventListener('change', event => this.handleActorToggle(event.target));
     root.addEventListener('keydown', event => this.handleRootKeydown(event));
   }
 
@@ -265,30 +264,6 @@ export class SiteSyncView {
     const dirty = this.settingsPanel.isDirty();
     stateEl.textContent = busy ? '保存中…' : dirty ? '有未保存的修改' : '已保存';
     stateEl.setAttribute('data-tone', busy ? 'info' : dirty ? 'warn' : 'ok');
-  }
-
-  private handleActorToggle(rawTarget: EventTarget | null): void {
-    const input = rawTarget as HTMLInputElement | null;
-    if (!input || input.getAttribute('data-sync-settings-toggle') !== 'actorEnabled') return;
-    if (this.settingsPanel.isBusy()) return;
-    void this.setActorSyncEnabled(input.checked);
-  }
-
-  private async setActorSyncEnabled(enabled: boolean): Promise<void> {
-    const panel = this.settingsPanel;
-    const previous = panel.savedForm.actorEnabled;
-    panel.markActorSaving(enabled);
-    this.paint();
-    try {
-      const actual = await panel.gateway.saveActorEnabled(enabled);
-      panel.markActorSaved(actual);
-      this.deps.notify(actual ? '演员同步已开启并保存' : '演员同步已关闭并保存', 'info');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      panel.markActorSaveFailed(previous, message || '操作没有完成');
-      this.deps.notify(`演员同步开关保存失败：${message || '操作没有完成'}`, 'error');
-    }
-    this.paint();
   }
 
   private async saveSyncSettings(): Promise<void> {
@@ -474,21 +449,16 @@ export class SiteSyncView {
     const badge = siteBadge(card);
 
     const rowHtml = rows.map(row => {
-      const withActorSwitch = row.name === '演员库' && siteId === 'javdb';
-      const actorDisabled = withActorSwitch && !this.settingsPanel.form.actorEnabled;
       const syncButton = row.hasOwnSync && canSync
-        ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}"${actorDisabled ? ' title="演员同步未开启：打开本行开关后再点「同步」"' : ''}>同步</button>`
+        ? `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="sync-content" data-site="${escapeHtml(siteId)}" data-row="${escapeHtml(row.name)}">同步</button>`
         // 没有「按这一站单独做这一项」的现成流程，就不画按钮：摆一枚灰按钮或一枚派发别件事的按钮，
         // 都是让行名继续骗人。这里改把人话写在行尾（出处：syncRowExecutors.ts）。
         : `<span class="sync-row-handled"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${escapeHtml(row.handledElsewhere)}</span>`;
-      const rowControls = withActorSwitch
-        ? `<div class="sync-row-controls">${this.settingsPanel.renderActorControls()}${syncButton}</div>`
-        : syncButton;
       return [
         `<div class="sync-row" data-row="${escapeHtml(row.name)}"${row.description ? ` title="${escapeHtml(row.description)}"` : ''}>`,
         `<span class="sync-row-name">${escapeHtml(row.name)}</span>`,
         `<span class="sync-row-count">${row.countText === null ? '暂无按站点的计数' : escapeHtml(row.countText)}</span>`,
-        rowControls,
+        syncButton,
         `</div>`,
       ].join('');
     }).join('');

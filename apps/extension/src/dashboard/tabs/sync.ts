@@ -15,10 +15,8 @@ import {
     resolveSyncRowExecutor,
 } from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
 import { fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
-import { getSettings } from '../../utils/storage';
 import {
     readCachedSyncSettingsForm,
-    saveActorSyncEnabled,
     saveSyncSettingsForm,
 } from '../../apps/dashboard/pages/settings/sync/syncSettingsStore';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
@@ -186,13 +184,6 @@ export class SyncTab {
                 }
                 const syncType = executor.syncType;
                 if (!syncType) return `${rowName}：这一项没有单独的一次可做`;
-                if (syncType === 'actors') {
-                    const settings = await getSettings();
-                    if (!settings.actorSync?.enabled) {
-                        // 旧提示会让人去已删除的设置页；开关现在就挂在同一行，直接指回来。
-                        return '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。';
-                    }
-                }
                 dispatchSyncType(syncType);
                 return `已开始拉取这一站的${rowName}，进度显示在页面下方`;
             },
@@ -207,7 +198,6 @@ export class SyncTab {
         const settingsPanel = new SyncSettingsPanel({
             readForm: readCachedSyncSettingsForm,
             saveForm: saveSyncSettingsForm,
-            saveActorEnabled: saveActorSyncEnabled,
         });
         return new SiteSyncView({
             actions,
