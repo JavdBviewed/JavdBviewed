@@ -102,9 +102,21 @@ export function formatDateYMD(date: Date): string {
 }
 
 export function buildFileListItemViewModels(files: WebDAVFile[], now: Date = new Date()): FileListItemViewModel[] {
+  const freshness = (file: WebDAVFile): { named: boolean; time: number } => {
+    // 先认文件名里的备份时间；旧客户端后上传不会因为服务器 mtime 更新而被误标“最新”。
+    const named = parseDateFromFilename(file.name);
+    if (named) return { named: true, time: named.getTime() };
+    const modified = Date.parse(file.lastModified);
+    return { named: false, time: Number.isNaN(modified) ? 0 : modified };
+  };
   return files
     .slice()
-    .sort((a, b) => new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime())
+    .sort((a, b) => {
+      const left = freshness(a);
+      const right = freshness(b);
+      if (left.named !== right.named) return left.named ? -1 : 1;
+      return right.time - left.time;
+    })
     .map((file, index) => buildFileListItemViewModel(file, index, now));
 }
 

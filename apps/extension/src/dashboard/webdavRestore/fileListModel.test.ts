@@ -122,4 +122,19 @@ describe('WebDAV restore file list model', () => {
     expect(buildFileListItemHtml(item)).toContain('浏览器：Chrome &amp; Edge');
     expect(buildFileListItemHtml(item)).toContain('class="btn btn-sm btn-outline file-download-btn"');
   });
+
+  it('旧客户端晚上传的文件不会因为服务器 mtime 更新被标成最新', () => {
+    const files = [
+      { path: '/old.zip', name: 'javdb-extension-backup-2026-12-20-10-00-00.zip', lastModified: '2026-12-25T12:00:00Z' },
+      { path: '/new.zip', name: 'javdb-extension-backup-2026-12-25-09-00-00.zip', lastModified: '2026-12-25T09:00:00Z' },
+      { path: '/legacy.zip', name: 'old-legacy-backup.zip', lastModified: '2026-12-25T13:00:00Z' },
+    ];
+    const items = buildFileListItemViewModels(files, new Date('2026-12-25T14:00:00Z'));
+    expect(items.map((item) => item.file.name)).toEqual([
+      'javdb-extension-backup-2026-12-25-09-00-00.zip',
+      'javdb-extension-backup-2026-12-20-10-00-00.zip',
+      'old-legacy-backup.zip',
+    ]);
+    expect(items[0].latestBadgeHtml).toContain('最新');
+  });
 });

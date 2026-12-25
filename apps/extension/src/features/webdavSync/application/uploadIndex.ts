@@ -27,6 +27,9 @@ function createEmptyUploadIndex(): WebDAVUploadIndex {
   };
 }
 
+/** 同一 baseUrl 的索引读改写串行化，避免同扩展并发上传时后写覆盖前一条。 */
+const uploadIndexQueues = new Map<string, Promise<void>>();
+
 export function buildNextWebDAVUploadIndex(
   existing: WebDAVUploadIndex | null | undefined,
   item: WebDAVUploadIndexItem,
@@ -50,9 +53,19 @@ export async function appendWebDAVUploadIndex(
   item: WebDAVUploadIndexItem,
   limit: number,
 ): Promise<void> {
-  const existing = await webDavReadJsonFile<WebDAVUploadIndex>(baseUrl, auth, WEBDAV_UPLOAD_INDEX_FILE).catch(() => null);
-  const nextIndex = buildNextWebDAVUploadIndex(existing, item, limit);
-  await webDavWriteJsonFile(baseUrl, auth, WEBDAV_UPLOAD_INDEX_FILE, nextIndex);
+  const queueKey = String(baseUrl || '').replace(/\/+$/, '');
+  const previous = uploadIndexQueues.get(queueKey) ?? Promise.resolve();
+  const task = previous.catch(() => undefined).then(async () => {
+    const existing = await webDavReadJsonFile<WebDAVUploadIndex>(baseUrl, auth, WEBDAV_UPLOAD_INDEX_FILE).catch(() => null);
+    const nextIndex = buildNextWebDAVUploadIndex(existing, item, limit);
+    await webDavWriteJsonFile(baseUrl, auth, WEBDAV_UPLOAD_INDEX_FILE, nextIndex);
+  });
+  uploadIndexQueues.set(queueKey, task);
+  try {
+    await task;
+  } finally {
+    if (uploadIndexQueues.get(queueKey) === task) uploadIndexQueues.delete(queueKey);
+  }
 }
 
 export async function enrichFilesWithUploadIndex(
