@@ -38,6 +38,13 @@ describe('增量同步链路接线（11-17）', () => {
     expect(source).toContain('scheduleCloudSyncAfterLocalChange()');
   });
 
+  it('settings 入队路径静态引用 Emby 索引刷新：MV3 SW 里运行时 import(extensionEntityStore) 会直接抛错', () => {
+    const source = read('./enqueueLocalChange.ts');
+    expect(source).not.toContain("import('./extensionEntityStore')");
+    expect(source).toContain("import { rehydrateLocalEmbyIndexImages } from './embyIndexImageRehydrate';");
+    expect(read('./embyIndexImageRehydrate.ts')).toContain('export async function rehydrateLocalEmbyIndexImages');
+  });
+
   it('手动全量兜底参数贯通 runCloudSyncNow → preparePushQueueStats → ensureInitialPending', () => {
     expect(read('./runCloudSyncNow.ts')).toContain('forceFullSnapshot');
     expect(read('./extensionEntityStore.ts')).toContain('forceFullSeed');

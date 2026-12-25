@@ -130,7 +130,7 @@ describe('chromePendingStore.watchRefresh (G4 1-8)', () => {
       clearCloudPending([{ type: 'video', id: 'removed' }]),
       refreshCloudPendingWatchedFields([video('B', newFields)]),
     ]);
-    expect(results).toEqual([1, undefined, undefined, 1]);
+    expect(results).toEqual([1, true, undefined, 1]);
     expect(storedValues[PENDING_KEY]).toEqual([a]);
     expect(storedValues[DELTA_KEY]).toEqual({
       [key('A')]: { ...a, payload: newFields },

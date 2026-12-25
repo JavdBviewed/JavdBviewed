@@ -392,4 +392,47 @@ describe('chromePendingStore', () => {
       expect(getCloudPendingSkipCount()).toBe(before);
     });
   });
+
+  describe('settings ack keeps newer repair entity', () => {
+    const entityKey = 'storage_item\u0000settings';
+    const oldBase = {
+      type: 'storage_item', id: 'settings', updatedAt: 50,
+      payload: { key: 'settings', value: { webdav: { url: 'https://old' } } },
+    };
+    const sent = {
+      type: 'storage_item', id: 'settings', updatedAt: 100,
+      payload: { key: 'settings', value: { webdav: { url: 'https://old' }, [ '__syncFieldUpdatedAt' ]: { webdav: 1000 } } },
+    };
+    const newerRepair = {
+      type: 'storage_item', id: 'settings', updatedAt: 200,
+      payload: { key: 'settings', value: { webdav: { url: 'https://new' }, [ '__syncFieldUpdatedAt' ]: { webdav: 2000 } } },
+    };
+
+    it('请求在途期间多端拉取又补入的更新版本，不被本次 accepted/merged 回执删掉', async () => {
+      storedValues[PENDING_KEY] = [oldBase];
+      storedValues[PENDING_DELTA_KEY] = { [entityKey]: sent };
+      const { clearCloudPending, listCloudPending, upsertCloudPending } = await import('./chromePendingStore');
+      expect(await upsertCloudPending([newerRepair as any])).toBe(true);
+      await clearCloudPending([{ type: 'storage_item', id: 'settings', sent: sent as any }]);
+
+      expect(await listCloudPending()).toEqual([newerRepair]);
+      expect(storedValues[PENDING_KEY]).toEqual([]);
+    });
+
+    it('队列里仍是当时上传的那一版时照常清空', async () => {
+      storedValues[PENDING_KEY] = [oldBase];
+      storedValues[PENDING_DELTA_KEY] = { [entityKey]: sent };
+      const { clearCloudPending, listCloudPending } = await import('./chromePendingStore');
+      await clearCloudPending([{ type: 'storage_item', id: 'settings', sent: structuredClone(sent) as any }]);
+
+      expect(await listCloudPending()).toEqual([]);
+      expect(storedValues[PENDING_DELTA_KEY]).toEqual({});
+    });
+
+    it('无法入队时 upsertCloudPending 明确返回 false', async () => {
+      delete storedValues[SESSION_KEY];
+      const { upsertCloudPending } = await import('./chromePendingStore');
+      expect(await upsertCloudPending([newerRepair as any])).toBe(false);
+    });
+  });
 });

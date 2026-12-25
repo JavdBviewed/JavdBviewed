@@ -7,6 +7,7 @@ import type { SyncEntity } from '@javdb/sync-protocol';
 import { CLOUD_SESSION_STORAGE_KEY } from './chromeTokenStore';
 import { CLOUD_SETTINGS_STORAGE_KEY } from './cloudSettingsStorage';
 import { readCloudCursors } from './chromeCursorStore';
+import { recordLogCenter } from '../../platform/logging/logCenter';
 
 export const CLOUD_PENDING_STORAGE_KEY = 'cloud_sync_pending_v1';
 export const CLOUD_PENDING_DELTA_STORAGE_KEY = 'cloud_sync_pending_delta_v1';
@@ -140,15 +141,25 @@ export async function listCloudPending(): Promise<SyncEntity[]> {
   return mergePending(pending.base, pending.delta);
 }
 
-/** 按 type+id 覆盖写入 pending（后者覆盖前者） */
-export async function upsertCloudPending(entities: SyncEntity[]): Promise<void> {
+/**
+ * 按 type+id 覆盖写入 pending（后者覆盖前者）。
+ * 返回 true＝当前已具备上行条件且该批实体的最新版本在 pending 中（含原本已存在同内容的情况）；
+ * 返回 false＝没有可同步实体，或因未登录 Cloud 被跳过。
+ */
+export async function upsertCloudPending(entities: SyncEntity[]): Promise<boolean> {
   const syncableEntities = entities.filter((entity) => !UNSYNCABLE_LOG_TYPES.has(entity.type));
-  if (!syncableEntities.length) return;
+  if (!syncableEntities.length) return false;
   if (!(await canQueuePending())) {
     cloudPendingSkipCount += 1;
     console.warn('[cloudSync] 入队跳过：无 Cloud 会话且无已存凭据（首登由 ensureInitialPending 全量 base 种子兜底）');
-    return;
+    if (syncableEntities.some((entity) => entity.type === 'storage_item' && entity.id === 'settings')) {
+      recordLogCenter('WARN', '[SYNC] 无 Cloud 会话，设置变更未进上行队列', {
+        skippedCount: cloudPendingSkipCount,
+      });
+    }
+    return false;
   }
+  let queued = true;
   await enqueuePendingMutation(async () => {
     const pending = await readPendingStorage();
     const effective = new Map(
@@ -158,13 +169,18 @@ export async function upsertCloudPending(entities: SyncEntity[]): Promise<void> 
       const current = effective.get(entityKey(entity.type, entity.id));
       return !current || stableStringify(current) !== stableStringify(entity);
     });
-    if (!changed.length) return;
+    if (!changed.length) {
+      queued = true;
+      return;
+    }
     const nextDelta: Record<string, SyncEntity> = { ...pending.delta };
     for (const entity of changed) {
       nextDelta[entityKey(entity.type, entity.id)] = entity;
     }
     await writePending({ [CLOUD_PENDING_DELTA_STORAGE_KEY]: nextDelta });
+    queued = true;
   });
+  return queued;
 }
 
 /**
@@ -196,17 +212,30 @@ export async function forceUpsertCloudPending(entities: SyncEntity[]): Promise<v
  * 未出现在 keys 中的 delta 条目保留，等待下次同步重推。
  */
 export async function clearCloudPending(
-  keys: Array<{ type: string; id: string }>,
+  keys: Array<{ type: string; id: string; sent?: SyncEntity }>,
 ): Promise<void> {
   if (!keys.length) return;
   await enqueuePendingMutation(async () => {
     const pending = await readPendingStorage();
-    const drop = new Set(keys.map((k) => entityKey(k.type, k.id)));
-    const nextBase = pending.base.filter((entity) => !drop.has(entityKey(entity.type, entity.id)));
+    const acknowledged = new Map(keys.map((k) => [entityKey(k.type, k.id), k]));
+    // base 里的同 key 旧版本一律清掉：本次确认的实体（来自 base 或 delta）已经覆盖它。
+    const nextBase = pending.base.filter((entity) => !acknowledged.has(entityKey(entity.type, entity.id)));
     const nextDelta: Record<string, SyncEntity> = {};
     for (const [key, entity] of Object.entries(pending.delta)) {
-      if (!drop.has(key) && !drop.has(entityKey(entity.type, entity.id))) {
+      const ack = acknowledged.get(key) ?? acknowledged.get(entityKey(entity.type, entity.id));
+      if (!ack) {
         nextDelta[key] = entity;
+        continue;
+      }
+      // 只删除本次真正推上去的那一版。同步进行中（applyRemote / 事件回调）又写进队列的
+      // 新版本（例如拉取合并发现本机字段更新后补入的修复实体）必须保留，不能被确认回执误删。
+      if (!ack.sent || stableStringify(entity) === stableStringify(ack.sent)) continue;
+      nextDelta[key] = entity;
+      if (entity.type === 'storage_item' && entity.id === 'settings') {
+        recordLogCenter('INFO', '[SYNC] 推送确认保留同步期间新写入的待上行设置', {
+          acknowledgedUpdatedAt: Number(ack.sent.updatedAt) || 0,
+          currentUpdatedAt: Number(entity.updatedAt) || 0,
+        });
       }
     }
     await writePending({

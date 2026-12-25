@@ -30,12 +30,15 @@ import {
 } from './toSyncEntity';
 import { STORAGE_KEYS } from '../../utils/config';
 import { stripEmbySessionFieldsFromValue } from '../../shared/embyMediaServerSync';
+import { readSettingsFieldStamps } from '../../shared/settingsFieldSync';
 import { clearNewWorkLocalDeletes } from './newWorkLocalDeletes';
+import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
+import { rehydrateLocalEmbyIndexImages } from './embyIndexImageRehydrate';
 
-export async function enqueueSyncEntities(entities: SyncEntity[]): Promise<void> {
+export async function enqueueSyncEntities(entities: SyncEntity[]): Promise<boolean> {
   const list = await filterOutgoingSyncEntities(entities.filter(Boolean));
-  if (!list.length) return;
-  await upsertCloudPending(list);
+  if (!list.length) return false;
+  return upsertCloudPending(list);
 }
 
 export async function enqueueVideoChange(record: VideoRecord): Promise<void> {
@@ -185,13 +188,28 @@ export async function enqueueMagnetPushLogChanges(entries: Array<Record<string, 
 export async function enqueueStorageItemChange(key: string, value: unknown): Promise<void> {
   if (key === STORAGE_KEYS.SETTINGS) {
     // Read current settings: a delayed storage event may contain an older credential.
-    const { rehydrateLocalEmbyIndexImages } = await import('./extensionEntityStore');
     await rehydrateLocalEmbyIndexImages();
   }
   // X2：settings 增量入队前剥离 emby 会话字段（与全量快照同口径；本地 storage 不动）
   const sanitized = key === STORAGE_KEYS.SETTINGS ? stripEmbySessionFieldsFromValue(value) : value;
   const e = storageItemToSyncEntity(key, sanitized, Date.now());
-  if (e) await enqueueSyncEntities([e]);
+  if (!e) return;
+  if (key !== STORAGE_KEYS.SETTINGS) {
+    await enqueueSyncEntities([e]);
+    return;
+  }
+  const queued = await enqueueSyncEntities([e]);
+  if (!queued) return;
+  const stamps = readSettingsFieldStamps(sanitized);
+  const record = sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+    ? sanitized as Record<string, unknown>
+    : {};
+  recordLogCenter('INFO', '[SYNC] 设置变更已进入上行队列', {
+    trigger: 'storage-change',
+    entityUpdatedAt: Number(e.updatedAt) || 0,
+    stampedFields: Object.keys(stamps),
+    presentFieldCount: Object.keys(record).filter((name) => name !== '__syncFieldUpdatedAt').length,
+  });
 }
 
 export async function enqueueStorageItemDeletion(key: string): Promise<void> {
@@ -222,10 +240,6 @@ export function getCloudEnqueueFailureCount(): number {
   return cloudEnqueueFailureCount;
 }
 
-function enqueueErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 async function attemptCloudEnqueue(task: () => Promise<void>, attempt: number): Promise<void> {
   let failed: unknown;
   let failedThrown = false;
@@ -236,14 +250,24 @@ async function attemptCloudEnqueue(task: () => Promise<void>, attempt: number): 
     failed = error;
   }
   if (!failedThrown) return;
-  const message = enqueueErrorMessage(failed);
   const delayMs = CLOUD_ENQUEUE_RETRY_DELAYS_MS[attempt - 1];
   if (delayMs === undefined) {
     cloudEnqueueFailureCount += 1;
-    console.error(`[cloudSync] 入队重试耗尽，变更未进 pending 队列: ${message}`);
+    const detail = describeLogError(failed);
+    recordLogCenter('ERROR', `[SYNC] 入队重试耗尽，变更未进 pending 队列: ${detail}`, {
+      attempt,
+      maxAttempts: CLOUD_ENQUEUE_MAX_ATTEMPTS,
+      error: detail,
+    });
     return;
   }
-  console.warn(`[cloudSync] 入队失败（第 ${attempt}/${CLOUD_ENQUEUE_MAX_ATTEMPTS} 次）：${message}，${delayMs}ms 后重试`);
+  const detail = describeLogError(failed);
+  recordLogCenter('WARN', `[SYNC] 入队失败（第 ${attempt}/${CLOUD_ENQUEUE_MAX_ATTEMPTS} 次）：${detail}，${delayMs}ms 后重试`, {
+    attempt,
+    maxAttempts: CLOUD_ENQUEUE_MAX_ATTEMPTS,
+    delayMs,
+    error: detail,
+  });
   await new Promise<void>((resolve) => {
     setTimeout(resolve, delayMs);
   });

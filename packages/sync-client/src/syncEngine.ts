@@ -28,8 +28,12 @@ export interface LocalEntityStore {
   applyRemote(entities: SyncEntity[]): Promise<void>;
   /** Pending local changes not yet acknowledged by server. */
   listPending(): Promise<SyncEntity[]>;
-  /** Drop pending entries that server accepted/merged (by type+id). */
-  clearPending(keys: Array<{ type: string; id: string }>): Promise<void>;
+  /**
+   * Drop pending entries that server accepted/merged (by type+id).
+   * `sent` is the exact revision that was uploaded. A store should keep a newer entry that was
+   * written for the same key while the request was in flight (for example a pull-repair entity).
+   */
+  clearPending(keys: Array<{ type: string; id: string; sent?: SyncEntity }>): Promise<void>;
 }
 
 export interface CursorStore {
@@ -211,10 +215,15 @@ export function createSyncEngine(opts: {
         }
         throwIfAborted(options?.signal);
 
-        const done: Array<{ type: string; id: string }> = [];
+        const sentByKey = new Map(changes.map((entity) => [`${entity.type}\0${entity.id}`, entity]));
+        const done: Array<{ type: string; id: string; sent?: SyncEntity }> = [];
         for (const result of response.results) {
           if (result.status === 'accepted' || result.status === 'merged') {
-            done.push({ type: result.type, id: result.id });
+            done.push({
+              type: result.type,
+              id: result.id,
+              sent: sentByKey.get(`${result.type}\0${result.id}`),
+            });
           }
         }
         if (done.length) await opts.local.clearPending(done);
@@ -289,11 +298,16 @@ export function createSyncEngine(opts: {
       const pending = await opts.local.listPending();
       let pushed = 0;
       if (pending.length) {
+        const sentByKey = new Map(pending.map((entity) => [`${entity.type}\0${entity.id}`, entity]));
         const pushRes = await opts.api.push({ protocolVersion, changes: pending });
-        const done: Array<{ type: string; id: string }> = [];
+        const done: Array<{ type: string; id: string; sent?: SyncEntity }> = [];
         for (const r of pushRes.results) {
           if (r.status === 'accepted' || r.status === 'merged') {
-            done.push({ type: r.type, id: r.id });
+            done.push({
+              type: r.type,
+              id: r.id,
+              sent: sentByKey.get(`${r.type}\0${r.id}`),
+            });
             pushed += 1;
           }
         }
@@ -326,8 +340,14 @@ export function createMemoryLocalStore(seed: SyncEntity[] = []): LocalEntityStor
       return [...pending];
     },
     async clearPending(keys) {
-      const drop = new Set(keys.map((k) => `${k.type}\0${k.id}`));
-      pending = pending.filter((e) => !drop.has(ek(e)));
+      const acknowledged = new Map(keys.map((k) => [`${k.type}\0${k.id}`, k]));
+      pending = pending.filter((e) => {
+        const ack = acknowledged.get(ek(e));
+        if (!ack) return true;
+        if (!ack.sent) return false;
+        // 只确认当时上传的那一版；请求期间同 key 又写入的新版本继续留在 pending。
+        return JSON.stringify(e) !== JSON.stringify(ack.sent);
+      });
     },
     // test helper not on interface — attach via cast in tests
     ...({
