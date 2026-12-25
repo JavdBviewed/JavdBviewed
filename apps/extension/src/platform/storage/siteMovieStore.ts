@@ -57,6 +57,8 @@ export async function deleteSiteMovieRow(ref: SiteMovieRef, options: SiteMovieWr
     const existed: SiteMovieRecord | undefined = await tx.store.get(siteMovieKey(ref));
     if (existed === undefined) { await tx.done; return false; }
     await tx.store.delete(siteMovieKey(ref)); await tx.done;
+    // 独立 site-data 镜像同步撤销观看状态；下行回写（skipSiteDataHook）不重复通知。
+    if (options.skipSiteDataHook !== true) void noteSiteMovieStateChange({ ref, previous: existed, next: undefined }).catch(() => {});
     if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueSiteMovieDeletion(ref));
     return true;
   } catch (error) {

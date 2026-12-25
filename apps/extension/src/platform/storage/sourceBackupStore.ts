@@ -6,7 +6,7 @@ import type { NativeWriteJournalEntry, SiteMovieRecord } from '../../shared/prot
 import { actorKey, type SourceDiscoveredWork, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 /* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
 import { scheduleEnqueue, enqueueNativeWriteJournalChange, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
-import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
+import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceHeadCaptured, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
 
 export async function readSourceLibraryBackup(): Promise<SourceLibraryBackup> {
@@ -30,6 +30,7 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
   const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0, addedJournal: 0, keptJournal: 0 };
   const importedStates: SiteMovieRecord[] = [];
   const importedJournalRows: NativeWriteJournalEntry[] = [];
+  const importedHeadRows: SourceLibraryBackup['sourceHeads'] = [];
   try {
     for (const row of backup.movieStates) {
       if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
@@ -38,7 +39,7 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
     const added = new Set<string>();
     for (const row of backup.sourceHeads) {
       if (await tx.objectStore('sourceHeads').getKey(row.key) !== undefined) summary.keptSources++;
-      else { await tx.objectStore('sourceHeads').add(row); added.add(row.key); summary.addedSources++; }
+      else { await tx.objectStore('sourceHeads').add(row); added.add(row.key); summary.addedSources++; importedHeadRows.push(row); }
     }
     for (const row of backup.sourceObservations) if (added.has(row.headKey)) {
       await tx.objectStore('sourceObservations').add(row); summary.addedObservations++;
@@ -66,6 +67,8 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
         for (const row of importedJournalRows) await enqueueNativeWriteJournalChange(row);
       });
     }
+    // 来源资料当前值跨端一致：恢复新增的 sourceHeads 也补发 site-data observe，保留的既有行不重发。
+    for (const row of importedHeadRows) void noteSourceHeadCaptured(row).catch(() => {});
     /* site-data 通道：新导入的订阅/发现作品同样补发（保留的既有行不重发）。 */
     for (const row of addedSubscriptionRows) void noteSourceSubscriptionChange({ next: row }).catch(() => {});
     if (addedWorkRows.length) {

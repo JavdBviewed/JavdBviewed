@@ -6,7 +6,7 @@
 import { openMultisiteDatabase as open } from './multisiteDatabase';
 import { parseNativeWriteJournalEntry, type NativeWriteJournalEntry, type SiteMovieRef } from '../../shared/protocols/siteMovie';
 import { siteMovieKey } from '../../shared/protocols/siteMovie';
-import { enqueueNativeWriteJournalChange, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
+import { enqueueNativeWriteJournalChange, enqueueNativeWriteJournalDeletion, scheduleEnqueue } from '../../features/cloudSync/enqueueLocalChange';
 const LIMIT = 2000;
 /** 同一目标（站点+影片）允许保留的最近日志条数；超出时只裁剪最旧的已确认条。 */
 const PER_TARGET = 20;
@@ -22,6 +22,7 @@ export async function appendNativeWriteJournal(entry: NativeWriteJournalEntry, o
     const rows = await store.getAll();
     for (const row of rows) if (!isEntry(row)) throw new Error('原站写记录无效');
     const byTarget = new Map<string, NativeWriteJournalEntry[]>();
+    const trimmedIds: string[] = [];
     for (const row of rows) {
       const key = siteMovieKey(row.ref);
       byTarget.set(key, [...(byTarget.get(key) ?? []), row]);
@@ -32,15 +33,23 @@ export async function appendNativeWriteJournal(entry: NativeWriteJournalEntry, o
         const oldest = group.shift()!;
         if (oldest.result === 'unknown') break;
         await store.delete(oldest.id);
+        trimmedIds.push(oldest.id);
       }
     }
     if (rows.length > LIMIT) {
       const ordered = [...rows].sort((a, b) => a.at - b.at);
-      for (const row of ordered.slice(0, rows.length - LIMIT + 1)) if (row.result !== 'unknown') await store.delete(row.id);
+      for (const row of ordered.slice(0, rows.length - LIMIT + 1)) if (row.result !== 'unknown') {
+        if (!trimmedIds.includes(row.id)) { await store.delete(row.id); trimmedIds.push(row.id); }
+      }
     }
     await tx.done;
     // 本机写入成功后入队实体通道（每次写入一条，unknown 未确认项同样跨端可见）。
-    if (options.skipCloudEnqueue !== true) scheduleEnqueue(() => enqueueNativeWriteJournalChange(entry));
+    if (options.skipCloudEnqueue !== true) {
+      scheduleEnqueue(() => enqueueNativeWriteJournalChange(entry));
+      if (trimmedIds.length) scheduleEnqueue(async () => {
+        for (const id of trimmedIds) await enqueueNativeWriteJournalDeletion(id);
+      });
+    }
     return entry;
   } catch (error) {
     try { tx.abort(); } catch { /* 已结束的事务无需再次中止。 */ }

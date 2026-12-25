@@ -74,6 +74,12 @@ export async function enqueueNativeWriteJournalChange(entry: NativeWriteJournalE
   if (e) await upsertCloudPending([e]);
 }
 
+/** 本机按保留策略裁掉旧日志时同步删除 Cloud 对应实体，避免远端永久保留已裁剪记录。 */
+export async function enqueueNativeWriteJournalDeletion(id: string): Promise<void> {
+  const deletedAt = Date.now();
+  await upsertCloudPending([{ ...toSyncEntity('native_write_journal', id, null, deletedAt), deletedAt }]);
+}
+
 export async function enqueueActorChange(record: ActorRecord): Promise<void> {
   const e = actorToSyncEntity(record);
   if (e) await upsertCloudPending([e]);

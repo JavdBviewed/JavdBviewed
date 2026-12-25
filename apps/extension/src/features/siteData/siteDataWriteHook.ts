@@ -399,7 +399,7 @@ export async function discoveryStateReadOps(ref: SiteMovieRef, value: boolean): 
 }
 
 /** 手动单片状态写成功钩子（siteMovieStore.updateSiteMovie）。 */
-export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previous: SiteMovieRecord | undefined; next: SiteMovieRecord }): Promise<void> {
+export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previous: SiteMovieRecord | undefined; next: SiteMovieRecord | undefined }): Promise<void> {
   const ctx = peekSiteDataRuntimeContext();
   if (!ctx) {
     recordSiteDataDrop('no-context');
@@ -414,7 +414,7 @@ export async function noteSiteMovieStateChange(input: { ref: SiteMovieRef; previ
     return; // 协议缺口，补做也算不出 op，不登记
   }
   const wasViewed = input.previous?.status === 'viewed';
-  const isViewed = input.next.status === 'viewed';
+  const isViewed = input.next?.status === 'viewed';
   if (wasViewed === isViewed) return; // 同值重写按设计不入队，不计丢弃
   const op = await discoveryStateReadOps(input.ref, isViewed);
   if (!op) {
