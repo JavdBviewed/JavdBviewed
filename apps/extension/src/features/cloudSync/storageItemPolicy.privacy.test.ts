@@ -21,3 +21,17 @@ describe('device privacy runtime policy', () => {
     expect(await filterOutgoingSyncEntities([...entries, settings])).toEqual([settings]);
   });
 });
+
+describe('专用实体键不再走 storage_item 整包通道', () => {
+  it('imageSearchHistory 只按 image_search_record 走，历史 storage_item 整包被过滤', async () => {
+    expect(shouldSyncStorageItemKey('imageSearchHistory')).toBe(false);
+    expect(shouldReceiveStorageItemKey('imageSearchHistory')).toBe(false);
+    expect(shouldSyncStorageItemKey('settings')).toBe(true);
+    const entities: SyncEntity[] = [
+      { type: 'storage_item', id: 'imageSearchHistory', updatedAt: 10, payload: { key: 'imageSearchHistory', value: [{ id: 'old' }] } },
+      { type: 'storage_item', id: 'alias', updatedAt: 10, payload: { key: 'imageSearchHistory', value: [{ id: 'old2' }] } },
+      { type: 'image_search_record', id: 'r1', updatedAt: 20, payload: { id: 'r1', at: 20, status: 'done', source: 'lens' } },
+    ];
+    expect(await filterOutgoingSyncEntities(entities)).toEqual([entities[2]]);
+  });
+});

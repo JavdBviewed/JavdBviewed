@@ -216,7 +216,7 @@ describe('d4. 导入侧逐字落回，不静默丢字段', () => {
         }),
       }),
     }));
-    vi.doMock('../../apps/extension/src/features/cloudSync/enqueueLocalChange', () => ({ scheduleEnqueue: (run: () => unknown) => run(), enqueueSiteMovieChanges: () => undefined, enqueueSiteMovieChange: () => undefined }));
+    vi.doMock('../../apps/extension/src/features/cloudSync/enqueueLocalChange', () => ({ scheduleEnqueue: (run: () => unknown) => run(), enqueueSiteMovieChanges: () => undefined, enqueueSiteMovieChange: () => undefined, enqueueNativeWriteJournalChange: () => undefined }));
     const store = await import('../../apps/extension/src/platform/storage/sourceBackupStore');
     const row = buildInheritedRow(maximalLegacy(), 'ABC-001', 1600000900000);
     expect(() => validateSourceLibraryBackup(shell(6, [row]))).not.toThrow();

@@ -7,13 +7,17 @@ import { STORAGE_KEYS } from '../../utils/config';
 import type { SyncEntity } from '@javdb/sync-protocol';
 import type { IndexReportKind } from '@javdb/sync-client';
 import { getIndexReportKinds } from './indexReportOutbox';
-import { getCloudStorageAssetPolicy } from '../../shared/dataAssets/assetRegistry';
+import { getCloudStorageAssetPolicy, resolveChromeStorageAssetPolicy } from '../../shared/dataAssets/assetRegistry';
 
 export const STORAGE_ITEM_TYPE = 'storage_item';
 
 export function shouldSyncStorageItemKey(key: string): boolean {
   if (!key || key.trim() === STORAGE_KEYS.LOCAL_MEDIA_LIBRARY_STATE) return false;
-  return getCloudStorageAssetPolicy(key)?.cloud.full === true;
+  const cloud = getCloudStorageAssetPolicy(key)?.cloud;
+  if (cloud?.full !== true) return false;
+  // 专用实体通道（如 imageSearchHistory → image_search_record 按条 LWW）不能再被
+  // storage_item 整包收一遍：否则全量/onChanged 会推整数组，旧包可以回滚新记录、复活删除。
+  return !cloud.entityType || cloud.entityType === STORAGE_ITEM_TYPE;
 }
 
 /** 入站允许只读聚合；出站仍使用shouldSyncStorageItemKey。 */
@@ -50,7 +54,16 @@ const INDEX_AGGREGATES: Readonly<Record<string, IndexReportKind>> = {
 
 /** Also filters pre-existing base/delta entries, including aggregate tombstones. */
 export async function filterOutgoingSyncEntities(entities: SyncEntity[]): Promise<SyncEntity[]> {
-  const outgoing = entities.filter((entity) => !isLocalMediaAggregate(entity) && !isDevicePrivacyEntity(entity));
+  const outgoing = entities.filter((entity) => {
+    if (isLocalMediaAggregate(entity) || isDevicePrivacyEntity(entity)) return false;
+    if (entity.type !== STORAGE_ITEM_TYPE) return true;
+    const payload = entity.payload && typeof entity.payload === 'object' ? entity.payload as Record<string, unknown> : {};
+    const key = typeof payload.key === 'string' && payload.key.trim() ? payload.key.trim() : entity.id;
+    // 只剔除「已登记走专用实体通道」的整包副本（如 imageSearchHistory → image_search_record）；
+    // 未登记的历史 legacy 键维持原 enqueue 兼容行为，由隐私过滤等既有规则单独处理。
+    const entityType = resolveChromeStorageAssetPolicy(key)?.cloud.entityType;
+    return !entityType || entityType === STORAGE_ITEM_TYPE;
+  });
   if (!outgoing.some((e) => e.type === STORAGE_ITEM_TYPE && Object.prototype.hasOwnProperty.call(INDEX_AGGREGATES, e.id))) return outgoing;
   const kinds = await getIndexReportKinds();
   return outgoing.filter((entity) => entity.type !== STORAGE_ITEM_TYPE

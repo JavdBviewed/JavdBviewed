@@ -2,10 +2,10 @@ import { withSourceMovieRelationWrite } from './sourceMovieRelationLock';
 /** @file sourceBackupStore.ts @description 来源资料多站点快照与保留当前数据的原子导入 @module platform/storage */
 import { openMultisiteDatabase } from './multisiteDatabase';
 import { normalizeSourceBackupMovieStates, type SourceLibraryBackup, type SourceBackupImportSummary } from '../../shared/protocols/sourceLibraryBackup';
-import type { SiteMovieRecord } from '../../shared/protocols/siteMovie';
+import type { NativeWriteJournalEntry, SiteMovieRecord } from '../../shared/protocols/siteMovie';
 import { actorKey, type SourceDiscoveredWork, type SourceSubscription } from '../../shared/protocols/sourceSubscription';
 /* 3b 实体通道钩子：静态 import，同 siteMovieStore 纪律。 */
-import { scheduleEnqueue, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
+import { scheduleEnqueue, enqueueNativeWriteJournalChange, enqueueSiteMovieChanges } from '../../features/cloudSync/enqueueLocalChange';
 import { noteSourceDiscoveryStateChanges, noteSourceDiscoveryWorks, noteSourceSubscriptionChange } from '../../features/siteData/siteDataWriteHook';
 const stores = ['movieStates', 'sourceHeads', 'sourceObservations', 'sourceSubscriptions', 'sourceWorks', 'nativeWriteJournal'] as const;
 
@@ -29,6 +29,7 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
   const tx = (await openMultisiteDatabase()).transaction([...stores], 'readwrite');
   const summary: SourceBackupImportSummary = { addedSubscriptions: 0, keptSubscriptions: 0, addedWorks: 0, keptWorks: 0, addedStates: 0, keptStates: 0, addedSources: 0, keptSources: 0, addedObservations: 0, addedJournal: 0, keptJournal: 0 };
   const importedStates: SiteMovieRecord[] = [];
+  const importedJournalRows: NativeWriteJournalEntry[] = [];
   try {
     for (const row of backup.movieStates) {
       if (await tx.objectStore('movieStates').getKey(row.key) !== undefined) summary.keptStates++;
@@ -54,11 +55,17 @@ async function importMissingSources(backup: SourceLibraryBackup): Promise<Source
     }
     for (const row of backup.nativeWriteJournal ?? []) {
       if (await tx.objectStore('nativeWriteJournal').getKey(row.id) !== undefined) summary.keptJournal = (summary.keptJournal ?? 0) + 1;
-      else { await tx.objectStore('nativeWriteJournal').add(row); summary.addedJournal = (summary.addedJournal ?? 0) + 1; }
+      else { await tx.objectStore('nativeWriteJournal').add(row); summary.addedJournal = (summary.addedJournal ?? 0) + 1; importedJournalRows.push(row); }
     }
     await tx.done;
     /* 3b 实体通道钩子：仅新导入行入队（保留的既有行本机早已入过，重放无意义且幂等过滤）。 */
     if (importedStates.length) scheduleEnqueue(() => enqueueSiteMovieChanges(importedStates));
+    // 原站写日志跨端守卫：WebDAV 新恢复进来的记录同样补发 Cloud 实体（保留的既有行不重发）。
+    if (importedJournalRows.length) {
+      scheduleEnqueue(async () => {
+        for (const row of importedJournalRows) await enqueueNativeWriteJournalChange(row);
+      });
+    }
     /* site-data 通道：新导入的订阅/发现作品同样补发（保留的既有行不重发）。 */
     for (const row of addedSubscriptionRows) void noteSourceSubscriptionChange({ next: row }).catch(() => {});
     if (addedWorkRows.length) {
