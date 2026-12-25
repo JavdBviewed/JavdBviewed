@@ -506,3 +506,32 @@ describe('importSiteDataLocalBackup（同身份写回+零半写）', () => {
     expect(restored?.payload).toEqual({ workKey: OPACITY_KEY }); // 墓碑保留原值（非 null 归一）
   });
 });
+
+describe('未授权错误覆盖防护（旧备份不回放已确认动作/不回退已提交 opaque）', () => {
+  it('本地已确认并移出 outbox 的动作，恢复旧备份后不复活；既有本地 pending 保留', async () => {
+    await seedCompletePartition();
+    const oldBackup = await exportSiteDataLocalBackup(endpoint, { now: NOW });
+    expect(oldBackup.partitions[0].outbox.map(row => row.actionId).sort()).toEqual(['act-1', 'act-2']);
+    await dbApi.storeSiteDataReceipt(endpoint, 'act-2', { status: 'ok', changeSeq: 8 });
+    await dbApi.removeSiteDataAction(endpoint, 'act-2');
+    await importSiteDataLocalBackup(oldBackup, endpoint, { now: NOW + 1000 });
+    const after = await exportSiteDataLocalBackup(endpoint, { now: NOW + 1000 });
+    expect(after.partitions[0].outbox.map(row => row.actionId)).toEqual(['act-1']);
+  });
+
+  it('本地已提交更新的 opaque，旧备份恢复后保持本地较新游标与 committedAt', async () => {
+    await seedCompletePartition();
+    const oldBackup = await exportSiteDataLocalBackup(endpoint, { now: NOW });
+    await dbApi.upsertSiteDataOpaque(endpoint, {
+      siteId: 'fixture',
+      record: { kind: 'site-anchor', key: [...FIX_MOVIE], revision: 3, deleted: false, payload: { workKey: OPACITY_KEY } },
+      cursor: 'H-9-local-newer',
+      committedAt: NOW + 500,
+    });
+    await importSiteDataLocalBackup(oldBackup, endpoint, { now: NOW + 1000 });
+    const after = await exportSiteDataLocalBackup(endpoint, { now: NOW + 1000 });
+    expect(after.partitions[0].opaque).toEqual([
+      expect.objectContaining({ siteId: 'fixture', cursor: 'H-9-local-newer', committedAt: NOW + 500 }),
+    ]);
+  });
+});

@@ -406,6 +406,7 @@ async function importPartition(
   }
   const allEndpointActions = (await tx.objectStore('outbox').getAll()).filter(row => row.endpointKey === endpointKey);
   const existingPartitionActions = allEndpointActions.filter(row => row.partitionId === partitionId);
+  const existingActionIds = new Set(existingPartitionActions.map(row => row.actionId));
   const seqByActionId = new Map(existingPartitionActions.map(row => [row.actionId, row.key[1]] as const));
   const nextSeqBase = allEndpointActions.reduce((max, row) => Math.max(max, row.key[1]), 0);
   let nextSeq = nextSeqBase;
@@ -415,14 +416,17 @@ async function importPartition(
   for (const action of ordered) {
     if (writtenIds.has(action.actionId)) continue; // 包内重复 actionId 去重
     writtenIds.add(action.actionId);
+    // 未授权保护：本地仍在队列里的同 actionId 动作保持本地状态；本地已有确认回执，
+    // 或本地已有确认回执的，不把旧 pending 再度写回复活。
+    if (existingActionIds.has(action.actionId)) continue;
+    if (await tx.objectStore('receipts').get([partitionId, action.actionId])) continue;
     const seq = seqByActionId.get(action.actionId) ?? (nextSeq += 1);
     written.push({ key: [endpointKey, seq], endpointKey, partitionId, ...action });
   }
-  const removedIds = new Set(partition.outbox.map(row => row.actionId));
   const endpointRow = await tx.objectStore('endpoints').get(endpointKey);
   if (endpointRow) {
-    // 容量预检：按 final 行集重算（与写后一致）= 端点全部行减去被替换行，加上写入行。
-    const afterAll = allEndpointActions.filter(row => row.partitionId !== partitionId || !removedIds.has(row.actionId)).concat(written);
+    // 容量预检：本地既有行全部保留，只追加未确认且本地缺失的备份动作。
+    const afterAll = allEndpointActions.concat(written);
     const normalBytes = afterAll.filter(row => row.kind === 'normal').reduce((sum, row) => sum + row.sizeBytes, 0);
     const normalActions = afterAll.filter(row => row.kind === 'normal').length;
     const controlBytes = afterAll.filter(row => row.kind === 'control').reduce((sum, row) => sum + row.sizeBytes, 0);
@@ -473,6 +477,9 @@ async function importPartition(
   // opaque：后写覆盖（完整信封保全，消费标记不伪造）。
   for (const item of partition.opaque) {
     const keyHex = opaqueKeyHex(item.record);
+    const existingOpaque = await tx.objectStore('opaque').get([partitionId, item.siteId, keyHex]);
+    // 本地已提交的 opaque 更新时不让旧备份回退。
+    if (existingOpaque && existingOpaque.record.committedAt > item.committedAt) continue;
     await tx.objectStore('opaque').put({
       key: [partitionId, item.siteId, keyHex],
       partitionId,
@@ -481,9 +488,7 @@ async function importPartition(
   }
   // outbox：状态原样写回（pending 不获写权、isolated 不变）；seq 全局单调（同一 endpoint 跨分区合计，母本§7.4）。
   // 只替换备份内 actionId 对应的行；本地其他 actionId 行不动（不删本地未入包的 pending）。
-  for (const row of existingPartitionActions) {
-    if (removedIds.has(row.actionId)) await tx.objectStore('outbox').delete(row.key);
-  }
+  // 不再按备份 actionId 删除本地 outbox：已有动作的状态属于本机更新事实，不能被旧备份替换。
   for (const row of written) await tx.objectStore('outbox').put(row);
   if (endpointRow) {
     const allAfter = (await tx.objectStore('outbox').getAll()).filter(row => row.endpointKey === endpointKey);
@@ -498,9 +503,13 @@ async function importPartition(
   // 游标（transport 水位/bootstrap 标记/consumer 标记）：原样写回=资料保全；
   // 有效 cursor 不由恢复赋予——不完整镜像须受控 bootstrap 重建。
   for (const cursor of partition.cursors) {
+    const existingCursor = await tx.objectStore('cursors').get([partitionId, cursor.name]);
+    if (existingCursor && existingCursor.updatedAt > cursor.updatedAt) continue;
     await tx.objectStore('cursors').put({ key: [partitionId, cursor.name], partitionId, ...cursor });
   }
   for (const receipt of partition.receipts) {
+    const existingReceipt = await tx.objectStore('receipts').get([partitionId, receipt.actionId]);
+    if (existingReceipt && existingReceipt.storedAt > receipt.storedAt) continue;
     await tx.objectStore('receipts').put({ key: [partitionId, receipt.actionId], partitionId, ...receipt });
   }
   // 流注册：键唯一（endpointKey+streamId）；已存在（如换设备后已重新注册）优先保留现有。
