@@ -188,7 +188,7 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     expect(cloudSyncMock).not.toHaveBeenCalled();
   });
 
-  it('同步设置深链会展开页面内的同步设置卡片，并把地址收敛回数据同步页', async () => {
+  it('同步设置深链会打开同步设置弹窗，并把地址收敛回数据同步页', async () => {
     dashboardTabLifecycle.notify('dispose', 'tab-sync');
     window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-sync/settings');
     queueModel(makeModel({ lastSyncAt: NOW - 1000 }));
@@ -197,7 +197,8 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     await flush();
 
     expect(window.location.hash).toBe('#tab-tasks-sync');
-    expect(document.getElementById('sync-settings-body')?.hasAttribute('hidden')).toBe(false);
+    expect(document.getElementById('sync-settings-modal')?.getAttribute('role')).toBe('dialog');
+    expect(document.getElementById('sync-settings-body')).toBeTruthy();
     window.history.replaceState({}, '', '/dashboard/dashboard.html');
   });
 

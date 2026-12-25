@@ -39,6 +39,8 @@ export const MODAL_OVERLAY_CLASS_NAMES = [
     // 隐私密码（内联样式控制显隐，样式表里查不到）
     'privacy-modal-overlay',
     'password-setup-modal-overlay',
+    // 数据同步页「同步设置」弹窗（sync.css）
+    'sync-settings-modal-overlay',
 ] as const;
 
 /** 拼好的遮罩选择器，判定“有没有弹窗”只看这一处。 */

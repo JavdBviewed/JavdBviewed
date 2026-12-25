@@ -3138,25 +3138,144 @@
 }
 
 /* ===================================================================
-   数据同步 · 同步设置（原「设置 → 同步设置」页并入本页）
+   数据同步 · 同步设置弹窗（原「设置 → 同步设置」页并入本页）
    ================================================================ */
 
-.sync-settings {
-    padding: 16px 20px 18px;
+.sync-settings-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    background: var(--surface-overlay, rgba(15, 23, 42, 0.55));
+    backdrop-filter: blur(2px);
+}
+
+.sync-settings-modal {
+    --sync-success: #059669;
+    --sync-warning: #d97706;
+    --sync-danger: #dc2626;
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 100%);
+    max-height: min(86vh, 720px);
     border: 1px solid var(--border-primary);
     border-radius: 16px;
     background: var(--surface-primary);
+    box-shadow: var(--shadow-2xl, 0 20px 56px rgba(15, 23, 42, 0.28));
+    overflow: hidden;
 }
 
-.sync-settings-head {
+.sync-settings-modal .sync-btn {
+    min-height: 0;
+    padding: 9px 14px;
+    gap: 6px;
+    border: 1px solid var(--border-primary);
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    overflow: visible;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sync-settings-modal .sync-btn::before,
+.sync-settings-modal .sync-btn::after {
+    display: none;
+}
+
+.sync-settings-modal .sync-btn:hover:not(:disabled),
+.sync-settings-modal .sync-btn:active:not(:disabled) {
+    transform: none;
+    box-shadow: none;
+}
+
+.sync-settings-modal .sync-btn-primary {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #ffffff !important;
+}
+
+.sync-settings-modal .sync-btn-primary:hover:not(:disabled) {
+    background: #0d5f59;
+    border-color: #0d5f59;
+    color: #ffffff !important;
+}
+
+.sync-settings-modal .sync-btn-secondary {
+    background: var(--surface-primary);
+    border: 1px solid var(--border-primary);
+    color: var(--text-primary) !important;
+}
+
+.sync-settings-modal .sync-btn-secondary:hover:not(:disabled) {
+    background: var(--surface-secondary);
+    border-color: color-mix(in srgb, #0f766e 30%, var(--border-primary));
+    color: var(--text-primary) !important;
+}
+
+.sync-settings-modal:focus {
+    outline: none;
+}
+
+.sync-settings-modal-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
+    padding: 18px 22px 12px;
 }
 
-.sync-settings-head-main {
+.sync-settings-modal-head-main {
     min-width: 0;
+}
+
+.sync-settings-modal-close {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sync-settings-modal-close:hover {
+    background: var(--surface-secondary);
+    color: var(--text-primary);
+}
+
+.sync-settings-modal-close:focus-visible {
+    outline: 2px solid color-mix(in srgb, #0f766e 50%, transparent);
+    outline-offset: 1px;
+}
+
+.sync-settings-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 2px 22px 16px;
+    overflow-y: auto;
 }
 
 .sync-settings-title-row {
@@ -3168,7 +3287,7 @@
 
 .sync-settings-title {
     margin: 0;
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 700;
     color: var(--text-primary);
 }
@@ -3212,27 +3331,13 @@
     color: var(--text-secondary);
 }
 
-.sync-settings-toggle {
-    flex: 0 0 auto;
-}
-
-.sync-settings-body {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border-primary);
-}
-
-.sync-settings-body[hidden],
 .sync-settings-field-error[hidden],
 .sync-settings-feedback[hidden] {
     display: none;
 }
 
 .sync-settings-note {
-    margin: 8px 0 0;
+    margin: 0;
     font-size: 12px;
     line-height: 1.6;
     color: var(--text-secondary);
@@ -3302,12 +3407,21 @@
     color: var(--sync-danger);
 }
 
-.sync-settings-footer {
+.sync-settings-modal-footer {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 12px;
     flex-wrap: wrap;
+    padding: 14px 22px 18px;
+    border-top: 1px solid var(--border-primary);
+}
+
+.sync-settings-modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
 }
 
 .sync-settings-feedback {
@@ -3371,17 +3485,26 @@
 }
 
 @media (max-width: 760px) {
-    .sync-settings {
-        padding: 14px 16px 16px;
+    .sync-settings-modal-overlay {
+        padding: 12px;
     }
 
-    .sync-settings-head {
-        flex-direction: column;
-        gap: 10px;
+    .sync-settings-modal {
+        width: 100%;
+        max-height: calc(100vh - 24px);
+        border-radius: 14px;
     }
 
-    .sync-settings-toggle {
-        align-self: flex-start;
+    .sync-settings-modal-head {
+        padding: 14px 16px 10px;
+    }
+
+    .sync-settings-modal-body {
+        padding: 2px 16px 14px;
+    }
+
+    .sync-settings-modal-footer {
+        padding: 12px 16px 14px;
     }
 
     .sync-row-controls {

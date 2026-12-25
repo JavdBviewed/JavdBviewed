@@ -17,7 +17,7 @@ import {
   buildTodayMetrics,
 } from './siteSyncModel';
 import {
-  SYNC_SETTINGS_CARD_ID,
+  SYNC_SETTINGS_MODAL_ID,
   SyncSettingsPanel,
 } from './syncSettingsPanel';
 import {
@@ -97,6 +97,8 @@ export class SiteSyncView {
   /** 左侧当前选中的站点；右侧同步区显示这一站。没选过时默认第一站。 */
   private selectedSiteId: string | null = null;
   private bound = false;
+  /** 「同步设置」弹窗层挂到 body（祖先 .tab-content 的 contain: layout 会改变 fixed 后代的包含块） */
+  private modalHost: HTMLElement | null = null;
 
   constructor(private readonly deps: SiteSyncViewDeps) {
     this.settingsPanel = deps.settings;
@@ -122,59 +124,117 @@ export class SiteSyncView {
     this.paint();
   }
 
-  /** 展开「同步设置」卡片；页头按钮与旧路由深链都用这一个入口。 */
-  openSettings(scroll = false): void {
-    this.settingsPanel.setExpanded(true);
-    this.paint();
-    if (!scroll) return;
-    const card = document.getElementById(SYNC_SETTINGS_CARD_ID);
-    if (card && typeof card.scrollIntoView === 'function') {
-      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  /** 打开「同步设置」弹窗；页头按钮与旧路由深链都用这一个入口。 */
+  openSettings(): void {
+    this.settingsPanel.openModal();
+    this.paintModal();
+    const modal = document.getElementById(SYNC_SETTINGS_MODAL_ID);
+    if (modal && typeof modal.focus === 'function') {
+      modal.focus();
     }
+  }
+
+  /** 关闭「同步设置」弹窗；底层页面内容与滚动位置保持原样。 */
+  closeSettings(restoreFocus = true): void {
+    if (!this.settingsPanel.modalOpen) return;
+    this.settingsPanel.closeModal();
+    this.paintModal();
+    if (!restoreFocus) return;
+    const opener = document.querySelector<HTMLElement>('[data-sync-action="open-sync-settings"]');
+    if (opener && typeof opener.focus === 'function') {
+      opener.focus();
+    }
+  }
+
+  /** 页面释放时清掉挂到 body 的弹窗层，避免残留。 */
+  dispose(): void {
+    this.settingsPanel.closeModal();
+    this.removeModalHost();
+    this.bound = false;
   }
 
   private overviewRoot(): HTMLElement | null {
     return document.getElementById(OVERVIEW_ID);
   }
 
+  /** 弹窗层挂 body，保证 fixed 遮罩按视口居中，不被 .tab-content 的 contain 限制。 */
+  private paintModal(): void {
+    if (!this.settingsPanel.modalOpen) {
+      this.removeModalHost();
+      return;
+    }
+    if (!this.modalHost || !this.modalHost.isConnected) {
+      const host = document.createElement('div');
+      host.className = 'sync-settings-modal-host';
+      document.body.appendChild(host);
+      this.bindRootListeners(host);
+      this.modalHost = host;
+    }
+    this.modalHost.innerHTML = this.settingsPanel.renderModal();
+  }
+
+  private removeModalHost(): void {
+    this.modalHost?.remove();
+    this.modalHost = null;
+  }
+
+  private bindRootListeners(root: HTMLElement): void {
+    root.addEventListener('click', event => this.handleRootClick(event));
+    root.addEventListener('input', event => this.handleSettingsInput(event.target));
+    root.addEventListener('change', event => this.handleActorToggle(event.target));
+    root.addEventListener('keydown', event => this.handleRootKeydown(event));
+  }
+
   private bindOnce(): void {
     if (this.bound) return;
     this.bound = true;
     const overview = this.overviewRoot();
-    overview?.addEventListener('click', event => {
-      const target = (event.target as HTMLElement | null)?.closest('[data-sync-action]');
-      if (!target) return;
-      const action = target.getAttribute('data-sync-action');
-      const siteId = target.getAttribute('data-site') || '';
-      if (action === 'select-site') {
-        this.selectSite(siteId);
-        return;
+    if (overview) this.bindRootListeners(overview);
+  }
+
+  private handleRootClick(event: MouseEvent): void {
+    const rawTarget = event.target as HTMLElement | null;
+    const target = rawTarget?.closest('[data-sync-action]');
+    if (!target) {
+      // 点击遮罩空白处关闭弹窗；点在弹窗内部不会命中遮罩本身。
+      if (rawTarget?.classList.contains('sync-settings-modal-overlay')) {
+        this.closeSettings();
       }
-      if (action === 'open-sync-settings') {
-        this.openSettings(true);
-        return;
-      }
-      if (action === 'toggle-sync-settings') {
-        this.settingsPanel.toggleExpanded();
-        this.paint();
-        return;
-      }
-      if (action === 'save-sync-settings') {
-        void this.saveSyncSettings();
-        return;
-      }
-      if (action === 'open-sync-logs') {
-        openLogCenter({ category: 'SYNC' });
-        return;
-      }
-      if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
-      if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(siteId));
-      if (action === 'sync-content') {
-        void this.run(this.deps.actions.syncContent(siteId, target.getAttribute('data-row') || ''));
-      }
-    });
-    overview?.addEventListener('input', event => this.handleSettingsInput(event.target));
-    overview?.addEventListener('change', event => this.handleActorToggle(event.target));
+      return;
+    }
+    const action = target.getAttribute('data-sync-action');
+    const siteId = target.getAttribute('data-site') || '';
+    if (action === 'select-site') {
+      this.selectSite(siteId);
+      return;
+    }
+    if (action === 'open-sync-settings') {
+      this.openSettings();
+      return;
+    }
+    if (action === 'close-sync-settings') {
+      this.closeSettings();
+      return;
+    }
+    if (action === 'save-sync-settings') {
+      void this.saveSyncSettings();
+      return;
+    }
+    if (action === 'open-sync-logs') {
+      openLogCenter({ category: 'SYNC' });
+      return;
+    }
+    if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
+    if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(siteId));
+    if (action === 'sync-content') {
+      void this.run(this.deps.actions.syncContent(siteId, target.getAttribute('data-row') || ''));
+    }
+  }
+
+  private handleRootKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !this.settingsPanel.modalOpen) return;
+    event.preventDefault();
+    this.closeSettings();
   }
 
   private handleSettingsInput(rawTarget: EventTarget | null): void {
@@ -274,6 +334,7 @@ export class SiteSyncView {
     const overview = this.overviewRoot();
     if (!overview) return;
     overview.innerHTML = this.renderOverview();
+    this.paintModal();
   }
 
   private renderOverview(): string {
@@ -328,7 +389,6 @@ export class SiteSyncView {
       this.renderHistory(),
       `</section>`,
       this.renderExplainCard(),
-      this.settingsPanel.renderCard(),
       `</div>`,
     ].join('');
   }

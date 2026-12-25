@@ -412,7 +412,8 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       );
 
       await expect(page.locator('[data-sync-settings-react="1"]')).toHaveCount(0);
-      await expect(page.locator('#sync-settings-card')).toBeVisible();
+      await expect(page.locator('#sync-settings-modal')).toBeVisible();
+      await expect(page.locator('#sync-settings-modal')).toHaveAttribute('role', 'dialog');
       await expect(page.locator('#sync-settings-body')).toBeVisible();
       await expect.poll(async () => page.evaluate(() => window.location.hash)).toBe('#tab-tasks-sync');
 
@@ -450,15 +451,29 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await page.locator('#actorSyncMaxRetries').fill('4');
       await expect(page.locator('#actorSyncMaxRetries')).toHaveValue('4');
 
-      // 演员开关在演员库行，改动即时保存；关闭后演员相关输入禁用并就地反馈。
+      // 弹窗遮罩盖住整页：先关闭弹窗，再操作页面底下的演员库行开关。
+      await page.locator('#sync-settings-modal .sync-settings-modal-close').click();
+      await expect(page.locator('#sync-settings-modal')).toHaveCount(0);
+
+      // 演员开关在演员库行，改动即时保存并就地反馈。
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).not.toBeChecked();
-      await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
       await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已关闭，已保存');
+
+      // 重新打开弹窗：演员同步关闭后演员相关参数禁用。
+      await page.locator('[data-sync-action="open-sync-settings"]').click();
+      await expect(page.locator('#sync-settings-modal')).toBeVisible();
+      await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
+
+      // 再关闭弹窗、把开关打开，重新打开后参数恢复可编辑。
+      await page.locator('#sync-settings-modal .sync-settings-modal-close').click();
+      await expect(page.locator('#sync-settings-modal')).toHaveCount(0);
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
-      await expect(page.locator('#actorSyncRequestInterval')).toBeEnabled();
       await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已开启，已保存');
+      await page.locator('[data-sync-action="open-sync-settings"]').click();
+      await expect(page.locator('#sync-settings-modal')).toBeVisible();
+      await expect(page.locator('#actorSyncRequestInterval')).toBeEnabled();
     } finally {
       await context.close();
     }

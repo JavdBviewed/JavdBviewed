@@ -116,8 +116,8 @@ export class SyncTab {
 
     /**
      * 旧「设置 → 同步设置」深链（已并入本页）：
-     * 展开页面底部同步设置卡片并滚过去。展开后把地址收敛为不含子路径的规范地址，
-     * 这样用户手动收起后，下次切回这一页不会被再次自动展开。
+     * 打开「同步设置」弹窗。打开后把地址收敛为不含子路径的规范地址，
+     * 这样用户手动关闭后，下次切回这一页不会被再次自动打开。
      */
     private revealSyncSettingsFromHash(): void {
         const raw = window.location.hash.replace(/^#/, '').split('?')[0];
@@ -125,7 +125,7 @@ export class SyncTab {
         const legacy = head === 'tab-settings' && second === 'sync-settings';
         const deep = (head === 'tab-tasks-sync' || head === 'tab-sync') && second === 'settings';
         if (!legacy && !deep) return;
-        this.view?.openSettings(true);
+        this.view?.openSettings();
         if (this.view) {
             history.replaceState(null, '', '#tab-tasks-sync');
         }
@@ -297,6 +297,8 @@ export class SyncTab {
         // 事件来了也只是重画一块隐藏的区域，不会报错。
         if (!this.lifecycleUnregister) {
             this.lifecycleUnregister = dashboardTabLifecycle.register('tab-sync', {
+                // 切走时关掉挂在 body 上的弹窗，避免它留在别的页面之上
+                onHidden: () => { this.view?.closeSettings(false); },
                 onDispose: () => this.teardownEventListeners(),
             });
         }
@@ -316,6 +318,8 @@ export class SyncTab {
         this.unsubscribers = [];
         this.lifecycleUnregister?.();
         this.lifecycleUnregister = null;
+        // 清掉挂到 body 的「同步设置」弹窗层
+        this.view?.dispose();
         // 视图连同它在页面元素上挂的点击转接一起放掉，下一次进入重新绑定
         this.view = null;
         this.lastSources = null;

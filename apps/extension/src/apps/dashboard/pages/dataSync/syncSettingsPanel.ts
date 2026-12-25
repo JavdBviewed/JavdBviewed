@@ -1,12 +1,12 @@
 /**
  * @file syncSettingsPanel.ts
- * @description 数据同步页内嵌的「同步设置」面板：同步参数渲染 + 草稿状态，存储读写由外部注入
+ * @description 数据同步页「同步设置」弹窗：同步参数渲染 + 草稿状态，存储读写由外部注入
  * @module apps/dashboard/pages/dataSync
  *
  * 原「设置 → 同步设置」页并入数据同步页后的形状：
- * - 页头「同步设置」按钮展开本卡片并滚动过来；
- * - 卡片标题为「同步参数」，正文直接展示 5 个同步参数输入（所有站点共用），底部是保存按钮；
- * - 数据同步地址由程序内置，不在界面提供；演员同步开关挂在 JavDB「演员库」行（即时保存）。
+ * - 页头「同步设置」按钮打开居中弹窗，内含 5 个同步参数（所有站点共用）与保存/取消；
+ * - 数据同步地址由程序内置，不在界面提供；演员同步开关挂在 JavDB「演员库」行（即时保存）；
+ * - 关闭弹窗只隐藏这一层，底层页面状态与滚动位置保持不变。
  *
  * 表单采用显式保存：输入中的草稿不改存储，校验不过不会覆盖已保存值。
  */
@@ -19,8 +19,8 @@ import {
   type SyncSettingsFormState,
 } from '../settings/sync/syncSettingsModel';
 
-/** 卡片根节点 id（展开/滚动与用例都按它找宿主）。 */
-export const SYNC_SETTINGS_CARD_ID = 'sync-settings-card';
+/** 弹窗与正文宿主 id（深链展开、用例与滚动锁定都按它们找）。 */
+export const SYNC_SETTINGS_MODAL_ID = 'sync-settings-modal';
 export const SYNC_SETTINGS_BODY_ID = 'sync-settings-body';
 
 export type SyncSettingsFeedbackTone = 'success' | 'error' | 'info';
@@ -102,13 +102,13 @@ function parseDraftNumber(raw: string): number {
 }
 
 /**
- * 「同步设置」面板的状态与渲染。
+ * 「同步设置」弹窗的状态与渲染。
  * 只持有表单草稿与界面状态，不读存储、不发请求；动作由数据同步页接线调用。
  */
 export class SyncSettingsPanel {
   form: SyncSettingsFormState;
   savedForm: SyncSettingsFormState;
-  expanded = false;
+  modalOpen = false;
   saving = false;
   actorSaving = false;
   actorFeedback: SyncSettingsFeedback | null = null;
@@ -133,13 +133,12 @@ export class SyncSettingsPanel {
     return validateSyncForm(this.form).errors;
   }
 
-  setExpanded(expanded: boolean): void {
-    if (this.expanded === expanded) return;
-    this.expanded = expanded;
+  openModal(): void {
+    this.modalOpen = true;
   }
 
-  toggleExpanded(): void {
-    this.expanded = !this.expanded;
+  closeModal(): void {
+    this.modalOpen = false;
   }
 
   updateField(field: keyof SyncSettingsFormState, raw: string): void {
@@ -187,8 +186,9 @@ export class SyncSettingsPanel {
     this.actorFeedback = { tone: 'error', text: `保存失败：${message}` };
   }
 
-  /** 页面上「同步设置」卡片的整块 HTML（放在登录说明卡之后）。 */
-  renderCard(): string {
+  /** 弹窗打开时返回整块 HTML；关闭时返回空串，页面上不留隐藏的弹窗层。 */
+  renderModal(): string {
+    if (!this.modalOpen) return '';
     const actorOff = !this.form.actorEnabled;
     const busy = this.isBusy();
     const stateTone = busy ? 'info' : this.isDirty() ? 'warn' : 'ok';
@@ -196,26 +196,31 @@ export class SyncSettingsPanel {
     const status = this.status;
 
     return [
-      `<section class="sync-settings" id="${SYNC_SETTINGS_CARD_ID}" aria-labelledby="sync-settings-title">`,
-      `<div class="sync-settings-head">`,
-      `<div class="sync-settings-head-main">`,
+      `<div class="sync-settings-modal-overlay" data-sync-settings-modal-overlay>`,
+      `<section class="sync-settings-modal" id="${SYNC_SETTINGS_MODAL_ID}" role="dialog" aria-modal="true" aria-labelledby="sync-settings-title" tabindex="-1">`,
+      `<div class="sync-settings-modal-head">`,
+      `<div class="sync-settings-modal-head-main">`,
       `<div class="sync-settings-title-row">`,
       `<h4 class="sync-settings-title" id="sync-settings-title">同步参数</h4>`,
       `<span class="sync-settings-state" data-sync-settings-state data-tone="${stateTone}">${escapeHtml(stateText)}</span>`,
       `</div>`,
-      `<p class="sync-settings-desc">所有站点共用同一套同步参数：请求间隔、批量大小与重试次数。改完点「保存设置」生效；JavDB「演员库」一行的演员同步开关是即时保存的。</p>`,
+      `<p class="sync-settings-desc">所有站点共用同一套同步参数：请求间隔、批量大小与重试次数。JavDB「演员库」一行的演员同步开关是即时保存的。</p>`,
       `</div>`,
-      `<button type="button" class="sync-btn sync-btn-secondary sync-settings-toggle" data-sync-action="toggle-sync-settings" aria-expanded="${this.expanded ? 'true' : 'false'}" aria-controls="${SYNC_SETTINGS_BODY_ID}">${this.expanded ? '收起' : '展开'}</button>`,
+      `<button type="button" class="sync-settings-modal-close" data-sync-action="close-sync-settings" aria-label="关闭同步设置">×</button>`,
       `</div>`,
-      `<div class="sync-settings-body" id="${SYNC_SETTINGS_BODY_ID}"${this.expanded ? '' : ' hidden'}>`,
+      `<div class="sync-settings-modal-body" id="${SYNC_SETTINGS_BODY_ID}">`,
       `<p class="sync-settings-note">所有站点共用这些设置。数值超出范围或留空时会在输入框下提示错误；校验不通过不会写入已保存的设置。</p>`,
       `<div class="sync-settings-grid">${this.renderParamFields(actorOff)}</div>`,
-      `<div class="sync-settings-footer">`,
+      `</div>`,
+      `<div class="sync-settings-modal-footer">`,
       `<span class="sync-settings-feedback" id="sync-settings-feedback" role="status" data-tone="${status?.tone ?? ''}"${status ? '' : ' hidden'}>${escapeHtml(status?.text ?? '')}</span>`,
+      `<div class="sync-settings-modal-actions">`,
+      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="close-sync-settings">取消</button>`,
       `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="save-sync-settings"${busy ? ' disabled' : ''}>${this.saving ? '保存中…' : '保存设置'}</button>`,
       `</div>`,
       `</div>`,
       `</section>`,
+      `</div>`,
     ].join('');
   }
 

@@ -1030,7 +1030,7 @@ test.describe('设计稿实采 · 扩展真实界面整页截图', () => {
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
       const syncSettingsPath = path.join(OUT_DIR, 'settings-data-sync.png');
       report.push(await captureFullPage(page, syncSettingsPath, {
-        fields: '#sync-settings-card input, #sync-settings-card select',
+        fields: '#sync-settings-modal input, #sync-settings-modal select',
       }));
 
       console.log(`\n[captureDesignShots] 出图目录：${OUT_DIR}`);
@@ -1567,7 +1567,7 @@ test.describe('设计稿实采 · 1920×1080（1080P 显示器口径）', () => 
       await expect(page.locator('#dataSyncRequestInterval')).toHaveValue('3', { timeout: 30_000 });
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();
       report.push(await captureFullPage(page, path.join(OUT_DIR_1080P, 'settings-data-sync.png'), {
-        fields: '#sync-settings-card input, #sync-settings-card select',
+        fields: '#sync-settings-modal input, #sync-settings-modal select',
       }));
       report.push(await measureRects(page, 'settings-data-sync', {
         container: '.dashboard-container',

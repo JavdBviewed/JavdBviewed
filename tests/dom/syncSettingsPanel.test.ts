@@ -1,6 +1,6 @@
 /**
  * @file syncSettingsPanel.test.ts
- * @description 数据同步页内嵌「同步设置」面板：展开、同步参数直接展示、校验、显式保存、演员开关
+ * @description 数据同步页「同步设置」弹窗：打开/关闭、同步参数展示、校验、显式保存、演员开关
  * @module tests/dom
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -66,9 +66,13 @@ async function flush(): Promise<void> {
   }
 }
 
-function card(): HTMLElement {
-  const element = document.getElementById('sync-settings-card');
-  expect(element, '页面里没有同步设置卡片').toBeTruthy();
+function openModal(): void {
+  (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+}
+
+function modal(): HTMLElement {
+  const element = document.getElementById('sync-settings-modal');
+  expect(element, '页面里没有同步设置弹窗').toBeTruthy();
   return element as HTMLElement;
 }
 
@@ -78,33 +82,52 @@ beforeEach(() => {
       <div id="sync-site-overview" class="sync-view"></div>
     </div>
   `;
-  Object.defineProperty(Element.prototype, 'scrollIntoView', {
-    value: vi.fn(),
-    configurable: true,
-  });
 });
 
-describe('数据同步页 · 同步设置卡片', () => {
-  it('页头「同步设置」按钮展开卡片并滚动过来，卡片自身可收起', () => {
+describe('数据同步页 · 同步设置弹窗', () => {
+  it('页头「同步设置」按钮打开居中弹窗，关闭按钮 / 取消 / 遮罩 / Esc 都能关闭', () => {
     renderView(makeGateway());
     expect(document.querySelector('[data-sync-action="open-sync-settings"]')?.textContent).toBe('同步设置');
-    expect(card().querySelector('#sync-settings-body')?.hasAttribute('hidden')).toBe(true);
+    expect(document.getElementById('sync-settings-modal')).toBeNull();
 
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
-    expect(card().querySelector('#sync-settings-body')?.hasAttribute('hidden')).toBe(false);
-    expect(card().querySelector('[data-sync-action="toggle-sync-settings"]')?.getAttribute('aria-expanded')).toBe('true');
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    openModal();
+    const dialog = modal();
+    expect(dialog.getAttribute('role')).toBe('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBe('sync-settings-title');
+    expect(document.getElementById('sync-settings-body')).toBeTruthy();
+    // 祖先 .tab-content 有 contain: layout；弹窗层必须挂 body 才能按视口 fixed 居中
+    expect(dialog.closest('#sync-site-overview')).toBeNull();
+    expect(document.querySelector('.sync-settings-modal-host')?.parentElement).toBe(document.body);
 
-    (card().querySelector('[data-sync-action="toggle-sync-settings"]') as HTMLElement).click();
-    expect(card().querySelector('#sync-settings-body')?.hasAttribute('hidden')).toBe(true);
+    (dialog.querySelector('.sync-settings-modal-close') as HTMLElement).click();
+    expect(document.getElementById('sync-settings-modal')).toBeNull();
+
+    openModal();
+    (modal().querySelector('.sync-settings-modal-actions [data-sync-action="close-sync-settings"]') as HTMLElement).click();
+    expect(document.getElementById('sync-settings-modal')).toBeNull();
+
+    openModal();
+    (document.querySelector('.sync-settings-modal-overlay') as HTMLElement).click();
+    expect(document.getElementById('sync-settings-modal')).toBeNull();
+
+    openModal();
+    modal().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    expect(document.getElementById('sync-settings-modal')).toBeNull();
+
+    // 关闭后底层数据同步页仍是原来的选中站点，也没有回到内联卡片
+    expect(document.getElementById('sync-site-container')?.getAttribute('data-open-site')).toBe('javdb');
+    expect(document.getElementById('sync-settings-card')).toBeNull();
   });
 
-  it('标题是「同步参数」，正文直接展示 5 个同步参数，不再有地址折叠组与测试区块', () => {
+  it('弹窗标题是「同步参数」，直接展示 5 个同步参数，不再有地址折叠组与测试区块', () => {
     renderView(makeGateway({ actorEnabled: true }));
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+    openModal();
 
-    expect(card().querySelector('.sync-settings-title')?.textContent).toBe('同步参数');
-    const desc = card().querySelector('.sync-settings-desc')?.textContent ?? '';
+    expect(modal().querySelector('.sync-settings-title')?.textContent).toBe('同步参数');
+    const desc = modal().querySelector('.sync-settings-desc')?.textContent ?? '';
     expect(desc).toContain('所有站点共用');
     expect(desc).toContain('请求间隔、批量大小与重试次数');
     expect(desc).not.toContain('想看列表');
@@ -119,21 +142,21 @@ describe('数据同步页 · 同步设置卡片', () => {
     ]) {
       const input = document.getElementById(id);
       expect(input, id).toBeTruthy();
-      expect(input?.closest('#sync-settings-body')?.getAttribute('hidden')).toBeNull();
+      expect(input?.closest('#sync-settings-body')).toBeTruthy();
     }
-    expect(card().querySelector('[data-sync-settings-group]')).toBeNull();
+    expect(modal().querySelector('[data-sync-settings-group]')).toBeNull();
     expect(document.getElementById('dataSyncWantWatchUrl')).toBeNull();
     expect(document.getElementById('dataSyncWatchedVideosUrl')).toBeNull();
     expect(document.getElementById('actorSyncCollectionUrl')).toBeNull();
     expect(document.getElementById('testActorSyncConnection')).toBeNull();
     expect(document.getElementById('testActorSyncParsing')).toBeNull();
-    expect(card().querySelector('[data-sync-action^="test-"]')).toBeNull();
+    expect(modal().querySelector('[data-sync-action^="test-"]')).toBeNull();
   });
 
   it('输入校验错误就地提示且不会保存，改回合法值后才写入存储', async () => {
     const gateway = makeGateway({ actorEnabled: true });
     renderView(gateway);
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+    openModal();
 
     const input = document.getElementById('dataSyncRequestInterval') as HTMLInputElement;
     input.value = '0';
@@ -142,37 +165,40 @@ describe('数据同步页 · 同步设置卡片', () => {
     expect(document.getElementById('syncSettingError_requestInterval')?.textContent)
       .toBe('视频同步请求间隔必须在1-60秒之间');
 
-    (card().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
+    (modal().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
     await flush();
     expect(gateway.saveForm).not.toHaveBeenCalled();
     expect(document.getElementById('sync-settings-feedback')?.textContent)
       .toContain('保存失败：视频同步请求间隔必须在1-60秒之间');
+    expect(document.getElementById('sync-settings-modal')).toBeTruthy();
 
     const validInput = document.getElementById('dataSyncRequestInterval') as HTMLInputElement;
     validInput.value = '5';
     validInput.dispatchEvent(new Event('input', { bubbles: true }));
     expect(validInput.getAttribute('aria-invalid')).toBe('false');
-    (card().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
+    (modal().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
     await flush();
     expect(gateway.saveForm).toHaveBeenCalledTimes(1);
     expect(gateway.saveForm.mock.calls[0][0]).toEqual(expect.objectContaining({ requestInterval: 5 }));
     expect(document.getElementById('sync-settings-feedback')?.textContent).toBe('设置已保存');
     expect(document.querySelector('[data-sync-settings-state]')?.textContent).toBe('已保存');
+    expect(document.getElementById('sync-settings-modal')).toBeTruthy();
   });
 
-  it('保存失败时保留草稿并就地显示错误', async () => {
+  it('保存失败时保留草稿并在弹窗内显示错误', async () => {
     const gateway = makeGateway({ actorEnabled: true });
     gateway.saveForm.mockRejectedValueOnce(new Error('存储不可用'));
     renderView(gateway);
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+    openModal();
     const input = document.getElementById('dataSyncRequestInterval') as HTMLInputElement;
     input.value = '7';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    (card().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
+    (modal().querySelector('[data-sync-action="save-sync-settings"]') as HTMLElement).click();
     await flush();
     expect(document.getElementById('sync-settings-feedback')?.textContent).toBe('保存失败：存储不可用');
     expect(document.querySelector('[data-sync-settings-state]')?.textContent).toBe('有未保存的修改');
     expect((document.getElementById('dataSyncRequestInterval') as HTMLInputElement).value).toBe('7');
+    expect(document.getElementById('sync-settings-modal')).toBeTruthy();
   });
 });
 
@@ -184,7 +210,7 @@ describe('数据同步页 · 演员库行的演员同步开关', () => {
     expect(toggle).toBeTruthy();
     expect(toggle.checked).toBe(false);
 
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+    openModal();
     const actorInterval = document.getElementById('actorSyncRequestInterval') as HTMLInputElement;
     expect(actorInterval.disabled).toBe(true);
 
@@ -212,10 +238,10 @@ describe('数据同步页 · 演员库行的演员同步开关', () => {
 
   it('未开启演员同步时演员相关参数禁用，并提示去演员库行打开开关', () => {
     renderView(makeGateway({ actorEnabled: false }));
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
+    openModal();
     expect((document.getElementById('actorSyncRequestInterval') as HTMLInputElement).disabled).toBe(true);
     expect((document.getElementById('actorSyncMaxRetries') as HTMLInputElement).disabled).toBe(true);
-    const hint = document.querySelector('label[for="actorSyncRequestInterval"] .sync-settings-field-hint')?.textContent
+    const hint = modal().querySelector('label[for="actorSyncRequestInterval"] .sync-settings-field-hint')?.textContent
       ?? '';
     expect(hint).toContain('先在 JavDB 的「演员库」一行打开开关');
   });
