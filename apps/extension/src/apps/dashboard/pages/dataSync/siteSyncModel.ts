@@ -364,11 +364,8 @@ export function buildTodayMetrics(input: SiteSyncModelInput): TodayMetricModel[]
 export function buildSiteContentRows(
   entry: SiteSyncEntryInput,
   input: SiteSyncModelInput,
-  options: { hasSiteSync?: boolean } = {},
 ): SiteContentRowModel[] {
   const rows: SiteContentRowModel[] = [];
-  // 站点级同步都没有接入时，行尾不能再说「跟着上面那一次一起处理」——上面没有那枚按钮。
-  const hasSiteSync = options.hasSiteSync !== false;
 
   const push = (name: string, description: string, countText: string | null): void => {
     const hasOwnSync = canSyncRow(entry.siteId, name);
@@ -377,7 +374,7 @@ export function buildSiteContentRows(
       description,
       countText,
       hasOwnSync,
-      handledElsewhere: hasOwnSync ? '' : hasSiteSync ? syncRowNote(name) : '暂不可用',
+      handledElsewhere: hasOwnSync ? '' : syncRowNote(name),
     });
   };
 

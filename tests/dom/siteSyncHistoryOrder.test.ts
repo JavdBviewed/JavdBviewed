@@ -189,8 +189,8 @@ describe('数据同步页 · 记录先落地，页面再重画', () => {
     const collectsBefore = collectMock.mock.calls.length;
 
     (document.querySelector('[data-site-card="stripchat"]') as HTMLElement).click();
-    const button = document.querySelector('#sync-site-container [data-sync-action="sync-site"]');
-    expect(button, 'StripChat 同步区应有可点的站点同步按钮').toBeTruthy();
+    const button = document.querySelector('#sync-site-container .sync-row[data-row="演员库"] [data-sync-action="sync-content"]');
+    expect(button, 'StripChat 演员库行应有可点的行级同步按钮').toBeTruthy();
     (button as HTMLElement).click();
     await flush();
 

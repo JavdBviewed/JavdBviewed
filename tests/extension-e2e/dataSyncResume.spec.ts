@@ -432,8 +432,8 @@ test('真实运行到第 3 条时刷新页面：重进看到中断与断点，�
     const { context, page } = await bootStubbed(info.outputPath('profile-real-run'), stub);
     try {
         // 真实入口：页面上的「同步已观看与想看」按钮，不预置任何断点
-        const syncButton = page.locator('[data-sync-action="sync-site"][data-site="javdb"]');
-        await expect(syncButton).toHaveText('同步已观看与想看');
+        const syncButton = page.locator('#sync-site-container .sync-row[data-row="番号库"] [data-sync-action="sync-content"]');
+        await expect(syncButton).toHaveText('同步');
         await syncButton.click();
 
         // 等同步实际跑过前两条并停在取第 3 条详情（进度文案 2/6）
@@ -462,7 +462,7 @@ test('真实运行到第 3 条时刷新页面：重进看到中断与断点，�
         await page.screenshot({ path: info.outputPath('05-real-interrupted-history.png'), fullPage: true });
 
         // 再点真实入口 → 续传弹窗 → 继续同步
-        await page.locator('[data-sync-action="sync-site"][data-site="javdb"]').click();
+        await page.locator('#sync-site-container .sync-row[data-row="番号库"] [data-sync-action="sync-content"]').click();
         const modal = page.locator('.cloudflare-verification-modal');
         await expect(modal).toBeVisible({ timeout: 20_000 });
         await expect(modal).toContainText('已观看+想看 · 想看阶段');
@@ -508,7 +508,7 @@ test('真实 Cloudflare 挑战弹窗取消后：保留页内索引，续传从�
     };
     const { context, page } = await bootStubbed(info.outputPath('profile-cf-run'), stub);
     try {
-        await page.locator('[data-sync-action="sync-site"][data-site="javdb"]').click();
+        await page.locator('#sync-site-container .sync-row[data-row="番号库"] [data-sync-action="sync-content"]').click();
         await expect(page.locator('#syncProgress')).toBeVisible({ timeout: 20_000 });
 
         // 内核默认重试 3 次：每次遇到挑战页都会走真实确认弹窗，逐次取消
@@ -532,7 +532,7 @@ test('真实 Cloudflare 挑战弹窗取消后：保留页内索引，续传从�
         });
 
         // 再点入口 → 续传弹窗带上次中断原因与页内进度
-        await page.locator('[data-sync-action="sync-site"][data-site="javdb"]').click();
+        await page.locator('#sync-site-container .sync-row[data-row="番号库"] [data-sync-action="sync-content"]').click();
         const modal = page.locator('.cloudflare-verification-modal');
         await expect(modal).toBeVisible({ timeout: 20_000 });
         await expect(modal.locator('.resume-progress-row', { hasText: '页内进度' })).toContainText('第 2 条之后');
@@ -568,7 +568,7 @@ test('Cloudflare 真实验证完成后自动继续：直接使用验证页内容
     };
     const { context, page } = await bootStubbed(info.outputPath('profile-cf-verified'), stub);
     try {
-        await page.locator('[data-sync-action="sync-site"][data-site="javdb"]').click();
+        await page.locator('#sync-site-container .sync-row[data-row="番号库"] [data-sync-action="sync-content"]').click();
         await expect(page.locator('#syncProgress')).toBeVisible({ timeout: 20_000 });
 
         // 第一条挑战：真实确认弹窗 → 开始验证 → 验证中弹窗 → 验证完成

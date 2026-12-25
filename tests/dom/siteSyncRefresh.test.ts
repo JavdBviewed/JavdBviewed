@@ -157,8 +157,8 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     stripchatMock.mockResolvedValueOnce({ ok: true, applied: true, written: 2, plan: { trusted: true } });
     queueModel(makeModel({ lastSyncAt: NOW - 2000 }));
     (document.querySelector('[data-site-card="stripchat"]') as HTMLElement).click();
-    const button = document.querySelector('#sync-site-container [data-sync-action="sync-site"]') as HTMLElement | null;
-    expect(button, 'StripChat 同步区应有可点的站点同步按钮').toBeTruthy();
+    const button = document.querySelector('#sync-site-container .sync-row[data-row="演员库"] [data-sync-action="sync-content"]') as HTMLElement | null;
+    expect(button, 'StripChat 演员库行应有可点的行级同步按钮').toBeTruthy();
 
     button?.click();
     await flush();
@@ -186,6 +186,30 @@ describe('数据同步页 · 同步跑完当场刷新', () => {
     expect(collectMock.mock.calls.length).toBe(before);
     expect(syncRequested).toBe(0);
     expect(cloudSyncMock).not.toHaveBeenCalled();
+  });
+
+  it('JavDB 番号库行派发的是既有 all 同步', async () => {
+    dashboardTabLifecycle.notify('dispose', 'tab-sync');
+    window.history.replaceState({}, '', '/dashboard/dashboard.html#tab-tasks-sync');
+    queueModel(makeModel({ lastSyncAt: NOW - 1000 }));
+    await syncTab.initSyncTab();
+    await flush();
+
+    const types: string[] = [];
+    const listener = (event: Event): void => {
+      types.push(String((event as CustomEvent).detail?.type ?? ''));
+    };
+    document.addEventListener('sync-requested', listener);
+    try {
+      const button = document.querySelector('.sync-row[data-row="番号库"] [data-sync-action="sync-content"]') as HTMLElement | null;
+      expect(button, 'JavDB 番号库行应有「同步」按钮').toBeTruthy();
+      button?.click();
+      await flush();
+      expect(types.length).toBeGreaterThan(0);
+      expect(types.every(type => type === 'all')).toBe(true);
+    } finally {
+      document.removeEventListener('sync-requested', listener);
+    }
   });
 
   it('同步设置深链会打开同步设置弹窗，并把地址收敛回数据同步页', async () => {

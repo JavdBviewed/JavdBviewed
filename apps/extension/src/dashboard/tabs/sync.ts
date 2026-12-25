@@ -10,7 +10,10 @@ import { dashboardTabLifecycle } from './tabLifecycle';
 import { collectSiteSyncSources, type SiteSyncSources } from '../../apps/dashboard/pages/dataSync/siteSyncSources';
 import { SiteSyncView, type SiteSyncActions } from '../../apps/dashboard/pages/dataSync/siteSyncView';
 import { SyncSettingsPanel } from '../../apps/dashboard/pages/dataSync/syncSettingsPanel';
-import { resolveSyncRowExecutor } from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
+import {
+    SYNC_ROW_EXECUTORS,
+    resolveSyncRowExecutor,
+} from '../../apps/dashboard/pages/dataSync/syncRowExecutors';
 import { fetchOneSiteSession } from '../../apps/dashboard/pages/dataSync/siteSessionFetch';
 import { getSettings } from '../../utils/storage';
 import {
@@ -27,9 +30,6 @@ import { recordSiteSyncCompleted } from '../../platform/storage/siteLastSync';
 import { recordSyncRun, waitForSyncHistoryWrites } from '../../platform/storage/syncHistory';
 import type { ActorRecord } from '../../types';
 
-/** 站点标识 → 现有可按这一站单独触发的动作。 */
-type SiteActionHandler = (siteId: string) => Promise<string>;
-
 /**
  * 同步类型 → 派发起点：这一处是「点了到底跑什么」的唯一落点。
  *
@@ -42,18 +42,11 @@ function dispatchSyncType(type: 'actors' | 'all'): void {
 }
 
 /**
- * 单独动作的清单：只有下面这几条是仓里已经存在的真实流程。
- * 别的站点照样会自动出现一张卡，但按钮会置灰并说明"单独拉取还没有接上"——
- * 不拿一个点了没反应的按钮冒充能力。
+ * 不走 sync-requested 的行级直连流程：key 必须与 `syncRowExecutors` 里的 directFlow 逐字一致。
+ * 现在只有 StripChat 的主播关注：后台自己找关注页标签，没有就开一个用完关掉，不上传登录态。
  */
-const SITE_ACTION_HANDLERS: Readonly<Record<string, SiteActionHandler>> = {
-  // JavDB 的记录拉取：沿用既有流程，拉「已观看 + 想看」
-  javdb: async () => {
-    dispatchSyncType('all');
-    return '已开始拉取 JavDB 的记录，进度显示在页面下方';
-  },
-  // StripChat 的主播关注：后台自己找关注页标签，没有就开一个用完关掉，不上传登录态
-  [STRIPCHAT_SITE_ID]: async () => {
+const DIRECT_ROW_FLOW_HANDLERS: Readonly<Record<string, () => Promise<string>>> = {
+  stripchatFollowRound: async () => {
     const startedAt = Date.now();
     const loadActors = async (): Promise<ActorRecord[]> => {
       const all: ActorRecord[] = [];
@@ -156,11 +149,6 @@ export class SyncTab {
      * 装配站点视图：取数全部走现成来源，读不到的字段由界面如实留空
      */
     private buildView(): SiteSyncView {
-        const syncSite = async (siteId: string): Promise<string> => {
-            const handler = SITE_ACTION_HANDLERS[siteId];
-            if (!handler) return '这一站的单独拉取还没有接上';
-            return handler(siteId);
-        };
         // 「获取登录态」这一个入口共用这一份接线：取数走现成通道（fetchSiteSessionOnDemand →
         // pushSiteSessionVault），刷新靠 12-01 就接通的这两个现成事件，不新增事件名、不排定时器。
         const sessionFetchEvents = {
@@ -173,47 +161,45 @@ export class SyncTab {
             displayNameOf: (siteId: string): string => this.lastSources?.displayNameOf(siteId) || siteId,
         };
         const actions: SiteSyncActions = {
-            syncSite,
-            // 这一站的站点级那一趟会带回什么：照 SITE_ACTION_HANDLERS 真跑的流程逐站说，不写通用套话。
-            // 按钮上的字按"这一趟真会带回什么"给：StripChat 带回来的是关注的主播，
-            // JavDB 是已观看+想看；一句「拉回这一站的记录」对哪一个都不准确。
-            sitePullActionLabel: siteId => {
-                if (siteId === STRIPCHAT_SITE_ID) return '同步关注的主播';
-                if (siteId === 'javdb') return '同步已观看与想看';
-                return '这一站还没有单独拉取';
-            },
-            sitePullHint: siteId => {
+            // 这一站按行能同步什么：不指向站点级按钮，按每一行自己的执行者说明。
+            siteRowsHint: siteId => {
                 if (siteId === STRIPCHAT_SITE_ID) {
-                    return '把这一站关注的主播取回来，存进演员库：只有点了才跑一次，不排定时。';
+                    return '点「演员库」行的「同步」，把这一站关注的主播取回来，存进演员库：只有点了才跑一次，不排定时。';
                 }
                 if (siteId === 'javdb') {
-                    return '把账号里的「已观看」和「想看」两份名单取回来，存进本机的番号记录：只有点了才跑一次。';
+                    return '点每一行右侧的「同步」取回对应内容：「番号库」拉已观看与想看，「演员库」拉收藏演员；只有点了才跑一次。';
                 }
-                return '这一站还没有单独拉取现成流程：接上之后，这一枚会把账号里属于这一站的内容取回来。';
+                return '这一站还没有单独可执行的行：接上之后，每一行会说明能同步什么。';
             },
             syncContent: async (siteId, rowName) => {
-                // 行名只在这里当"查表键"用：查到什么执行者就派发什么，查不到就不该有按钮。
-                // 之前这一行是 `${rowName}：${await syncSite(siteId)}`——名字进文案、动作一律走站点级，
-                // 点「演员库」跑的是已观看+想看。现在派发与行名由同一张表决定（见 syncRowExecutors.ts）。
+                // 行名只在这里当"查表键"用：查到什么执行者就做什么，查不到就不该有按钮。
+                // 派发/直连与行名由同一张表决定（见 syncRowExecutors.ts）。
                 const executor = resolveSyncRowExecutor(siteId, rowName);
                 if (!executor) {
                     // 界面已经不给这一行画按钮；真走到这里说明有人绕过了界面，如实说不冒充。
                     return `${rowName}：这一项没有单独的一次可做`;
                 }
-                if (executor.syncType === 'actors') {
+                if (executor.directFlow) {
+                    const handler = DIRECT_ROW_FLOW_HANDLERS[executor.directFlow];
+                    if (!handler) return `${rowName}：这一项没有单独的一次可做`;
+                    return handler();
+                }
+                const syncType = executor.syncType;
+                if (!syncType) return `${rowName}：这一项没有单独的一次可做`;
+                if (syncType === 'actors') {
                     const settings = await getSettings();
                     if (!settings.actorSync?.enabled) {
                         // 旧提示会让人去已删除的设置页；开关现在就挂在同一行，直接指回来。
                         return '演员同步还没开启：先打开「演员库」这一行右侧的开关，再点「同步」。';
                     }
                 }
-                dispatchSyncType(executor.syncType);
+                dispatchSyncType(syncType);
                 return `已开始拉取这一站的${rowName}，进度显示在页面下方`;
             },
             fetchSession: (siteId) => fetchOneSiteSession(siteId, sessionFetchEvents),
-            canSyncSite: siteId => Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId),
+            canSyncSite: siteId => SYNC_ROW_EXECUTORS.some(executor => executor.siteId === siteId),
             siteActionHint: siteId => {
-                if (Object.prototype.hasOwnProperty.call(SITE_ACTION_HANDLERS, siteId)) return '';
+                if (SYNC_ROW_EXECUTORS.some(executor => executor.siteId === siteId)) return '';
                 const name = this.lastSources?.displayNameOf(siteId) || siteId;
                 return `${name} 还在适配中，同步功能暂不可用`;
             },

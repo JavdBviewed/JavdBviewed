@@ -1,26 +1,21 @@
 /**
  * @file syncActionNaming.test.ts
- * @description 数据同步页两个同步动作的命名区分锁：顶部那枚走云端核对，站点那枚走账号拉取，名字不许再撞
+ * @description 数据同步页同步动作命名锁：行级「同步」、站点头部「获取登录态」各说各的，不再有站点级主按钮
  * @module tests/regression
  *
- * 立约原因（12-08）：这一页有两枚"同步"，做的是两件不同的事——
- *  - 顶部 `syncAll` → `features/cloudSync` 的 `runCloudSyncExclusive()`：把本机的与云端的互相比一遍，
- *    记一条 `kind:'cloud'` 的同步记录；
- *  - 站点卡上 `syncSite` → `SITE_ACTION_HANDLERS`：JavDB 派发 `{type:'all'}`（已观看 + 想看），
- *    StripChat 跑关注那一轮，记的是 `kind:'records'` / `kind:'site'`。
- * 以前一个叫「全部立即同步」、一个叫「立即同步」，都带「立即同步」四个字，
- * 而站点级那条派发内部又叫 `'all'`（同步记录里写成「同步全部」）——同一个"全部"指着两件事。
+ * 背景：这一页以前有两枚站点级「同步」按钮，文案都在描述"这一趟会带回什么"；
+ * 12-25 起站点级主按钮取消，改为按可同步内容行给「同步」：
+ *  - JavDB「演员库」→ `actors`；JavDB「番号库」→ `all`（已观看 + 想看）；
+ *  - StripChat「演员库」→ 直接跑关注采集流程；
+ *  - 「获取登录态」移到站点头部，用主色按钮，文案固定「获取登录态」。
  *
- * 本文件锁五件事：
- * 1. 两个动作各有自己的按钮文案，且互不为子串（拦：任一枚退回「立即同步」这个共用说法）；
- * 2. 顶部那枚点明"与云端"；站点那枚的名字**按站点给**（StripChat 是关注的主播、JavDB 是已观看+想看），
- *    并且视图侧两处都必须取自 `sitePullActionLabel`（拦：改回一句通用话，或某一处写死）；
- * 3. 按钮文案不含 `user-status-reports.md` 第 5 节禁用的实现词（拦：把内部说法写给用户看）；
- * 4. 站点容器里「跟着上面那一次一起处理」那句指得到同一块容器里的一枚真按钮（拦：只留一句指空处的人话）；
- * 5. 云端那一趟记进同步记录的名字不叫「同步全部」（拦：记录与按钮各叫一个"全部"）。
+ * 本文件锁四件事：
+ * 1. 不再提供云端核对与逐站取登录态两个批量动作，也没有站点级 `sync-site` 主按钮；
+ * 2. 行级按钮统一叫「同步」，站点头部的登录态按钮叫「获取登录态」（且不置灰）；
+ * 3. 站点头部按钮与行级按钮文案不含实现词；
+ * 4. 账号拉取那一趟记进同步记录的名字仍说得出「已观看 + 想看」，不是光秃秃的「全部」。
  *
- * 判定是源码文本级的：拦得住改文案改回撞名、往文案里塞实现术语、把单站那个入口删掉这三类真实翻车；
- * 拦不住把两个动作的功能本身对调（那属行为面，由 `tests/dom/siteSyncPage.test.ts` 的点击用例管）。
+ * 判定是源码文本级的：拦得住把站点级主按钮/旧名字写回来、往按钮文案里塞实现术语。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,11 +44,11 @@ function buttonLabels(action: string): string[] {
   return labels;
 }
 
-describe('数据同步页 · 只保留按站点触发的动作', () => {
-  const siteLabels = buttonLabels('sync-site');
-  const siteLabel = siteLabels[0] ?? '';
+describe('数据同步页 · 行级同步与登录态按钮', () => {
+  const fetchLabels = buttonLabels('fetch-session');
+  const rowLabels = buttonLabels('sync-content');
 
-  it('不再提供云端核对与逐站取登录态两个批量动作', () => {
+  it('不再提供云端核对、逐站批量与站点级主按钮', () => {
     const view = readSource(VIEW_SOURCE);
     expect(view).not.toContain('data-sync-action="sync-all"');
     expect(view).not.toContain('data-sync-action="fetch-all"');
@@ -61,45 +56,45 @@ describe('数据同步页 · 只保留按站点触发的动作', () => {
     expect(view).not.toContain('逐站取登录态');
     expect(view).not.toContain('syncAll');
     expect(view).not.toContain('fetchAllSessions');
-  });
-
-  it('站点同步区那一枚的名字从 sitePullActionLabel 取，不写死一站的说法', () => {
-    const view = readSource(VIEW_SOURCE);
-    const hits = view.match(/sitePullActionLabel\(/g) ?? [];
-    expect(hits.length, '站点同步区要取 sitePullActionLabel').toBeGreaterThanOrEqual(1);
-    for (const label of siteLabels) expect(label).toContain('sitePullActionLabel');
-  });
-
-  it('站点那几个名字各自说清会带回什么', () => {
+    expect(view).not.toContain('data-sync-action="sync-site"');
+    expect(view).not.toContain('sitePullActionLabel');
+    expect(view).not.toContain('跟着上面那一次一起处理');
     const tab = readSource(TAB_SOURCE);
-    expect(tab).toContain("'同步关注的主播'");
-    expect(tab).toContain("'同步已观看与想看'");
-    expect(tab).not.toContain("'拉回这一站的记录'");
-    expect(tab).toContain('sitePullActionLabel');
+    expect(tab).not.toContain('sitePullActionLabel');
+    expect(tab).not.toContain('syncSite');
+  });
+
+  it('「获取登录态」在站点头部、用主色按钮，文案固定不置换灰', () => {
+    const view = readSource(VIEW_SOURCE);
+    expect(view).toContain('sync-site-head-fetch');
+    for (const label of fetchLabels) {
+      expect(label).toBe('获取登录态');
+    }
+    expect(view).toMatch(/class="sync-btn sync-btn-primary sync-site-head-fetch" data-sync-action="fetch-session"/);
+  });
+
+  it('行级按钮统一叫「同步」，说明句由注入的 siteRowsHint 给', () => {
+    for (const label of rowLabels) {
+      expect(label).toBe('同步');
+    }
+    const view = readSource(VIEW_SOURCE);
+    expect(view).toContain('this.deps.actions.siteRowsHint(siteId)');
+    const tab = readSource(TAB_SOURCE);
+    expect(tab).toContain('siteRowsHint');
     expect(tab).not.toContain('runCloudSyncExclusive');
     expect(tab).not.toContain('fetchEverySiteSession');
   });
 
   it('按钮文案都不含实现术语', () => {
     const targets: Array<[string, string]> = [
-      ['sync-site', siteLabel],
-      ['fetch-session', buttonLabels('fetch-session')[0] ?? ''],
+      ['sync-content', rowLabels[0] ?? ''],
+      ['fetch-session', fetchLabels[0] ?? ''],
     ];
     for (const [action, label] of targets) {
       for (const word of BANNED_WORDS) {
         expect(label, `${action} 的按钮文案里有实现词「${word}」`).not.toContain(word);
       }
     }
-  });
-
-  it('容器里「跟着上面那一次」那句指得到同一块容器里的那一枚真按钮', () => {
-    const view = readSource(VIEW_SOURCE);
-    expect(view, '容器底部没有画动作条，行里那句"跟着上面那一次"就指空了')
-      .toContain('sync-site-container-actions');
-    expect(view, '容器底部那一枚的名字必须由注入的 sitePullActionLabel 给，不许在渲染层写死一站的说法')
-      .toContain('this.deps.actions.sitePullActionLabel(siteId)');
-    expect(view, '站点级那句说明必须由注入的 sitePullHint 给，不许在渲染层写死一站的说法')
-      .toContain('this.deps.actions.sitePullHint(siteId)');
   });
 
   it('账号拉取那一趟记进同步记录的名字不再是一个光秃秃的「全部」', () => {

@@ -30,18 +30,14 @@ import { openLogCenter } from '../../../../dashboard/utils/logCenterLink';
 
 /** 页面上可点的动作，全部由外部注入真实实现；渲染过程一次都不会调用它们。 */
 export interface SiteSyncActions {
-  /** 某一站的「拉回这一站的记录」；返回一句要提示给用户的话 */
-  syncSite: (siteId: string) => Promise<string> | string;
-  /** 某一站这一趟按钮上的字：按真跑的流程给，不用一句通用话 */
-  sitePullActionLabel: (siteId: string) => string;
-  /** 这一站的站点级那一趟到底会带回什么：一句人话，摆在同步区说明里 */
-  sitePullHint: (siteId: string) => string;
   /** 同步区里某一行的「同步」 */
   syncContent: (siteId: string, rowName: string) => Promise<string> | string;
   /** 「获取登录态」：点一次就从本机浏览器取一次并传上云 */
   fetchSession: (siteId: string) => Promise<string> | string;
-  /** 这一站现在有没有可点的单独动作 */
+  /** 这一站有没有可按行单独触发的现成流程 */
   canSyncSite: (siteId: string) => boolean;
+  /** 这一站有可单独执行的行时，说明这一站能同步什么 */
+  siteRowsHint: (siteId: string) => string;
   /** 这一站没有单独动作时，为什么没有 */
   siteActionHint: (siteId: string) => string;
 }
@@ -224,7 +220,6 @@ export class SiteSyncView {
       openLogCenter({ category: 'SYNC' });
       return;
     }
-    if (action === 'sync-site') void this.run(this.deps.actions.syncSite(siteId));
     if (action === 'fetch-session') void this.run(this.deps.actions.fetchSession(siteId));
     if (action === 'sync-content') {
       void this.run(this.deps.actions.syncContent(siteId, target.getAttribute('data-row') || ''));
@@ -462,10 +457,11 @@ export class SiteSyncView {
   }
 
   /**
-   * 右侧站点同步区：站点头 + 这一站能同步什么 + 账号与登录态明细 + 可同步内容 + 底部动作。
+   * 右侧站点同步区：站点头（含「获取登录态」） + 这一站能同步什么 + 账号与登录态明细 + 可同步内容。
    *
-   * 行列表继续读 `buildSiteContentRows`，每一行画不画按钮由 `syncRowExecutors` 那张表决定——
-   * 没有现成执行者的行不画按钮（连灰的都不画），行尾写一句它在哪儿做。
+   * 同步入口全部按行给：行列表读 `buildSiteContentRows`，每一行画不画按钮由 `syncRowExecutors`
+   * 那张表决定——没有现成执行者的行不画按钮（连灰的都不画），行尾写一句它在哪儿做。
+   * 页面不再有站点级「全部同步」主按钮。
    */
   private renderSiteWorkspace(siteId: string): string {
     const card = this.cards.find(item => item.siteId === siteId);
@@ -473,7 +469,7 @@ export class SiteSyncView {
     const model = this.model as SiteSyncModelInput;
     const entry = model.sites.find(item => item.siteId === siteId);
     const canSync = this.deps.actions.canSyncSite(siteId);
-    const rows = entry ? buildSiteContentRows(entry, model, { hasSiteSync: canSync }) : [];
+    const rows = entry ? buildSiteContentRows(entry, model) : [];
     const hint = this.deps.actions.siteActionHint(siteId);
     const badge = siteBadge(card);
 
@@ -506,11 +502,11 @@ export class SiteSyncView {
       `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(siteId)}">${escapeHtml(card.stateText)}</span>`,
       `</div>`,
       `</div>`,
+      `<button type="button" class="sync-btn sync-btn-primary sync-site-head-fetch" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
       `</div>`,
-      // 说明句按站点给：与站点级那一枚按钮同一份出处（sitePullHint），渲染层不写死某一站的说法。
-      // 没有单独拉取能力时改说"为什么没有"（siteActionHint）：那一刻页面里并没有那一枚按钮，
-      // 再讲"这一枚会带回什么"就是一句指向空处的话。
-      `<p class="sync-site-container-hint">${escapeHtml(canSync ? this.deps.actions.sitePullHint(siteId) : hint)}</p>`,
+      // 说明句按站点给：有可单独执行的行时由 siteRowsHint 说这一站能同步什么；
+      // 没有时改说"为什么没有"（siteActionHint），不指向不存在的按钮。
+      `<p class="sync-site-container-hint">${escapeHtml(canSync ? this.deps.actions.siteRowsHint(siteId) : hint)}</p>`,
       `<div class="sync-site-account" data-site-account="${escapeHtml(siteId)}">`,
       `<div class="sync-site-account-head">`,
       `<span class="sync-site-account-title">站点账号</span>`,
@@ -529,12 +525,6 @@ export class SiteSyncView {
       `<div class="sync-site-container-rows">${rowHtml}</div>`,
       `<div class="sync-site-container-actions">`,
       `<span class="sync-site-actions-note">登录态没生效时，同步会提示你先去站点登录。</span>`,
-      `<button type="button" class="sync-btn sync-btn-secondary" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,
-      canSync
-        ? `<button type="button" class="sync-btn sync-btn-primary" data-sync-action="sync-site" data-site="${escapeHtml(siteId)}">${escapeHtml(this.deps.actions.sitePullActionLabel(siteId))}</button>`
-        // 这一站没有单独拉取能力时，动作条只留「获取登录态」+ 一句淡字说明它为什么没有，
-        // 不画一枚灰按钮冒充能力。
-        : `<span class="sync-site-container-note"${hint ? ` title="${escapeHtml(hint)}"` : ''}>这一站同步功能暂不可用</span>`,
       `</div>`,
     ].join('');
   }

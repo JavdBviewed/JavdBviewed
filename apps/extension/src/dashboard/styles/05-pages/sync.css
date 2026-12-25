@@ -2718,11 +2718,6 @@
     color: var(--text-secondary);
 }
 
-.sync-site-container-note {
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
 .sync-empty {
     margin: 0;
     padding: 24px 4px;

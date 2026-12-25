@@ -10,12 +10,12 @@
  * 中间还有登录态拦截与同步记录写入，这一段不在 jsdom 里跑。
  *
  * 本用例做四件事，逐条对应"名字与行为一致"：
- * 1. 每一行的按钮/说明形状：只有演员库有按钮，其余三行是那句人话，一个灰按钮都没有；
+ * 1. 每一行的按钮/说明形状：JavDB 演员库与番号库有行级「同步」，新作品队列与增强信息只有那句人话，
+ *    一个灰按钮都没有；站点级主按钮已移除，获取登录态在站点头部；
  * 2. 点演员库：`sync-requested` 收到的 detail.type 必须是 `'actors'`（不是 `'all'`）——
- *    这是行名与行为一致最硬的一条证据；页面没有对外请求，整场掐掉网络；
- * 3. 顶部那枚与站点卡上那枚做的是两件事：前者记 `kind:'cloud'`，后者派发账号拉取，
- *    两个按钮的名字互相能区分（不再都叫「立即同步」）；
- * 4. 单站视图里那一枚站点级按钮点下去派发 `'all'`，与行级的 `'actors'` 不同。
+ *    这是行名与行为一致最硬的一条证据；点番号库：派发 `'all'`；页面没有对外请求，整场掐掉网络；
+ * 3. 顶部不再有云端批量核对/逐站取登录态按钮，只有「同步设置」入口；
+ * 4. 两趟真跑到了执行者：同步记录里落下演员与「已观看 + 想看」两笔。
  *
  * 不截图、不读像素：断言只看文字、属性与拦到的事件。
  */
@@ -30,7 +30,7 @@ function seeded(): Record<string, unknown> {
       cloudSync: { enabled: false },
       newWorks: { enabled: false },
       // 演员同步这条链要能真跑起来，设置里的开关必须是开的（内核读同一份设置）
-      actorSync: { enabled: true, requestInterval: 0, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors' } },
+      actorSync: { enabled: true, requestInterval: 3, maxRetries: 1, urls: { collectionActors: 'https://javdb.test.invalid/users/collection_actors' } },
       emby: { enabled: false, mediaServers: [] },
       display: {},
       libraryMatchStatus: {},
@@ -49,7 +49,7 @@ document.addEventListener('sync-requested', function (event) {
   window.__syncProbe.push(event.detail);
 });`;
 
-test('数据同步页逐行点一次：演员库派发 actors，其余三行没有按钮，顶部与站点那两枚做的是两件事', async ({}, testInfo) => {
+test('数据同步页逐行点一次：演员库派发 actors，番号库派发 all，行级按钮与同步记录能对上', async ({}, testInfo) => {
   test.setTimeout(240_000);
   const harness = resolveExtensionHarnessOptions(
     { ...process.env, JAVDB_EXTENSION_USE_CHROME_DATA: '0', JAVDB_EXTENSION_PROFILE: testInfo.outputPath('profile-sync-rows') } as never,
@@ -69,24 +69,22 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     await page.addInitScript(PROBE);
     await page.goto(extensionPageUrl(extensionId, 'dashboard/dashboard.html#tab-sync'), { waitUntil: 'domcontentloaded' });
 
-    // —— 1. 页面不再提供云端核对/逐站取登录态的批量动作，只保留按站点触发的动作
+    // —— 1. 页面不再提供云端核对/逐站取登录态的批量动作，页头只留「同步设置」入口
     await expect(page.locator('#sync-site-overview [data-sync-action="sync-all"]')).toHaveCount(0);
     await expect(page.locator('#sync-site-overview [data-sync-action="fetch-all"]')).toHaveCount(0);
-    await expect(page.locator('#sync-site-overview .sync-hero-actions')).toHaveCount(0);
+    await expect(page.locator('#sync-site-overview [data-sync-action="open-sync-settings"]')).toBeVisible();
     expect(await page.locator('#sync-site-overview').innerText()).not.toContain('把全部数据与云端核对一遍');
     expect(await page.locator('#sync-site-overview').innerText()).not.toContain('逐站取登录态');
 
     const javdbCard = page.locator('[data-site-card="javdb"]');
     await expect(javdbCard).toBeVisible();
-    // 12-21：站点同步按钮在右侧同步区里（左侧站点项只是入口）
-    const cardButton = page.locator('#sync-site-container [data-sync-action="sync-site"]');
-    const cardLabel = (await cardButton.innerText()).trim();
-    readings.cardLabel = cardLabel;
-    // 12-09（35192a05a）起 JavDB 卡按钮改成写清"这一趟带回什么"：「同步已观看与想看」。
-    // 断言钉语义（已观看 + 想看两样都点到），不再钉某句旧文案的前缀，免得文案一改测试就红。
-    expect(cardLabel).toContain('已观看');
-    expect(cardLabel).toContain('想看');
-    expect(cardLabel.includes('立即同步')).toBe(false);
+    // 站点级主按钮已移除；获取登录态主按钮在站点头部
+    await expect(page.locator('#sync-site-container [data-sync-action="sync-site"]')).toHaveCount(0);
+    const fetchButton = page.locator('#sync-site-container .sync-site-head [data-sync-action="fetch-session"]');
+    await expect(fetchButton).toBeVisible();
+    await expect(fetchButton).toHaveText('获取登录态');
+    await expect(fetchButton).toHaveClass(/sync-btn-primary/);
+    await expect(page.locator('#sync-site-container .sync-site-container-actions button')).toHaveCount(0);
 
     // —— 2. 默认选中第一站 JavDB，右侧同步区逐行看形状
     await expect(page.locator('#sync-site-container')).toHaveAttribute('data-open-site', 'javdb');
@@ -98,18 +96,16 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     expect(rowNames).toEqual(['演员库', '番号库', '新作品队列', '增强信息']);
 
     const actorRow = page.locator('#sync-site-container .sync-row[data-row="演员库"]');
-    await expect(actorRow.locator('[data-sync-action="sync-content"]')).toBeVisible();
-    for (const name of ['番号库', '新作品队列', '增强信息']) {
+    const recordRow = page.locator('#sync-site-container .sync-row[data-row="番号库"]');
+    await expect(actorRow.locator('[data-sync-action="sync-content"]')).toHaveText('同步');
+    await expect(recordRow.locator('[data-sync-action="sync-content"]')).toHaveText('同步');
+    for (const name of ['新作品队列', '增强信息']) {
       const row = page.locator(`#sync-site-container .sync-row[data-row="${name}"]`);
       expect(await row.locator('button').count(), `${name} 这一行不该有按钮（含灰按钮）`).toBe(0);
       const note = (await row.locator('.sync-row-handled').innerText()).trim();
       expect(note, `${name} 行尾少了那句"在哪儿做"`).not.toBe('');
       readings[`note_${name}`] = note;
     }
-    // 容器动作条里那一枚站点级按钮在，行里那句「上面那一次」才指得到东西
-    const detailButton = page.locator('#sync-site-container .sync-site-container-actions [data-sync-action="sync-site"]');
-    await expect(detailButton).toBeVisible();
-    expect((await detailButton.innerText()).trim()).toBe(cardLabel);
 
     // —— 3. 点演员库：派发的必须是 actors，不是 all
     await page.evaluate(() => { (window as unknown as { __syncProbe: unknown[] }).__syncProbe = []; });
@@ -122,21 +118,26 @@ test('数据同步页逐行点一次：演员库派发 actors，其余三行没�
     readings.actorDispatch = dispatched;
     expect(dispatched.map(entry => entry.type), '点「演员库」派发到的不是演员那条流程').toEqual(['actors']);
 
-    // —— 4. 单站视图那枚站点级按钮：派发的是账号拉取（all），与行级不同
+    // —— 4. 点番号库：派发的是账号拉取（all），与行级演员不同
     await page.evaluate(() => { (window as unknown as { __syncProbe: unknown[] }).__syncProbe = []; });
-    await detailButton.click();
+    await recordRow.locator('[data-sync-action="sync-content"]').click();
     await expect.poll(async () => {
       const probe = await page.evaluate(() => (window as unknown as { __syncProbe?: unknown[] }).__syncProbe ?? []);
       return probe.length;
     }, { timeout: 20_000 }).toBeGreaterThan(0);
-    const siteDispatched = await page.evaluate(() => (window as unknown as { __syncProbe: Array<{ type?: string }> }).__syncProbe);
-    readings.siteDispatch = siteDispatched;
-    expect(siteDispatched.map(entry => entry.type)).toEqual(['all']);
+    const recordDispatched = await page.evaluate(() => (window as unknown as { __syncProbe: Array<{ type?: string }> }).__syncProbe);
+    readings.recordDispatch = recordDispatched;
+    expect(recordDispatched.map(entry => entry.type)).toEqual(['all']);
 
-    // —— 5. 那一趟真跑到了执行者：同步记录里落下的是演员那一笔（不是「同步全部」）。
+    // —— 5. 两趟真跑到了执行者：同步记录里落下演员与已观看+想看两笔（不是光秃秃的「全部」）。
     //     这一页监听同步结束事件重画，不用刷新；刷新反而把探针与在飞的流程一起清掉。
-    await expect.poll(async () => page.locator('#sync-site-overview .sync-history-row').count(), { timeout: 40_000 })
-      .toBeGreaterThan(0);
+    await expect.poll(async () => {
+      const labels = await page.locator('#sync-site-overview .sync-history-label').evaluateAll(
+        nodes => nodes.map(node => (node.textContent ?? '').trim()),
+      );
+      return labels.some(label => label.includes('演员'))
+        && labels.some(label => label.includes('已观看') && label.includes('想看'));
+    }, { timeout: 40_000 }).toBe(true);
     const historyLabels = await page.locator('#sync-site-overview .sync-history-label').evaluateAll(
       nodes => nodes.map(node => (node.textContent ?? '').trim()),
     );

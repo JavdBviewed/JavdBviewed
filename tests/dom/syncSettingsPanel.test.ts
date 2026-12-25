@@ -32,12 +32,10 @@ function makeModel(actorCount = 10): SiteSyncModelInput {
 
 function makeActions(): SiteSyncActions {
   return {
-    syncSite: async () => '已发起',
     syncContent: async () => '已发起',
     fetchSession: async () => '',
     canSyncSite: () => true,
-    sitePullHint: () => '把账号里的记录取回来',
-    sitePullActionLabel: () => '同步',
+    siteRowsHint: () => '把账号里的记录取回来',
     siteActionHint: () => '',
   };
 }
