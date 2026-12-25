@@ -15,6 +15,7 @@ import { appendWebDAVUploadIndex } from './uploadIndex';
 import { cleanupOldBackups } from './cleanupService';
 import { mergeKnownDevices, type WebDAVKnownDeviceSourceInput } from './deviceRegistry';
 import { saveSettingsSectionDelta } from '../../../utils/settingsDelta';
+import { recordLogCenter } from '../../../platform/logging/logCenter';
 
 type WebDAVUploadTarget = {
   configId: string;
@@ -235,6 +236,14 @@ export async function performWebDAVUpload(options: WebDAVUploadServiceOptions): 
       },
     );
     logger?.('INFO', 'WebDAV upload successful, updated last sync time.');
+    recordLogCenter('INFO', '[SYNC] WebDAV 备份已上传', {
+      fileName: filename,
+      uploadId,
+      dataVersion: Number((dataToExport as any)?.version || 1),
+      recordCount: Object.keys((dataToExport as any)?.data || (dataToExport as any)?.viewed || {}).length,
+      zipBytes: Number((zipBlob as any)?.size) || 0,
+      isDefaultTarget: target.isDefault,
+    });
 
     try {
       const retentionCount = Number((updatedSettings.webdav as any)?.retentionDays ?? 10);

@@ -38,6 +38,8 @@ import {
 } from './restoreStorage';
 import { performWebDAVUpload } from './uploadService';
 import { mergeMediaCleanupStorageValue } from '../../mediaCleanup';
+import { mergePendingRenameReviews } from '../../actors/renameReviewStore';
+import { describeLogError, recordLogCenter } from '../../../platform/logging/logCenter';
 
 let restoreInProgress = false;
 
@@ -124,6 +126,22 @@ const EXPLICIT_RESTORE_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.LOGS,
   'magnetPushLogs_backup',
 ]);
+
+/** 通用 storageAll 里的 V3 键归属到已有恢复类别，避免用户没勾该类也被恢复。 */
+const GENERIC_STORAGE_RESTORE_CATEGORY: Record<string, RestoreCategoryKey> = {
+  [STORAGE_KEYS.ACTOR_RENAME_REVIEWS]: 'actors',
+  imageSearchHistory: 'viewed',
+};
+
+/** 通用 storageAll 键是否被本次恢复类别选择放行；未归类的旧键维持历史行为。 */
+export function isRegisteredStorageRestoreSelected(
+  key: string,
+  opts: { categories: RestoreCategorySelection; categoryModes: RestoreCategoryModes },
+): boolean {
+  const category = GENERIC_STORAGE_RESTORE_CATEGORY[key];
+  if (!category) return true;
+  return opts.categories[category] === true && opts.categoryModes[category] !== 'skip';
+}
 
 const GENERIC_IDB_RESTORE_KEY_FIELDS: Record<string, string> = {
   insightsViews: 'date',
@@ -503,7 +521,7 @@ export async function applyImportDataDirect(importData: any, options?: RestoreAp
       });
     }
 
-    await restoreRegisteredStorageAll(importData, summary);
+    await restoreRegisteredStorageAll(importData, summary, opts);
     await restoreRegisteredIdbStores(importData, db, summary, logger);
 
     if (shouldRestore(opts, 'sourceLibrary')) {
@@ -611,12 +629,25 @@ export async function performRestoreUnified(filename: string, options?: {
     summary.categories = directResult.summary?.categories || {};
     summary.totalDurationMs = Date.now() - tStart;
     if (directResult.success) {
+      const restoredCategories = getSelectedRestoreCategories(opts);
+      recordLogCenter('INFO', '[SYNC] WebDAV 恢复完成', {
+        exportedAt: Number(importData?.exportedAt) || 0,
+        categories: restoredCategories,
+        categoryModes: Object.fromEntries(restoredCategories.map((category) => [category, opts.categoryModes[category]])),
+        summary: summary.categories,
+        durationMs: summary.totalDurationMs,
+      });
       emit?.({ stage: 'complete', status: 'done', message: '恢复完成' });
       return { success: true, summary };
     }
+    recordLogCenter('WARN', '[SYNC] WebDAV 恢复未成功', {
+      error: describeLogError(directResult.error),
+      durationMs: summary.totalDurationMs,
+    });
     emit?.({ stage: 'error', status: 'error', message: '恢复失败', error: directResult.error });
     return { success: false, error: directResult.error, summary };
   } catch (e: any) {
+    recordLogCenter('ERROR', '[SYNC] WebDAV 恢复异常', { error: describeLogError(e) });
     emit?.({ stage: 'error', status: 'error', message: '恢复失败', error: e?.message });
     return { success: false, error: e?.message, summary };
   } finally {
@@ -699,7 +730,11 @@ async function getValueSafe(key: string, fallback: any): Promise<any> {
   }
 }
 
-async function restoreRegisteredStorageAll(importData: any, summary: any): Promise<void> {
+async function restoreRegisteredStorageAll(
+  importData: any,
+  summary: any,
+  opts: { categories: RestoreCategorySelection; categoryModes: RestoreCategoryModes },
+): Promise<void> {
   const storageAll = importData?.storageAll;
   if (!storageAll || typeof storageAll !== 'object' || Array.isArray(storageAll)) {
     return;
@@ -709,7 +744,7 @@ async function restoreRegisteredStorageAll(importData: any, summary: any): Promi
   const skipped: string[] = [];
   for (const [key, value] of Object.entries(storageAll as Record<string, unknown>)) {
     const policy = resolveChromeStorageAssetPolicy(key);
-    if (!policy?.webdav.restore || EXPLICIT_RESTORE_STORAGE_KEYS.has(key)) {
+    if (!policy?.webdav.restore || EXPLICIT_RESTORE_STORAGE_KEYS.has(key) || !isRegisteredStorageRestoreSelected(key, opts)) {
       skipped.push(key);
       continue;
     }
@@ -720,7 +755,13 @@ async function restoreRegisteredStorageAll(importData: any, summary: any): Promi
       await mergePersistedWatchEvidence(value);
     } else if (policy.webdav.restoreMode === 'merge') {
       const localValue = await getValueSafe(key, undefined);
-      await setValue(key, mergeMediaCleanupStorageValue(key, localValue, value));
+      if (key === STORAGE_KEYS.ACTOR_RENAME_REVIEWS) {
+        await setValue(key, mergePendingRenameReviews(localValue, value));
+      } else if (key === 'imageSearchHistory') {
+        await setValue(key, mergeImageSearchHistory(localValue, value));
+      } else {
+        await setValue(key, mergeMediaCleanupStorageValue(key, localValue, value));
+      }
     } else {
       await setValue(key, value);
     }
@@ -733,6 +774,34 @@ async function restoreRegisteredStorageAll(importData: any, summary: any): Promi
       skipped: skipped.sort(),
     };
   }
+}
+
+/** WebDAV 识图历史合并：按记录 id 取较新（at 更大）的一条；本机独有记录保留，限制 200 条。 */
+export function mergeImageSearchHistory(localValue: unknown, remoteValue: unknown): Array<Record<string, unknown>> {
+  const merged = new Map<string, Record<string, unknown>>();
+  const take = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const record = item as Record<string, unknown>;
+      const id = typeof record.id === 'string' ? record.id : '';
+      if (!id) continue;
+      const previous = merged.get(id);
+      if (!previous) {
+        merged.set(id, record);
+        continue;
+      }
+      const nextAt = Number(record.at) || 0;
+      const previousAt = Number(previous.at) || 0;
+      // 本机先入表：远端只有 at 严格更新才替换，同时间保留本机记录。
+      if (nextAt > previousAt) merged.set(id, record);
+    }
+  };
+  take(localValue);
+  take(remoteValue);
+  return [...merged.values()]
+    .sort((left, right) => (Number(right.at) || 0) - (Number(left.at) || 0))
+    .slice(0, 200);
 }
 
 async function restoreRegisteredIdbStores(

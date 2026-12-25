@@ -4,7 +4,8 @@
  * 「键存在（即使空值/空数组）=存在 → 旧版恢复行为不变」；「键缺失 = 跳过，不触碰本地数据」。
  */
 import { describe, expect, it } from 'vitest';
-import { backupContainsCategory, type BackupPresenceCategory } from './restoreService';
+import { backupContainsCategory, isRegisteredStorageRestoreSelected, mergeImageSearchHistory, type BackupPresenceCategory } from './restoreService';
+import { mergePendingRenameReviews } from '../../actors/renameReviewStore';
 
 const ALL_CATEGORIES: BackupPresenceCategory[] = [
   'viewed', 'actors', 'newWorks', 'lists', 'magnets', 'logs', 'magnetPushLogs',
@@ -136,5 +137,66 @@ describe('backupContainsCategory（恢复存在性守卫）', () => {
       expect(backupContainsCategory(null, category), category).toBe(false);
       expect(backupContainsCategory(undefined, category), category).toBe(false);
     }
+  });
+});
+
+describe('V3 WebDAV 恢复 merge：不再用旧备份整份覆盖较新本地记录', () => {
+  it('识图历史按记录 id 合并：同 id 取 at 较新，旧备份不会回退较新记录，本机独有保留', () => {
+    const local = [
+      { id: 'same-newer-local', at: 200, note: 'local-new' },
+      { id: 'local-only', at: 50, note: 'keep-local-only' },
+    ];
+    const remoteOld = [
+      { id: 'same-newer-local', at: 100, note: 'old-backup' },
+      { id: 'remote-only', at: 150, note: 'restore-remote-only' },
+    ];
+    const merged = mergeImageSearchHistory(local, remoteOld);
+    expect(merged).toEqual([
+      { id: 'same-newer-local', at: 200, note: 'local-new' },
+      { id: 'remote-only', at: 150, note: 'restore-remote-only' },
+      { id: 'local-only', at: 50, note: 'keep-local-only' },
+    ]);
+  });
+
+  it('识图历史同时间保留本机版本，空/脏输入不抛错', () => {
+    expect(mergeImageSearchHistory(
+      [{ id: 'same', at: 100, note: 'local' }],
+      [{ id: 'same', at: 100, note: 'remote' }, { at: 1 }, null],
+    )).toEqual([{ id: 'same', at: 100, note: 'local' }]);
+    expect(mergeImageSearchHistory(undefined, 'bad')).toEqual([]);
+  });
+
+  it('改名待确认线索走真正的并集合并（两把已有同键按 foundAt 新者胜）', () => {
+    const base = {
+      actorId: 'actor-1', siteId: 'javdb', staleName: 'Old', candidates: [{ name: 'Old' }], foundAt: 100,
+    };
+    const remote = { ...base, foundAt: 200, candidates: [{ name: 'RemoteNew' }] };
+    const localOnly = { ...base, actorId: 'actor-2', staleName: 'LocalOnly', candidates: [{ name: 'LocalOnly' }] };
+    const merged = mergePendingRenameReviews([base, localOnly], [remote]) as any[];
+    expect(merged).toHaveLength(2);
+    expect(merged.find((item) => item.actorId === 'actor-1')?.candidates?.[0]?.name).toBe('RemoteNew');
+    expect(merged.find((item) => item.actorId === 'actor-2')?.candidates?.[0]?.name).toBe('LocalOnly');
+  });
+});
+
+describe('V3 通用 storageAll 键受恢复类别选择约束', () => {
+  it('识图历史归观看记录类，改名线索归演员类：未勾选对应类别时跳过', () => {
+    const onlyViewed = {
+      categories: { viewed: true, actors: false },
+      categoryModes: { viewed: 'merge' as const, actors: 'merge' as const },
+    };
+    expect(isRegisteredStorageRestoreSelected('imageSearchHistory', onlyViewed)).toBe(true);
+    expect(isRegisteredStorageRestoreSelected('actor_rename_reviews', onlyViewed)).toBe(false);
+    const onlyActors = {
+      categories: { viewed: false, actors: true },
+      categoryModes: { viewed: 'merge' as const, actors: 'merge' as const },
+    };
+    expect(isRegisteredStorageRestoreSelected('imageSearchHistory', onlyActors)).toBe(false);
+    expect(isRegisteredStorageRestoreSelected('actor_rename_reviews', onlyActors)).toBe(true);
+    expect(isRegisteredStorageRestoreSelected('actor_rename_reviews', {
+      categories: { actors: true }, categoryModes: { actors: 'skip' },
+    })).toBe(false);
+    // 未归类旧键保持旧行为。
+    expect(isRegisteredStorageRestoreSelected('emby_library_state', onlyViewed)).toBe(true);
   });
 });
