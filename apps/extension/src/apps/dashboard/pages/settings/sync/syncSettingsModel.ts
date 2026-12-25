@@ -6,25 +6,19 @@
 import type { ExtensionSettings } from '../../../../../types';
 
 export type SyncSettingsFormState = {
-  wantWatchUrl: string;
-  watchedVideosUrl: string;
   requestInterval: number;
   batchSize: number;
   maxRetries: number;
   actorEnabled: boolean;
-  actorCollectionUrl: string;
   actorRequestInterval: number;
   actorMaxRetries: number;
 };
 
 export const DEFAULT_SYNC_SETTINGS_FORM: SyncSettingsFormState = {
-  wantWatchUrl: 'https://javdb.com/users/want_watch_videos',
-  watchedVideosUrl: 'https://javdb.com/users/watched_videos',
   requestInterval: 3,
   batchSize: 20,
   maxRetries: 3,
   actorEnabled: false,
-  actorCollectionUrl: 'https://javdb.com/users/collection_actors',
   actorRequestInterval: 3,
   actorMaxRetries: 3,
 };
@@ -76,15 +70,10 @@ export function mapSettingsToSyncForm(
   const dataSync = settings?.dataSync as any;
   const actorSync = settings?.actorSync as any;
   return {
-    wantWatchUrl: dataSync?.urls?.wantWatch || DEFAULT_SYNC_SETTINGS_FORM.wantWatchUrl,
-    watchedVideosUrl:
-      dataSync?.urls?.watchedVideos || DEFAULT_SYNC_SETTINGS_FORM.watchedVideosUrl,
     requestInterval: n(dataSync?.requestInterval, 3),
     batchSize: n(dataSync?.batchSize, 20),
     maxRetries: n(dataSync?.maxRetries, 3),
     actorEnabled: !!actorSync?.enabled,
-    actorCollectionUrl:
-      actorSync?.urls?.collectionActors || DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl,
     actorRequestInterval: n(actorSync?.requestInterval, 3),
     actorMaxRetries: n(actorSync?.maxRetries, 3),
   };
@@ -101,22 +90,12 @@ export function applySyncFormToSettings(
       requestInterval: form.requestInterval,
       batchSize: form.batchSize,
       maxRetries: form.maxRetries,
-      urls: {
-        ...((current.dataSync as any)?.urls || {}),
-        wantWatch: form.wantWatchUrl,
-        watchedVideos: form.watchedVideosUrl,
-        collectionActors: form.actorCollectionUrl,
-      },
     },
     actorSync: {
       ...(current.actorSync || {}),
       enabled: form.actorEnabled,
       maxRetries: form.actorMaxRetries,
       requestInterval: form.actorRequestInterval,
-      urls: {
-        ...((current.actorSync as any)?.urls || {}),
-        collectionActors: form.actorCollectionUrl,
-      },
     },
   };
 }
@@ -135,17 +114,6 @@ export function applyActorEnabledToSettings(
       ...(current.actorSync || {}),
       enabled,
     },
-  };
-}
-
-/** 保存前整理：地址去掉首尾空白，留空回落到默认地址（与旧面板一致）。 */
-export function normalizeSyncFormForSave(form: SyncSettingsFormState): SyncSettingsFormState {
-  return {
-    ...form,
-    wantWatchUrl: form.wantWatchUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.wantWatchUrl,
-    watchedVideosUrl: form.watchedVideosUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.watchedVideosUrl,
-    actorCollectionUrl:
-      form.actorCollectionUrl.trim() || DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl,
   };
 }
 

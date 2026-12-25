@@ -67,8 +67,9 @@ describe('syncSettingsStore', () => {
     });
     const form = readCachedSyncSettingsForm();
     expect(form.requestInterval).toBe(7);
-    expect(form.wantWatchUrl).toBe('https://example.com/want');
     expect(form.actorEnabled).toBe(true);
+    expect(form).not.toHaveProperty('wantWatchUrl');
+    expect(form).not.toHaveProperty('actorCollectionUrl');
   });
 
   it('merges the edited form onto fresh stored settings and keeps the stored actor toggle', async () => {
@@ -77,7 +78,6 @@ describe('syncSettingsStore', () => {
       ...DEFAULT_SYNC_SETTINGS_FORM,
       requestInterval: 5,
       batchSize: 25,
-      wantWatchUrl: '   ',
       actorEnabled: false,
     });
 
@@ -86,11 +86,14 @@ describe('syncSettingsStore', () => {
     expect(stored.theme).toBe('dark');
     expect(stored.dataSync.requestInterval).toBe(5);
     expect(stored.dataSync.batchSize).toBe(25);
-    expect(stored.dataSync.urls.wantWatch).toBe(DEFAULT_SYNC_SETTINGS_FORM.wantWatchUrl);
+    // 地址由程序内置，表单保存不得覆盖或清空存储里的地址字段
+    expect(stored.dataSync.urls).toEqual(currentSettings().dataSync.urls);
+    expect(stored.actorSync.urls).toEqual(currentSettings().actorSync.urls);
     // 开关有独立的即时保存入口：表单保存不得拿草稿里的开关覆盖存储里的当前值
     expect(stored.actorSync.enabled).toBe(true);
     expect(saved.actorEnabled).toBe(true);
     expect(saved.requestInterval).toBe(5);
+    expect(saved).not.toHaveProperty('wantWatchUrl');
   });
 
   it('rejects an invalid form without writing settings', async () => {

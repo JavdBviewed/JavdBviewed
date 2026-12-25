@@ -51,8 +51,6 @@ function makeView(sites: readonly SiteSyncEntryInput[]) {
     readForm: () => ({ ...DEFAULT_SYNC_SETTINGS_FORM }),
     saveForm: async form => form,
     saveActorEnabled: async enabled => enabled,
-    testConnection: async () => ({ tone: 'success', message: '连接测试成功！可以访问演员列表页面。' }),
-    testParsing: async () => ({ tone: 'info', message: '解析测试暂未开放' }),
   });
   const view = new SiteSyncView({ actions, notify: () => {}, settings });
   view.render(model, []);

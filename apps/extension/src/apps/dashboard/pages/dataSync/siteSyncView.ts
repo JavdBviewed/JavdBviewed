@@ -17,11 +17,8 @@ import {
   buildTodayMetrics,
 } from './siteSyncModel';
 import {
-  SYNC_SETTINGS_ADDRESSES_ID,
   SYNC_SETTINGS_CARD_ID,
-  SYNC_SETTINGS_PARAMS_ID,
   SyncSettingsPanel,
-  type SyncSettingsGroup,
 } from './syncSettingsPanel';
 import {
   SYNC_NUMERIC_FIELDS,
@@ -146,10 +143,7 @@ export class SiteSyncView {
     const overview = this.overviewRoot();
     overview?.addEventListener('click', event => {
       const target = (event.target as HTMLElement | null)?.closest('[data-sync-action]');
-      if (!target) {
-        this.handleSettingsGroupClick(event.target);
-        return;
-      }
+      if (!target) return;
       const action = target.getAttribute('data-sync-action');
       const siteId = target.getAttribute('data-site') || '';
       if (action === 'select-site') {
@@ -169,14 +163,6 @@ export class SiteSyncView {
         void this.saveSyncSettings();
         return;
       }
-      if (action === 'test-actor-connection') {
-        void this.runActorTest('connection');
-        return;
-      }
-      if (action === 'test-actor-parsing') {
-        void this.runActorTest('parsing');
-        return;
-      }
       if (action === 'open-sync-logs') {
         openLogCenter({ category: 'SYNC' });
         return;
@@ -189,18 +175,6 @@ export class SiteSyncView {
     });
     overview?.addEventListener('input', event => this.handleSettingsInput(event.target));
     overview?.addEventListener('change', event => this.handleActorToggle(event.target));
-  }
-
-  private handleSettingsGroupClick(rawTarget: EventTarget | null): void {
-    const button = (rawTarget as HTMLElement | null)?.closest('[data-sync-settings-group]');
-    if (!button) return;
-    const group = button.getAttribute('data-sync-settings-group');
-    if (group !== 'addresses' && group !== 'params') return;
-    const open = this.settingsPanel.toggleGroup(group as SyncSettingsGroup);
-    button.setAttribute('aria-expanded', String(open));
-    const bodyId = group === 'addresses' ? SYNC_SETTINGS_ADDRESSES_ID : SYNC_SETTINGS_PARAMS_ID;
-    const body = document.getElementById(bodyId);
-    if (body) body.hidden = !open;
   }
 
   private handleSettingsInput(rawTarget: EventTarget | null): void {
@@ -282,23 +256,6 @@ export class SiteSyncView {
       const message = error instanceof Error ? error.message : String(error);
       panel.markSaveFailed(message || '操作没有完成');
       this.deps.notify(`同步设置保存失败：${message || '操作没有完成'}`, 'error');
-    }
-    this.paint();
-  }
-
-  private async runActorTest(kind: 'connection' | 'parsing'): Promise<void> {
-    const panel = this.settingsPanel;
-    if (panel.testing || panel.isBusy()) return;
-    panel.markTesting(kind);
-    this.paint();
-    try {
-      const result = kind === 'connection'
-        ? await panel.gateway.testConnection(panel.form.actorCollectionUrl)
-        : await panel.gateway.testParsing();
-      panel.markTestResult(result);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      panel.markTestResult({ tone: 'error', message: `测试失败：${message || '未知错误'}` });
     }
     this.paint();
   }

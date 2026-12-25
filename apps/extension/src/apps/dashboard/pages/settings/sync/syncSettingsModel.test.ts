@@ -10,7 +10,6 @@ import {
   DEFAULT_SYNC_SETTINGS_FORM,
   getSyncFormFieldError,
   mapSettingsToSyncForm,
-  normalizeSyncFormForSave,
   validateSyncForm,
 } from './syncSettingsModel';
 
@@ -25,6 +24,32 @@ describe('syncSettingsModel', () => {
     expect(mapSettingsToSyncForm(undefined)).toEqual(DEFAULT_SYNC_SETTINGS_FORM);
   });
 
+  it('only carries sync parameters and the actor toggle, never sync URLs', () => {
+    expect(Object.keys(DEFAULT_SYNC_SETTINGS_FORM).sort()).toEqual([
+      'actorEnabled',
+      'actorMaxRetries',
+      'actorRequestInterval',
+      'batchSize',
+      'maxRetries',
+      'requestInterval',
+    ]);
+    const mapped = mapSettingsToSyncForm({
+      dataSync: {
+        requestInterval: 8,
+        urls: { wantWatch: 'https://example.com/want' },
+      },
+      actorSync: {
+        enabled: true,
+        urls: { collectionActors: 'https://example.com/actors' },
+      },
+    } as any);
+    expect(mapped.requestInterval).toBe(8);
+    expect(mapped.actorEnabled).toBe(true);
+    expect(mapped).not.toHaveProperty('wantWatchUrl');
+    expect(mapped).not.toHaveProperty('watchedVideosUrl');
+    expect(mapped).not.toHaveProperty('actorCollectionUrl');
+  });
+
   it('validates ranges', () => {
     expect(validateSyncForm(DEFAULT_SYNC_SETTINGS_FORM).isValid).toBe(true);
     const bad = validateSyncForm({
@@ -36,14 +61,43 @@ describe('syncSettingsModel', () => {
     expect(bad.errors.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('applies form into dataSync and actorSync', () => {
-    const next = applySyncFormToSettings({} as any, {
+  it('applies sync parameters and leaves stored sync URLs untouched', () => {
+    const current = {
+      dataSync: {
+        requestInterval: 9,
+        urls: {
+          wantWatch: 'https://example.com/want',
+          watchedVideos: 'https://example.com/watched',
+        },
+      },
+      actorSync: {
+        enabled: false,
+        urls: { collectionActors: 'https://example.com/actors' },
+      },
+    } as any;
+    const next = applySyncFormToSettings(current, {
       ...DEFAULT_SYNC_SETTINGS_FORM,
+      requestInterval: 5,
+      batchSize: 30,
+      maxRetries: 4,
       actorEnabled: true,
-      wantWatchUrl: 'https://example.com/want',
+      actorRequestInterval: 6,
+      actorMaxRetries: 5,
     });
+    expect(next.dataSync.requestInterval).toBe(5);
+    expect(next.dataSync.batchSize).toBe(30);
+    expect(next.dataSync.maxRetries).toBe(4);
+    expect(next.actorSync.requestInterval).toBe(6);
+    expect(next.actorSync.maxRetries).toBe(5);
     expect(next.actorSync?.enabled).toBe(true);
-    expect((next.dataSync as any)?.urls?.wantWatch).toBe('https://example.com/want');
+    expect(next.dataSync.urls).toEqual(current.dataSync.urls);
+    expect(next.actorSync.urls).toEqual(current.actorSync.urls);
+  });
+
+  it('does not create sync URL containers when the stored settings have none', () => {
+    const next = applySyncFormToSettings({} as any, { ...DEFAULT_SYNC_SETTINGS_FORM });
+    expect(next.dataSync.urls).toBeUndefined();
+    expect(next.actorSync.urls).toBeUndefined();
   });
 
   it('does not write back the retired actor auto-sync fields', () => {
@@ -64,17 +118,7 @@ describe('syncSettingsModel', () => {
     expect(getSyncFormFieldError(bad, 'batchSize')).toBe('视频同步批量处理大小必须在10-100之间');
   });
 
-  it('normalizes blank URLs back to defaults on save and keeps the old messages', () => {
-    const normalized = normalizeSyncFormForSave({
-      ...DEFAULT_SYNC_SETTINGS_FORM,
-      wantWatchUrl: '   ',
-      watchedVideosUrl: '  https://example.com/watched  ',
-      actorCollectionUrl: '',
-    });
-    expect(normalized.wantWatchUrl).toBe(DEFAULT_SYNC_SETTINGS_FORM.wantWatchUrl);
-    expect(normalized.watchedVideosUrl).toBe('https://example.com/watched');
-    expect(normalized.actorCollectionUrl).toBe(DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl);
-
+  it('keeps the old range messages', () => {
     const errors = validateSyncForm({
       ...DEFAULT_SYNC_SETTINGS_FORM,
       actorRequestInterval: 2,

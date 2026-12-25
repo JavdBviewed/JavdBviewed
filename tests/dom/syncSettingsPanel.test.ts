@@ -1,6 +1,6 @@
 /**
  * @file syncSettingsPanel.test.ts
- * @description 数据同步页内嵌「同步设置」面板：展开、折叠、校验、显式保存、演员开关与测试反馈
+ * @description 数据同步页内嵌「同步设置」面板：展开、同步参数直接展示、校验、显式保存、演员开关
  * @module tests/dom
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,22 +45,12 @@ function makeActions(): SiteSyncActions {
 function makeGateway(form: Partial<SyncSettingsFormState> = {}): SyncSettingsPanelGateway & {
   saveForm: ReturnType<typeof vi.fn>;
   saveActorEnabled: ReturnType<typeof vi.fn>;
-  testConnection: ReturnType<typeof vi.fn>;
-  testParsing: ReturnType<typeof vi.fn>;
 } {
   const initial = { ...DEFAULT_SYNC_SETTINGS_FORM, ...form };
   return {
     readForm: () => ({ ...initial }),
     saveForm: vi.fn(async (next: SyncSettingsFormState) => ({ ...next })),
     saveActorEnabled: vi.fn(async (enabled: boolean) => enabled),
-    testConnection: vi.fn(async () => ({
-      tone: 'success' as const,
-      message: '连接测试成功！可以访问演员列表页面。',
-    })),
-    testParsing: vi.fn(async () => ({
-      tone: 'info' as const,
-      message: '解析测试暂未开放',
-    })),
   };
 }
 
@@ -109,23 +99,17 @@ describe('数据同步页 · 同步设置卡片', () => {
     expect(card().querySelector('#sync-settings-body')?.hasAttribute('hidden')).toBe(true);
   });
 
-  it('高级地址与高级参数默认折叠，点开后能看到旧页的全部字段', () => {
+  it('标题是「同步参数」，正文直接展示 5 个同步参数，不再有地址折叠组与测试区块', () => {
     renderView(makeGateway({ actorEnabled: true }));
     (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
 
-    const addresses = card().querySelector('#sync-settings-addresses') as HTMLElement;
-    const params = card().querySelector('#sync-settings-params') as HTMLElement;
-    expect(addresses.hidden).toBe(true);
-    expect(params.hidden).toBe(true);
+    expect(card().querySelector('.sync-settings-title')?.textContent).toBe('同步参数');
+    const desc = card().querySelector('.sync-settings-desc')?.textContent ?? '';
+    expect(desc).toContain('所有站点共用');
+    expect(desc).toContain('请求间隔、批量大小与重试次数');
+    expect(desc).not.toContain('想看列表');
+    expect(desc).not.toContain('演员库地址');
 
-    (card().querySelector('[data-sync-settings-group="addresses"]') as HTMLElement).click();
-    expect(addresses.hidden).toBe(false);
-    expect(document.getElementById('dataSyncWantWatchUrl')).toBeTruthy();
-    expect(document.getElementById('dataSyncWatchedVideosUrl')).toBeTruthy();
-    expect(document.getElementById('actorSyncCollectionUrl')).toBeTruthy();
-
-    (card().querySelector('[data-sync-settings-group="params"]') as HTMLElement).click();
-    expect(params.hidden).toBe(false);
     for (const id of [
       'dataSyncRequestInterval',
       'dataSyncBatchSize',
@@ -133,15 +117,23 @@ describe('数据同步页 · 同步设置卡片', () => {
       'actorSyncRequestInterval',
       'actorSyncMaxRetries',
     ]) {
-      expect(document.getElementById(id), id).toBeTruthy();
+      const input = document.getElementById(id);
+      expect(input, id).toBeTruthy();
+      expect(input?.closest('#sync-settings-body')?.getAttribute('hidden')).toBeNull();
     }
+    expect(card().querySelector('[data-sync-settings-group]')).toBeNull();
+    expect(document.getElementById('dataSyncWantWatchUrl')).toBeNull();
+    expect(document.getElementById('dataSyncWatchedVideosUrl')).toBeNull();
+    expect(document.getElementById('actorSyncCollectionUrl')).toBeNull();
+    expect(document.getElementById('testActorSyncConnection')).toBeNull();
+    expect(document.getElementById('testActorSyncParsing')).toBeNull();
+    expect(card().querySelector('[data-sync-action^="test-"]')).toBeNull();
   });
 
   it('输入校验错误就地提示且不会保存，改回合法值后才写入存储', async () => {
     const gateway = makeGateway({ actorEnabled: true });
     renderView(gateway);
     (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
-    (card().querySelector('[data-sync-settings-group="params"]') as HTMLElement).click();
 
     const input = document.getElementById('dataSyncRequestInterval') as HTMLInputElement;
     input.value = '0';
@@ -193,9 +185,8 @@ describe('数据同步页 · 演员库行的演员同步开关', () => {
     expect(toggle.checked).toBe(false);
 
     (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
-    const actorUrl = document.getElementById('actorSyncCollectionUrl') as HTMLInputElement;
-    expect(actorUrl.disabled).toBe(true);
-    expect(document.getElementById('testActorSyncConnection')?.hasAttribute('disabled')).toBe(true);
+    const actorInterval = document.getElementById('actorSyncRequestInterval') as HTMLInputElement;
+    expect(actorInterval.disabled).toBe(true);
 
     const liveToggle = document.getElementById('actorSyncEnabled') as HTMLInputElement;
     liveToggle.checked = true;
@@ -204,7 +195,7 @@ describe('数据同步页 · 演员库行的演员同步开关', () => {
     expect(gateway.saveActorEnabled).toHaveBeenCalledWith(true);
     expect((document.getElementById('actorSyncEnabled') as HTMLInputElement).checked).toBe(true);
     expect(document.querySelector('[data-actor-sync-feedback]')?.textContent).toBe('已开启，已保存');
-    expect((document.getElementById('actorSyncCollectionUrl') as HTMLInputElement).disabled).toBe(false);
+    expect((document.getElementById('actorSyncRequestInterval') as HTMLInputElement).disabled).toBe(false);
   });
 
   it('开关保存失败时回退到已保存值并显示错误', async () => {
@@ -219,30 +210,13 @@ describe('数据同步页 · 演员库行的演员同步开关', () => {
     expect(document.querySelector('[data-actor-sync-feedback]')?.textContent).toBe('保存失败：写入失败');
   });
 
-  it('测试按钮就地显示结果，未开启演员同步时提示去演员库行打开开关', async () => {
-    const gateway = makeGateway({ actorEnabled: true });
-    renderView(gateway);
-    (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
-    const connection = document.getElementById('testActorSyncConnection') as HTMLButtonElement;
-    connection.click();
-    await flush();
-    expect(gateway.testConnection).toHaveBeenCalledWith(DEFAULT_SYNC_SETTINGS_FORM.actorCollectionUrl);
-    expect(document.getElementById('actorSyncTestResults')?.textContent)
-      .toBe('连接测试成功！可以访问演员列表页面。');
-
-    const parsing = document.getElementById('testActorSyncParsing') as HTMLButtonElement;
-    parsing.click();
-    await flush();
-    expect(gateway.testParsing).toHaveBeenCalledTimes(1);
-    expect(document.getElementById('actorSyncTestResults')?.textContent).toBe('解析测试暂未开放');
-  });
-
-  it('未开启演员同步时测试区提示去哪里打开开关', () => {
+  it('未开启演员同步时演员相关参数禁用，并提示去演员库行打开开关', () => {
     renderView(makeGateway({ actorEnabled: false }));
     (document.querySelector('[data-sync-action="open-sync-settings"]') as HTMLElement).click();
-    expect(document.querySelector('.sync-settings-tests-hint')?.textContent)
-      .toContain('先在 JavDB 的「演员库」一行打开开关');
-    expect(document.getElementById('testActorSyncConnection')?.hasAttribute('disabled')).toBe(true);
-    expect(document.getElementById('testActorSyncParsing')?.hasAttribute('disabled')).toBe(true);
+    expect((document.getElementById('actorSyncRequestInterval') as HTMLInputElement).disabled).toBe(true);
+    expect((document.getElementById('actorSyncMaxRetries') as HTMLInputElement).disabled).toBe(true);
+    const hint = document.querySelector('label[for="actorSyncRequestInterval"] .sync-settings-field-hint')?.textContent
+      ?? '';
+    expect(hint).toContain('先在 JavDB 的「演员库」一行打开开关');
   });
 });

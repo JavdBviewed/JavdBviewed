@@ -416,32 +416,35 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await expect(page.locator('#sync-settings-body')).toBeVisible();
       await expect.poll(async () => page.evaluate(() => window.location.hash)).toBe('#tab-tasks-sync');
 
-      await page.locator('[data-sync-settings-group="addresses"]').click();
-      await page.locator('[data-sync-settings-group="params"]').click();
+      await expect(page.locator('#sync-settings-title')).toHaveText('同步参数');
+      await expect(page.locator('.sync-settings-desc')).toContainText('所有站点共用');
+      await expect(page.locator('[data-sync-settings-group]')).toHaveCount(0);
       for (const id of [
         'actorSyncEnabled',
-        'actorSyncCollectionUrl',
         'dataSyncRequestInterval',
         'dataSyncBatchSize',
         'dataSyncMaxRetries',
         'actorSyncRequestInterval',
         'actorSyncMaxRetries',
-        'dataSyncWantWatchUrl',
-        'dataSyncWatchedVideosUrl',
       ]) {
         await expect(page.locator(`#${id}`), id).toHaveCount(1);
       }
 
-      const retiredIdsOnPage = await page.evaluate(() =>
-        ['actorAutoSync', 'actorSyncInterval', 'actorSyncBatchSize', 'actorSyncDetailUrl']
-          .filter((id) => document.getElementById(id) !== null),
+      const removedIdsOnPage = await page.evaluate(() =>
+        [
+          'actorAutoSync',
+          'actorSyncInterval',
+          'actorSyncBatchSize',
+          'actorSyncDetailUrl',
+          'dataSyncWantWatchUrl',
+          'dataSyncWatchedVideosUrl',
+          'actorSyncCollectionUrl',
+          'testActorSyncConnection',
+          'testActorSyncParsing',
+        ].filter((id) => document.getElementById(id) !== null),
       );
-      expect(retiredIdsOnPage).toEqual([]);
+      expect(removedIdsOnPage).toEqual([]);
 
-      await page.locator('#actorSyncCollectionUrl').fill('https://javdb.com/users/collection_actors');
-      await expect(page.locator('#actorSyncCollectionUrl')).toHaveValue(
-        'https://javdb.com/users/collection_actors',
-      );
       await page.locator('#actorSyncRequestInterval').fill('5');
       await expect(page.locator('#actorSyncRequestInterval')).toHaveValue('5');
       await page.locator('#actorSyncMaxRetries').fill('4');
@@ -451,7 +454,6 @@ test.describe('settings React pages in Chromium · 设置外壳与跨页契约',
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).not.toBeChecked();
       await expect(page.locator('#actorSyncRequestInterval')).toBeDisabled();
-      await expect(page.locator('#actorSyncCollectionUrl')).toBeDisabled();
       await expect(page.locator('[data-actor-sync-feedback]')).toContainText('已关闭，已保存');
       await page.locator('label[for="actorSyncEnabled"]').click();
       await expect(page.locator('#actorSyncEnabled')).toBeChecked();

@@ -18,10 +18,6 @@ import {
     saveActorSyncEnabled,
     saveSyncSettingsForm,
 } from '../../apps/dashboard/pages/settings/sync/syncSettingsStore';
-import {
-    testActorSyncConnection,
-    testActorSyncParsing,
-} from '../../apps/dashboard/pages/settings/sync/syncSettingsActions';
 import { runStripchatFollowRound } from '../stripchatFollowsEntry';
 import { dbActorsPut, dbActorsQuery } from '../dbClient';
 import { STRIPCHAT_SITE_ID } from '../../features/siteSupport/adapters/stripchat';
@@ -226,8 +222,6 @@ export class SyncTab {
             readForm: readCachedSyncSettingsForm,
             saveForm: saveSyncSettingsForm,
             saveActorEnabled: saveActorSyncEnabled,
-            testConnection: testActorSyncConnection,
-            testParsing: testActorSyncParsing,
         });
         return new SiteSyncView({
             actions,

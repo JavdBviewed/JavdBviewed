@@ -10,7 +10,6 @@ import {
   applySyncFormToSettings,
   DEFAULT_SYNC_SETTINGS_FORM,
   mapSettingsToSyncForm,
-  normalizeSyncFormForSave,
   validateSyncForm,
   type SyncSettingsFormState,
 } from './syncSettingsModel';
@@ -43,7 +42,7 @@ export async function saveSyncSettingsForm(
     throw new Error(validation.errors[0] || '同步设置校验失败');
   }
   const current = await getSettings();
-  const next = applySyncFormToSettings(current, normalizeSyncFormForSave(form));
+  const next = applySyncFormToSettings(current, form);
   next.actorSync = {
     ...(next.actorSync || {}),
     enabled: !!current.actorSync?.enabled,
