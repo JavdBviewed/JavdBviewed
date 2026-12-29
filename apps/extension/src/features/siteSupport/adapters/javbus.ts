@@ -144,7 +144,8 @@ export const javbusAdapter: SiteAdapter = {
   panelLightTheme: true,
   // 内容过滤引擎的 DOM 形态声明：列表卡标题在封面 img[title]（photo-frame 内），
   // 番号在 .photo-info date；详情容器 .movie .info（防详情页误套列表过滤）。
-  // 关键词字段仅 title/video-code 有数据源——演员/类别/发行日期在 JavBus 列表卡上不存在，规则自然不命中（不造假）。
+  // 关键词字段：title / video-code 有数据源；发行日期由 .photo-info 第二枚 date 提供（过滤引擎按日期格式逐枚识别）；
+  // 演员/类别在 JavBus 列表卡上无数据源，规则自然不命中（不造假）。
   contentFilterProfile: {
     titleSelectors: ['img[title]'],
     codeSelectors: ['.photo-info date'],

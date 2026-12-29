@@ -12,6 +12,7 @@ import { getSettings } from '../../utils/storage';
 import { createContentSiteRegistry, selectContentRuntime, type SiteContentTarget } from './contentSiteRouting';
 import { installContentConsoleSettingsBridge } from './consoleSettingsBridge';
 import { createEnhancementRuntime } from './installers';
+import { inlinePlayerEntryController } from '../../features/inlinePlayer';
 import { installContentScreenshotBlur, updateContentScreenshotBlur } from './contentScreenshotBlurRuntime';
 
 export function startSiteContent(settings: ExtensionSettings, target: SiteContentTarget, options: { stateControls?: boolean } = {}): () => void {
@@ -33,6 +34,9 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         refreshStatuses: () => refreshStatuses(),
         contentFilterProfile: target.page.snapshot.context.contentFilterProfile,
     }, settings);
+    // 页内播放：JavBus/MissAV 入口不在 javdbContent 的首屏同步范围内，这里按设置补一次（幂等）；
+    // MissAV 上 isJavdbHost 不命中，sync 只走释放分支，无副作用。
+    inlinePlayerEntryController.sync(settings);
     let session = createSession(settings);
     // 设置消息带来的新值要跟着换：入口参数 `settings` 只是启动时的快照。
     let currentSettings: ExtensionSettings = settings;
@@ -119,6 +123,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
             }
             session.dispose();
             enhancements.reconfigure(next);
+            inlinePlayerEntryController.sync(next);
             session = createSession(next);
             currentSettings = next;
             updateContentScreenshotBlur(currentSettings);
@@ -135,6 +140,7 @@ export function startSiteContent(settings: ExtensionSettings, target: SiteConten
         window.removeEventListener('hashchange', refresh);
         window.removeEventListener('focus', refreshStatuses);
         enhancements.dispose();
+        inlinePlayerEntryController.dispose();
         window.removeEventListener('beforeunload', dispose);
         chrome.runtime.onMessage.removeListener(onMessage);
         chrome.storage.onChanged.removeListener(onStorageChanged);

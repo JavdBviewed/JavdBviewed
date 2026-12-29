@@ -73,4 +73,40 @@ describe('页内播放入口注入', () => {
     inlinePlayerEntryController.sync(on);
     expect(document.querySelectorAll('.jdb-ip-entry').length).toBe(1);
   });
+
+  it('详情信息栏的真实嵌套结构：下載/釘住操作块嵌在 .review-buttons 内时，入口行仍作为信息栏直接子节点插在 .review-buttons 之后', () => {
+    document.body.innerHTML = `
+      <h2 class="title is-4"><strong>SSIS-001 テスト作品</strong></h2>
+      <nav class="panel movie-panel-info">
+        <div class="panel-block first-block"><strong>番號:</strong> SSIS-001</div>
+        <div class="review-buttons">
+          <div class="panel-block"><button type="button" class="button">想看</button></div>
+          <div class="panel-block" id="download-block"><a class="button" href="#">下載</a><a class="button" href="#">訂正</a></div>
+        </div>
+        <div class="panel-block" id="tail">尾部占位（不参与入库统计）</div>
+      </nav>`;
+    inlinePlayerEntryController.sync({ videoEnhancement: { enabled: true, enableInlinePlayer: true } });
+    const row = document.querySelector('.jdb-ip-detail-actions');
+    const wrap = document.querySelector('.movie-panel-info > .review-buttons');
+    expect(row?.parentElement?.classList.contains('movie-panel-info')).toBe(true);
+    expect(wrap?.nextElementSibling).toBe(row);
+    expect(document.querySelectorAll('.jdb-ip-detail-actions').length).toBe(1);
+    expect(Array.from(row?.querySelectorAll('button') || []).map((b) => b.textContent?.trim()))
+      .toEqual(['播放', '用 PotPlayer 打开']);
+  });
+
+  it('入口行被站点重排摘掉后自动补回；关闭弹层事件立即补扫（不等观察器节流）', async () => {
+    inlinePlayerEntryController.sync({ videoEnhancement: { enabled: true, enableInlinePlayer: true } });
+    expect(document.querySelectorAll('.jdb-ip-detail-actions').length).toBe(1);
+
+    document.querySelector('.jdb-ip-detail-actions')?.remove();
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    expect(document.querySelectorAll('.jdb-ip-detail-actions').length).toBe(1);
+
+    document.querySelector('.jdb-ip-detail-actions')?.remove();
+    document.dispatchEvent(new Event('jdb-inline-player-closed'));
+    expect(document.querySelectorAll('.jdb-ip-detail-actions').length).toBe(1);
+    expect(document.querySelectorAll('.jdb-ip-detail-actions .jdb-ip-entry--detail').length).toBe(1);
+    expect(document.querySelectorAll('.jdb-ip-detail-actions .jdb-ip-pot-btn').length).toBe(1);
+  });
 });

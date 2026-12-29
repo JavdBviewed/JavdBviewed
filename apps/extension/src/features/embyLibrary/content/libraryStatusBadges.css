@@ -1,4 +1,40 @@
 /* 源站列表卡片：Emby / Jellyfin 入库状态胶囊（对齐 issue #62 参考图）。 */
+
+/* 入库胶囊组：在站点 .tags（display:flex; flex-wrap:wrap; align-items:center）里作为单个 flex item 参与换行。
+   flex-basis:auto → 组的主尺寸取整组单行宽度：当前行剩余空间放不下整组时，整组一起换到下一行；
+   极窄卡片下组内 flex-wrap 再换行，max-width:100% + min-width:0 保证不横向溢出卡片。
+   margin-bottom 与站点 .tags .tag 的 .5rem 保持一致，与 24 高原生标签同行时垂直居中对齐。 */
+.emby-library-status-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 0.5rem 0;
+  padding: 0;
+}
+
+/* 站点 .tags.has-addons .tag 是后代选择器（会穿透到组内），会把非首/非末胶囊的圆角抹平、外边距归零。
+   这里用更高特异性在组内重置为独立圆角胶囊；胶囊间距统一交给组的 gap。 */
+.emby-library-status-group > .emby-library-status-tag,
+.tags .emby-library-status-group > .emby-library-status-tag,
+.tags.has-addons .emby-library-status-group > .emby-library-status-tag,
+.tags .emby-library-status-group > .emby-library-status-tag:not(:first-child),
+.tags.has-addons .emby-library-status-group > .emby-library-status-tag:not(:first-child),
+.tags .emby-library-status-group > .emby-library-status-tag:not(:last-child),
+.tags.has-addons .emby-library-status-group > .emby-library-status-tag:not(:last-child) {
+  margin: 0;
+  border-radius: 999px;
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .emby-library-state-pill {
   display: inline-flex;
   align-items: center;
@@ -17,6 +53,15 @@
   text-decoration: none;
   box-shadow: none;
   vertical-align: middle;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* 极窄卡片下胶囊被组宽压缩时，文字让位并省略，不撑出卡片 */
+.emby-library-state-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .emby-library-state-pill:hover,

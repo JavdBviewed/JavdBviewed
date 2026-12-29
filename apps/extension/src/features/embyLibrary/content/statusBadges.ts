@@ -103,6 +103,19 @@ function isOnlyShowInLibraryOnList(): boolean {
   return settings?.emby?.libraryStatus?.onlyShowInLibraryOnList === true;
 }
 
+/** 列表页入库胶囊组：站点 `.tags` 是 flex-wrap 容器，入库胶囊必须包成独立组再参与换行。 */
+export const LIBRARY_STATUS_GROUP_CLASS = 'emby-library-status-group';
+
+/**
+ * 清除 root 下所有由本模块渲染的入库徽标：先整组移除（连同组内胶囊），
+ * 再兜底移除组外的散落徽标（旧版直接挂在 `.tags` 下的节点，或真实观看徽标）。
+ * 只动本模块自己的节点，不碰原站标签、资源标签与 115 徽标。
+ */
+export function clearLibraryStatusBadges(root: ParentNode): void {
+  root.querySelectorAll(`.${LIBRARY_STATUS_GROUP_CLASS}`).forEach((group) => group.remove());
+  root.querySelectorAll('.emby-library-status-tag').forEach((tag) => tag.remove());
+}
+
 /** 列表卡片上每个服务器类型只出一枚状态胶囊（未添加 / 未入库 / 已入库）；开启仅显示已入库时只保留命中已入库的胶囊。 */
 function renderListLibraryStatusPills(container: HTMLElement, videoId: string): void {
   ensureLibraryBadgeStyles();
@@ -112,6 +125,17 @@ function renderListLibraryStatusPills(container: HTMLElement, videoId: string): 
     videoId,
     (STATE.settings as any)?.emby?.mediaServers,
   ).filter((view) => !onlyShowInLibrary || view.state === 'in_library');
+
+  // 一枚都不出时不建空组，避免残留空包装
+  if (views.length === 0) return;
+
+  // 入库状态胶囊统一放进独立组：组是站点 `.tags`（flex-wrap: wrap）里的单个 flex item，
+  // 当前行剩余宽度放不下整组时一起换到下一行；极窄卡片下由组内 flex-wrap 再换行。
+  // 真实观看徽标（在看 N% / 真实已看）不属于入库状态胶囊，仍直接挂在 `.tags` 下按单枚流式换行，
+  // 避免它挤散两枚入库胶囊（清理时仍按 `.emby-library-status-tag` 一并移除）。
+  const group = document.createElement('span');
+  group.className = LIBRARY_STATUS_GROUP_CLASS;
+  container.appendChild(group);
 
   for (const view of views) {
     const label = SERVER_DISPLAY_NAME[view.serverType];
@@ -142,7 +166,7 @@ function renderListLibraryStatusPills(container: HTMLElement, videoId: string): 
     text.className = 'emby-library-state-text';
     text.textContent = `${label}${LIST_STATE_SUFFIX[view.state]}`;
     badge.appendChild(text);
-    container.appendChild(badge);
+    group.appendChild(badge);
 
     for (const entry of view.matches) {
       appendWatchBadge(container, entry, 'list', videoId);
@@ -192,7 +216,8 @@ function appendWatchBadge(
  * 为容器追加入库 + 真实观看徽章（可点击跳转服务器）
  */
 export function renderLibraryStatusBadges(container: HTMLElement, videoId: string, context: BadgeContext): void {
-  container.querySelectorAll('.emby-library-status-tag').forEach((tag) => tag.remove());
+  // 连同组包装一起清掉：重绘 / 关闭开关 / 索引刷新都不留空组，也不会叠出重复胶囊
+  clearLibraryStatusBadges(container);
 
   if (!isLibraryStatusEnabled(context)) return;
 
@@ -257,6 +282,11 @@ async function enqueueCleanupFromContent(videoId: string, entry: EmbyLibraryInde
 export function ensureListTagContainer(item: HTMLElement): HTMLElement | null {
   let tagContainer = item.querySelector<HTMLElement>('.tags.has-addons') || item.querySelector<HTMLElement>('.tags');
   if (tagContainer) return tagContainer;
+
+  // JavBus 列表卡没有 .video-title/.tags：信息区是 `.photo-info > span`（标题 + 原生标签 + 番号/日期）。
+  // 胶囊组追加到该 span 末尾（发行日期之后）；卡片窄（167/125px），组内 flex-wrap 让两枚胶囊各占一行。
+  const infoSpan = item.querySelector<HTMLElement>('.photo-info > span');
+  if (infoSpan) return infoSpan;
 
   const videoTitle = item.querySelector('.video-title');
   if (!videoTitle) return null;

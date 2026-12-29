@@ -26,7 +26,8 @@ interface EntrySnapshot {
 
 function isJavdbHost(): boolean {
   const host = window.location.hostname;
-  return host.includes('javdb');
+  // JavBus 列表卡封面左下同样挂「在线播放」入口；详情页 JavBus 无 .movie-panel-info，scanDetail 自然不落点。
+  return host.includes('javdb') || host.includes('javbus');
 }
 
 function isDetailRoute(): boolean {
@@ -170,7 +171,13 @@ function readDetailTitle(): string {
 }
 
 function scanDetail(): void {
-  if (document.querySelector('.jdb-ip-detail-actions')) return;
+  const existing = document.querySelector<HTMLElement>('.jdb-ip-detail-actions');
+  const panel = document.querySelector<HTMLElement>('.movie-panel-info');
+  // 已有入口行且仍在详情信息栏里（或页面没有信息栏）就复用；
+  // 若被站点重排移出信息栏，则回收后在当前锚点重建，保证不重复、不丢。
+  if (existing && (!panel || existing.closest('.movie-panel-info') === panel)) return;
+  if (existing) existing.remove();
+
   const code = extractVideoIdFromPage() || '';
   const snapshot: EntrySnapshot = { code, title: readDetailTitle(), kind: 'detail' };
 
@@ -191,23 +198,37 @@ function scanDetail(): void {
   row.append(play, pot, badge);
 
   // 详情页右侧信息栏：放在「下載 / 釘住（訂正）」按钮块下方、想看/看过统计上方。
-  const panel = document.querySelector<HTMLElement>('.movie-panel-info');
   if (panel) {
-    const blocks = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .panel-block'));
+    row.classList.add('panel-block');
+    // 站点的操作按钮块可能直接挂在 .movie-panel-info 下，也可能包在 .review-buttons 等容器里
+    // （线上页面的「下載/釘住/訂正」块就嵌在 .review-buttons 内）。两种结构都要能找到，
+    // 且入口行始终插在该容器（panel 的直接子节点）之后，作为 panel 的稳定直接子节点，
+    // 避免被站点重绘内部容器时一起带走。
+    const topLevelChildOfPanel = (el: HTMLElement): HTMLElement => {
+      let current: HTMLElement = el;
+      while (current.parentElement && current.parentElement !== panel) {
+        current = current.parentElement;
+      }
+      return current;
+    };
+    const blocks = Array.from(panel.querySelectorAll<HTMLElement>('.panel-block'));
     const isActionButton = (block: HTMLElement): boolean =>
       Array.from(block.querySelectorAll<HTMLElement>('a.button, button.button')).some((button) =>
         /下載|下载|釘住|钉住|訂正|订正/.test((button.textContent || '').trim()),
       );
     const actionBlock = [...blocks].reverse().find(isActionButton);
     if (actionBlock) {
-      row.classList.add('panel-block');
-      actionBlock.insertAdjacentElement('afterend', row);
+      const anchor = topLevelChildOfPanel(actionBlock);
+      anchor.insertAdjacentElement('afterend', row);
       return;
     }
-    const statsBlock = blocks.find((block) => /人想看|人看過|人看过/.test((block.textContent || '').trim()));
-    row.classList.add('panel-block');
-    if (statsBlock) statsBlock.insertAdjacentElement('beforebegin', row);
-    else panel.appendChild(row);
+    const statsBlock = blocks.find((block) => /人想看|人看過|人看过/.test(block.textContent || ''));
+    if (statsBlock) {
+      const anchor = topLevelChildOfPanel(statsBlock);
+      anchor.insertAdjacentElement('beforebegin', row);
+      return;
+    }
+    panel.appendChild(row);
     return;
   }
 
@@ -226,14 +247,15 @@ function scanDetail(): void {
 // —— 列表卡 ——
 
 function scanList(): void {
-  const items = document.querySelectorAll<HTMLElement>('.movie-list .item');
+  // JavDB 列表在 .movie-list .item（封面 .cover/a.box）；JavBus 在 #waterfall .item（封面 .photo-frame，番号在 .photo-info 首枚 date，标题在 img[title]）。
+  const items = document.querySelectorAll<HTMLElement>('.movie-list .item, #waterfall .item');
   items.forEach((item) => {
     if (item.querySelector(`[${ENTRY_ATTR}="list"]`)) return;
-    const cover = (item.querySelector('.cover') || item.querySelector('a.box') || item) as HTMLElement;
+    const cover = (item.querySelector('.cover') || item.querySelector('.photo-frame') || item.querySelector('a.box') || item) as HTMLElement;
     ensurePositioned(cover);
-    const codeText = item.querySelector('div.video-title > strong')?.textContent || '';
+    const codeText = item.querySelector('div.video-title > strong')?.textContent || item.querySelector('.photo-info date')?.textContent || '';
     const code = codeText ? (extractVideoId(codeText) || '') : '';
-    const titleText = item.querySelector('div.video-title')?.textContent?.trim().slice(0, 140) || '';
+    const titleText = (item.querySelector('div.video-title')?.textContent?.trim() || item.querySelector('.photo-frame img')?.getAttribute('title')?.trim() || '').slice(0, 140);
     const snapshot: EntrySnapshot = { code, title: titleText, kind: 'list' };
     cover.appendChild(createCapsule('list', snapshot));
     if (!cover.querySelector('.jdb-ip-source-count')) {
@@ -267,7 +289,12 @@ class InlinePlayerEntryController {
     this.installed = true;
     ensureStyle();
     this.scanNow();
-    this.overlayClosedListener = () => this.scheduleScan();
+    this.overlayClosedListener = () => {
+      // 关闭弹层：立刻补一次（不等 120ms 节流），再排一次兜底，覆盖站点/增强脚本的延迟重绘。
+      this.scanNow();
+      this.scheduleScan();
+      window.setTimeout(() => this.scheduleScan(), 350);
+    };
     document.addEventListener('jdb-inline-player-closed', this.overlayClosedListener);
     try {
       this.observer = new MutationObserver(() => this.scheduleScan());
@@ -286,8 +313,12 @@ class InlinePlayerEntryController {
   }
 
   private scanNow(): void {
-    if (isDetailRoute()) scanDetail();
-    else scanList();
+    try {
+      if (isDetailRoute()) scanDetail();
+      else scanList();
+    } catch {
+      // 站点重绘中间态可能让某次扫描抛错；不打断控制器，等下一次观察回调/兜底重扫补回。
+    }
   }
 
   /** 撤掉入口、观察器、样式与已打开的播放器；关开关时立即生效 */

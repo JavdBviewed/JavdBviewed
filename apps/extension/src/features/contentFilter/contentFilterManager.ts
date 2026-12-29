@@ -41,6 +41,7 @@ export class ContentFilterManager {
   private initGeneration = 0;
   private readonly pendingInitYields = new Set<{ settle: () => void; timer: number }>(); // 页面释放时作废在途初始化链（不动已完成的装配，也不干扰扫描排队）
   private idleWaiters: Array<() => void> = []; // whenIdle 订阅者
+  private afterApplyHook: (() => void) | null = null; // 每轮扫描落地后的回调（新站适配层：关键词隐藏/恢复后请求原生重排）
 
   constructor(config: Partial<ContentFilterConfig> = {}) {
     this.config = {
@@ -326,6 +327,21 @@ export class ContentFilterManager {
       log(`[ContentFilter] date rules: active=${activeDateRules} missing=${this.dateMissingCount}/${videoItems.length} items without extractable release date`);
     }
     recordContentPerformanceDuration('contentFilter.apply', performance.now() - applyStartedAt);
+    // 本轮扫描已把隐藏/恢复写进 DOM：通知装配层（JavBus 用它请求站点原生 masonry 重新量高）。
+    // 回调异常不能影响引擎状态；没有注册方（JavDB 老链路等）时零开销。
+    try {
+      this.afterApplyHook?.();
+    } catch (error) {
+      log('Error in content filter after-apply hook:', error);
+    }
+  }
+
+  /**
+   * 注册「每轮关键词扫描落地后」的回调；传 null 注销。
+   * 新站适配层用它把关键词隐藏/恢复后的卡片高度变化交给站点原生布局重排。
+   */
+  setAfterApplyHook(hook: (() => void) | null): void {
+    this.afterApplyHook = hook;
   }
 
   /** 等待当前执行 + 队列彻底排空（调用方需要「请求已落地」时序保证时使用；测试/初始化依赖）。 */
@@ -724,12 +740,20 @@ export class ContentFilterManager {
         '.meta',
         '.date',
         '.release-date',
-        '.video-meta-panel .value'
+        '.video-meta-panel .value',
+        // JavBus 列表卡：`.photo-info` 里有两枚 <date>（番号 / 发行日期），逐枚匹配到日期格式为止。
+        '.photo-info date'
       ];
 
+      dateLoop:
       for (const selector of dateSelectors) {
-        const dateElement = item.querySelector(selector);
-        if (dateElement) {
+        let dateElements: Element[];
+        try {
+          dateElements = Array.from(item.querySelectorAll(selector));
+        } catch {
+          continue;
+        }
+        for (const dateElement of dateElements) {
           const dateText = dateElement.textContent?.trim() || '';
           // 匹配日期格式：YYYY-MM-DD 或 YYYY/MM/DD
           const dateMatch = dateText.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
@@ -739,7 +763,7 @@ export class ContentFilterManager {
             const month = dateMatch[2].padStart(2, '0');
             const day = dateMatch[3].padStart(2, '0');
             data['release-date'] = `${year}-${month}-${day}`;
-            break;
+            break dateLoop;
           }
         }
       }
@@ -757,16 +781,31 @@ export class ContentFilterManager {
   }
 
   /**
-   * 清除项目的过滤效果
+   * 摘掉关键词规则写下的隐藏归属。
+   * 仅当 display:none 仍是本引擎以 !important 持有、且没有新站状态过滤标记
+   * （data-site-movie-filter-hidden，由 workMetadata movieCardFiltering 维护）时才恢复 display：
+   * 同一张卡同时被状态过滤与关键词规则命中时，先退出的一方不能把另一方的隐藏一并恢复。
+   */
+  private clearKeywordHideOwnership(item: HTMLElement): void {
+    if (item.style.getPropertyValue('display') === 'none'
+      && item.style.getPropertyPriority('display') === 'important'
+      && item.hasAttribute('data-hidden-by-filter')
+      && !item.hasAttribute('data-site-movie-filter-hidden')) {
+      item.style.removeProperty('display');
+    }
+    item.classList.remove('content-filter-hidden');
+    item.removeAttribute('data-hidden-by-filter');
+  }
+
+  /**
+   * 清除关键词规则写在项目上的过滤效果
    */
   private clearItemFilters(item: HTMLElement): void {
     // 本模块只管理“关键字过滤规则”的隐藏，
     // 不触碰 list-hiding（状态/VR/演员）维护的默认隐藏标记，
     // 避免清除掉由开关控制、来源不同的隐藏状态。
-    if (item.classList.contains('content-filter-hidden')) {
-      item.style.display = '';
-      item.classList.remove('content-filter-hidden');
-      item.removeAttribute('data-hidden-by-filter');
+    if (item.classList.contains('content-filter-hidden') || item.hasAttribute('data-hidden-by-filter')) {
+      this.clearKeywordHideOwnership(item);
     }
 
     // 清除智能过滤相关的样式
@@ -954,7 +993,9 @@ export class ContentFilterManager {
         }
         // 09-30 子开关移除：action=hide 且规则启用即直接隐藏，无额外开关；
         // 页面级 shouldSkipHideActions 早退保留在上方。
-        item.style.display = 'none';
+        // 用 !important 持有 display：新站状态过滤（movieCardFiltering）按 !important 优先级判断是否由自己持有，
+        // 双方都能识别对方的隐藏，不会一方清理把另一方仍生效的隐藏恢复掉。
+        item.style.setProperty('display', 'none', 'important');
         item.classList.add('content-filter-hidden');
         item.setAttribute('data-filter-applied', 'hide');
         item.setAttribute('data-hidden-by-filter', 'true');
@@ -1118,10 +1159,8 @@ export class ContentFilterManager {
     this.filteredElements.forEach((_, element) => {
       // 只恢复“关键字过滤规则”造成的隐藏，
       // 不触碰 list-hiding（状态/VR/演员）维护的默认隐藏状态。
-      if (element.classList.contains('content-filter-hidden')) {
-        element.style.display = '';
-        element.classList.remove('content-filter-hidden');
-        element.removeAttribute('data-hidden-by-filter');
+      if (element.classList.contains('content-filter-hidden') || element.hasAttribute('data-hidden-by-filter')) {
+        this.clearKeywordHideOwnership(element);
       }
 
       // 清除智能过滤相关的样式
@@ -1169,24 +1208,35 @@ export class ContentFilterManager {
 
     const { hiddenBySource } = collectListHidingStats(document);
     const keywordHidden = document.querySelectorAll('[data-hidden-by-filter="true"]').length;
-    const unionHidden = document.querySelectorAll('[data-hidden-by-filter="true"],[data-hidden-by-default="true"]').length;
+    // 声明了站点形态的新站（JavBus）：状态/演员/类别隐藏走 movieCardFiltering 的
+    // data-site-movie-filter-hidden 标记，而不是 JavDB 老链路的 data-hide-src-*/data-hidden-by-default。
+    const newSiteProfile = !!this.config.siteProfile;
+    const filteredByCardFiltering = newSiteProfile ? document.querySelectorAll('[data-site-movie-filter-hidden]').length : 0;
+    const unionHidden = newSiteProfile
+      ? document.querySelectorAll('[data-hidden-by-filter="true"],[data-site-movie-filter-hidden]').length
+      : document.querySelectorAll('[data-hidden-by-filter="true"],[data-hidden-by-default="true"]').length;
 
     const total = unionHidden + this.filterStats.highlighted +
                   this.filterStats.blurred + this.filterStats.marked;
 
     if (total > 0) {
       const message = `过滤: 隐藏${unionHidden} 高亮${this.filterStats.highlighted} 模糊${this.filterStats.blurred} 标记${this.filterStats.marked}`;
-      const detailItems: Array<[string, number]> = [
-        ['看过', hiddenBySource.viewed],
-        ['浏览', hiddenBySource.browsed],
-        ['想看', hiddenBySource.want],
-        ['VR', hiddenBySource.vr],
-        ['资料库', hiddenBySource.mediaLibrary],
-        ['真实看过', hiddenBySource.realWatched],
-        ['演员', hiddenBySource.actor],
-        ['类别', hiddenBySource.category],
-        ['关键字', keywordHidden],
-      ];
+      const detailItems: Array<[string, number]> = newSiteProfile
+        ? [
+          ['状态/演员/类别', filteredByCardFiltering],
+          ['关键字', keywordHidden],
+        ]
+        : [
+          ['看过', hiddenBySource.viewed],
+          ['浏览', hiddenBySource.browsed],
+          ['想看', hiddenBySource.want],
+          ['VR', hiddenBySource.vr],
+          ['资料库', hiddenBySource.mediaLibrary],
+          ['真实看过', hiddenBySource.realWatched],
+          ['演员', hiddenBySource.actor],
+          ['类别', hiddenBySource.category],
+          ['关键字', keywordHidden],
+        ];
       const details = detailItems
         .filter(([, count]) => count > 0)
         .map(([label, count]) => `${label}${count}`)
@@ -1391,6 +1441,8 @@ export class ContentFilterManager {
     this.initGeneration++;
     this.scanGeneration++;
     this.settlePendingInitYields();
+    // 引擎销毁即撤销重排回调：关闭内容过滤/换页后不再替关键词隐藏请求重排。
+    this.afterApplyHook = null;
 
     if (this.observer) {
       this.observer.disconnect();

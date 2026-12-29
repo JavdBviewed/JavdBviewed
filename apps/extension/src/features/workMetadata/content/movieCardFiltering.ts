@@ -29,6 +29,10 @@ export function movieCardFilterReasons(view: SiteMovieView | undefined, display:
   return reasons;
 }
 interface HiddenStyle { display: string; priority: string; marker: string | null }
+/** 关键词过滤引擎是否仍在隐藏这张卡（两者共用同一张卡片的显隐，清理时不能把对方仍生效的隐藏一并恢复）。 */
+function keywordHidden(root: HTMLElement): boolean {
+  return root.hasAttribute('data-hidden-by-filter') || root.classList.contains('content-filter-hidden');
+}
 export function createMovieCardFiltering() {
   let list: PageBindings['list'];
   let url = ''; let generation = 0; let scheduled = false;
@@ -40,6 +44,12 @@ export function createMovieCardFiltering() {
   function restore(root: HTMLElement): boolean {
     const original = hidden.get(root);
     if (!original) return false;
+    // 关键词规则仍命中：只摘掉本过滤器的标记与计数，display 留给关键词清理时恢复；
+    // 否则这里一恢复就会把仍在生效的关键词隐藏暴露出来。
+    if (keywordHidden(root)) {
+      if (original.marker === null) root.removeAttribute(marker); else root.setAttribute(marker, original.marker);
+      hidden.delete(root); return true;
+    }
     // 页面若已修改display，不能用更早的快照覆盖它。
     if (root.style.getPropertyValue('display') === 'none' && root.style.getPropertyPriority('display') === 'important') {
       if (original.display) root.style.setProperty('display', original.display, original.priority);
@@ -77,8 +87,13 @@ export function createMovieCardFiltering() {
   function apply(root: HTMLElement): void {
     const shouldHide = !failed && !expanded && matches.has(root);
     if (shouldHide && !hidden.has(root)) {
-      if (getComputedStyle(root).display === 'none') return;
-      hidden.set(root, { display: root.style.getPropertyValue('display'), priority: root.style.getPropertyPriority('display'), marker: root.getAttribute(marker) });
+      // 已被原生隐藏的卡保持不动；若 display:none 来自关键词过滤引擎，则照常登记并接管显隐（关键词恢复后由本过滤器继续隐藏）。
+      if (getComputedStyle(root).display === 'none' && !keywordHidden(root)) return;
+      // 关键词隐藏期间的原生样式是对方写的，不能记成「本来就是这样」：本过滤器恢复时它仍归关键词所有。
+      const ownDisplay = keywordHidden(root)
+        ? { display: '', priority: '' }
+        : { display: root.style.getPropertyValue('display'), priority: root.style.getPropertyPriority('display') };
+      hidden.set(root, { ...ownDisplay, marker: root.getAttribute(marker) });
       root.setAttribute(marker, ''); root.style.setProperty('display', 'none', 'important'); scheduleLayout();
     } else if (!shouldHide && restore(root)) scheduleLayout();
   }

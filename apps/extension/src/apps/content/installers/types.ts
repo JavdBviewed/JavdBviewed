@@ -8,6 +8,7 @@ import type { ContentFilterSiteProfile, ExtensionSettings } from '../../../types
 import type { SitePage } from '../../../features/siteSupport';
 import { VIDEO_SITE_IDS } from '../../../features/siteSupport/domain/dataKinds';
 import type { createContentSiteRegistry } from '../../shared/siteRegistry';
+import type { CardLayoutReflow } from '../../../features/listEnhancement/ui/cardLayoutReflow';
 
 /**
  * 增强装配面的站点字面量——全站唯一手写处（TypeScript 的联合类型必须写死，这里就是
@@ -39,6 +40,8 @@ export interface InstallerContext {
     refreshStatuses(): void;
     /** 适配器声明的关键词过滤 DOM 形态；仅显式声明站点存在（JavDB 走遗留管线，无此声明）。 */
     readonly contentFilterProfile?: ContentFilterSiteProfile;
+    /** 原生瀑布流站点的卡片注入物重排协调器（JavBus 装配）：快捷按钮走 flow 布局，关键词隐藏/卡片挂载后请求原生重排。 */
+    readonly cardLayout?: CardLayoutReflow;
 }
 
 /** 单个增强 controller 的生命周期句柄；除 update/dispose 外均可缺省。 */

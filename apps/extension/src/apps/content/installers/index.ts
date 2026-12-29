@@ -23,6 +23,8 @@ import { statusFaviconInstaller } from './statusFavicon';
 import { isVisitRecordingDetailEnabled, isVisitRecordingEnabled } from '../../../shared/utils/basicParityGates';
 import { isActorSubscriptionPanelEnabled, isFavoriteImportPanelEnabled, isRightClickBackgroundEnabled, isSourceInfoPanelEnabled } from '../../../shared/utils/builtinPromoteGates';
 import { createScrollPagingConsumer } from '../../../features/listEnhancement/application/listScrollPagingConsumer';
+import { createJavbusListFeatures } from '../../../features/listEnhancement/content/javbusListFeatures';
+import { createCardLayoutReflow } from '../../../features/listEnhancement/ui/cardLayoutReflow';
 import { createListClickBehaviorController } from '../../../features/listEnhancement/ui/listClickBehavior';
 import { createListPreviewBehaviorController } from '../../../features/listEnhancement/ui/listPreviewBehavior';
 import { log } from '../../../features/contentState';
@@ -77,13 +79,29 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
             const controller = createMovieCardStatusController({ ...settings.listEnhancement }, { ...settings.display }, {
                 hasActive: config => actorFilter.hasActive(config),
                 reasons: (ref, config) => actorFilter.reasons(ref, config),
-            });
+            }, ctx.cardLayout ? { controlsLayout: 'flow' } : undefined);
             return {
                 update: page => controller.update(page),
                 refresh: () => controller.refresh(),
                 reconfigure: (next: ExtensionSettings) => { controller.configure(next.listEnhancement, next.display); },
                 dispose: () => { offActorChange(); controller.dispose(); },
             };
+        },
+    },
+    {
+        // JavBus 列表功能第一批：入库胶囊、热度特效、演员水印、排序增强。
+        // 逐卡装饰与页级排序行各自门控；播放入口在 inlinePlayer/entries.ts（站点门控已扩到 javbus）。
+        id: 'javbusListFeatures',
+        features: [
+            { feature: 'Emby/Jellyfin 入库显示', sites: ['javbus'], note: '列表卡入库胶囊追加到信息区番号/日期之后；卡片窄，组内 flex-wrap 让两枚服务器胶囊各占一行，撑高走 masonry 重排' },
+            { feature: '演员水印', sites: ['javbus'], note: '封面左下（顶部为原生状态宿主）；标题匹配演员，订阅绿/黑名单红，位于播放入口上方' },
+            { feature: '排序增强', sites: ['javbus'], note: '顶部排序行：日期（原生序）/评分（收藏评分降序）/热度（新种标记）；滚动追加后保持，会话记忆选择' },
+            { feature: '影片热度特效', sites: ['javbus'], note: '新种标记（今日/昨日新種）卡片细描边 + 封面右下「热门」徽章；JavBus 列表卡无评分，阈值不适用' },
+            { feature: '页内播放', sites: ['javbus'], note: '列表封面左下「在线播放」入口；控制器为单例，经 siteContent 按设置同步（与 javdbContent 对 JavDB 的首屏同步对齐）；JavBus 详情页无信息栏，仅列表入口' },
+        ],
+        assembleOn: ['javbus'],
+        create(ctx, settings) {
+            return createJavbusListFeatures(ctx, settings);
         },
     },
     {
@@ -206,8 +224,16 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                     contentFilterManager.destroy();
                     return;
                 }
-                contentFilterManager.updateConfig({ siteProfile: profile, showFilteredCount: false });
+                // 隐藏计数：尊重用户的「显示过滤统计」设置（缺省显示）；统计口径见 showFilterStats（关键词 ∪ 新站卡片过滤）。
+                contentFilterManager.updateConfig({
+                    siteProfile: profile,
+                    showFilteredCount: current.contentFilter?.showFilteredCount !== false,
+                });
                 contentFilterManager.updateKeywordRules(current.contentFilter?.keywordRules ?? []);
+                // 关键词隐藏/恢复会改变砖块可见性：每轮扫描落地后让原生 masonry 重新量高（无协调器时为空操作）。
+                if (typeof contentFilterManager.setAfterApplyHook === 'function') {
+                    contentFilterManager.setAfterApplyHook(() => { ctx.cardLayout?.schedule(); });
+                }
                 void contentFilterManager.initialize();
             };
             apply(settings);
@@ -217,7 +243,10 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
                 // 原主干未在释放时销毁引擎（页面生命周期内单例），这条保持一致；
                 // 但引擎的分批初始化会跨多个让出点，页面释放后必须停下，否则会在
                 // 已判定「不装配」的页面上重挂 MutationObserver 并继续改 DOM。
-                dispose: () => { contentFilterManager.cancelInitialization(); },
+                dispose: () => {
+                    if (typeof contentFilterManager.setAfterApplyHook === 'function') contentFilterManager.setAfterApplyHook(null);
+                    contentFilterManager.cancelInitialization();
+                },
             };
         },
     },
@@ -423,10 +452,21 @@ export interface EnhancementRuntime {
 /** 按注册表装配全部句柄并生成生命周期调用序；站点不符 assembleOn 的 installer 不创建句柄。 */
 export function createEnhancementRuntime(ctx: InstallerContext, settings: ExtensionSettings): EnhancementRuntime {
     const installerById = new Map<string, EnhancementInstaller>(ENHANCEMENT_INSTALLERS.map(installer => [installer.id, installer]));
+    // JavBus：原生瀑布流（masonry 对砖块绝对定位）。快捷按钮走文档流、注入物撑高后需请求原生重排；
+    // 其它站点（MissAV 等 CSS grid 自流式布局）不装配本协调器，保持缺省布局与既有行为。
+    const cardLayout = ctx.siteId === 'javbus'
+        ? createCardLayoutReflow({
+            document: window.document,
+            window,
+            sendRuntimeMessage: message => chrome.runtime.sendMessage(message),
+            logger: (...args) => log(...args),
+        })
+        : undefined;
+    const runtimeContext: InstallerContext = cardLayout ? { ...ctx, cardLayout } : ctx;
     const handles = new Map<string, EnhancementHandle>();
     for (const installer of ENHANCEMENT_INSTALLERS) {
         if (installer.assembleOn && !installer.assembleOn.includes(ctx.siteId as ContentSiteId)) continue;
-        handles.set(installer.id, installer.create(ctx, settings));
+        handles.set(installer.id, installer.create(runtimeContext, settings));
     }
     const listed = new Set<string>(Object.values(ENHANCEMENT_LIFECYCLE_ORDER).flat());
     const unlisted = [...handles.keys()].filter(id => !listed.has(id));
@@ -444,6 +484,8 @@ export function createEnhancementRuntime(ctx: InstallerContext, settings: Extens
     const disposeList = orderFor(ENHANCEMENT_LIFECYCLE_ORDER.dispose);
     return {
         update(page) {
+            // 列表根绑定先于各增强控制器：它们随后挂上的按钮/隐藏标记都在同一份观察范围内。
+            cardLayout?.update(page);
             if (ctx.stateControlsEnabled) for (const handle of gatedList) handle.update(page);
             for (const handle of plainList) handle.update(page);
         },
@@ -456,6 +498,7 @@ export function createEnhancementRuntime(ctx: InstallerContext, settings: Extens
         },
         dispose() {
             for (const handle of disposeList) handle.dispose();
+            cardLayout?.dispose();
         },
     };
 }

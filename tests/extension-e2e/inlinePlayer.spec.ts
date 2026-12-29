@@ -227,6 +227,45 @@ test('开关开：入口出现，点开弹层挂载播放器，且按番号去�
     await expect(harness.page.locator('.jdb-ip-detail-actions')).toBeVisible();
     await expect(harness.page.locator('.jdb-ip-detail-actions .jdb-ip-entry--detail')).toBeVisible();
     await expect(harness.page.locator('.jdb-ip-detail-actions .jdb-ip-pot-btn')).toBeVisible();
+
+    // 关闭后站点/增强脚本把整行摘掉（重排 DOM）→ 观察器补回且不重复
+    await harness.page.evaluate(() => {
+      document.querySelector('.jdb-ip-detail-actions')?.remove();
+    });
+    await expect(harness.page.locator('.jdb-ip-detail-actions')).toHaveCount(1, { timeout: 5_000 });
+
+    // 线上真实结构：下載/釘住/訂正所在的操作块嵌在 .review-buttons 容器内（不是 .movie-panel-info 的直接子节点）。
+    // 把操作块嵌进 .review-buttons、尾部保留一个非统计的 panel-block，然后摘掉入口行 →
+    // 必须补在 .review-buttons 之后、作为信息栏的直接子节点，而不是被简单 append 到信息栏最底部。
+    await harness.page.evaluate(() => {
+      const panel = document.querySelector('.movie-panel-info');
+      const download = document.getElementById('download-block');
+      const stats = document.getElementById('want-stats');
+      if (!panel || !download || !stats || !download.parentElement || !stats.parentElement) return;
+      document.querySelector('.jdb-ip-detail-actions')?.remove();
+      const wrap = document.createElement('div');
+      wrap.className = 'review-buttons';
+      download.parentElement.insertBefore(wrap, download);
+      wrap.appendChild(download);
+      stats.textContent = '尾部占位（不参与入库统计）';
+    });
+    await expect(harness.page.locator('.jdb-ip-detail-actions')).toHaveCount(1, { timeout: 5_000 });
+    const nestedPosition = await harness.page.evaluate(() => {
+      const row = document.querySelector('.jdb-ip-detail-actions');
+      const wrap = document.querySelector('.movie-panel-info > .review-buttons');
+      return {
+        directChildOfPanel: row?.parentElement?.classList.contains('movie-panel-info') === true,
+        afterReviewWrap: Boolean(wrap) && wrap?.nextElementSibling === row,
+        rowCount: document.querySelectorAll('.jdb-ip-detail-actions').length,
+        buttons: Array.from(document.querySelectorAll('.jdb-ip-detail-actions button')).map((b) => b.textContent?.trim()),
+      };
+    });
+    expect(nestedPosition).toEqual({
+      directChildOfPanel: true,
+      afterReviewWrap: true,
+      rowCount: 1,
+      buttons: ['播放', '用 PotPlayer 打开'],
+    });
   } finally {
     await harness.context.close();
   }

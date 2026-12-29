@@ -20,14 +20,72 @@ import {
 const HOST = 'https://www.javbus.com';
 const ref = (id: string) => ({ siteId: 'javbus', kind: 'movie', externalId: id });
 
-const card = (id: string, label: string) =>
-  `<div class="item" data-id="${id}" style="width:200px;height:180px;background:#f9f9f9"><a class="movie-box" href="/${id}" style="display:block;height:150px;background:#ddd"><div class="photo-info"><date>${label}</date></div></a></div>`;
+/**
+ * 合成卡片贴近真站公开几何（2026-12-27 抓取 main.css 核对）：
+ * 等宽 200px（.movie-box margin:10px + width:180px 等效桌面 167px 比例）、封面高 150px、
+ * .photo-info 高度随标题行数不等 → 瀑布流砖块不等高；所有卡片都是绝对定位砖块（无固定卡片高度）。
+ */
+const CARD_CSS = `
+#waterfall{position:relative;margin:10px auto;width:420px}
+#waterfall .item{width:200px;background:#f9f9f9}
+#waterfall .movie-box{display:block;background:#fff;overflow:hidden;margin:10px;width:180px;padding:0;border:none;border-radius:0;box-shadow:0 1px 3px rgba(0,0,0,.3);color:inherit;text-decoration:none}
+#waterfall .photo-frame{overflow:hidden;height:150px;margin:0;background:#ddd}
+#waterfall .photo-frame img{height:150px;width:100%;object-fit:cover;display:block}
+#waterfall .photo-info{word-wrap:break-word;display:block;padding:10px;line-height:23px;color:#333;background:#FAFAFA;border-top:1px solid #F2F2F2;font-size:13px}
+#waterfall .item-tag{white-space:nowrap}
+#waterfall date{color:#CC0000;font-size:12px}
+`;
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const card = (id: string, title: string, extraLines = 0) =>
+  `<div class="item" data-id="${id}"><a class="movie-box" href="/${id}"><div class="photo-frame"><img src="${PIXEL}" title="${title}" alt=""></div>`
+  + `<div class="photo-info"><span>${title}${extraLines > 0 ? '<br>' + '不等高卡片标题换行占位文字'.repeat(extraLines) : ''}`
+  + `<div class="item-tag"><button type="button" disabled title="包含高清HD的磁力連結">高清</button></div>`
+  + `<date>${id}</date> / <date>2026-01-01</date></span></div></a></div>`;
 
-const layoutScript = `<script>const root=document.querySelector('#waterfall');const m={options:{itemSelector:'.item'},reloadItems(){this.items=[...root.querySelectorAll(this.options.itemSelector)]},layout(){this.items.forEach((e,i)=>{e.style.position='absolute';e.style.left=(i%2)*210+'px';e.style.top=Math.floor(i/2)*190+'px'});root.style.height=Math.ceil(this.items.length/2)*190+'px'}};window.jQuery=()=>({data:()=>m});m.reloadItems();m.layout();</script>`;
+/** 站点原生 masonry 的最小同形替身：按砖块真实高度分两列摆放，reload()/reloadItems()+layout() 都重新量高。 */
+const layoutScript = `<script>
+(function(){
+  var root = document.querySelector('#waterfall');
+  var m = {
+    options: { itemSelector: '.item' },
+    items: [],
+    reloadItems: function(){ this.items = Array.prototype.slice.call(root.querySelectorAll(this.options.itemSelector)); },
+    layout: function(){
+      var cols = [0, 0];
+      for (var i = 0; i < this.items.length; i++) {
+        var el = this.items[i];
+        var col = cols[0] <= cols[1] ? 0 : 1;
+        var h = Math.ceil(el.getBoundingClientRect().height);
+        el.style.position = 'absolute';
+        el.style.left = (col * 210) + 'px';
+        el.style.top = cols[col] + 'px';
+        cols[col] += h;
+      }
+      root.style.height = Math.max(cols[0], cols[1]) + 'px';
+      var prev = window.__javbusMasonry || { layouts: 0 };
+      window.__javbusMasonry = { selector: this.options.itemSelector, layouts: prev.layouts + 1, bricks: this.items.length };
+    },
+    reload: function(){ this.reloadItems(); this.layout(); }
+  };
+  window.jQuery = function(){ return { data: function(){ return m; } }; };
+  m.reload();
+})();
+</script>`;
 
-const listBody = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#fff;color:#000"><h1>JavBus 合成列表</h1><div id="waterfall" style="position:relative;width:420px">${card('ABC-001', 'ABC-001 已看样本')}${card('DEF-002', 'DEF-002 想看样本')}${card('GHI-003', 'GHI-003 收藏样本')}${card('JKL-004', 'JKL-004 清单样本')}${card('MNO-005', 'MNO-005 普通样本一')}${card('PQR-006', 'PQR-006 普通样本二')}</div><a id="next" href="/page/2">Next</a>${layoutScript}</body></html>`;
+const listCards = [
+  card('ABC-001', 'ABC-001 已看样本', 0),
+  card('DEF-002', 'DEF-002 想看样本', 2),
+  card('GHI-003', 'GHI-003 收藏样本', 0),
+  card('JKL-004', 'JKL-004 清单样本', 1),
+  card('MNO-005', 'MNO-005 普通样本一', 3),
+  card('PQR-006', 'PQR-006 普通样本二', 0),
+].join('');
+const listBody = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CARD_CSS}</style></head><body style="background:#fff;color:#000"><h1>JavBus 合成列表</h1><div id="waterfall">${listCards}</div><a id="next" href="/page/2">Next</a>${layoutScript}</body></html>`;
 
-const detailBody = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#fff;color:#000"><div class="container"><h3>ABC-001 Synthetic movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>ABC-001</span></p><span class="header">_tag:</span> <a href="/label/a">tagA</a> <a href="/label/b">tagB</a></div></div></div></body></html>`;
+/** 第二个夹具：带一张命中关键词规则的卡片（标题含 BLOCKED），验证关键词隐藏后 masonry 排除隐藏砖块并重排。 */
+const filteredListBody = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CARD_CSS}</style></head><body style="background:#fff;color:#000"><h1>JavBus 合成列表（关键词过滤）</h1><div id="waterfall">${listCards}${card('BLK-007', 'BLOCKED 关键词命中样本', 1)}</div><a id="next" href="/page/2">Next</a>${layoutScript}</body></html>`;
+
+const detailBody = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#fff;color:#000"><div class="container"><h3>ABC-001 Synthetic movie</h3><div class="movie"><div class="info"><p><span class="header">ID:</span> <span>ABC-001</span></p><span class="header">_tag:</span> <a href="/label/a">tagA</a> <a href="/label/b">tagB</a></div></div></div></body></html>`;
 
 async function send(page: Page, body: Record<string, unknown>): Promise<any> {
   return page.evaluate((request) => new Promise((resolve, reject) => {
@@ -53,8 +111,14 @@ async function measureHosts(page: Page) {
     };
     const out: any[] = [];
     const hosts = document.querySelectorAll('[data-site-movie-status],[data-site-movie-filter],[data-site-movie-card],[data-site-movie-lists],[data-site-movie-media],[data-site-movie-source],[data-collection-favorite-import],[data-javdb-extension-owned]');
+    const cards = [...document.querySelectorAll('.item')].map(c => ({ id: (c as HTMLElement).dataset.id ?? '', r: c.getBoundingClientRect(), el: c }));
+    const overlap = (a: DOMRect, b: DOMRect, pad = 0.5) => a.left < b.right - pad && a.right > b.left + pad && a.top < b.bottom - pad && a.bottom > b.top + pad;
     for (const el of hosts) {
       const r = el.getBoundingClientRect();
+      const ownBrick = el.closest('.item');
+      const ownId = ownBrick instanceof HTMLElement ? ownBrick.dataset.id ?? '' : '';
+      const ownRect = ownBrick ? ownBrick.getBoundingClientRect() : null;
+      const ownBlocked = ownBrick ? [...ownBrick.querySelectorAll('.photo-frame, .photo-info')].map(n => n.getBoundingClientRect()) : [];
       const shadow = (el as HTMLElement).shadowRoot;
       const first = shadow?.querySelector('section,div,p') as Element | undefined;
       const cs = first ? getComputedStyle(first) : null;
@@ -71,11 +135,12 @@ async function measureHosts(page: Page) {
         fontSize: cs?.fontSize ?? null, borderRadius: cs?.borderRadius ?? null,
         zIndex: hostCs.zIndex || 'auto', position: hostCs.position,
         forcedLight: (el.shadowRoot?.querySelector('style')?.textContent || '').includes(':host{color-scheme:light}'),
+        // 卡片内注入物（快捷按钮等）的几何：归属砖块、是否仍在砖块内、是否压住自己的封面/标题信息区。
+        ownId: ownId || null,
+        insideOwnBrick: ownRect && r.width > 0 && r.height > 0 ? (r.left >= ownRect.left - 1 && r.right <= ownRect.right + 1 && r.top >= ownRect.top - 1 && r.bottom <= ownRect.bottom + 1) : null,
+        overlapsOwnCover: r.width > 0 && r.height > 0 && ownBlocked.some(block => overlap(r, block)),
+        overlappingCards: cards.filter(c => c.id !== ownId && c.r.width > 0 && overlap(r, c.r)).map(c => c.id),
       });
-    }
-    const cards = [...document.querySelectorAll('.item')].map(c => ({ id: (c as HTMLElement).dataset.id ?? '', r: c.getBoundingClientRect() }));
-    for (const entry of out) {
-      entry.overlappingCards = cards.filter(c => c.r.left < entry.rect.x + entry.rect.w && c.r.right > entry.rect.x && c.r.top < entry.rect.y + entry.rect.h && c.r.bottom > entry.rect.y).map(c => c.id);
     }
     return out;
   });
@@ -125,6 +190,15 @@ test('captures and measures javbus injected panels under light/dark and desktop/
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(shotsDir, 'list-light.png'), fullPage: true }); shots.push('list-light.png');
     measures.listLight = await measureHosts(page);
+    // JavBus 瀑布流卡片：快捷按钮必须走文档流留在自己的砖块里，不压封面/标题信息区，也不压到别的卡片。
+    const visibleCardHosts = (measures.listLight as Array<Record<string, any>>).filter(h => h.ownId && h.rect.w > 0 && h.rect.h > 0);
+    expect(visibleCardHosts.length).toBeGreaterThanOrEqual(5);
+    for (const host of visibleCardHosts) {
+      expect(host.position, `卡片快捷按钮宿主应走文档流：${JSON.stringify(host)}`).toBe('static');
+      expect(host.overlapsOwnCover, `快捷按钮不应压住封面/标题信息区：${JSON.stringify(host)}`).toBe(false);
+      expect(host.overlappingCards, `快捷按钮不应压到其它卡片：${JSON.stringify(host)}`).toEqual([]);
+      expect(host.insideOwnBrick, `快捷按钮应留在自己的卡片内：${JSON.stringify(host)}`).toBe(true);
+    }
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(shotsDir, 'list-dark.png'), fullPage: true }); shots.push('list-dark.png');
@@ -170,6 +244,94 @@ test('captures and measures javbus injected panels under light/dark and desktop/
     await writeFile(path.join(shotsDir, 'result.json'), JSON.stringify({ syntheticPage: true, realMV3: true, shots, measures }, null, 2));
     expect(shots.length).toBeGreaterThanOrEqual(6);
     console.log('AUDIT_RESULT=' + JSON.stringify({ shots, filterMounted: measures.filterMounted, statusMounted: measures.detailStatusMounted }));
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test('javbus 列表：快捷按钮在等宽不等高瀑布流内走文档流不遮挡不溢出；关键词过滤隐藏后排除砖块并重排', async ({}, info) => {
+  const profile = info.outputPath('profile-card-layout');
+  const options = resolveExtensionHarnessOptions(
+    { ...process.env, JAVDB_EXTENSION_PROFILE: path.resolve(profile), JAVDB_EXTENSION_USE_CHROME_DATA: '0' },
+    process.cwd(),
+  );
+  const context = await launchExtensionContext(options, { headless: true });
+  const shotsDir = path.join(info.project.outputDir, 'shots');
+  try {
+    await mkdir(shotsDir, { recursive: true });
+    await context.route(/^https?:\/\//, (route) => {
+      const url = route.request().url();
+      if (url.startsWith(`${HOST}/`)) return route.fulfill({ contentType: 'text/html', body: filteredListBody });
+      return route.abort();
+    });
+    await suppressReleaseAnnouncementForTest(context);
+    const dash = await context.newPage();
+    await dash.goto(`${extensionPageUrl(await readExtensionId(context), 'dashboard/dashboard.html')}#tab-records`);
+    await expect(dash.locator('.records-page')).toBeVisible({ timeout: 30_000 });
+    await dash.evaluate(async () => {
+      const { settings = {} } = await chrome.storage.local.get('settings');
+      const contentFilter = { ...(settings.contentFilter || {}), showFilteredCount: false, keywordRules: [{ id: 'e2e-blocked', name: '隐藏 BLOCKED', keyword: 'BLOCKED', isRegex: false, caseSensitive: false, action: 'hide', enabled: true, fields: ['title'] }] };
+      const userExperience = { ...(settings.userExperience || {}), enableContentFilter: true };
+      const listEnhancement = { ...(settings.listEnhancement || {}), enabled: true, showStatusBadge: true, enableStatusQuickAction: true };
+      await chrome.storage.local.set({ settings: { ...settings, contentFilter, userExperience, listEnhancement } });
+    });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${HOST}/`);
+    await expect(page.locator('.item [data-site-movie-card][data-site-movie-card-layout="flow"]').first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.locator('.item[data-hidden-by-filter="true"]')).toHaveCount(1, { timeout: 30_000 });
+    // 等防抖后的 SITE_LIST:REFLOW 在后台经 MAIN 世界调用原生 masonry 重新量高：首屏初始布局 1 次 + 至少一次重排。
+    await expect.poll(async () => page.evaluate(() => (window as any).__javbusMasonry?.layouts ?? 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(400);
+    const report = await page.evaluate(() => {
+      const overlap = (a: DOMRect, b: DOMRect, pad = 0.5) => a.left < b.right - pad && a.right > b.left + pad && a.top < b.bottom - pad && a.bottom > b.top + pad;
+      const bricks = [...document.querySelectorAll<HTMLElement>('.item')].map(el => ({ id: el.dataset.id ?? '', rect: el.getBoundingClientRect(), hidden: getComputedStyle(el).display === 'none', hostCount: el.querySelectorAll(':scope > [data-site-movie-card]').length }));
+      const hosts = [...document.querySelectorAll<HTMLElement>('.item [data-site-movie-card]')].map(el => {
+        const brick = el.closest('.item') as HTMLElement | null;
+        const ownRect = brick?.getBoundingClientRect() ?? null;
+        const r = el.getBoundingClientRect();
+        const covered = brick ? [...brick.querySelectorAll('.photo-frame, .photo-info')].map(n => n.getBoundingClientRect()) : [];
+        return {
+          id: brick?.dataset.id ?? '', layout: el.getAttribute('data-site-movie-card-layout'), position: getComputedStyle(el).position,
+          width: Math.round(r.width), height: Math.round(r.height), brickWidth: ownRect ? Math.round(ownRect.width) : 0,
+          inside: ownRect ? (r.left >= ownRect.left - 1 && r.right <= ownRect.right + 1 && r.top >= ownRect.top - 1 && r.bottom <= ownRect.bottom + 1) : false,
+          overlapsOwnCover: covered.some(block => overlap(r, block)),
+          overlappingOtherBricks: bricks.filter(b => b.id !== (brick?.dataset.id ?? '') && !b.hidden && overlap(r, b.rect)).map(b => b.id),
+          overflowRight: ownRect ? r.right > ownRect.right + 1 : false,
+          overflowViewport: r.right > document.documentElement.clientWidth + 1,
+        };
+      });
+      const masonry = (window as any).__javbusMasonry ?? null;
+      const visibleBricks = bricks.filter(b => !b.hidden);
+      return {
+        bricks, hosts, masonry,
+        hiddenIds: bricks.filter(b => b.hidden).map(b => b.id),
+        distinctBrickHeights: [...new Set(visibleBricks.map(b => Math.round(b.rect.height)))].sort((a, b) => a - b),
+      };
+    });
+    const visibleHosts = report.hosts.filter(h => h.width > 0 && h.height > 0);
+    expect(visibleHosts).toHaveLength(6);
+    for (const host of visibleHosts) {
+      expect(host.layout, JSON.stringify(host)).toBe('flow');
+      expect(host.position, JSON.stringify(host)).toBe('static');
+      expect(host.inside, JSON.stringify(host)).toBe(true);
+      expect(host.overlapsOwnCover, JSON.stringify(host)).toBe(false);
+      expect(host.overlappingOtherBricks, JSON.stringify(host)).toEqual([]);
+      expect(host.overflowRight, JSON.stringify(host)).toBe(false);
+      expect(host.overflowViewport, JSON.stringify(host)).toBe(false);
+      expect(host.width, JSON.stringify(host)).toBeLessThanOrEqual(host.brickWidth);
+    }
+    // 等宽不等高：可见砖块高度至少两种；每个砖块（含被关键词隐藏的）只挂一份快捷按钮。
+    expect(report.distinctBrickHeights.length).toBeGreaterThanOrEqual(2);
+    expect(report.bricks.every(b => b.hostCount === 1)).toBe(true);
+    // 关键词隐藏生效，且原生 masonry 的砖块集合排除了被隐藏的卡、只剩 6 张可见卡。
+    expect(report.hiddenIds).toEqual(['BLK-007']);
+    expect(report.masonry?.bricks).toBe(6);
+    expect(String(report.masonry?.selector)).toContain('data-hidden-by-filter');
+    await page.screenshot({ path: path.join(shotsDir, 'javbus-card-layout.png'), fullPage: true });
+    await writeFile(path.join(shotsDir, 'javbus-card-layout-result.json'), JSON.stringify({ syntheticPage: true, realMV3: true, report }, null, 2));
+    console.log('JAVBUS_CARD_LAYOUT=' + JSON.stringify({ visibleHosts: visibleHosts.length, distinctBrickHeights: report.distinctBrickHeights, masonry: report.masonry, hiddenIds: report.hiddenIds }));
   } finally {
     await context.close();
     await rm(profile, { recursive: true, force: true });

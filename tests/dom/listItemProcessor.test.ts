@@ -264,6 +264,58 @@ describe('list item processor', () => {
     expect(hitItem.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
   });
 
+  it('force 重处理时入库胶囊始终只有一个组；关闭资料库后不残留空组，重新开启恢复', async () => {
+    const list = document.querySelector<HTMLElement>('.movie-list');
+    if (!list) throw new Error('movie-list fixture is missing');
+    const item = renderListItem('ABC-020');
+    list.appendChild(item);
+    (STATE.settings as any).emby = {
+      enabled: true,
+      libraryEnabled: true,
+      mediaServers: [
+        {
+          id: 'emby-main',
+          type: 'emby',
+          name: 'Main Emby',
+          url: 'http://emby.local:8096',
+          apiKey: 'secret',
+          enabled: true,
+        },
+      ],
+      libraryStatus: { enabled: true, showOnList: true, showOnDetail: true },
+    };
+    (STATE as any).embyLibraryState = {
+      entries: {},
+      updatedAt: 100,
+    };
+
+    processVisibleItems({ force: true });
+    await waitForListItemProcessing(item);
+    // 原生标签（若有）在组外；这里容器为空，仍应只有 1 个组、2 枚胶囊
+    expect(item.querySelectorAll('.emby-library-status-group')).toHaveLength(1);
+    expect(Array.from(item.querySelectorAll('.emby-library-status-group > .emby-library-status-tag'))
+      .map((tag) => tag.textContent)).toEqual(['Emby未入库', 'Jellyfin未添加']);
+
+    // 连续 force 重处理：旧组连同包装置换为唯一的新组，不叠加
+    processVisibleItems({ force: true });
+    processVisibleItems({ force: true });
+    expect(item.querySelectorAll('.emby-library-status-group')).toHaveLength(1);
+    expect(item.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
+
+    // 关闭资料库（且没有聚合开关）：重处理只清不画，组包装不残留
+    (STATE.settings as any).emby.libraryEnabled = false;
+    processVisibleItems({ force: true });
+    expect(item.querySelector('.emby-library-status-tag')).toBeNull();
+    expect(item.querySelector('.emby-library-status-group')).toBeNull();
+
+    // 重新开启：恢复为一个组、两枚胶囊
+    (STATE.settings as any).emby.libraryEnabled = true;
+    processVisibleItems({ force: true });
+    expect(item.querySelectorAll('.emby-library-status-group')).toHaveLength(1);
+    expect(Array.from(item.querySelectorAll('.emby-library-status-group > .emby-library-status-tag'))
+      .map((tag) => tag.textContent)).toEqual(['Emby未入库', 'Jellyfin未添加']);
+  });
+
   it('skips library badges when library status is disabled', async () => {
     const list = document.querySelector('.movie-list')!;
     list.appendChild(renderListItem('ABC-005'));

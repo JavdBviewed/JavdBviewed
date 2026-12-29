@@ -3,9 +3,19 @@
  * @description 源站列表卡片入库状态胶囊 DOM 行为：三态、开关、高亮、链接、重复渲染
  * @module tests/dom
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STATE } from '../../apps/extension/src/features/contentState';
-import { renderLibraryStatusBadges } from '../../apps/extension/src/features/embyLibrary/content/statusBadges';
+import {
+  clearLibraryStatusBadges,
+  renderLibraryStatusBadges,
+} from '../../apps/extension/src/features/embyLibrary/content/statusBadges';
+
+const BADGE_CSS_PATH = path.join(
+  __dirname,
+  '../../apps/extension/src/features/embyLibrary/content/libraryStatusBadges.css',
+);
 
 const embyServer = {
   id: 'emby-main',
@@ -245,5 +255,133 @@ describe('源站列表卡片入库状态胶囊', () => {
     render(container, 'ABC-001');
     const pills = Array.from(container.querySelectorAll('.emby-library-status-tag'));
     expect(pills.map((pill) => pill.textContent)).toEqual(['Emby已入库', 'Jellyfin已入库']);
+  });
+
+  it('两枚入库胶囊包进同一个组，原生标签留在组外且排在组前面', () => {
+    const container = makeContainer();
+    container.innerHTML = '<span class="tag is-success">含磁鏈</span><span class="tag is-info">今日新種</span>';
+    render(container, 'ABC-001');
+
+    const groups = Array.from(container.querySelectorAll<HTMLElement>('.emby-library-status-group'));
+    expect(groups).toHaveLength(1);
+    const group = groups[0];
+    expect(group.tagName).toBe('SPAN');
+    // 组是 .tags 的最后一个子节点，紧跟在原生标签之后；原生标签不在组内
+    expect(container.lastElementChild).toBe(group);
+    expect(group.previousElementSibling?.textContent).toBe('今日新種');
+    expect(Array.from(container.children).map((el) => el.textContent))
+      .toEqual(['含磁鏈', '今日新種', 'Emby已入库Jellyfin未入库']);
+    const nativeInsideGroup = Array.from(group.querySelectorAll('.tag'))
+      .filter((el) => !el.classList.contains('emby-library-status-tag'));
+    expect(nativeInsideGroup).toHaveLength(0);
+    // 两枚胶囊是组的直接子节点（组内同一行左到右排布）
+    expect(Array.from(group.children).map((el) => el.textContent))
+      .toEqual(['Emby已入库', 'Jellyfin未入库']);
+    expect(group.children).toHaveLength(2);
+  });
+
+  it('重复渲染不重复建组；关闭开关后胶囊和组包装一起清空，重新开启恢复', () => {
+    const container = makeContainer();
+    container.innerHTML = '<span class="tag is-success">含磁鏈</span><span class="tag is-info">今日新種</span>';
+
+    render(container, 'ABC-001');
+    render(container, 'ABC-001');
+    render(container, 'ABC-001');
+    expect(container.querySelectorAll('.emby-library-status-group')).toHaveLength(1);
+    expect(container.querySelectorAll('.emby-library-status-tag')).toHaveLength(2);
+
+    // 列表页开关关闭：胶囊与组包装一起移除，原生标签保留，不留空组
+    (STATE.settings as any).emby.libraryStatus.showOnList = false;
+    render(container, 'ABC-001');
+    expect(container.querySelector('.emby-library-status-tag')).toBeNull();
+    expect(container.querySelector('.emby-library-status-group')).toBeNull();
+    expect(Array.from(container.children).map((el) => el.textContent)).toEqual(['含磁鏈', '今日新種']);
+
+    // 总开关关闭也不留组
+    (STATE.settings as any).emby.libraryStatus = { enabled: false, showOnList: true };
+    render(container, 'ABC-001');
+    expect(container.querySelector('.emby-library-status-group')).toBeNull();
+
+    // 重新开启：恢复为一个组、两枚胶囊
+    (STATE.settings as any).emby.libraryStatus = { enabled: true, showOnList: true, showOnDetail: true };
+    render(container, 'ABC-001');
+    expect(container.querySelectorAll('.emby-library-status-group')).toHaveLength(1);
+    expect(container.querySelectorAll('.emby-library-status-group > .emby-library-status-tag')).toHaveLength(2);
+  });
+
+  it('仅显示已入库且未命中时不建空组', () => {
+    (STATE.settings as any).emby.libraryStatus.onlyShowInLibraryOnList = true;
+    const container = makeContainer();
+    render(container, 'ABC-003');
+    expect(container.querySelector('.emby-library-status-tag')).toBeNull();
+    expect(container.querySelector('.emby-library-status-group')).toBeNull();
+  });
+
+  it('真实观看徽标留在组外（组的下一个兄弟节点），关闭开关后一并清空', () => {
+    (STATE.embyLibraryState as any).entries['ABC-001'][0].userData = {
+      played: false,
+      positionTicks: 100,
+      runtimeTicks: 1000,
+      percent: 50,
+      lastPlayedAt: 100,
+    };
+    const container = makeContainer();
+    render(container, 'ABC-001');
+
+    const group = container.querySelector<HTMLElement>('.emby-library-status-group');
+    if (!group) throw new Error('library status group is missing');
+    // 组内只有两枚入库状态胶囊：真实观看徽标不挤进组里拆散胶囊
+    expect(Array.from(group.querySelectorAll('.emby-library-status-tag')).map((tag) => tag.textContent))
+      .toEqual(['Emby已入库', 'Jellyfin未入库']);
+    const watch = container.querySelector('.emby-library-watch-progress');
+    expect(watch?.textContent).toBe('在看 50%');
+    expect(watch?.parentElement).toBe(container);
+    expect(group.nextElementSibling).toBe(watch);
+
+    (STATE.settings as any).emby.libraryStatus.enabled = false;
+    render(container, 'ABC-001');
+    expect(container.querySelector('.emby-library-status-group')).toBeNull();
+    expect(container.querySelector('.emby-library-status-tag')).toBeNull();
+  });
+
+  it('clearLibraryStatusBadges 清掉旧版散落胶囊与组包装，不动原生标签和 115 徽标', () => {
+    const container = makeContainer();
+    container.innerHTML = [
+      '<span class="tag">含字幕</span>',
+      '<a class="tag emby-library-status-tag">旧散落胶囊</a>',
+      '<span class="emby-library-status-group"><span class="emby-library-status-tag">旧组内胶囊</span></span>',
+      '<span class="tag drive115-library-status-tag">115 已有</span>',
+    ].join('');
+
+    clearLibraryStatusBadges(container);
+
+    expect(container.querySelector('.emby-library-status-group')).toBeNull();
+    expect(container.querySelector('.emby-library-status-tag')).toBeNull();
+    expect(Array.from(container.querySelectorAll('.tag')).map((tag) => tag.textContent))
+      .toEqual(['含字幕', '115 已有']);
+  });
+
+  it('样式契约：组自身可换行且限宽，组内胶囊以更高特异性重置站点 has-addons 的去圆角/去间距', () => {
+    const css = readFileSync(BADGE_CSS_PATH, 'utf8');
+    const groupRule = css.match(/\.emby-library-status-group\s*\{([^}]*)\}/);
+    expect(groupRule).not.toBeNull();
+    const groupBody = groupRule?.[1] ?? '';
+    // 组在 .tags（flex-wrap:wrap）里是单个 flex item：整组换行 + 组内可再换行 + 不溢出卡片
+    expect(groupBody).toContain('display: inline-flex');
+    expect(groupBody).toContain('flex-wrap: wrap');
+    expect(groupBody).toContain('align-items: center');
+    expect(groupBody).toContain('flex: 0 1 auto');
+    expect(groupBody).toContain('min-width: 0');
+    expect(groupBody).toContain('max-width: 100%');
+    // 组内胶囊的圆角/外边距重置必须压过站点 `.tags.has-addons .tag:not(:first-child)`（0,4,0）
+    expect(css).toContain('.tags.has-addons .emby-library-status-group > .emby-library-status-tag:not(:first-child)');
+    expect(css).toContain('.tags.has-addons .emby-library-status-group > .emby-library-status-tag:not(:last-child)');
+    const resetRule = css.match(
+      /\.tags\.has-addons \.emby-library-status-group > \.emby-library-status-tag:not\(:first-child\)[\s\S]*?\{([^}]*)\}/,
+    );
+    expect(resetRule?.[1]).toContain('margin: 0');
+    expect(resetRule?.[1]).toContain('border-radius: 999px');
+    expect(resetRule?.[1]).toContain('min-width: 0');
+    expect(resetRule?.[1]).toContain('max-width: 100%');
   });
 });

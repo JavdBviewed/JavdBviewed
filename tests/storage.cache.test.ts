@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   logEntries: [] as Array<{ level: string; message: string; data?: unknown }>,
 }));
 
-vi.mock('../platform/storage/chromeStorage', () => {
+vi.mock('../apps/extension/src/platform/storage/chromeStorage', () => {
   const adapter = {
     getValue: async (key: string, defaultValue: unknown) => {
       if (!mocks.store.has(key)) return defaultValue;
@@ -38,14 +38,14 @@ vi.mock('../platform/storage/chromeStorage', () => {
   };
 });
 
-vi.mock('./logController', () => ({
+vi.mock('../apps/extension/src/utils/logController', () => ({
   log: {
     storage: () => undefined,
     debug: () => undefined,
   },
 }));
 
-vi.mock('../platform/logging/logCenter', () => ({
+vi.mock('../apps/extension/src/platform/logging/logCenter', () => ({
   recordLogCenter: (level: string, message: string, data?: unknown) => {
     mocks.logEntries.push({ level, message, data });
   },
@@ -59,7 +59,7 @@ describe('设置同步快照缓存', () => {
   });
 
   it('getSettings 成功后可从同步快照读取，saveSettings 成功后快照同步更新', async () => {
-    const { STORAGE_KEYS } = await import('./config');
+    const { STORAGE_KEYS } = await import('../apps/extension/src/utils/config');
     mocks.store.set(STORAGE_KEYS.SETTINGS, {
       webdav: {
         enabled: true,
@@ -79,7 +79,7 @@ describe('设置同步快照缓存', () => {
       },
     });
 
-    const storage = await import('./storage');
+    const storage = await import('../apps/extension/src/utils/storage');
     expect(storage.getCachedSettingsSnapshot()).toBeNull();
 
     const loaded = await storage.getSettings();
@@ -99,9 +99,9 @@ describe('设置同步快照缓存', () => {
   });
 
   it('后台只刷新 lastSync / knownDevices 时不写本机改动标记，也不产生字段时间戳', async () => {
-    const { STORAGE_KEYS } = await import('./config');
-    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../shared/localSettingsChange');
-    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../shared/settingsFieldSync');
+    const { STORAGE_KEYS } = await import('../apps/extension/src/utils/config');
+    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../apps/extension/src/shared/localSettingsChange');
+    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../apps/extension/src/shared/settingsFieldSync');
     const raw = {
       webdav: { enabled: true, url: 'https://dav.example', lastSync: 'old' },
       display: { theme: 'light' },
@@ -109,7 +109,7 @@ describe('设置同步快照缓存', () => {
     };
     mocks.store.set(STORAGE_KEYS.SETTINGS, raw);
     mocks.store.set(LOCAL_SETTINGS_CHANGED_AT_KEY, 777);
-    const storage = await import('./storage');
+    const storage = await import('../apps/extension/src/utils/storage');
     await storage.saveSettings({
       ...raw,
       webdav: { ...raw.webdav, lastSync: 'new' },
@@ -123,9 +123,9 @@ describe('设置同步快照缓存', () => {
   });
 
   it('真实修改 WebDAV 字段时写时间戳与本机改动标记，并留下字段级保存日志', async () => {
-    const { STORAGE_KEYS } = await import('./config');
-    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../shared/localSettingsChange');
-    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../shared/settingsFieldSync');
+    const { STORAGE_KEYS } = await import('../apps/extension/src/utils/config');
+    const { LOCAL_SETTINGS_CHANGED_AT_KEY } = await import('../apps/extension/src/shared/localSettingsChange');
+    const { SETTINGS_FIELD_STAMPS_KEY, readSettingsFieldStamps } = await import('../apps/extension/src/shared/settingsFieldSync');
     const raw = {
       webdav: { enabled: true, url: 'https://old.example', lastSync: 'old' },
       display: { theme: 'light' },
@@ -133,7 +133,7 @@ describe('设置同步快照缓存', () => {
     };
     mocks.store.set(STORAGE_KEYS.SETTINGS, raw);
     const startedAt = Date.now();
-    const storage = await import('./storage');
+    const storage = await import('../apps/extension/src/utils/storage');
     await storage.saveSettings({
       ...raw,
       webdav: { ...raw.webdav, url: 'https://new.example' },

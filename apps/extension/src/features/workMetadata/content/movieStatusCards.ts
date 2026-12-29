@@ -31,9 +31,20 @@ export interface MovieCardActorExtras {
   reasons(ref: SiteMovieRef, settings: Settings): string[];
 }
 
-export function createMovieCardStatusController(initialSettings: Settings, initialDisplay?: ExtensionSettings['display'], actorExtras?: MovieCardActorExtras) {
+/**
+ * 卡片控件布局能力（由站点装配层显式传入，组件本身不认识站点名）：
+ * - overlay（缺省）：浮在卡片顶部，不参与卡片高度（原有新站卡片行为）；
+ * - flow：作为文档流块挂在卡片内容之后，正常撑高卡片，由站点原生布局重新量高（JavBus 等宽不等高瀑布流）。
+ */
+export type MovieCardControlsLayout = 'overlay' | 'flow';
+export interface MovieCardStatusControllerOptions {
+  controlsLayout?: MovieCardControlsLayout;
+}
+
+export function createMovieCardStatusController(initialSettings: Settings, initialDisplay?: ExtensionSettings['display'], actorExtras?: MovieCardActorExtras, options?: MovieCardStatusControllerOptions) {
   let settings = initialSettings;
   let display = initialDisplay;
+  const controlsLayout: MovieCardControlsLayout = options?.controlsLayout === 'flow' ? 'flow' : 'overlay';
   const filtering = createMovieCardFiltering();
   let generation = 0;
   let pageUrl = '';
@@ -165,6 +176,8 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     // 快捷按钮的取舍一次判定（门控里已含主开关），下面三处都读这个结果而不是开关字段
     const quickAction = isMovieCardStatusQuickActionEnabled(settings);
     const host = document.createElement('div'); host.dataset.siteMovieCard = ''; host.dataset.javdbExtensionOwned = '';
+    // 布局能力写在宿主属性上，CSS 用 :host([data-site-movie-card-layout="flow"]) 切换；缺省布局不写属性，存量 DOM 零变化。
+    if (controlsLayout === 'flow') host.dataset.siteMovieCardLayout = 'flow';
     host.hidden = !settings.showStatusBadge && !quickAction;
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = styles;
@@ -192,9 +205,9 @@ export function createMovieCardStatusController(initialSettings: Settings, initi
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新读取'; retry.hidden = true;
     retry.addEventListener('click', () => { dirty.add(siteMovieKey(state.ref)); schedule(); });
     section.append(badge, media, actions, feedback, retry); shadow.append(style, section);
-    // 独立于原站链接，浮在卡片内，不改变瀑布流计算出的卡片高度。
+    // 独立于原站链接：overlay 浮在卡片内不改变卡片高度；flow 走文档流撑高卡片，由站点布局按真实高度重排。
     let restorePosition = () => {};
-    if (!host.hidden && root instanceof HTMLElement && (!getComputedStyle(root).position || getComputedStyle(root).position === 'static')) {
+    if (controlsLayout !== 'flow' && !host.hidden && root instanceof HTMLElement && (!getComputedStyle(root).position || getComputedStyle(root).position === 'static')) {
       const original = root.style.position; root.style.position = 'relative';
       restorePosition = () => { if (root.style.position === 'relative') root.style.position = original; };
     }

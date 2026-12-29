@@ -15,3 +15,27 @@ button[data-pending="true"] { background: #225f52; color: white; border-color: #
 /* 「正在保存…」是进度不是失败，不能用错误配色。 */
 .feedback[data-tone="busy"]:not(:empty) { background: #eef4f2; color: #245147; }
 [hidden], .actions:empty { display: none; }
+
+/* ── flow 布局（JavBus 等宽不等高瀑布流）：控件走文档流挂在原站卡片内容之后 ──
+   不写死卡片高度/底部偏移，也不使用绝对定位；按钮组按所在卡片宽度自动换行，随内容撑高砖块，
+   再由站点原生 masonry 重新量高（重排由装配层协调）。站点级边距/底色在列表适配样式里给。 */
+:host([data-site-movie-card-layout="flow"]) {
+  position: static;
+  top: auto; left: auto; right: auto;
+  z-index: auto;
+  display: block;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+:host([data-site-movie-card-layout="flow"][hidden]) { display: none; }
+:host([data-site-movie-card-layout="flow"]) section { justify-content: flex-start; align-items: flex-start; min-width: 0; }
+:host([data-site-movie-card-layout="flow"]) .actions { justify-content: flex-start; }
+:host([data-site-movie-card-layout="flow"]) .badge,
+:host([data-site-movie-card-layout="flow"]) .feedback:not(:empty) {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

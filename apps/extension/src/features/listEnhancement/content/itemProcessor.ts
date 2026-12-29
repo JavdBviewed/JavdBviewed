@@ -12,7 +12,7 @@ import {
     pickPendingContentRecordIds,
     waitForContentRecordSummaries,
 } from '../../contentState/recordCache';
-import { ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
+import { clearLibraryStatusBadges, ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
 import { renderDrive115LibraryStatusBadge } from '../../drive115/content/libraryStatusBadges';
 import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { buildRealtimeCheckConfig, embyLibraryRealtimeCheckQueue } from '../../embyLibrary/content/realtimeCheck';
@@ -258,9 +258,9 @@ function processItem(item: HTMLElement): string | null {
     // 减少日志输出，只在需要时记录
     // log(`Processing item: ${videoId}`);
 
-    // 清除旧的状态标签
+    // 清除旧的状态标签（入库徽标连同其组包装一起清掉，避免残留空组）
     item.querySelectorAll('.custom-status-tag').forEach(tag => tag.remove());
-    item.querySelectorAll('.emby-library-status-tag').forEach(tag => tag.remove());
+    clearLibraryStatusBadges(item);
 
     // 检查是否启用状态标签显示功能
     const showStatusBadge = STATE.settings?.listEnhancement?.showStatusBadge !== false; // 默认启用

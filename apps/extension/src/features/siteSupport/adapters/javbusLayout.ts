@@ -16,13 +16,18 @@ export function refreshJavbusListLayout(expectedUrl: string): boolean {
   if (!masonry || (typeof masonry.reload !== 'function' && (typeof masonry.reloadItems !== 'function' || typeof masonry.layout !== 'function'))) {
     return ![...root.querySelectorAll('.item')].some(item => getComputedStyle(item).position === 'absolute');
   }
-  const filtered = !!root.querySelector('[data-site-movie-filter-hidden]');
+  // 两类扩展隐藏都要从 masonry 砖块集合里排除：
+  // - data-site-movie-filter-hidden：状态/演员/类别过滤（workMetadata movieCardFiltering）
+  // - data-hidden-by-filter / content-filter-hidden：关键词过滤规则（contentFilterManager）
+  // display:none 的砖块若仍留在 itemSelector 里会被量成 0 宽高，导致后续列塌陷/错位。
+  const hiddenByExtension = '[data-site-movie-filter-hidden],[data-hidden-by-filter="true"],.content-filter-hidden';
+  const filtered = !!root.querySelector(hiddenByExtension);
   if (filtered) {
     if (!masonry.__javdbOriginalSelector && masonry.options.itemSelector !== '.item') return false;
     if (!masonry.__javdbOriginalSelector) masonry.__javdbOriginalSelector = { value: masonry.options.itemSelector };
     // 注册样本的原生选择器是.item；不能更改未知页面选择器的语义。
     if (masonry.__javdbOriginalSelector.value !== '.item') return false;
-    masonry.options.itemSelector = '.item:not([data-site-movie-filter-hidden])';
+    masonry.options.itemSelector = '.item:not([data-site-movie-filter-hidden]):not([data-hidden-by-filter="true"]):not(.content-filter-hidden)';
   } else if (masonry.__javdbOriginalSelector) {
     masonry.options.itemSelector = masonry.__javdbOriginalSelector.value;
     delete masonry.__javdbOriginalSelector;
