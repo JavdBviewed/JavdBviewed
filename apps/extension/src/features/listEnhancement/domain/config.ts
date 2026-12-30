@@ -49,6 +49,8 @@ export interface ListEnhancementConfig {
   enableActorWatermark?: boolean;
   actorWatermarkPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   actorWatermarkOpacity?: number;
+  /** JavBus 卡片美化层：封面换源图（800px）并放大 1.3 倍；排序/热度/水印/播放/胶囊叠在其上。默认开。 */
+  enableCardBeautify?: boolean;
   hideBlacklistedActorsInList?: boolean;
   hideNonFavoritedActorsInList?: boolean;
   hideUnrecognizedActorsInList?: boolean;
@@ -114,6 +116,7 @@ export function createDefaultListEnhancementConfig(): ListEnhancementConfig {
     enableActorWatermark: false,
     actorWatermarkPosition: 'top-right',
     actorWatermarkOpacity: 0.8,
+    enableCardBeautify: true,
     hideBlacklistedActorsInList: false,
     hideNonFavoritedActorsInList: false,
     hideUnrecognizedActorsInList: false,

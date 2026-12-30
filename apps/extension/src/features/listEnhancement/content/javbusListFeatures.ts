@@ -24,6 +24,8 @@ const SORT_MODE_KEY = 'javbus-list-sort-mode';
 const ORIG_INDEX_ATTR = 'data-x-javbus-orig-index';
 /** 本功能注入样式的单点 id（热度描边/热门徽章、水印错位、排序行）。 */
 const FEATURE_STYLE_ID = 'x-javbus-feature-style';
+/** 卡片美化层样式单点 id（封面放大）；与功能层分离，关闭即撤。 */
+const BEAUTIFY_STYLE_ID = 'x-javbus-beautify-style';
 
 type JavbusSortMode = 'date' | 'rating' | 'hot';
 const SORT_MODES: ReadonlyArray<{ mode: JavbusSortMode; label: string }> = [
@@ -138,6 +140,48 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
             .x-javbus-sort-btn.is-selected { background: #15803d; border-color: #15803d; color: #fff; }
         `;
         document.head.appendChild(style);
+    }
+
+    // —— 卡片美化层（参考油猴「JAVBUS 封面大图 / larger thumbnails」）——
+    // 基础美化先于功能层：封面换源图（/pics/thumb/<h>.jpg → /pics/cover/<h>_b.jpg，800px 源）并放大卡片，
+    // 我们的排序行/热度/水印/播放/胶囊再叠在美化后的卡片上。源图加载失败回落缩略图。
+    function beautifyEnabled(): boolean {
+        return settings.listEnhancement?.enableCardBeautify !== false;
+    }
+
+    function ensureBeautifyStyle(): void {
+        const existing = document.getElementById(BEAUTIFY_STYLE_ID);
+        if (!beautifyEnabled()) {
+            existing?.remove();
+            return;
+        }
+        if (existing) return;
+        const style = document.createElement('style');
+        style.id = BEAUTIFY_STYLE_ID;
+        // 放大系数 1.3：卡宽 167→217、封面高 200→260（保持原生 0.835 宽高比）；窄屏（≤479px）保持原生 125px 不放大。
+        style.textContent = `
+            @media (min-width: 480px) {
+                #waterfall .item .movie-box { width: 217px; }
+                #waterfall .item .photo-frame { height: 260px; }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    /** 封面换源图：缩略图 147px 换 800px 源图，放大后仍清晰；失败回落缩略图且不重复替换。 */
+    function applyCoverBigImage(item: HTMLElement): void {
+        const img = item.querySelector<HTMLImageElement>('.photo-frame img');
+        if (!img) return;
+        const current = img.getAttribute('src') || '';
+        if (!/\/pics\/thumb\//.test(current)) return;
+        if (img.dataset.coverBigImage === '1') return;
+        img.dataset.coverBigImage = '1';
+        const source = current.replace('/pics/thumb/', '/pics/cover/').replace(/\.jpg$/, '_b.jpg');
+        img.addEventListener('error', () => {
+            img.dataset.coverBigImage = '';
+            img.setAttribute('src', current);
+        }, { once: true });
+        img.setAttribute('src', source);
     }
 
     // —— 入库胶囊 ——
@@ -297,6 +341,7 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         const items = Array.from(listRoot.querySelectorAll<HTMLElement>('.item'));
         for (const item of items) {
             if (!item.isConnected) continue;
+            applyCoverBigImage(item);
             applyLibraryPills(item);
             applyPopularity(item);
             applyWatermark(item);
@@ -324,7 +369,8 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         appendObserver?.disconnect();
         appendObserver = null;
         listRoot = null;
-        if (document.getElementById(FEATURE_STYLE_ID)) document.getElementById(FEATURE_STYLE_ID)?.remove();
+        document.getElementById(FEATURE_STYLE_ID)?.remove();
+        document.getElementById(BEAUTIFY_STYLE_ID)?.remove();
     }
 
     return {
@@ -340,6 +386,7 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
                 return;
             }
             ensureFeatureStyle();
+            ensureBeautifyStyle();
             if (listRoot) ensureSortRow(listRoot);
             processCards();
         },
@@ -353,6 +400,7 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
             if (disposed) return;
             if (listRoot) {
                 ensureFeatureStyle();
+                ensureBeautifyStyle();
                 ensureSortRow(listRoot);
                 processCards();
                 void applySortMode();
