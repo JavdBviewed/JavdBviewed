@@ -1,5 +1,5 @@
 /** @file siteRegistry.ts @description 内容与后台共用精确站点注册 @module apps/shared */
-import { createSiteRegistry, javdbAdapter, javbusAdapter, missavAdapter } from '../../features/siteSupport';
+import { createSiteRegistry, javdbAdapter, javbusAdapter, missavAdapter, avmooAdapter, javlibraryAdapter } from '../../features/siteSupport';
 import type { SiteAdapter } from '../../features/siteSupport';
 import type { EmbyMatchUrlConfig } from '../../features/embyEnhancement';
 import {
@@ -17,7 +17,7 @@ export interface ContentRuntimeSettings {
 // 内置域名与线路管理共用 SITE_LINE_TYPE_META 单一事实源。
 // 站点键取适配器自带的 siteId（这里不再重抄站点名）；适配器登记的站点必须在线路表里有元数据，
 // 拿不到就整站剔除注册（`siteIdentitySingleSource.test.ts` 钉住两处集合相等，漏配当场红）。
-const builtinAdapters: readonly SiteAdapter[] = [javdbAdapter, javbusAdapter, missavAdapter];
+const builtinAdapters: readonly SiteAdapter[] = [javdbAdapter, javbusAdapter, missavAdapter, avmooAdapter, javlibraryAdapter];
 
 function asLineType(siteId: string): SiteLineType | undefined {
   return (SITE_LINE_TYPES as readonly string[]).includes(siteId)

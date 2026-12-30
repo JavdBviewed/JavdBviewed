@@ -49,6 +49,10 @@ export const CF_NORMAL_CONTENT_MARKERS_BY_SITE: Readonly<Record<SiteLineType, re
   missav: ['thumbnail', 'text-nord6', 'data-poster', 'rel="canonical"'],
   // 列表瀑布 #waterfall、影片卡片 movie-box / photo-frame、详情大图 bigImage 与 star-box
   javbus: ['waterfall', 'movie-box', 'photo-frame', 'bigimage', 'star-box'],
+  // 列表 masonry-wall / movie-card / movie-info、详情 detail-list / detail-row、封面 poster
+  avmoo: ['masonry-wall', 'movie-card', 'movie-info', 'detail-list', 'detail-row'],
+  // 列表 videothumblist、详情 video_info / video_jacket_info / video_title
+  javlibrary: ['videothumblist', 'video_info', 'video_jacket_info', 'video_title'],
 };
 
 /** 正常页面骨架：任一已知站命中即算正常页，末尾是通用兜底 */

@@ -93,13 +93,13 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         // 逐卡装饰与页级排序行各自门控；播放入口在 inlinePlayer/entries.ts（站点门控已扩到 javbus）。
         id: 'javbusListFeatures',
         features: [
-            { feature: 'Emby/Jellyfin 入库显示', sites: ['javbus'], note: '列表卡入库胶囊追加到信息区番号/日期之后；卡片窄，组内 flex-wrap 让两枚服务器胶囊各占一行，撑高走 masonry 重排' },
-            { feature: '演员水印', sites: ['javbus'], note: '封面左下（顶部为原生状态宿主）；标题匹配演员，订阅绿/黑名单红，位于播放入口上方' },
-            { feature: '排序增强', sites: ['javbus'], note: '顶部排序行：日期（原生序）/评分（收藏评分降序）/热度（新种标记）；滚动追加后保持，会话记忆选择' },
-            { feature: '影片热度特效', sites: ['javbus'], note: '新种标记（今日/昨日新種）卡片细描边 + 封面右下「热门」徽章；JavBus 列表卡无评分，阈值不适用' },
-            { feature: '页内播放', sites: ['javbus'], note: '列表封面左下「在线播放」入口；控制器为单例，经 siteContent 按设置同步（与 javdbContent 对 JavDB 的首屏同步对齐）；JavBus 详情页无信息栏，仅列表入口' },
+            { feature: 'Emby/Jellyfin 入库显示', sites: ['javbus', 'avmoo', 'javlibrary'], note: '列表卡入库胶囊追加到信息区番号/日期之后；卡片窄，组内 flex-wrap 让两枚服务器胶囊各占一行，撑高走 masonry 重排' },
+            { feature: '演员水印', sites: ['javbus', 'avmoo', 'javlibrary'], note: '封面左下（顶部为原生状态宿主）；标题匹配演员，订阅绿/黑名单红，位于播放入口上方' },
+            { feature: '排序增强', sites: ['javbus', 'avmoo', 'javlibrary'], note: '顶部排序行：日期（原生序）/评分（收藏评分降序）/热度（新种标记）；滚动追加后保持，会话记忆选择' },
+            { feature: '影片热度特效', sites: ['javbus', 'avmoo', 'javlibrary'], note: '新种标记（今日/昨日新種）卡片细描边 + 封面右下「热门」徽章；JavBus 列表卡无评分，阈值不适用' },
+            { feature: '页内播放', sites: ['javbus', 'avmoo', 'javlibrary'], note: '列表封面左下「在线播放」入口；控制器为单例，经 siteContent 按设置同步（与 javdbContent 对 JavDB 的首屏同步对齐）；JavBus 详情页无信息栏，仅列表入口' },
         ],
-        assembleOn: ['javbus'],
+        assembleOn: ['javbus', 'avmoo', 'javlibrary'],
         create(ctx, settings) {
             return createJavbusListFeatures(ctx, settings);
         },
@@ -289,10 +289,10 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     {
         id: 'listClickBehavior',
         features: [
-            { feature: '点击增强', sites: ['javbus', 'missav'], note: '列表卡链接左键统一跳转+右键后台打开（受右键开关约束）；FC2 弹窗语义保留 JavDB 遗留链路' },
-            { feature: '右键后台开新标签', sites: ['javbus', 'missav'], note: '本控制器右键消费维度独立上卡；JavDB 侧遗留链路经 javdbContent 读同名门控（内置升格 2026-11-19）' },
+            { feature: '点击增强', sites: ['javbus', 'missav', 'avmoo', 'javlibrary'], note: '列表卡链接左键统一跳转+右键后台打开（受右键开关约束）；FC2 弹窗语义保留 JavDB 遗留链路' },
+            { feature: '右键后台开新标签', sites: ['javbus', 'missav', 'avmoo', 'javlibrary'], note: '本控制器右键消费维度独立上卡；JavDB 侧遗留链路经 javdbContent 读同名门控（内置升格 2026-11-19）' },
         ],
-        assembleOn: ['javbus', 'missav'],
+        assembleOn: ['javbus', 'missav', 'avmoo', 'javlibrary'],
         create(ctx, settings) {
             void ctx;
             const controller = createListClickBehaviorController({

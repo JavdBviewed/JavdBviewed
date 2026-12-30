@@ -17,10 +17,12 @@ import {
 import { REGISTERED_SITE_IDS, siteHasDataKind } from '../siteSupport/domain/dataKinds';
 
 describe('站点 → 类别登记表', () => {
-  it('JavDB / JavBus / MissAV 归 JP-AV，StripChat 归 AV-LIVE', () => {
+  it('JavDB / JavBus / MissAV / AVMOO / JAVLibrary 归 JP-AV，StripChat 归 AV-LIVE', () => {
     expect(ACTOR_SITE_GROUP_REGISTRY.javdb).toBe('jp-av');
     expect(ACTOR_SITE_GROUP_REGISTRY.javbus).toBe('jp-av');
     expect(ACTOR_SITE_GROUP_REGISTRY.missav).toBe('jp-av');
+    expect(ACTOR_SITE_GROUP_REGISTRY.avmoo).toBe('jp-av');
+    expect(ACTOR_SITE_GROUP_REGISTRY.javlibrary).toBe('jp-av');
     expect(ACTOR_SITE_GROUP_REGISTRY.stripchat).toBe('av-live');
   });
 

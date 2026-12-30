@@ -27,6 +27,13 @@
     "*://javdb.com/*",
     "*://javdb570.com/*",
     "*://javdb575.com/*",
+    "*://avmoo.shop/*",
+    "*://www.avmoo.shop/*",
+    "*://avmoo.com/*",
+    "*://*.avmoo.com/*",
+    "*://avmoo.cyou/*",
+    "*://javlibrary.com/*",
+    "*://*.javlibrary.com/*",
     "*://stripchat.com/*",
     "*://*.stripchat.com/*",
     "https://dav.jianguoyun.com/*",
@@ -72,7 +79,14 @@
         "*://*.javdb.com/*",
         "*://javdb.com/*",
         "*://javdb570.com/*",
-        "*://javdb575.com/*"
+        "*://javdb575.com/*",
+        "*://avmoo.shop/*",
+        "*://www.avmoo.shop/*",
+        "*://avmoo.com/*",
+        "*://*.avmoo.com/*",
+        "*://avmoo.cyou/*",
+        "*://javlibrary.com/*",
+        "*://*.javlibrary.com/*"
       ],
       "js": [
         "content/index.ts"

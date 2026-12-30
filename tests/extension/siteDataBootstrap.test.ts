@@ -200,8 +200,8 @@ describe('siteIdFromSiteDataRecord（10 kind 键结构路由）', () => {
     expect(siteIdFromSiteDataRecord('binding-decision', legacyKey, { mode: 'blocked' })).toBe('legacy');
     expect(() => siteIdFromSiteDataRecord('binding-decision', ['decision', 1, 'weird', [...BUS_MOVIE]], { mode: 'bound' })).toThrow('record-schema');
   });
-  it('内建适配集 = 三站（与 adapters 字面一致）', () => {
-    expect([...BUILT_IN_ADAPTED_SITE_IDS].sort()).toEqual(['javbus', 'javdb', 'missav']);
+  it('内建适配集 = 五站（与 adapters 字面一致）', () => {
+    expect([...BUILT_IN_ADAPTED_SITE_IDS].sort()).toEqual(['avmoo', 'javbus', 'javdb', 'javlibrary', 'missav']);
   });
 });
 

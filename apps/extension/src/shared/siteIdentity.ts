@@ -43,6 +43,8 @@ const SITE_DISPLAY_ICONS: Readonly<Record<string, string>> = {
   javdb: 'assets/javdb.ico',
   javbus: 'assets/javbus.ico',
   missav: 'assets/missav.ico',
+  avmoo: 'assets/avmoo.ico',
+  javlibrary: 'assets/javlibrary.ico',
 };
 
 /** 没有登记品牌图标的站点用的通用图标（外部搜索兜底一直就是这张）。 */

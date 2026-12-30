@@ -1,8 +1,9 @@
 /**
  * @file javbusListFeatures.ts
- * @description JavBus 列表功能接线（第一批）：入库胶囊、热度特效、演员水印、排序增强。
- *              逐卡装饰（胶囊/热度/水印）与页级排序行各自读自己的配置开关，禁用即撤；
- *              播放入口由 inlinePlayer/entries.ts 承担（站点门控已扩到 javbus），不在本文件。
+ * @description 站点列表功能接线：入库胶囊、热度特效、演员水印、排序增强 + 卡片美化层。
+ *              JavBus / AVMOO / JAVLibrary 共用一套逻辑，站点差异收在 {@link ListSiteProfile}
+ *              （卡片/封面/番号/标题选择器、封面源图变换、热度标记、样式 id、排序行类名）。
+ *              逐卡装饰与页级排序行各自读自己的配置开关，禁用即撤；播放入口由 inlinePlayer/entries.ts 承担。
  *              设计稿：Pencil 页 WymyA「优化稿 · JavBus 功能适配」。
  * @module features/listEnhancement
  */
@@ -14,94 +15,218 @@ import { newWorksManager } from '../../newWorks';
 import { createActorDataCache, renderActorWatermark } from '../application/actorWatermark';
 import { matchActorsFromTitle } from '../application/actorMatching';
 import { ensureWatermarkStyles } from '../ui/styleInjection';
+import { ensureCoverHost } from '../../../utils/coverHost';
 import { clearLibraryStatusBadges, ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
 import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { log } from '../../contentState';
 
-/** 排序选择会话记忆键（滚动追加后保持、刷新后恢复）。 */
-const SORT_MODE_KEY = 'javbus-list-sort-mode';
-/** 原生顺序索引属性：排序恢复与同档稳定排序的基准。 */
-const ORIG_INDEX_ATTR = 'data-x-javbus-orig-index';
-/** 本功能注入样式的单点 id（热度描边/热门徽章、水印错位、排序行）。 */
-const FEATURE_STYLE_ID = 'x-javbus-feature-style';
-/** 卡片美化层样式单点 id（封面放大）；与功能层分离，关闭即撤。 */
-const BEAUTIFY_STYLE_ID = 'x-javbus-beautify-style';
-
-type JavbusSortMode = 'date' | 'rating' | 'hot';
-const SORT_MODES: ReadonlyArray<{ mode: JavbusSortMode; label: string }> = [
+type SortMode = 'date' | 'rating' | 'hot';
+const SORT_MODES: ReadonlyArray<{ mode: SortMode; label: string }> = [
     { mode: 'date', label: '日期' },
     { mode: 'rating', label: '评分' },
     { mode: 'hot', label: '热度' },
 ];
 
-function isSortMode(value: unknown): value is JavbusSortMode {
+function isSortMode(value: unknown): value is SortMode {
     return value === 'date' || value === 'rating' || value === 'hot';
 }
 
-function readSortMode(): JavbusSortMode {
-    try {
-        const stored = window.sessionStorage.getItem(SORT_MODE_KEY);
-        return isSortMode(stored) ? stored : 'date';
-    } catch {
-        return 'date';
-    }
+/**
+ * 站点列表差异档案：同一套排序/水印/胶囊/美化逻辑在不同站点的选择器与素材变换。
+ * 新站接入只需补一份档案，不必复制控制器。
+ */
+export interface ListSiteProfile {
+    siteId: string;
+    /** 列表卡选择器（observeMovieCards 与逐卡处理都用它） */
+    cardSelector: string;
+    /** 封面容器（水印/播放入口的挂载宿主，需可定位） */
+    coverSelector: string;
+    /** 封面 img 选择器（源图替换作用对象） */
+    imgSelector: string;
+    /** 番号元素选择器 */
+    codeSelector: string;
+    /** 标题候选选择器（按序取首个非空） */
+    titleSelectors: string[];
+    /** 热度触发：站点新种/热门标记命中即「热门」 */
+    popularityMark: (item: HTMLElement) => boolean;
+    /** 热度排序权重（越大越热） */
+    hotWeight: (item: HTMLElement) => number;
+    /** 封面源图变换：缩略 → 源图；返回 null 表示不换 */
+    coverSource: (src: string) => string | null;
+    /** 美化层样式（封面放大等） */
+    beautifyCSS: string;
+    /** 功能层样式（热度描边/热门徽章、水印错位、排序行） */
+    featureCSS: string;
+    sortRowClass: string;
+    sortBtnClass: string;
+    featureStyleId: string;
+    beautifyStyleId: string;
+    /** 排序选择会话记忆键 */
+    sortModeKey: string;
 }
 
-function writeSortMode(mode: JavbusSortMode): void {
-    try {
-        window.sessionStorage.setItem(SORT_MODE_KEY, mode);
-    } catch {
-        /* 会话记忆失败不阻断排序本身 */
-    }
+const JAVBUS_PROFILE: ListSiteProfile = {
+    siteId: 'javbus',
+    cardSelector: '.item',
+    coverSelector: '.photo-frame',
+    imgSelector: '.photo-frame img',
+    codeSelector: '.photo-info date',
+    titleSelectors: ['.photo-frame img[title]', '.photo-info > span'],
+    popularityMark: item => /今日新[種种]/.test(item.querySelector('.item-tag')?.textContent || '') || /昨日新[種种]/.test(item.querySelector('.item-tag')?.textContent || ''),
+    hotWeight: item => {
+        const tag = item.querySelector('.item-tag')?.textContent || '';
+        if (/今日新[種种]/.test(tag)) return 2;
+        if (/昨日新[種种]/.test(tag)) return 1;
+        return 0;
+    },
+    coverSource: src => (/\/pics\/thumb\//.test(src) ? src.replace('/pics/thumb/', '/pics/cover/').replace(/\.jpg$/, '_b.jpg') : null),
+    beautifyCSS: `
+        @media (min-width: 480px) {
+            #waterfall .item .movie-box { width: 217px; }
+            #waterfall .item .photo-frame { height: 260px; }
+        }
+    `,
+    featureCSS: `
+        #waterfall .item[data-popularity-level] .movie-box { border: 1.5px solid #F5A623; }
+        #waterfall .item[data-popularity-level] .photo-frame { position: relative; }
+        #waterfall .item[data-popularity-level] .photo-frame::after {
+            content: '热门'; position: absolute; right: 6px; bottom: 6px; z-index: 3;
+            padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
+            font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+        }
+        #waterfall .x-actor-wm.pos-bottom-left { bottom: 38px; }
+        .x-javbus-sort-row { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px 0 4px; }
+        .x-javbus-sort-btn {
+            padding: 3px 14px; border: 1px solid #d5d5d5; border-radius: 999px;
+            background: #fff; color: #444; font-size: 13px; line-height: 20px; cursor: pointer;
+        }
+        .x-javbus-sort-btn:hover { border-color: #15803d; color: #15803d; }
+        .x-javbus-sort-btn.is-selected { background: #15803d; border-color: #15803d; color: #fff; }
+    `,
+    sortRowClass: 'x-javbus-sort-row',
+    sortBtnClass: 'x-javbus-sort-btn',
+    featureStyleId: 'x-javbus-feature-style',
+    beautifyStyleId: 'x-javbus-beautify-style',
+    sortModeKey: 'javbus-list-sort-mode',
+};
+
+const AVMOO_PROFILE: ListSiteProfile = {
+    siteId: 'avmoo',
+    cardSelector: '.movie-card',
+    coverSelector: 'img.poster',
+    imgSelector: 'img.poster',
+    codeSelector: '.movie-meta span:first-child',
+    titleSelectors: ['img.poster[alt]', '.movie-name span'],
+    // AVMOO 列表卡无新种标记；火苗图标为全站常显（下载入口），不作热度判据。热度排序退化为原生序。
+    popularityMark: () => false,
+    hotWeight: () => 0,
+    coverSource: src => (/\/poster\/ps\.jpg/.test(src) ? src.replace('/poster/ps.jpg', '/poster/pl.jpg') : null),
+    beautifyCSS: `
+        @media (min-width: 480px) {
+            .masonry-wall .movie-card { width: 217px; }
+            .masonry-wall .movie-card img.poster { height: 260px; width: 100%; object-fit: cover; }
+        }
+    `,
+    featureCSS: `
+        .masonry-wall .movie-card[data-popularity-level] { outline: 1.5px solid #F5A623; position: relative; }
+        .masonry-wall .movie-card[data-popularity-level]::after {
+            content: '热门'; position: absolute; right: 6px; bottom: 64px; z-index: 3;
+            padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
+            font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+        }
+        .masonry-wall .x-actor-wm.pos-bottom-left { bottom: 38px; }
+        .x-avmoo-sort-row { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px 0 4px; }
+        .x-avmoo-sort-btn {
+            padding: 3px 14px; border: 1px solid #d5d5d5; border-radius: 999px;
+            background: #fff; color: #444; font-size: 13px; line-height: 20px; cursor: pointer;
+        }
+        .x-avmoo-sort-btn:hover { border-color: #15803d; color: #15803d; }
+        .x-avmoo-sort-btn.is-selected { background: #15803d; border-color: #15803d; color: #fff; }
+    `,
+    sortRowClass: 'x-avmoo-sort-row',
+    sortBtnClass: 'x-avmoo-sort-btn',
+    featureStyleId: 'x-avmoo-feature-style',
+    beautifyStyleId: 'x-avmoo-beautify-style',
+    sortModeKey: 'avmoo-list-sort-mode',
+};
+
+const JAVLIBRARY_PROFILE: ListSiteProfile = {
+    siteId: 'javlibrary',
+    cardSelector: '.video',
+    coverSelector: '.video > a',
+    imgSelector: 'img',
+    codeSelector: '.id',
+    titleSelectors: ['.title', 'img[title]'],
+    popularityMark: () => false,
+    hotWeight: () => 0,
+    // JAVLibrary 封面缩略 ps.jpg、源图 pl.jpg（pixhost 例外不换，油猴脚本同款纪律）。
+    coverSource: src => (/ps\.jpg/.test(src) && !/pixhost/.test(src) ? src.replace(/ps\.jpg/, 'pl.jpg') : null),
+    beautifyCSS: `
+        @media (min-width: 480px) {
+            .videothumblist .video { width: 217px; }
+            .videothumblist .video img { height: 260px; width: 100%; object-fit: cover; }
+        }
+    `,
+    featureCSS: `
+        .videothumblist .video[data-popularity-level] { outline: 1.5px solid #F5A623; position: relative; }
+        .videothumblist .video[data-popularity-level]::after {
+            content: '热门'; position: absolute; right: 6px; bottom: 6px; z-index: 3;
+            padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
+            font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+        }
+        .videothumblist .x-actor-wm.pos-bottom-left { bottom: 38px; }
+        .x-javlibrary-sort-row { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px 0 4px; }
+        .x-javlibrary-sort-btn {
+            padding: 3px 14px; border: 1px solid #d5d5d5; border-radius: 999px;
+            background: #fff; color: #444; font-size: 13px; line-height: 20px; cursor: pointer;
+        }
+        .x-javlibrary-sort-btn:hover { border-color: #15803d; color: #15803d; }
+        .x-javlibrary-sort-btn.is-selected { background: #15803d; border-color: #15803d; color: #fff; }
+    `,
+    sortRowClass: 'x-javlibrary-sort-row',
+    sortBtnClass: 'x-javlibrary-sort-btn',
+    featureStyleId: 'x-javlibrary-feature-style',
+    beautifyStyleId: 'x-javlibrary-beautify-style',
+    sortModeKey: 'javlibrary-list-sort-mode',
+};
+
+const PROFILES: Readonly<Record<string, ListSiteProfile>> = {
+    javbus: JAVBUS_PROFILE,
+    avmoo: AVMOO_PROFILE,
+    javlibrary: JAVLIBRARY_PROFILE,
+};
+
+function profileFor(siteId: string): ListSiteProfile {
+    return PROFILES[siteId] ?? JAVBUS_PROFILE;
 }
 
-/** 封面左下是播放入口（bottom:8px、高25px），水印须在其上方；顶部被原生状态宿主占用，故 top-* 一律落到左下。 */
+/** 封面左下是播放入口，水印须在其上方；顶部被原生状态宿主占用，故 top-* 一律落到左下。 */
 function resolveWatermarkPosition(configured: string | undefined): string {
     return configured === 'bottom-left' || configured === 'bottom-right' ? configured : 'bottom-left';
 }
 
-/** JavBus 列表卡番号：`.photo-info` 内第一枚 `<date>`（第二枚是发行日期）。 */
-function readJavbusCode(item: HTMLElement): string {
-    const raw = item.querySelector<HTMLElement>('.photo-info date')?.textContent || '';
-    return normalizeVideoCode(raw) || raw.trim();
-}
-
-/** JavBus 列表卡标题：封面 `img[title]` 优先，回落信息区首行。 */
-function readJavbusTitle(item: HTMLElement): string {
-    const fromImg = item.querySelector<HTMLImageElement>('.photo-frame img')?.getAttribute('title');
-    if (fromImg && fromImg.trim()) return fromImg.trim();
-    const span = item.querySelector<HTMLElement>('.photo-info > span');
-    return span ? (span.textContent || '').trim().split('\n')[0].trim() : '';
-}
-
-/** 热度触发：站点新种标记（今日新種/昨日新種）即「热门」；JavBus 列表卡无评分，阈值不适用。 */
-function hasFreshReleaseMark(item: HTMLElement): boolean {
-    const tagText = item.querySelector('.item-tag')?.textContent || '';
-    return /今日新[種种]/.test(tagText) || /昨日新[種种]/.test(tagText);
-}
-
-function hotWeight(item: HTMLElement): number {
-    const tagText = item.querySelector('.item-tag')?.textContent || '';
-    if (/今日新[種种]/.test(tagText)) return 2;
-    if (/昨日新[種种]/.test(tagText)) return 1;
-    return 0;
-}
-
-function origIndexOf(item: HTMLElement): number {
-    const parsed = Number.parseInt(item.getAttribute(ORIG_INDEX_ATTR) || '', 10);
-    return Number.isFinite(parsed) ? parsed : 0;
+function readTitle(item: HTMLElement, selectors: string[]): string {
+    for (const selector of selectors) {
+        const el = item.querySelector(selector);
+        if (!el) continue;
+        const text = (el.getAttribute('title') || el.getAttribute('alt') || el.textContent || '').trim();
+        if (text) return text;
+    }
+    return '';
 }
 
 /**
- * JavBus 列表功能控制器。入库胶囊/热度/水印逐卡装配，排序行为页级；
- * 各件独立门控，禁用即撤，互不牵连。
+ * 站点列表功能控制器。入库胶囊/热度/水印逐卡装配，排序行为页级；各件独立门控，禁用即撤。
  */
-export function createJavbusListFeatures(ctx: InstallerContext, initialSettings: ExtensionSettings): EnhancementHandle {
+function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSettings, profile: ListSiteProfile): EnhancementHandle {
     let settings = initialSettings;
     let disposed = false;
     let listRoot: HTMLElement | null = null;
     let sortRow: HTMLElement | null = null;
-    let sortMode: JavbusSortMode = readSortMode();
+    let sortMode: SortMode = readSortMode(profile.sortModeKey);
     let origCounter = 0;
     let appendObserver: MutationObserver | null = null;
 
@@ -111,72 +236,44 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         logger: log,
     });
 
-    // 「列表增强」主开关压制水印/排序/热度（与 JavDB 遗留管线同口径）；入库胶囊走自己的资料库开关，不受主开关压制。
     function masterEnabled(): boolean {
         return settings.listEnhancement?.enabled !== false;
     }
 
-    // —— 样式（单点注入，选择器只在对应 data/类存在时命中）——
     function ensureFeatureStyle(): void {
-        if (document.getElementById(FEATURE_STYLE_ID)) return;
+        if (document.getElementById(profile.featureStyleId)) return;
         const style = document.createElement('style');
-        style.id = FEATURE_STYLE_ID;
-        style.textContent = `
-            #waterfall .item[data-popularity-level] .movie-box { border: 1.5px solid #F5A623; }
-            #waterfall .item[data-popularity-level] .photo-frame { position: relative; }
-            #waterfall .item[data-popularity-level] .photo-frame::after {
-                content: '热门'; position: absolute; right: 6px; bottom: 6px; z-index: 3;
-                padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
-                font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
-                box-shadow: 0 1px 2px rgba(0,0,0,0.25);
-            }
-            #waterfall .x-actor-wm.pos-bottom-left { bottom: 38px; }
-            .x-javbus-sort-row { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px 0 4px; }
-            .x-javbus-sort-btn {
-                padding: 3px 14px; border: 1px solid #d5d5d5; border-radius: 999px;
-                background: #fff; color: #444; font-size: 13px; line-height: 20px; cursor: pointer;
-            }
-            .x-javbus-sort-btn:hover { border-color: #15803d; color: #15803d; }
-            .x-javbus-sort-btn.is-selected { background: #15803d; border-color: #15803d; color: #fff; }
-        `;
+        style.id = profile.featureStyleId;
+        style.textContent = profile.featureCSS;
         document.head.appendChild(style);
     }
 
-    // —— 卡片美化层（参考油猴「JAVBUS 封面大图 / larger thumbnails」）——
-    // 基础美化先于功能层：封面换源图（/pics/thumb/<h>.jpg → /pics/cover/<h>_b.jpg，800px 源）并放大卡片，
-    // 我们的排序行/热度/水印/播放/胶囊再叠在美化后的卡片上。源图加载失败回落缩略图。
     function beautifyEnabled(): boolean {
         return settings.listEnhancement?.enableCardBeautify !== false;
     }
 
     function ensureBeautifyStyle(): void {
-        const existing = document.getElementById(BEAUTIFY_STYLE_ID);
+        const existing = document.getElementById(profile.beautifyStyleId);
         if (!beautifyEnabled()) {
             existing?.remove();
             return;
         }
         if (existing) return;
         const style = document.createElement('style');
-        style.id = BEAUTIFY_STYLE_ID;
-        // 放大系数 1.3：卡宽 167→217、封面高 200→260（保持原生 0.835 宽高比）；窄屏（≤479px）保持原生 125px 不放大。
-        style.textContent = `
-            @media (min-width: 480px) {
-                #waterfall .item .movie-box { width: 217px; }
-                #waterfall .item .photo-frame { height: 260px; }
-            }
-        `;
+        style.id = profile.beautifyStyleId;
+        style.textContent = profile.beautifyCSS;
         document.head.appendChild(style);
     }
 
-    /** 封面换源图：缩略图 147px 换 800px 源图，放大后仍清晰；失败回落缩略图且不重复替换。 */
+    /** 封面换源图：缩略换源图后放大仍清晰；失败回落缩略图且不重复替换。 */
     function applyCoverBigImage(item: HTMLElement): void {
-        const img = item.querySelector<HTMLImageElement>('.photo-frame img');
+        const img = item.querySelector<HTMLImageElement>(profile.imgSelector);
         if (!img) return;
         const current = img.getAttribute('src') || '';
-        if (!/\/pics\/thumb\//.test(current)) return;
+        const source = profile.coverSource(current);
+        if (!source) return;
         if (img.dataset.coverBigImage === '1') return;
         img.dataset.coverBigImage = '1';
-        const source = current.replace('/pics/thumb/', '/pics/cover/').replace(/\.jpg$/, '_b.jpg');
         img.addEventListener('error', () => {
             img.dataset.coverBigImage = '';
             img.setAttribute('src', current);
@@ -184,9 +281,13 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         img.setAttribute('src', source);
     }
 
-    // —— 入库胶囊 ——
+    function readCode(item: HTMLElement): string {
+        const raw = item.querySelector<HTMLElement>(profile.codeSelector)?.textContent || '';
+        return normalizeVideoCode(raw) || raw.trim();
+    }
+
     function applyLibraryPills(item: HTMLElement): void {
-        const code = readJavbusCode(item);
+        const code = readCode(item);
         if (!code) {
             clearLibraryStatusBadges(item);
             return;
@@ -195,23 +296,23 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         if (container) renderLibraryStatusBadges(container, code, 'list');
     }
 
-    // —— 热度特效 ——
     function applyPopularity(item: HTMLElement): void {
         item.removeAttribute('data-popularity-level');
         if (!masterEnabled() || !settings.listEnhancement?.popularityEffects?.enabled) return;
-        if (hasFreshReleaseMark(item)) item.setAttribute('data-popularity-level', '1');
+        if (profile.popularityMark(item)) item.setAttribute('data-popularity-level', '1');
     }
 
-    // —— 演员水印 ——
     function applyWatermark(item: HTMLElement): void {
-        const cover = item.querySelector<HTMLElement>('.photo-frame');
-        if (!cover) return;
+        const found = item.querySelector<HTMLElement>(profile.coverSelector);
+        if (!found) return;
+        // AVMOO 封面是替换元素 img.poster：绝对定位覆盖物需要定位容器，先归一（普通封面原样）。
+        const cover = ensureCoverHost(found);
         if (!masterEnabled() || !settings.listEnhancement?.enableActorWatermark) {
             cover.querySelector('.x-actor-wm')?.remove();
             return;
         }
         ensureWatermarkStyles();
-        const title = readJavbusTitle(item);
+        const title = readTitle(item, profile.titleSelectors);
         void (async () => {
             try {
                 const [actorIndex, subscribed] = await Promise.all([
@@ -238,15 +339,19 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         })();
     }
 
-    // —— 排序 ——
     function ensureOrigIndex(item: HTMLElement): void {
-        if (!item.hasAttribute(ORIG_INDEX_ATTR)) item.setAttribute(ORIG_INDEX_ATTR, String(origCounter++));
+        if (!item.hasAttribute('data-x-orig-index')) item.setAttribute('data-x-orig-index', String(origCounter++));
+    }
+
+    function origIndexOf(item: HTMLElement): number {
+        const parsed = Number.parseInt(item.getAttribute('data-x-orig-index') || '', 10);
+        return Number.isFinite(parsed) ? parsed : 0;
     }
 
     function updateSortButtons(): void {
         if (!sortRow) return;
-        sortRow.querySelectorAll<HTMLElement>('.x-javbus-sort-btn').forEach(button => {
-            const mode = button.dataset.sortMode as JavbusSortMode | undefined;
+        sortRow.querySelectorAll<HTMLElement>(`.${profile.sortBtnClass}`).forEach(button => {
+            const mode = button.dataset.sortMode as SortMode | undefined;
             const active = mode === sortMode;
             button.classList.toggle('is-selected', active);
             button.textContent = `${button.dataset.sortLabel || ''}${active ? ' ▾' : ''}`;
@@ -256,7 +361,7 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
     async function readRatings(items: HTMLElement[]): Promise<Map<HTMLElement, number | null>> {
         const map = new Map<HTMLElement, number | null>();
         await Promise.all(items.map(async item => {
-            const code = readJavbusCode(item);
+            const code = readCode(item);
             if (!code) { map.set(item, null); return; }
             try {
                 const response = await chrome.runtime.sendMessage({ type: 'DB:VIEWED_GET', payload: { id: code } });
@@ -284,8 +389,8 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         }
         if (sortMode === 'hot') {
             return [...items].sort((a, b) => {
-                const wa = hotWeight(a);
-                const wb = hotWeight(b);
+                const wa = profile.hotWeight(a);
+                const wb = profile.hotWeight(b);
                 if (wb !== wa) return wb - wa;
                 return origIndexOf(a) - origIndexOf(b);
             });
@@ -296,13 +401,12 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
     async function applySortMode(): Promise<void> {
         const root = listRoot;
         if (!root || disposed) return;
-        const items = Array.from(root.querySelectorAll<HTMLElement>('.item'));
+        const items = Array.from(root.querySelectorAll<HTMLElement>(profile.cardSelector));
         if (items.length === 0) return;
         items.forEach(ensureOrigIndex);
         const sorted = await computeSorted(items);
         if (disposed) return;
-        // 已在目标顺序则跳过重排：避免 appendChild 触发自身 MutationObserver 造成回环
-        const current = Array.from(root.querySelectorAll<HTMLElement>('.item'));
+        const current = Array.from(root.querySelectorAll<HTMLElement>(profile.cardSelector));
         if (current.length === sorted.length && current.every((item, index) => item === sorted[index])) return;
         sorted.forEach(item => root.appendChild(item));
         ctx.cardLayout?.schedule();
@@ -313,17 +417,17 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         sortRow = null;
         if (!masterEnabled() || !settings.listEnhancement?.sorting?.enabled) return;
         const row = document.createElement('div');
-        row.className = 'x-javbus-sort-row';
+        row.className = profile.sortRowClass;
         for (const { mode, label } of SORT_MODES) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'x-javbus-sort-btn';
+            button.className = profile.sortBtnClass;
             button.dataset.sortMode = mode;
             button.dataset.sortLabel = label;
             button.addEventListener('click', () => {
                 if (sortMode === mode) return;
                 sortMode = mode;
-                writeSortMode(mode);
+                writeSortMode(profile.sortModeKey, mode);
                 updateSortButtons();
                 void applySortMode();
             });
@@ -335,10 +439,9 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         void applySortMode();
     }
 
-    // —— 逐卡处理 ——
     function processCards(): void {
         if (!listRoot) return;
-        const items = Array.from(listRoot.querySelectorAll<HTMLElement>('.item'));
+        const items = Array.from(listRoot.querySelectorAll<HTMLElement>(profile.cardSelector));
         for (const item of items) {
             if (!item.isConnected) continue;
             applyCoverBigImage(item);
@@ -369,15 +472,14 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
         appendObserver?.disconnect();
         appendObserver = null;
         listRoot = null;
-        document.getElementById(FEATURE_STYLE_ID)?.remove();
-        document.getElementById(BEAUTIFY_STYLE_ID)?.remove();
+        document.getElementById(profile.featureStyleId)?.remove();
+        document.getElementById(profile.beautifyStyleId)?.remove();
     }
 
     return {
         update(page: SitePage): void {
             if (disposed) return;
             if (!bindListRoot(page)) {
-                // 详情/未支持页：撤排序行与样式，逐卡装饰随 DOM 自然消失
                 sortRow?.remove();
                 sortRow = null;
                 appendObserver?.disconnect();
@@ -412,4 +514,33 @@ export function createJavbusListFeatures(ctx: InstallerContext, initialSettings:
             actorDataCache.clear();
         },
     };
+}
+
+function readSortMode(key: string): SortMode {
+    try {
+        const stored = window.sessionStorage.getItem(key);
+        return isSortMode(stored) ? stored : 'date';
+    } catch {
+        return 'date';
+    }
+}
+
+function writeSortMode(key: string, mode: SortMode): void {
+    try {
+        window.sessionStorage.setItem(key, mode);
+    } catch {
+        /* 会话记忆失败不阻断排序本身 */
+    }
+}
+
+export function createJavbusListFeatures(ctx: InstallerContext, initialSettings: ExtensionSettings): EnhancementHandle {
+    return createListFeatures(ctx, initialSettings, profileFor(ctx.siteId));
+}
+
+export function createAvmooListFeatures(ctx: InstallerContext, initialSettings: ExtensionSettings): EnhancementHandle {
+    return createListFeatures(ctx, initialSettings, AVMOO_PROFILE);
+}
+
+export function createJavlibraryListFeatures(ctx: InstallerContext, initialSettings: ExtensionSettings): EnhancementHandle {
+    return createListFeatures(ctx, initialSettings, JAVLIBRARY_PROFILE);
 }

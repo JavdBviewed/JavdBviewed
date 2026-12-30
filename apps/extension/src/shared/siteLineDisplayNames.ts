@@ -63,6 +63,16 @@ export const BUILTIN_HOST_DISPLAY_NAMES: Partial<Record<SiteLineType, Record<str
     'missav.chat': brandPrefixed('missav', '官方镜像 6'),
     'missav.cloud': brandPrefixed('missav', '官方镜像 7'),
   },
+  avmoo: {
+    'avmoo.shop': brandPrefixed('avmoo', '主站'),
+    'www.avmoo.shop': brandPrefixed('avmoo', '主站'),
+    'avmoo.com': brandPrefixed('avmoo', '主站'),
+    'avmoo.cyou': brandPrefixed('avmoo', '镜像 1'),
+  },
+  javlibrary: {
+    'javlibrary.com': brandPrefixed('javlibrary', '主站'),
+    'www.javlibrary.com': brandPrefixed('javlibrary', '主站'),
+  },
 };
 
 /** 线路行显示名解析结果：text=渲染文本，title=命中改名时保留的原始 description（无则 null） */

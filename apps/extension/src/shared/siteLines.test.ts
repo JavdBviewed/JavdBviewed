@@ -15,8 +15,8 @@ import {
 } from './siteLines';
 
 describe('siteLines 站点类型注册表', () => {
-  it('登记 javdb/javbus/missav 三站点且元数据自洽', () => {
-    expect(SITE_LINE_TYPES).toEqual(['javdb', 'javbus', 'missav']);
+  it('登记 javdb/javbus/missav/avmoo/javlibrary 五站点且元数据自洽', () => {
+    expect(SITE_LINE_TYPES).toEqual(['javdb', 'javbus', 'missav', 'avmoo', 'javlibrary']);
     for (const id of SITE_LINE_TYPES) {
       const meta = SITE_LINE_TYPE_META[id];
       expect(meta.id).toBe(id);

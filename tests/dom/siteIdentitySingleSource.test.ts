@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { javdbAdapter, javbusAdapter, missavAdapter, STRIPCHAT_SITE_ID } from '../../apps/extension/src/features/siteSupport';
+import { javdbAdapter, javbusAdapter, missavAdapter, avmooAdapter, javlibraryAdapter, STRIPCHAT_SITE_ID } from '../../apps/extension/src/features/siteSupport';
 import {
   REGISTERED_SITE_IDS,
   VIDEO_SITE_IDS,
@@ -29,8 +29,8 @@ import { SITE_VOCAB_TOKEN_RE } from '../../apps/extension/src/apps/dashboard/pag
 
 const SRC = join(__dirname, '../../apps/extension/src');
 
-/** 名册里三站小写 id：任何一行同时出现这三枚，就说明有人又把整份站点名册抄了一遍。 */
-const ROSTER_IDS = ['javdb', 'javbus', 'missav'] as const;
+/** 名册里各站小写 id：任何一行同时出现全部五枚，就说明有人又把整份站点名册抄了一遍。 */
+const ROSTER_IDS = ['javdb', 'javbus', 'missav', 'avmoo', 'javlibrary'] as const;
 
 /**
  * 负断言白名单：允许同时列出三站小写 id 的文件（每一处都是「名册的定义/唯一手写处」）。
@@ -69,12 +69,12 @@ function siteLiteralsInLine(line: string): Set<string> {
 }
 
 describe('站点名册 = 已注册适配器集合（抄漏/抄多当场红）', () => {
-  it('名册恰为三个影片适配器 + StripChat 的站点集合，无多无漏', () => {
-    const adapterSiteIds = [javdbAdapter.siteId, javbusAdapter.siteId, missavAdapter.siteId, STRIPCHAT_SITE_ID];
+  it('名册恰为五个影片适配器 + StripChat 的站点集合，无多无漏', () => {
+    const adapterSiteIds = [javdbAdapter.siteId, javbusAdapter.siteId, missavAdapter.siteId, avmooAdapter.siteId, javlibraryAdapter.siteId, STRIPCHAT_SITE_ID];
     expect([...REGISTERED_SITE_IDS].sort()).toEqual([...adapterSiteIds].sort());
   });
 
-  it('名册里「带影片数据」的站点 = 线路表三站（VIDEO_SITE_IDS 与 SITE_LINE_TYPES 相等）', () => {
+  it('名册里「带影片数据」的站点 = 线路表五站（VIDEO_SITE_IDS 与 SITE_LINE_TYPES 相等）', () => {
     expect([...VIDEO_SITE_IDS].sort()).toEqual([...SITE_LINE_TYPES].sort());
     for (const siteId of VIDEO_SITE_IDS) expect(siteHasDataKind(siteId, 'video')).toBe(true);
   });
@@ -93,12 +93,12 @@ describe('站点名册 = 已注册适配器集合（抄漏/抄多当场红）', 
    * CONTENT_SITE_IDS 会一起缩成两站、彼此仍相等而全绿。这里钉死「已适配 / 内容装配」两把集合的绝对形状：
    * 就是改前手抄的 ['javdb','javbus','missav']，一少一多当场红，逼着改动解释「为什么名单变了」。
    */
-  it('已适配 / 内容装配集合 = 改前三站绝对形状（禁止派生悄悄变小）', () => {
-    const EXACT_ADAPTED = ['javbus', 'javdb', 'missav'];
+  it('已适配 / 内容装配集合 = 五站绝对形状（禁止派生悄悄变小）', () => {
+    const EXACT_ADAPTED = ['avmoo', 'javbus', 'javdb', 'javlibrary', 'missav'];
     expect([...VIDEO_SITE_IDS].sort(), '名册「带影片数据」站点集合变了（SITE_DATA_KINDS 的 video 种类被动过？）').toEqual(EXACT_ADAPTED);
     expect([...BUILT_IN_ADAPTED_SITE_IDS].sort(), '站点数据同步消费面不是这三站（派生被改小？）').toEqual(EXACT_ADAPTED);
     expect([...CONTENT_SITE_IDS].sort(), '内容增强装配面不是这三站（派生被改小？）').toEqual(EXACT_ADAPTED);
-    // 三站逐一都必须真的带 video 种类；漏一站即说明根表形状变了，而相对相等会一起缩掉
+    // 五站逐一都必须真的带 video 种类；漏一站即说明根表形状变了，而相对相等会一起缩掉
     for (const siteId of EXACT_ADAPTED) {
       expect(siteHasDataKind(siteId, 'video'), `${siteId} 在名册里丢了 video 种类`).toBe(true);
     }
@@ -133,7 +133,7 @@ describe('名册每一站都有显示名与图标（照线路两表对齐的口�
     for (const siteId of REGISTERED_SITE_IDS) expect(siteIcon(siteId)).not.toBe('');
   });
 
-  it('三站品牌图标已登记，且指向的 asset 文件真实存在（防指空图标）', () => {
+  it('五站品牌图标已登记，且指向的 asset 文件真实存在（防指空图标）', () => {
     for (const siteId of VIDEO_SITE_IDS) {
       expect(hasSiteBrandIcon(siteId), `${siteId} 应有品牌图标`).toBe(true);
       const asset = join(SRC, siteIcon(siteId));

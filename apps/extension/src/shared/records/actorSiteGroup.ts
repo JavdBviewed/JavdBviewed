@@ -21,12 +21,14 @@ export type ActorSiteGroup = 'jp-av' | 'av-live';
 /**
  * 站点 → 类别的登记表（唯一来源）。
  *
- * JavDB / JavBus / MissAV 带影片，归 JP-AV；StripChat 只有主播账号，归 AV-LIVE。
+ * JavDB / JavBus / MissAV / AVMOO / JAVLibrary 带影片，归 JP-AV；StripChat 只有主播账号，归 AV-LIVE。
  */
 export const ACTOR_SITE_GROUP_REGISTRY: Readonly<Record<string, ActorSiteGroup>> = {
   javdb: 'jp-av',
   javbus: 'jp-av',
   missav: 'jp-av',
+  avmoo: 'jp-av',
+  javlibrary: 'jp-av',
   stripchat: 'av-live',
 };
 

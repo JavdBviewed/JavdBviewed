@@ -5,7 +5,7 @@
  */
 
 /** 线路管理支持的站点类型（扩展新站点：在此追加一项并在 SITE_LINE_TYPE_META 登记元数据即可） */
-export const SITE_LINE_TYPES = ['javdb', 'javbus', 'missav'] as const;
+export const SITE_LINE_TYPES = ['javdb', 'javbus', 'missav', 'avmoo', 'javlibrary'] as const;
 
 export type SiteLineType = (typeof SITE_LINE_TYPES)[number];
 
@@ -131,6 +131,23 @@ export const SITE_LINE_TYPE_META: Record<SiteLineType, SiteLineTypeMeta> = {
     builtinHosts: ['missav.ws', 'missav.ai', 'missav.cm', 'missav.cyou', 'missav.vip', 'missav.run', 'missav.chat', 'missav.cloud'],
     // 不写域族规则（12-02 复核）：仿冒 farm `missav123.com` 与官方域只差一个数字段，
     // 任何 `missav`+数字 的形状规则都会把已定罪的仿冒域放进来；只认上面这张定罪表
+  },
+  avmoo: {
+    id: 'avmoo',
+    label: 'AVMOO',
+    // avmoo.com 会 301 到 avmoo.shop；avmoo.shop 为当前正站，avmoo.cyou 为在用镜像（油猴脚本 @include 实证）。
+    defaultPrimary: 'https://avmoo.shop',
+    defaultAlternatives: [],
+    builtinHosts: ['avmoo.shop', 'www.avmoo.shop', 'avmoo.com', 'avmoo.cyou'],
+    // 域族规则：品牌 avmoo + 在用顶级域，镜像换 TLD 不必逐条补；仿冒后缀（avmoo.evil.com）可注册域是 evil.com，结构上进不来。
+    hostFamilyRules: [{ brand: 'avmoo', numbered: false, tlds: ['shop', 'com', 'cyou'] }],
+  },
+  javlibrary: {
+    id: 'javlibrary',
+    label: 'JAVLibrary',
+    defaultPrimary: 'https://www.javlibrary.com',
+    defaultAlternatives: [],
+    builtinHosts: ['javlibrary.com', 'www.javlibrary.com'],
   },
 };
 

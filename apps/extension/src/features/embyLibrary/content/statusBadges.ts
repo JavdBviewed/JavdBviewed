@@ -288,6 +288,14 @@ export function ensureListTagContainer(item: HTMLElement): HTMLElement | null {
   const infoSpan = item.querySelector<HTMLElement>('.photo-info > span');
   if (infoSpan) return infoSpan;
 
+  // AVMOO 列表卡信息区是 .movie-info（.movie-name + .movie-meta）：胶囊组追加到 .movie-meta 末尾（番号/日期之后）。
+  const avmooMeta = item.querySelector<HTMLElement>('.movie-meta');
+  if (avmooMeta) return avmooMeta;
+
+  // JAVLibrary 列表卡信息区是 .id（番号）+ .title（标题）：胶囊组追加到标题之后自成一行。
+  const jlTitle = item.querySelector<HTMLElement>('.videothumblist .video > .title');
+  if (jlTitle) return jlTitle;
+
   const videoTitle = item.querySelector('.video-title');
   if (!videoTitle) return null;
 

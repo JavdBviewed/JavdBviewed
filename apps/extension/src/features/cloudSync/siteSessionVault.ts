@@ -180,6 +180,34 @@ export const SITE_SESSION_SPECS: Record<SiteSessionType, SiteSessionSpec> = {
     hostFamilyRules: siteHostFamilyRules('missav'),
     defaultOrigin: SITE_LINE_TYPE_META.missav.defaultPrimary,
   },
+  avmoo: {
+    siteType: 'avmoo',
+    itemId: kindOf('avmoo'),
+    kind: kindOf('avmoo'),
+    salt: saltOf('avmoo'),
+    // AVMOO 会话：年龄门 over18；CF 传输令牌跨机器无效，不注入。
+    cookieNames: ['over18'],
+    cookiePatterns: [],
+    coreCookieNames: ['over18'],
+    neverRestoreNames: ['cf_clearance'],
+    builtinHosts: SITE_LINE_TYPE_META.avmoo.builtinHosts,
+    hostFamilyRules: siteHostFamilyRules('avmoo'),
+    defaultOrigin: SITE_LINE_TYPE_META.avmoo.defaultPrimary,
+  },
+  javlibrary: {
+    siteType: 'javlibrary',
+    itemId: kindOf('javlibrary'),
+    kind: kindOf('javlibrary'),
+    salt: saltOf('javlibrary'),
+    // JAVLibrary 会话：年龄门 over18；CF 传输令牌跨机器无效，不注入。
+    cookieNames: ['over18'],
+    cookiePatterns: [],
+    coreCookieNames: ['over18'],
+    neverRestoreNames: ['cf_clearance'],
+    builtinHosts: SITE_LINE_TYPE_META.javlibrary.builtinHosts,
+    hostFamilyRules: siteHostFamilyRules('javlibrary'),
+    defaultOrigin: SITE_LINE_TYPE_META.javlibrary.defaultPrimary,
+  },
 };
 
 export type SiteSessionPayload = {

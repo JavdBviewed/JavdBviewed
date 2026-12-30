@@ -9,6 +9,8 @@ export { createSiteRegistry } from './application/siteRegistry';
 export { javdbAdapter, classifyJavdbRoute, collectJavdbListRecordIds } from './adapters/javdb';
 export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
+export { avmooAdapter, classifyAvmooRoute } from './adapters/avmoo';
+export { javlibraryAdapter, classifyJavlibraryRoute } from './adapters/javlibrary';
 export {
   STRIPCHAT_SITE_ID,
   STRIPCHAT_CANONICAL_ORIGIN,

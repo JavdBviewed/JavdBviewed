@@ -16,7 +16,7 @@ import type { CardLayoutReflow } from '../../../features/listEnhancement/ui/card
  * 名册（`SITE_DATA_KINDS`）里「带影片数据」的站点集合与这份字面量对不上，当场红。
  * 新接入一个影片站：在名册登记种类后，把站点加进下面这一行（仅此一处，别处禁止再抄）。
  */
-const CONTENT_SITE_IDS_LITERAL = ['javdb', 'javbus', 'missav'] as const;
+const CONTENT_SITE_IDS_LITERAL = ['javdb', 'javbus', 'missav', 'avmoo', 'javlibrary'] as const;
 
 export type ContentSiteId = typeof CONTENT_SITE_IDS_LITERAL[number];
 

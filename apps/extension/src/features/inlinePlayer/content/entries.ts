@@ -11,6 +11,7 @@ import { closeRegisteredOverlay, hasRegisteredOverlay } from './overlayRegistry'
 import { INLINE_PLAYER_CSS, INLINE_PLAYER_STYLE_ID } from './styles';
 import { clearInlinePlayerDnr } from './dnrClient';
 import { isInlinePlayerEnabled } from '../gate';
+import { ensureCoverHost } from '../../../utils/coverHost';
 
 const ENTRY_ATTR = 'data-jdb-inline-entry';
 const SCAN_THROTTLE_MS = 120;
@@ -26,8 +27,8 @@ interface EntrySnapshot {
 
 function isJavdbHost(): boolean {
   const host = window.location.hostname;
-  // JavBus 列表卡封面左下同样挂「在线播放」入口；详情页 JavBus 无 .movie-panel-info，scanDetail 自然不落点。
-  return host.includes('javdb') || host.includes('javbus');
+  // JavBus/AVMOO/JAVLibrary 列表卡封面左下同样挂「在线播放」入口；详情页 JavBus 无 .movie-panel-info，scanDetail 自然不落点。
+  return host.includes('javdb') || host.includes('javbus') || host.includes('avmoo') || host.includes('javlibrary');
 }
 
 function isDetailRoute(): boolean {
@@ -247,15 +248,16 @@ function scanDetail(): void {
 // —— 列表卡 ——
 
 function scanList(): void {
-  // JavDB 列表在 .movie-list .item（封面 .cover/a.box）；JavBus 在 #waterfall .item（封面 .photo-frame，番号在 .photo-info 首枚 date，标题在 img[title]）。
-  const items = document.querySelectorAll<HTMLElement>('.movie-list .item, #waterfall .item');
+  // JavDB 列表在 .movie-list .item（封面 .cover/a.box）；JavBus 在 #waterfall .item（封面 .photo-frame，番号在 .photo-info 首枚 date，标题在 img[title]）；
+  // AVMOO/JAVLibrary 封面是链接包裹的 img（.movie-card > a、.video > a），回落到 img 父节点，播放入口与水印同挂封面左下。
+  const items = document.querySelectorAll<HTMLElement>('.movie-list .item, #waterfall .item, .movie-card, .videothumblist .video');
   items.forEach((item) => {
     if (item.querySelector(`[${ENTRY_ATTR}="list"]`)) return;
-    const cover = (item.querySelector('.cover') || item.querySelector('.photo-frame') || item.querySelector('a.box') || item) as HTMLElement;
+    const cover = ensureCoverHost((item.querySelector('.cover') || item.querySelector('.photo-frame') || item.querySelector('a.box') || item.querySelector('img.poster') || item.querySelector('img')?.parentElement || item) as HTMLElement);
     ensurePositioned(cover);
-    const codeText = item.querySelector('div.video-title > strong')?.textContent || item.querySelector('.photo-info date')?.textContent || '';
+    const codeText = item.querySelector('div.video-title > strong')?.textContent || item.querySelector('.photo-info date')?.textContent || item.querySelector('.movie-meta span')?.textContent || item.querySelector('.id')?.textContent || '';
     const code = codeText ? (extractVideoId(codeText) || '') : '';
-    const titleText = (item.querySelector('div.video-title')?.textContent?.trim() || item.querySelector('.photo-frame img')?.getAttribute('title')?.trim() || '').slice(0, 140);
+    const titleText = (item.querySelector('div.video-title')?.textContent?.trim() || item.querySelector('.photo-frame img')?.getAttribute('title')?.trim() || item.querySelector('img.poster')?.getAttribute('alt')?.trim() || item.querySelector('.movie-name span')?.textContent?.trim() || item.querySelector('.title')?.textContent?.trim() || '').slice(0, 140);
     const snapshot: EntrySnapshot = { code, title: titleText, kind: 'list' };
     cover.appendChild(createCapsule('list', snapshot));
     if (!cover.querySelector('.jdb-ip-source-count')) {

@@ -12,7 +12,7 @@ import { ENHANCEMENT_FEATURE_META } from '../../apps/extension/src/apps/dashboar
 import { ENHANCEMENT_INSTALLERS } from '../../apps/extension/src/apps/content/installers';
 
 const SRC = join(__dirname, '../../apps/extension/src');
-const META_SITE_TOKENS: Record<string, string> = { JavDB: 'javdb', JavBus: 'javbus', MissAV: 'missav' };
+const META_SITE_TOKENS: Record<string, string> = { JavDB: 'javdb', JavBus: 'javbus', MissAV: 'missav', AVMOO: 'avmoo', JAVLibrary: 'javlibrary' };
 
 /** META sites 文案 → 站点集；括号说明剥离，未注册 token 直接失败（新增写法必须显式登记）。 */
 function parseMetaSites(sites: string): Set<string> | null {
