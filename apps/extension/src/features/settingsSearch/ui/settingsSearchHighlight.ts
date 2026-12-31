@@ -65,9 +65,12 @@ export async function revealStoredSettingsSearchTarget(options: RevealSettingsSe
 }
 
 function findHighlightContainer(element: Element): HTMLElement {
+  // [data-engine-id]：搜索引擎行（legacy 与 React 页共有）按行高亮，
+  // 避免 React 页（行无 .search-engine-item 类）落到外层分组/区块容器上。
   const structuredContainer = element.closest([
     '[data-enhancement-feature]',
     '.search-engine-item',
+    '[data-engine-id]',
     '.online-availability-site-item',
     '.magnet-concurrency-config .form-group-inline',
     '.form-group',

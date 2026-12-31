@@ -120,7 +120,9 @@
     opacity: 0.55;
 }
 
-#search-engine-settings .search-engine-item.jdb-settings-search-highlight {
+/* React 页行没有 .search-engine-item 类，用 data-engine-id 选择器覆盖同一命中高亮 */
+#search-engine-settings .search-engine-item.jdb-settings-search-highlight,
+#search-engine-settings [data-engine-id].jdb-settings-search-highlight {
     overflow: visible;
     border-color: var(--settings-search-pulse-ring);
     background:

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchEngineSettingsPage } from '../../apps/extension/src/apps/dashboard/pages/settings/searchEngine/SearchEngineSettingsPage';
 import { DEFAULT_SETTINGS } from '../../apps/extension/src/utils/config';
 import { DEFAULT_SEARCH_ENGINES } from '../../apps/extension/src/features/externalSearch/domain/searchEngines';
-import type { SearchEngineRow } from '../../apps/extension/src/apps/dashboard/pages/settings/searchEngine/searchEngineSettingsModel';
+import { SEARCH_ENGINE_CATEGORY_OPTIONS, type SearchEngineRow } from '../../apps/extension/src/apps/dashboard/pages/settings/searchEngine/searchEngineSettingsModel';
 
 const persistStub = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -51,6 +51,15 @@ let root: Root;
 
 /** 厂默认引擎表（页面「恢复系统默认」必须回到这份） */
 const shippedEngines: SearchEngineRow[] = DEFAULT_SEARCH_ENGINES.map(engine => ({ ...engine })) as SearchEngineRow[];
+
+/** 分组渲染的行序：行按分类分组排布（搜索 → 资源站 → 字幕），组内保持出厂表顺序 */
+function groupOrderedIds(engines: SearchEngineRow[]): string[] {
+  return SEARCH_ENGINE_CATEGORY_OPTIONS.flatMap(option =>
+    engines
+      .filter(engine => String(engine.category || 'search') === option.value)
+      .map(engine => engine.id),
+  );
+}
 
 /** 让已排队的微任务（读设置、保存、toast）全部落定 */
 async function settle(): Promise<void> {
@@ -282,7 +291,7 @@ describe('搜索引擎设置页：恢复系统默认', () => {
     });
     await settle();
 
-    expect(rowIds()).toEqual(shippedEngines.map(engine => engine.id));
+    expect(rowIds()).toEqual(groupOrderedIds(shippedEngines));
     expect(rowIds()).toHaveLength(DEFAULT_SEARCH_ENGINES.length);
     expect(rowOf('javdb')).not.toBeNull();
     expect(rowOf('private-site')).toBeNull();

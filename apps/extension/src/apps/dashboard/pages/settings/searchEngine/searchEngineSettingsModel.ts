@@ -16,6 +16,7 @@ import {
   type SearchEngineCategory,
   type SearchEngineTemplate,
 } from '../../../../../features/externalSearch/domain/searchEngines';
+import { readStoredSettingsSearchTarget } from '../../../../../features/settingsSearch/ui/settingsSearchHighlight';
 import type { ExtensionSettings } from '../../../../../types';
 
 export type SearchEngineRow = SearchEngineTemplate & {
@@ -37,6 +38,19 @@ export type SearchEngineFormState = {
   removedBundledIds: string[];
 };
 
+/** 分类分组桶：分类值、显示名与待渲染行（行附带其在全量表中的位置） */
+export interface SearchEngineCategoryBucket {
+  category: string;
+  label: string;
+  entries: Array<{ engine: SearchEngineRow; index: number }>;
+}
+
+/** 设置搜索命中落位结果：对齐后的表单，以及命中引擎所属分类（可解析时） */
+export interface SearchHitAlignment {
+  form: SearchEngineFormState;
+  hitCategory?: string;
+}
+
 export const DEFAULT_SEARCH_ENGINE_FORM: SearchEngineFormState = {
   engines: [],
   categoryFilter: 'all',
@@ -52,6 +66,63 @@ export const SEARCH_ENGINE_FILTER_OPTIONS = [
 ] as const;
 
 export { SEARCH_ENGINE_CATEGORY_OPTIONS, isBundledSearchEngine, resolveSearchEngineIcon, getSearchEngineCategory };
+
+/**
+ * 从设置搜索目标选择器（search-engine:<id>）中还原引擎 id。
+ * 目标选择器由设置搜索框生成，id 中的引号与反斜杠已转义，这里还原后再小写比对。
+ */
+export function extractSearchEngineIdFromTargetSelector(selector: string): string {
+  const match = /\[data-settings-search-target="search-engine:((?:\\.|[^"\\])+)"\]/.exec(selector);
+  if (!match) return '';
+  return (match[1] || '').replace(/\\(["\\])/g, '$1').toLowerCase();
+}
+
+/**
+ * 按分类把可见行分桶：分组顺序跟随官方分类选项，空分类不渲染。
+ * 条目附带其在全量表中的位置，行编辑/删除按该位置寻址。
+ */
+export function buildSearchEngineCategoryBuckets(
+  visibleEngines: SearchEngineRow[],
+  allEngines: SearchEngineRow[],
+): SearchEngineCategoryBucket[] {
+  const buckets: SearchEngineCategoryBucket[] = SEARCH_ENGINE_CATEGORY_OPTIONS.map(option => ({
+    category: option.value,
+    label: option.label,
+    entries: [],
+  }));
+  const bucketByCategory = new Map<string, SearchEngineCategoryBucket>(
+    buckets.map(bucket => [bucket.category, bucket]),
+  );
+
+  visibleEngines.forEach(engine => {
+    if (!engine) return;
+    const bucket = bucketByCategory.get(getSearchEngineCategory(engine));
+    if (!bucket) return;
+    bucket.entries.push({ engine, index: allEngines.indexOf(engine) });
+  });
+
+  return buckets.filter(bucket => bucket.entries.length > 0);
+}
+
+/**
+ * 设置搜索命中落位：读与 reveal 链同一份 sessionStorage 目标，
+ * 命中引擎的分类被分类筛选隐藏时恢复「全部」，保证命中行可见；
+ * 命中分类一并返回，调用方据此解除其折叠态。
+ */
+export function alignSearchHit(form: SearchEngineFormState): SearchHitAlignment {
+  const target = readStoredSettingsSearchTarget();
+  if (!target) return { form };
+  const engineId = extractSearchEngineIdFromTargetSelector(target.targetSelector);
+  if (!engineId) return { form };
+  const engine = form.engines.find(item => String(item.id || '').trim().toLowerCase() === engineId);
+  if (!engine) return { form };
+  const category = getSearchEngineCategory(engine);
+  const nextForm =
+    form.categoryFilter !== 'all' && form.categoryFilter !== category
+      ? { ...form, categoryFilter: 'all' }
+      : form;
+  return { form: nextForm, hitCategory: category };
+}
 
 const URL_PLACEHOLDER_RE = /\{\{\s*(?:id|fc2_id)\s*\}\}/i;
 

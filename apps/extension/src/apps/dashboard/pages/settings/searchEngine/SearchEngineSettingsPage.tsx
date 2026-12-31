@@ -21,6 +21,8 @@ import {
 import {
   addSearchEngine,
   applySearchEngineFormToSettings,
+  alignSearchHit,
+  buildSearchEngineCategoryBuckets,
   buildDefaultSearchEngineForm,
   DEFAULT_SEARCH_ENGINE_FORM,
   dedupeEngineList,
@@ -68,6 +70,9 @@ const EMPTY_ADD: AddForm = {
   category: 'search',
 };
 
+/** 分组折叠态：分类 → 是否折叠。页内内存态（不写 storage），跨重渲染与页内 hash 导航保持，与 legacy 面板同源。 */
+export const searchEngineCollapsedGroups: Map<string, boolean> = new Map();
+
 /**
  * 搜索引擎完整页面
  */
@@ -80,6 +85,9 @@ export function SearchEngineSettingsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [addForm, setAddForm] = useState<AddForm>(EMPTY_ADD);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  /** 分组折叠态变化时触发重渲染（折叠态存在模块级 Map，组件重挂载也不丢） */
+  const [, setGroupsVersion] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const persist = useCallback(async (nextForm: SearchEngineFormState) => {
     const validation = validateSearchEngines(nextForm.engines);
@@ -124,8 +132,9 @@ export function SearchEngineSettingsPage() {
         const settings = await getSettings();
         if (cancelled) return;
         const next = mapSettingsToSearchEngineForm(settings);
-        formRef.current = next;
-        setForm(next);
+        const aligned = applySearchHitAlignment(next);
+        formRef.current = aligned;
+        setForm(aligned);
       } catch (err) {
         console.error('[SearchEngineSettingsPage] load failed', err);
       } finally {
@@ -138,6 +147,10 @@ export function SearchEngineSettingsPage() {
   }, []);
 
   const visible = useMemo(() => getVisibleEngines(form), [form]);
+  const groups = useMemo(
+    () => buildSearchEngineCategoryBuckets(visible, form.engines),
+    [visible, form.engines],
+  );
 
   const patchEngines = useCallback(
     (engines: SearchEngineRow[], immediate = false) => {
@@ -162,10 +175,50 @@ export function SearchEngineSettingsPage() {
   );
 
   const onCategoryFilter = (value: string) => {
-    const next = { ...formRef.current, categoryFilter: value };
+    const next = applySearchHitAlignment({ ...formRef.current, categoryFilter: value });
     formRef.current = next;
     setForm(next);
   };
+
+  /**
+   * 搜索命中落位（与 legacy 面板 alignSearchHitGroup 同源）：
+   * 命中分类被分类筛选隐藏时恢复「全部」，并解除其折叠态，保证命中行可见、可高亮。
+   */
+  const applySearchHitAlignment = (next: SearchEngineFormState): SearchEngineFormState => {
+    const aligned = alignSearchHit(next);
+    if (aligned.hitCategory !== undefined) {
+      searchEngineCollapsedGroups.delete(aligned.hitCategory);
+    }
+    return aligned.form;
+  };
+
+  /** 切换分组折叠态：行是受控组件，编辑值已在表单状态里，切换后直接重渲染。 */
+  const toggleGroup = (category: string) => {
+    searchEngineCollapsedGroups.set(category, searchEngineCollapsedGroups.get(category) !== true);
+    setGroupsVersion((version) => version + 1);
+  };
+
+  // 设置搜索命中：reveal 给命中行加高亮类前会派发 jdb:enhancement:reveal-card，
+  // 命中分组若处于折叠态就地解除；行节点由 React 复用，高亮类与滚动位置不丢。
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const onRevealCard = (event: Event): void => {
+      const detail = (event as CustomEvent<{ target?: Element }>).detail;
+      const row = detail?.target ?? event.target;
+      if (!(row instanceof Element)) return;
+      const group = row.closest<HTMLElement>('[data-search-engine-group]');
+      const category = group?.dataset.searchEngineGroup;
+      if (!group || category === undefined) return;
+      if (searchEngineCollapsedGroups.get(category) !== true) return;
+      searchEngineCollapsedGroups.set(category, false);
+      setGroupsVersion((version) => version + 1);
+    };
+    list.addEventListener('jdb:enhancement:reveal-card', onRevealCard);
+    return () => {
+      list.removeEventListener('jdb:enhancement:reveal-card', onRevealCard);
+    };
+  }, [loading]);
 
   const onFieldChange = (
     index: number,
@@ -273,117 +326,154 @@ export function SearchEngineSettingsPage() {
 
             <div
               id="search-engine-list"
+              ref={listRef}
               className="flex flex-col gap-2 px-2 py-2"
               data-settings-search-keywords="搜索引擎列表"
             >
-              {visible.length === 0 ? (
+              {groups.length === 0 ? (
                 <p className="m-0 text-[13px] text-[var(--color-fg-muted)]">当前分类下没有搜索引擎</p>
               ) : (
-                visible.map((engine) => {
-                  const index = form.engines.indexOf(engine);
-                  const bundled = isBundledSearchEngine(engine);
-                  const customized = bundled && isEngineCustomized(engine);
-                  const iconSrc = resolveSearchEngineIcon(engine);
-                  const searchTarget = String(engine.id || '').trim().toLowerCase();
+                groups.map((bucket) => {
+                  const collapsed = searchEngineCollapsedGroups.get(bucket.category) === true;
                   return (
                     <div
-                      key={`${engine.id}-${index}`}
-                      className="grid gap-2 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 transition-[background-color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--color-primary)] hover:bg-[var(--color-surface)] hover:shadow-[var(--shadow-1)] md:grid-cols-[40px_auto_1fr_120px_1.4fr_1fr_auto] md:items-center"
-                      data-engine-id={engine.id}
-                      data-index={String(index)}
-                      data-engine-bundled={bundled ? '1' : '0'}
-                      data-engine-customized={customized ? '1' : '0'}
-                      data-settings-search-target={
-                        searchTarget ? `search-engine:${searchTarget}` : undefined
-                      }
+                      key={bucket.category}
+                      data-search-engine-group={bucket.category}
+                      className="overflow-hidden rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface)]"
                     >
-                      <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-[var(--radius-2)] bg-[var(--color-surface)]">
-                        <img
-                          src={iconSrc}
-                          alt=""
-                          className="h-5 w-5 object-contain"
-                          onError={(e) => {
-                            try {
-                              e.currentTarget.src = chrome.runtime.getURL('assets/alternate-search.png');
-                            } catch {
-                              /* ignore */
-                            }
-                          }}
-                        />
-                      </div>
-
-                      <Toggle
-                        checked={engine.enabled !== false}
-                        onChange={(e) =>
-                          onFieldChange(index, { enabled: e.currentTarget.checked })
-                        }
-                        aria-label={`${engine.name || '搜索引擎'} 启用`}
-                      />
-
-                      <div className="min-w-0">
-                        <Input
-                          className="name-input"
-                          value={engine.name}
-                          placeholder="名称"
-                          onChange={(e) => onFieldChange(index, { name: e.currentTarget.value })}
-                        />
-                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-fg-muted)]">
-                          {bundled ? <span className="engine-bundled-badge">内置</span> : null}
-                          {customized ? (
-                            <span
-                              className="engine-customized-badge inline-flex items-center gap-1 rounded-[var(--radius-pill)] bg-[var(--color-warning,#d68910)]/12 px-1.5 py-0.5 font-semibold text-[var(--color-warning,#b9770e)]"
-                              title="这条内置项的名称/URL/分类/图标和系统默认不一样"
-                            >
-                              <i className="fas fa-circle-exclamation" aria-hidden="true" /> 已改
-                            </span>
-                          ) : null}
-                        </span>
-                      </div>
-
-                      <SettingSelect
-                        className="category-select"
-                        value={String(engine.category || 'search')}
-                        options={[...SEARCH_ENGINE_CATEGORY_OPTIONS]}
-                        onChange={(v) => onFieldChange(index, { category: v })}
-                      />
-
-                      <Input
-                        className="url-template-input"
-                        value={engine.urlTemplate}
-                        placeholder="URL 模板"
-                        onChange={(e) =>
-                          onFieldChange(index, { urlTemplate: e.currentTarget.value })
-                        }
-                      />
-
-                      <Input
-                        className="icon-url-input"
-                        value={engine.icon}
-                        placeholder="Icon URL"
-                        onChange={(e) => onFieldChange(index, { icon: e.currentTarget.value })}
-                      />
-
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        {customized ? (
-                          <Button
-                            className="restore-engine-default"
-                            variant="ghost"
-                            size="sm"
-                            title="把这一条恢复成系统默认"
-                            onClick={() => onRestoreEngine(index)}
-                          >
-                            <i className="fas fa-rotate-left" aria-hidden="true" /> 还原此项
-                          </Button>
-                        ) : null}
-                        <Button
-                          className="delete-engine"
-                          variant="danger"
-                          size="sm"
-                          title="删除"
-                          onClick={() => onDelete(index)}
+                      <button
+                        type="button"
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleGroup(bucket.category)}
+                        className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-[var(--color-fg)] hover:bg-[var(--color-surface-2)] focus-visible:outline-none focus-visible:shadow-[var(--ring-focus)]${collapsed ? '' : ' border-b border-[var(--color-border)]'}`}
+                      >
+                        <span
+                          data-search-engine-group-caret
+                          aria-hidden="true"
+                          className="w-3.5 flex-none text-[12px] text-[var(--color-fg-muted)]"
                         >
-                          <i className="fas fa-trash" aria-hidden="true" /> 删除
-                        </Button>
+                          {collapsed ? '▸' : '▾'}
+                        </span>
+                        <span className="text-[14px] font-semibold">{bucket.label}</span>
+                        <span
+                          data-search-engine-group-count
+                          className="ml-auto text-[12px] text-[var(--color-fg-muted)]"
+                        >
+                          {collapsed ? `${bucket.entries.length} 项 · 已折叠` : `${bucket.entries.length} 项`}
+                        </span>
+                      </button>
+                      <div
+                        data-search-engine-group-body
+                        className={collapsed ? 'hidden' : 'flex flex-col gap-2 p-2.5'}
+                      >
+                        {bucket.entries.map(({ engine, index }) => {
+                          const bundled = isBundledSearchEngine(engine);
+                          const customized = bundled && isEngineCustomized(engine);
+                          const iconSrc = resolveSearchEngineIcon(engine);
+                          const searchTarget = String(engine.id || '').trim().toLowerCase();
+                          return (
+                            <div
+                              key={`${engine.id}-${index}`}
+                              className="grid gap-2 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 transition-[background-color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--color-primary)] hover:bg-[var(--color-surface)] hover:shadow-[var(--shadow-1)] md:grid-cols-[40px_auto_1fr_120px_1.4fr_1fr_auto] md:items-center"
+                              data-engine-id={engine.id}
+                              data-index={String(index)}
+                              data-engine-bundled={bundled ? '1' : '0'}
+                              data-engine-customized={customized ? '1' : '0'}
+                              data-settings-search-target={
+                                searchTarget ? `search-engine:${searchTarget}` : undefined
+                              }
+                            >
+                              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-[var(--radius-2)] bg-[var(--color-surface)]">
+                                <img
+                                  src={iconSrc}
+                                  alt=""
+                                  className="h-5 w-5 object-contain"
+                                  onError={(e) => {
+                                    try {
+                                      e.currentTarget.src = chrome.runtime.getURL('assets/alternate-search.png');
+                                    } catch {
+                                      /* ignore */
+                                    }
+                                  }}
+                                />
+                              </div>
+        
+                              <Toggle
+                                checked={engine.enabled !== false}
+                                onChange={(e) =>
+                                  onFieldChange(index, { enabled: e.currentTarget.checked })
+                                }
+                                aria-label={`${engine.name || '搜索引擎'} 启用`}
+                              />
+        
+                              <div className="min-w-0">
+                                <Input
+                                  className="name-input"
+                                  value={engine.name}
+                                  placeholder="名称"
+                                  onChange={(e) => onFieldChange(index, { name: e.currentTarget.value })}
+                                />
+                                <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-fg-muted)]">
+                                  {bundled ? <span className="engine-bundled-badge">内置</span> : null}
+                                  {customized ? (
+                                    <span
+                                      className="engine-customized-badge inline-flex items-center gap-1 rounded-[var(--radius-pill)] bg-[var(--color-warning,#d68910)]/12 px-1.5 py-0.5 font-semibold text-[var(--color-warning,#b9770e)]"
+                                      title="这条内置项的名称/URL/分类/图标和系统默认不一样"
+                                    >
+                                      <i className="fas fa-circle-exclamation" aria-hidden="true" /> 已改
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </div>
+        
+                              <SettingSelect
+                                className="category-select"
+                                value={String(engine.category || 'search')}
+                                options={[...SEARCH_ENGINE_CATEGORY_OPTIONS]}
+                                onChange={(v) => onFieldChange(index, { category: v })}
+                              />
+        
+                              <Input
+                                className="url-template-input"
+                                value={engine.urlTemplate}
+                                placeholder="URL 模板"
+                                onChange={(e) =>
+                                  onFieldChange(index, { urlTemplate: e.currentTarget.value })
+                                }
+                              />
+        
+                              <Input
+                                className="icon-url-input"
+                                value={engine.icon}
+                                placeholder="Icon URL"
+                                onChange={(e) => onFieldChange(index, { icon: e.currentTarget.value })}
+                              />
+        
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                {customized ? (
+                                  <Button
+                                    className="restore-engine-default"
+                                    variant="ghost"
+                                    size="sm"
+                                    title="把这一条恢复成系统默认"
+                                    onClick={() => onRestoreEngine(index)}
+                                  >
+                                    <i className="fas fa-rotate-left" aria-hidden="true" /> 还原此项
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  className="delete-engine"
+                                  variant="danger"
+                                  size="sm"
+                                  title="删除"
+                                  onClick={() => onDelete(index)}
+                                >
+                                  <i className="fas fa-trash" aria-hidden="true" /> 删除
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );
