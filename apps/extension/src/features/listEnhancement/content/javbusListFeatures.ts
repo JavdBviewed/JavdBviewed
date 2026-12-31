@@ -19,6 +19,14 @@ import { ensureCoverHost } from '../../../utils/coverHost';
 import { clearLibraryStatusBadges, ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
 import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { log } from '../../contentState';
+import { createBulkMagnetExtractMount } from '../bulkMagnetExtract';
+import { createBulkStatusModeMount } from '../bulkStatusMode';
+import { createCoverGalleryMount } from '../coverGallery';
+import { createPageJumpControlMount } from '../pageJumpControl';
+import type { BulkMagnetExtractMount } from '../bulkMagnetExtract';
+import type { BulkStatusModeMount } from '../bulkStatusMode';
+import type { CoverGalleryMount } from '../coverGallery';
+import type { PageJumpMount } from '../pageJumpControl';
 
 type SortMode = 'date' | 'rating' | 'hot';
 const SORT_MODES: ReadonlyArray<{ mode: SortMode; label: string }> = [
@@ -89,7 +97,7 @@ const JAVBUS_PROFILE: ListSiteProfile = {
     featureCSS: `
         #waterfall .item[data-popularity-level] .movie-box { border: 1.5px solid #F5A623; }
         #waterfall .item[data-popularity-level] .photo-frame { position: relative; }
-        #waterfall .item[data-popularity-level] .photo-frame::after {
+        #waterfall .item[data-popularity-level] .photo-frame::before {
             content: '热门'; position: absolute; right: 6px; bottom: 6px; z-index: 3;
             padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
             font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
@@ -130,7 +138,7 @@ const AVMOO_PROFILE: ListSiteProfile = {
     `,
     featureCSS: `
         .masonry-wall .movie-card[data-popularity-level] { outline: 1.5px solid #F5A623; position: relative; }
-        .masonry-wall .movie-card[data-popularity-level]::after {
+        .masonry-wall .movie-card[data-popularity-level]::before {
             content: '热门'; position: absolute; right: 6px; bottom: 64px; z-index: 3;
             padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
             font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
@@ -171,7 +179,7 @@ const JAVLIBRARY_PROFILE: ListSiteProfile = {
     `,
     featureCSS: `
         .videothumblist .video[data-popularity-level] { outline: 1.5px solid #F5A623; position: relative; }
-        .videothumblist .video[data-popularity-level]::after {
+        .videothumblist .video[data-popularity-level]::before {
             content: '热门'; position: absolute; right: 6px; bottom: 6px; z-index: 3;
             padding: 0 7px; border-radius: 999px; background: #F5A623; color: #fff;
             font-size: 11px; font-weight: 600; line-height: 16px; pointer-events: none;
@@ -229,6 +237,10 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
     let sortMode: SortMode = readSortMode(profile.sortModeKey);
     let origCounter = 0;
     let appendObserver: MutationObserver | null = null;
+    let bulkStatusMode: BulkStatusModeMount | null = null;
+    let bulkMagnet: BulkMagnetExtractMount | null = null;
+    let pageJump: PageJumpMount | null = null;
+    let gallery: CoverGalleryMount | null = null;
 
     const actorDataCache = createActorDataCache({
         getAllActors: () => actorManager.getAllActorsIndex(),
@@ -448,7 +460,42 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
             applyLibraryPills(item);
             applyPopularity(item);
             applyWatermark(item);
+            gallery?.decorateCard(item);
         }
+    }
+
+    /** 第二批列表挂载（F4 选择模式 / F5 跳页 / F6 批量磁力 / F7 画廊）：首次绑列表时懒创建。 */
+    function ensureBulkMounts(root: HTMLElement): void {
+        if (bulkStatusMode) return;
+        bulkMagnet = createBulkMagnetExtractMount({
+            getSelection: () => bulkStatusMode?.getSelected() ?? [],
+        });
+        bulkStatusMode = createBulkStatusModeMount({
+            listRoot: root,
+            cardSelector: profile.cardSelector,
+            toolbarHost: sortRow,
+            addToCollection: (videoIds) => {
+                if (videoIds.length === 0) return;
+                window.open(`https://www.javbus.com/users/collection_codes?movieId=${videoIds.join(',')}`, '_blank');
+            },
+        });
+        for (const action of bulkMagnet.buildExtraActions()) {
+            bulkStatusMode.addExtraAction(action);
+        }
+        pageJump = createPageJumpControlMount({ listRoot: root });
+        pageJump.mount();
+        gallery = createCoverGalleryMount({ isEnabled: masterEnabled });
+    }
+
+    function disposeBulkMounts(): void {
+        bulkStatusMode?.dispose();
+        bulkStatusMode = null;
+        bulkMagnet?.dispose();
+        bulkMagnet = null;
+        pageJump?.destroy();
+        pageJump = null;
+        gallery?.dispose();
+        gallery = null;
     }
 
     function bindListRoot(page: SitePage): boolean {
@@ -485,11 +532,13 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
                 appendObserver?.disconnect();
                 appendObserver = null;
                 listRoot = null;
+                disposeBulkMounts();
                 return;
             }
             ensureFeatureStyle();
             ensureBeautifyStyle();
             if (listRoot) ensureSortRow(listRoot);
+            if (listRoot) ensureBulkMounts(listRoot);
             processCards();
         },
         refresh(): void {
@@ -504,6 +553,8 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
                 ensureFeatureStyle();
                 ensureBeautifyStyle();
                 ensureSortRow(listRoot);
+                disposeBulkMounts();
+                ensureBulkMounts(listRoot);
                 processCards();
                 void applySortMode();
             }
@@ -512,6 +563,7 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
             disposed = true;
             clearAll();
             actorDataCache.clear();
+            disposeBulkMounts();
         },
     };
 }

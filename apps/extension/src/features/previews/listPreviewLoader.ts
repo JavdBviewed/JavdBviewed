@@ -254,6 +254,8 @@ async function loadListPreviewVideoFromSources(
     }
 
     if (videoSources.length === 0) {
+      // 全源失败/不可用：摘掉悬停态，避免加载转圈常驻（伪元素与热门徽标同节点时尤其明显）。
+      coverElement.classList.remove('x-holding');
       return;
     }
 
