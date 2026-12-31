@@ -9,6 +9,7 @@
 import { createActorSubscriptionController } from '../../../features/sourceSubscriptions';
 import { actorPageActionsInstaller } from './actorPageActions';
 import { detailActorNameMarksInstaller } from './detailActorNameMarks';
+import { actorPageRemarksInstaller } from './actorPageRemarks';
 import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
 import { detailAnchorsInstaller } from './detailAnchors';
@@ -425,6 +426,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
     },
     actorPageActionsInstaller,
     detailActorNameMarksInstaller,
+    actorPageRemarksInstaller,
     detailAnchorsInstaller,
     titleTranslationInstaller,
     statusFaviconInstaller,
