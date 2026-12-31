@@ -40,6 +40,35 @@ export function injectDetailSearchStyles(): void {
         object-fit: contain;
         flex: 0 0 auto;
       }
+
+      .jdb-external-search-hide {
+        margin-left: 0.15rem;
+        padding: 0 0.1rem;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-size: 0.625rem;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.4;
+      }
+
+      .jdb-external-search-link:hover .jdb-external-search-hide {
+        opacity: 0.85;
+      }
+
+      .jdb-external-search-restore {
+        margin-left: 0.25rem;
+        padding: 0.1rem 0.4rem;
+        border: 1px dashed currentColor;
+        border-radius: 999px;
+        background: transparent;
+        color: inherit;
+        font-size: 0.6875rem;
+        line-height: 1.2;
+        cursor: pointer;
+        opacity: 0.65;
+      }
     `;
     document.head.appendChild(style);
   }

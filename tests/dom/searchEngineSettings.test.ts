@@ -113,6 +113,41 @@ describe('search engine settings panel', () => {
     expect(bundledItem.querySelector<HTMLInputElement>('.name-input')?.disabled).toBe(true);
   });
 
+  it('toggles bundled hidden state from the row action while keeping fields readonly', () => {
+    document.body.innerHTML = `
+      <select id="search-engine-category-filter">
+        <option value="all">全部</option>
+      </select>
+      <div id="search-engine-list"></div>
+      <button id="add-search-engine"></button>
+    `;
+    STATE.settings = {
+      ...DEFAULT_SETTINGS,
+      searchEngines: [
+        { id: 'javdb', name: 'JavDB', icon: 'assets/javdb.ico', urlTemplate: 'https://javdb.com/search?q={{ID}}&f=all', category: 'search' },
+      ],
+    } as any;
+
+    const panel = new SearchEngineSettings();
+    (panel as any).initializeElements();
+    (panel as any).renderSearchEngines();
+
+    const first = document.querySelector<HTMLElement>('.search-engine-item[data-engine-id="javdb"]')!;
+    expect(first.classList.contains('is-hidden')).toBe(false);
+    expect(first.querySelector<HTMLButtonElement>('.hide-engine')?.textContent).toBe('隐藏');
+    first.querySelector<HTMLButtonElement>('.hide-engine')?.click();
+
+    const hiddenRow = document.querySelector<HTMLElement>('.search-engine-item[data-engine-id="javdb"]')!;
+    expect(hiddenRow.classList.contains('is-hidden')).toBe(true);
+    expect(hiddenRow.querySelector<HTMLButtonElement>('.hide-engine')?.textContent).toBe('恢复');
+    expect(hiddenRow.querySelector<HTMLInputElement>('.name-input')?.disabled).toBe(true);
+
+    hiddenRow.querySelector<HTMLButtonElement>('.hide-engine')?.click();
+    const shownRow = document.querySelector<HTMLElement>('.search-engine-item[data-engine-id="javdb"]')!;
+    expect(shownRow.classList.contains('is-hidden')).toBe(false);
+    expect(shownRow.querySelector<HTMLButtonElement>('.hide-engine')?.textContent).toBe('隐藏');
+  });
+
   it('filters search engines by category and preserves hidden engines while saving visible edits', () => {
     document.body.innerHTML = `
       <select id="search-engine-category-filter">

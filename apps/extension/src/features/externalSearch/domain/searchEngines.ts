@@ -161,7 +161,7 @@ export const DEFAULT_SEARCH_ENGINES: readonly SearchEngineTemplate[] = [
 ];
 
 /** 出厂引擎的 id 归一化（判内置、比对默认值都用它） */
-function normalizeSearchEngineId(engineOrId: SearchEngineTemplate | string | undefined | null): string {
+export function normalizeSearchEngineId(engineOrId: SearchEngineTemplate | string | undefined | null): string {
   const id = typeof engineOrId === 'string' ? engineOrId : engineOrId?.id;
   return String(id || '').trim().toLowerCase();
 }
@@ -330,7 +330,37 @@ function matchesSearchEngineVideo(
 }
 
 export function isSearchEngineEnabled(engine: SearchEngineTemplate | undefined | null): boolean {
-  return engine?.enabled !== false;
+  return engine?.enabled !== false && engine?.hidden !== true;
+}
+
+/**
+ * 写入内置入口隐藏态：enabled 是隐藏态唯一来源（设置行开关与详情页 ✕ 共用），
+ * hidden=true 即 enabled=false。返回新 engines 数组（只动内置引擎，用户新增条目不受影响）。
+ */
+export function setSearchEngineHidden(engines: unknown, id: string, hidden: boolean): SearchEngineTemplate[] {
+  const list = Array.isArray(engines) ? [...engines] : [];
+  const target = normalizeSearchEngineId(id);
+  const want = !hidden;
+  let changed = false;
+  const next = list.map((engine) => {
+    if (!isBundledSearchEngine(engine) || normalizeSearchEngineId(engine) !== target) return engine;
+    if ((engine.enabled !== false) === want) return engine;
+    changed = true;
+    return { ...engine, enabled: want };
+  });
+  return changed ? next : list;
+}
+
+/** 当前处于隐藏态的内置入口（enabled=false；详情页「恢复」提示用）。 */
+export function hiddenBundledSearchEngines(engines: unknown): SearchEngineTemplate[] {
+  const list = Array.isArray(engines) ? engines : [];
+  return list.filter((engine): engine is SearchEngineTemplate => isBundledSearchEngine(engine) && engine.enabled === false);
+}
+
+/** 一次性恢复全部隐藏内置入口。 */
+export function restoreHiddenBundledSearchEngines(engines: unknown): SearchEngineTemplate[] {
+  const list = Array.isArray(engines) ? [...engines] : [];
+  return list.map((engine) => (isBundledSearchEngine(engine) && engine.enabled === false ? { ...engine, enabled: true } : engine));
 }
 
 export function getSearchEnginesForVideo(

@@ -29,6 +29,7 @@ describe('detail search links', () => {
     expect(links).toEqual([
       {
         name: 'JavDB',
+        id: 'javdb',
         url: 'https://javdb.com/search?q=SSIS-795',
         icon: 'chrome-extension://test-runtime/assets/javdb.ico',
         category: 'search',
@@ -122,9 +123,38 @@ describe('detail search links', () => {
     expect(panel?.parentElement).toBe(document.querySelector('#jdb-detail-enhancement-panel .panel'));
     expect(document.querySelector('.movie-panel-info #jdb-external-search-panel')).toBeNull();
     expect(panel?.textContent).toContain('外部搜索:');
-    expect(link?.textContent).toBe('JavBus');
+    expect(link?.textContent?.startsWith('JavBus')).toBe(true);
+    expect(link?.querySelector('.jdb-external-search-hide')).not.toBeNull();
     expect(link?.href).toBe('https://javbus.com/search/SSIS-795');
     expect(icon?.src).toBe('chrome-extension://test-runtime/assets/javbus.ico');
+  });
+
+  it('hides bundled entries via the chip ✕ and offers a restore chip while hidden', async () => {
+    document.body.innerHTML = `
+      <nav class="panel movie-panel-info">
+        <div class="panel-block first-block">SSIS-795</div>
+      </nav>
+    `;
+
+    // 本地 store + spyOn：不碰全局 storageState，避免污染同文件后续弹窗用例。
+    const store: { settings: { searchEngines: Array<{ id?: string; enabled?: boolean }> } } = {
+      settings: { searchEngines: [{ id: 'javbus', name: 'JavBus', urlTemplate: 'https://javbus.com/search/{{ID}}', icon: 'assets/javbus.ico' }] },
+    };
+    vi.spyOn(chrome.storage.local, 'get').mockImplementation(((key?: unknown) => Promise.resolve(key === 'settings' ? { settings: store.settings } : {})) as typeof chrome.storage.local.get);
+    vi.spyOn(chrome.storage.local, 'set').mockImplementation(((obj: Record<string, unknown>) => { Object.assign(store, obj); return Promise.resolve(); }) as typeof chrome.storage.local.set);
+    const enginesOf = () => store.settings.searchEngines;
+    renderDetailSearchLinks('SSIS-795', enginesOf());
+    const hideBtn = document.querySelector<HTMLButtonElement>('#jdb-external-search-panel .jdb-external-search-hide');
+    expect(hideBtn, '内置入口芯片应带隐藏按钮').not.toBeNull();
+    hideBtn?.click();
+    await vi.waitFor(() => expect(enginesOf()[0].enabled).toBe(false));
+
+    renderDetailSearchLinks('SSIS-795', enginesOf());
+    expect(document.querySelector('#jdb-external-search-panel a')).toBeNull();
+    const restore = document.querySelector<HTMLButtonElement>('.jdb-external-search-restore');
+    expect(restore?.textContent).toContain('1');
+    restore?.click();
+    await vi.waitFor(() => expect(enginesOf()[0].enabled).toBe(true));
   });
 
   it('renders subtitle search links in a separate detail panel', () => {
@@ -216,7 +246,9 @@ describe('detail search links', () => {
       { id: 'subtitlecat', name: 'SubTitleCat', urlTemplate: 'https://subtitlecat.com/search?q={{ID}}', icon: 'assets/subtitlecat.ico', category: 'subtitle', contexts: ['detail'] },
     ]);
 
-    expect(document.getElementById('jdb-external-search-panel')).toBeNull();
+    // 隐藏态内置入口不再渲染链接，但面板保留「恢复」提示（契约：全隐藏时仍建面板）。
+    expect(document.querySelector('#jdb-external-search-panel a')).toBeNull();
+    expect(document.querySelector('#jdb-external-search-panel .jdb-external-search-restore')?.textContent).toContain('1');
     expect(document.getElementById('jdb-subtitle-search-panel')?.textContent).toContain('SubTitleCat');
   });
 

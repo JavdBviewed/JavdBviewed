@@ -28,6 +28,7 @@ export function buildDetailSearchLinks(
     })
     .map((engine: SearchEngineTemplate) => ({
       name: String(engine.name).trim(),
+      id: String(engine.id || '').trim(),
       url: buildSearchEngineUrl(String(engine.urlTemplate), videoId),
       icon: resolveSearchEngineIcon(engine),
       category: getSearchEngineCategory(engine),

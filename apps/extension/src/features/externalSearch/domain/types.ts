@@ -3,6 +3,7 @@
 /** 详情页搜索链接 */
 export interface DetailSearchLink {
   name: string;                                       // 显示名称
+  id?: string;                                        // 引擎 id（内置入口的 ✕ 隐藏动作按 id 写入）
   url: string;                                        // 搜索 URL 模板（含 {{ID}} 占位符）
   icon: string;                                       // 图标路径
   category: string;                                   // 分类（search/resource/subtitle）

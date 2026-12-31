@@ -204,13 +204,14 @@ export class SearchEngineSettings extends BaseSettingsPanel {
             }
 
             const isBundled = isBundledSearchEngine(engine);
+            const bundledHidden = isBundled && engine.enabled === false;
             const readonlyAttr = isBundled ? 'disabled aria-disabled="true"' : '';
             const bundledLabel = isBundled ? '<span class="search-engine-builtin-label">内置</span>' : '';
             const index = fullEngines.indexOf(engine);
             const engineId = String(engine.id || '').trim();
             const searchTargetEngineId = engineId.toLowerCase();
             const engineDiv = document.createElement('div');
-            engineDiv.className = `search-engine-item${isBundled ? ' is-bundled' : ''}`;
+            engineDiv.className = `search-engine-item${isBundled ? ' is-bundled' : ''}${bundledHidden ? ' is-hidden' : ''}`;
             engineDiv.dataset.engineId = engineId;
             engineDiv.dataset.index = String(index);
             if (searchTargetEngineId) {
@@ -245,9 +246,20 @@ export class SearchEngineSettings extends BaseSettingsPanel {
                 <input type="text" value="${urlTemplate}" class="url-template-input" data-index="${index}" placeholder="URL 模板" ${readonlyAttr}>
                 <input type="text" value="${iconValue}" class="icon-url-input" data-index="${index}" placeholder="Icon URL" ${readonlyAttr}>
                 <div class="actions-container">
+                    ${isBundled ? `<button class="button-like hide-engine" data-index="${index}" title="${bundledHidden ? '恢复该内置入口' : '隐藏该内置入口（详情页与列表不再显示）'}">${bundledHidden ? '恢复' : '隐藏'}</button>` : ''}
                     <button class="button-like danger delete-engine" data-index="${index}" ${isBundled ? 'disabled title="内置搜索引擎暂不支持删除"' : ''}><i class="fas fa-trash"></i></button>
                 </div>
             `;
+
+            // 内置入口隐藏/恢复：enabled 是隐藏态唯一来源（与行内开关同源），切换后重渲染行。
+            if (isBundled) {
+                engineDiv.querySelector('.hide-engine')?.addEventListener('click', () => {
+                    const target = STATE.settings.searchEngines[index];
+                    if (!target) return;
+                    target.enabled = target.enabled === false;
+                    this.renderSearchEngines();
+                });
+            }
 
             // 添加错误处理事件监听器
             const img = engineDiv.querySelector('.engine-icon') as HTMLImageElement;

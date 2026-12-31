@@ -102,7 +102,7 @@
 
 #search-engine-settings .search-engine-item {
     display: grid;
-    grid-template-columns: 60px 70px minmax(150px, 1fr) 110px minmax(260px, 2fr) minmax(160px, 1fr) 80px;
+    grid-template-columns: 60px 70px minmax(150px, 1fr) 110px minmax(260px, 2fr) minmax(160px, 1fr) 120px;
     gap: 10px;
     padding: 10px;
     border: 1px solid var(--border-color);
@@ -113,6 +113,11 @@
 
 #search-engine-settings .search-engine-item.is-bundled {
     background: var(--bg-secondary);
+}
+
+/* 隐藏态内置入口：行半透示警，恢复按钮文案在行内切换。 */
+#search-engine-settings .search-engine-item.is-hidden {
+    opacity: 0.55;
 }
 
 #search-engine-settings .search-engine-item.jdb-settings-search-highlight {
@@ -255,6 +260,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 6px;
 }
 
 #search-engine-settings .delete-engine {
