@@ -119,6 +119,7 @@ export const MESSAGE_CENTER_CSS = `
 
 /* ---------- 头部 ---------- */
 .jdb-msgc-head {
+  flex: none;
   padding: 14px 16px 10px;
   display: flex;
   align-items: flex-start;
@@ -163,10 +164,12 @@ export const MESSAGE_CENTER_CSS = `
 
 /* ---------- 分类 chip ---------- */
 .jdb-msgc-chiprow {
+  flex: none;
   display: flex;
   gap: 8px;
   padding: 0 16px 10px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 .jdb-msgc-chiprow::-webkit-scrollbar {
@@ -200,6 +203,7 @@ export const MESSAGE_CENTER_CSS = `
 
 /* ---------- 搜索 ---------- */
 .jdb-msgc-searchrow {
+  flex: none;
   padding: 0 16px 10px;
 }
 .jdb-msgc-search {
@@ -218,12 +222,14 @@ export const MESSAGE_CENTER_CSS = `
   outline-offset: -2px;
 }
 .jdb-msgc-divider {
+  flex: none;
   height: 1px;
   background: var(--border-primary);
 }
 
 /* ---------- 状态条 ---------- */
 .jdb-msgc-banner {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
