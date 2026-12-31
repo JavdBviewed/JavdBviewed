@@ -41,6 +41,17 @@ describe('ensureCoverHost 封面挂载宿主归一', () => {
     card.remove();
   });
 
+  it('内联封面归一为 block，覆盖物才能落在封面盒内', () => {
+    const card = makeCard();
+    // jsdom 无默认 a 内联样式，显式设内联前置；浏览器真站/合成页同形态。
+    card.style.display = 'inline';
+    const host = ensureCoverHost(card);
+    expect(host).toBe(card);
+    expect(host.style.display).toBe('block');
+    expect(getComputedStyle(host).display).toBe('block');
+    card.remove();
+  });
+
   it('重复调用返回同一容器（幂等），覆盖物挂载不重复包裹', () => {
     const card = makeCard();
     const img = card.querySelector('img')!;

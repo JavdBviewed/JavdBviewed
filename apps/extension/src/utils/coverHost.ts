@@ -15,7 +15,12 @@ export const COVER_HOST_CLASS = 'x-jdb-cover-host';
  * 普通元素原样返回。同一封面重复调用返回同一容器（幂等）。
  */
 export function ensureCoverHost(cover: HTMLElement): HTMLElement {
-    if (cover.tagName !== 'IMG') return cover;
+    if (cover.tagName !== 'IMG') {
+        // 内联封面（JAVLibrary 的 .video > a）行盒按 strut 高算（实测 17px），
+        // 左下绝对定位覆盖物会溢出封面顶边；归一为 block 让封面盒等于内容盒。
+        if (getComputedStyle(cover).display === 'inline') cover.style.display = 'block';
+        return cover;
+    }
     const parent = cover.parentElement;
     if (!parent) return cover;
     // 已在容器内（重复调用）：直接返回容器，不再嵌套包裹。
