@@ -579,4 +579,36 @@ describe('消息中心面板', () => {
 
     expect(qa('[data-msgc-key]')).toHaveLength(1);
   });
+
+  it('面板最大高度按实际位置扣，底栏不会掉出视口', async () => {
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { value: 560, configurable: true, writable: true });
+    const anchor = document.createElement('button');
+    anchor.getBoundingClientRect = () => ({
+      x: 424, y: 60, top: 60, left: 424, right: 460, bottom: 100, width: 36, height: 40,
+      toJSON: () => ({}),
+    }) as DOMRect;
+    document.body.appendChild(anchor);
+    const fixed = snapshot({ messages: [client({ id: 'a1' })] });
+    const panel = createMessageCenterPanel({
+      anchor,
+      deps: {
+        loadSnapshot: async () => fixed,
+        refresh: async () => fixed,
+      },
+    });
+    try {
+      await panel.open();
+      await flush();
+
+      const element = panelEl();
+      // 铃铛下沿 100 + 8 = 108；可用高度 = 560 - 108 - 16 = 436
+      expect(Number.parseFloat(element.style.top)).toBe(108);
+      expect(Number.parseFloat(element.style.maxHeight)).toBe(436);
+      expect(Number.parseFloat(element.style.top) + Number.parseFloat(element.style.maxHeight)).toBeLessThanOrEqual(560 - 16);
+    } finally {
+      panel.destroy();
+      Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true, writable: true });
+    }
+  });
 });

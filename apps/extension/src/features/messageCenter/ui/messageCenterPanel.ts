@@ -69,6 +69,12 @@ export interface MessageCenterPanelController {
 
 const PANEL_ID = 'jdb-msgc-panel';
 const OVERLAY_ID = 'jdb-msgc-overlay';
+/** 面板最高 600px；可用高度不足时按视口剩余空间收窄 */
+const PANEL_MAX_HEIGHT = 600;
+/** 面板与视口边缘保留的间隙 */
+const PANEL_EDGE_GAP = 16;
+/** 面板最矮也要保住的高度，再矮列表就没法看了 */
+const PANEL_MIN_HEIGHT = 240;
 
 const DEFAULT_DEPS: MessageCenterPanelDeps = {
   loadSnapshot: () => loadMessageCenterSnapshot(),
@@ -566,22 +572,36 @@ export function createMessageCenterPanel(
 
   function positionPanel(): void {
     const rect = anchor?.getBoundingClientRect();
+    const viewportHeight = window.innerHeight || PANEL_MAX_HEIGHT + PANEL_EDGE_GAP * 2;
+    let top: number;
     if (rect && rect.width > 0) {
       const panelWidth = 420;
       const viewportWidth = window.innerWidth || panelWidth + 32;
       const left = Math.min(
-        Math.max(8, rect.right - panelWidth),
-        Math.max(8, viewportWidth - panelWidth - 8),
+        Math.max(PANEL_EDGE_GAP, rect.right - panelWidth),
+        Math.max(PANEL_EDGE_GAP, viewportWidth - panelWidth - PANEL_EDGE_GAP),
       );
-      panel.style.top = `${Math.round(rect.bottom + 8)}px`;
+      top = Math.round(rect.bottom + 8);
+      // 窗口太矮时铃铛下方的空间不够，面板改为整体上移，保证至少留出最小高度
+      if (top + PANEL_MIN_HEIGHT + PANEL_EDGE_GAP > viewportHeight) {
+        top = Math.max(PANEL_EDGE_GAP, viewportHeight - PANEL_MIN_HEIGHT - PANEL_EDGE_GAP);
+      }
       panel.style.left = `${left}px`;
       panel.style.right = 'auto';
     } else {
-      panel.style.top = '64px';
+      top = 64;
       panel.style.left = 'auto';
       panel.style.right = '16px';
     }
+    panel.style.top = `${top}px`;
+    // 最大高度按实际 top 扣，底栏不再被视口下沿切掉
+    const available = viewportHeight - top - PANEL_EDGE_GAP;
+    panel.style.maxHeight = `${Math.max(PANEL_MIN_HEIGHT, Math.min(PANEL_MAX_HEIGHT, available))}px`;
   }
+
+  const onWindowResize = (): void => {
+    if (panelOpen) positionPanel();
+  };
 
   async function open(): Promise<void> {
     if (panelOpen) return;
@@ -589,6 +609,7 @@ export function createMessageCenterPanel(
     if (!overlay.isConnected) document.body.appendChild(overlay);
     overlay.hidden = false;
     positionPanel();
+    window.addEventListener('resize', onWindowResize);
     document.addEventListener('keydown', onDocumentKeydown);
     onOpenChange?.(true);
 
@@ -610,6 +631,7 @@ export function createMessageCenterPanel(
     if (!panelOpen) return;
     panelOpen = false;
     overlay.hidden = true;
+    window.removeEventListener('resize', onWindowResize);
     document.removeEventListener('keydown', onDocumentKeydown);
     onOpenChange?.(false);
     anchor?.focus();
