@@ -63,6 +63,8 @@ export interface BulkStatusModeMount {
   getActionBar(): HTMLElement | null;
   /** 注入附加动作，返回注销函数。 */
   addExtraAction(action: BulkExtraAction): () => void;
+  /** 工具条节点（按钮+计数）：排序行重建后可据此重挂，避免入口随旧行被移除。 */
+  toolbarNodes(): { toggle: HTMLButtonElement | null; counter: HTMLElement | null };
   /** 列表变化（如翻页追加）后重同步类名、计数与动态标签。 */
   refresh(): void;
   dispose(): void;
@@ -507,6 +509,10 @@ export function createBulkStatusModeMount(options: BulkStatusModeMountOptions): 
     };
   }
 
+  // 入口按钮在创建时就位（未激活）：enter() 只负责激活，按钮本身不能等 enter 才创建，
+  // 否则工具条上永远没有「选择模式」入口（鸡生蛋）。masterEnabled 关时 ensureToolbar 内部跳过。
+  ensureToolbar();
+
   return {
     enter,
     exit,
@@ -514,6 +520,8 @@ export function createBulkStatusModeMount(options: BulkStatusModeMountOptions): 
     isActive: () => active,
     getSelected,
     getSelectedCards,
+    /** 工具条节点（按钮+计数）：排序行重建后可据此重挂，避免入口随旧行被移除。 */
+    toolbarNodes: () => ({ toggle: toggleButton, counter: counterElement }),
     getActionBar: () => actionBar,
     addExtraAction,
     refresh,

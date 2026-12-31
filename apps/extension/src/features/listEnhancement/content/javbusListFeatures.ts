@@ -21,10 +21,14 @@ import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { log } from '../../contentState';
 import { createBulkMagnetExtractMount } from '../bulkMagnetExtract';
 import { createBulkStatusModeMount } from '../bulkStatusMode';
+import { createTagRowHighlightMount } from '../tagRowHighlight';
+import { createShortCommentPopupMount } from '../shortCommentPopup';
 import { createCoverGalleryMount } from '../coverGallery';
 import { createPageJumpControlMount } from '../pageJumpControl';
 import type { BulkMagnetExtractMount } from '../bulkMagnetExtract';
 import type { BulkStatusModeMount } from '../bulkStatusMode';
+import type { TagRowHighlightMount } from '../tagRowHighlight';
+import type { ShortCommentPopupMount } from '../shortCommentPopup';
 import type { CoverGalleryMount } from '../coverGallery';
 import type { PageJumpMount } from '../pageJumpControl';
 
@@ -241,6 +245,8 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
     let bulkMagnet: BulkMagnetExtractMount | null = null;
     let pageJump: PageJumpMount | null = null;
     let gallery: CoverGalleryMount | null = null;
+    let tagRowMount: TagRowHighlightMount | null = null;
+    let popMount: ShortCommentPopupMount | null = null;
 
     const actorDataCache = createActorDataCache({
         getAllActors: () => actorManager.getAllActorsIndex(),
@@ -485,6 +491,18 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
         pageJump = createPageJumpControlMount({ listRoot: root });
         pageJump.mount();
         gallery = createCoverGalleryMount({ isEnabled: masterEnabled });
+        tagRowMount = createTagRowHighlightMount({ isEnabled: masterEnabled });
+        popMount = createShortCommentPopupMount({ isEnabled: masterEnabled });
+    }
+
+    /** 排序行每次 update 重建会移除旧行上的选择模式入口；重建后把按钮/计数重挂回新行。 */
+    function reattachBulkToggle(): void {
+        const nodes = bulkStatusMode?.toolbarNodes();
+        const toggle = nodes?.toggle;
+        if (toggle && !toggle.isConnected && sortRow) {
+            sortRow.appendChild(toggle);
+            if (nodes.counter) sortRow.appendChild(nodes.counter);
+        }
     }
 
     function disposeBulkMounts(): void {
@@ -496,6 +514,10 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
         pageJump = null;
         gallery?.dispose();
         gallery = null;
+        tagRowMount?.dispose();
+        tagRowMount = null;
+        popMount?.dispose();
+        popMount = null;
     }
 
     function bindListRoot(page: SitePage): boolean {
@@ -539,6 +561,9 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
             ensureBeautifyStyle();
             if (listRoot) ensureSortRow(listRoot);
             if (listRoot) ensureBulkMounts(listRoot);
+            if (listRoot) reattachBulkToggle();
+            tagRowMount?.update();
+            popMount?.update();
             processCards();
         },
         refresh(): void {
@@ -555,6 +580,9 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
                 ensureSortRow(listRoot);
                 disposeBulkMounts();
                 ensureBulkMounts(listRoot);
+                reattachBulkToggle();
+                tagRowMount?.update();
+                popMount?.update();
                 processCards();
                 void applySortMode();
             }
