@@ -83,7 +83,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片页提供本地收藏与评分能力。' },
   '外部入口面板': { icon: '🔗', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '统一管理影片详情页的在线可看、外部搜索和字幕搜索入口。', usage: '外部搜索和字幕搜索入口来源于搜索引擎设置中的分类。' },
   '演员备注': { icon: '📝', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '显示演员基础备注（年龄、身高、罩杯、引退）与 Wiki 外链。', usage: '数据源为 Wikipedia 和 xslist；开启后会增加页面增强阶段的请求与处理耗时。JavBus 侧挂演员页页头与详情页演员链接。' },
-  '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。' },
+  '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。JavBus 详情页原生无评论区，开启后挂「评论」解锁面板，点击以同源 API 取全量评论（作者/评分/日期/点赞），失败保留重试。' },
   '破解FC2拦截': { icon: '🔓', status: '可用', tone: 'available', sites: 'JavDB', effect: '辅助打开被 FC2 拦截的影片信息。' },
   '锚点优化': { icon: '⚓', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '在详情页提供稳定的预览和内容定位入口。', usage: 'JavDB 按钮顺序为：预览图、磁链下载、TOP；JavBus 为 TOP、磁力区（随详情页原生磁链表在位）；MissAV 为 TOP（评论区锚点待适配器绑定面考证）。' },
   '页内播放': { icon: '▶️', status: '实验', tone: 'available', sites: 'JavDB + JavBus + AVMOO + JAVLibrary', effect: '在列表卡封面左下显示「在线播放」入口，点开弹层后按番号去 MISSAV / JPTT / JavRate 找可播源，找到即用页内播放器播。JavDB 详情页封面右下也有入口；JavBus 详情页无信息栏，仅列表入口。', usage: '默认关闭。播放的是按番号在源站找到的版本，不是这行磁链本身；解析 10 秒预算、中字优先 4 秒窗，失败给换源、重试、复制直链。' },
