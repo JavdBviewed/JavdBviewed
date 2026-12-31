@@ -17,6 +17,7 @@ import {
     isBundledSearchEngine,
     resolveSearchEngineIcon
 } from '../../../../features/externalSearch/domain/searchEngines';
+import { readStoredSettingsSearchTarget } from '../../../../features/settingsSearch';
 import { showMessage } from '../../../ui/toast';
 
 interface SearchEngine {
@@ -28,6 +29,23 @@ interface SearchEngine {
     category?: string;
 }
 
+/** 分类分组桶：分类值、显示名与待渲染行（行附带其在全量表中的位置） */
+interface SearchEngineCategoryBucket {
+    category: string;
+    label: string;
+    entries: Array<{ engine: SearchEngine; index: number }>;
+}
+
+/**
+ * 从设置搜索目标选择器（search-engine:<id>）中还原引擎 id。
+ * 目标选择器由 settingsSearchExtraItems 生成，id 中的引号与反斜杠已转义，这里还原后再小写比对。
+ */
+function extractSearchEngineIdFromTargetSelector(selector: string): string {
+    const match = /\[data-settings-search-target="search-engine:((?:\\.|[^"\\])+)"\]/.exec(selector);
+    if (!match) return '';
+    return (match[1] || '').replace(/\\(["\\])/g, '$1').toLowerCase();
+}
+
 /**
  * 搜索引擎设置面板类
  */
@@ -36,6 +54,8 @@ export class SearchEngineSettings extends BaseSettingsPanel {
     private addSearchEngineBtn!: HTMLButtonElement;
     private categoryFilter?: HTMLSelectElement;
     private addSearchEngineModal?: HTMLElement;
+    /** 分组折叠态：分类 → 是否折叠。页内内存态，跨重渲染与页内 hash 导航保持。 */
+    private collapsedGroups: Map<string, boolean> = new Map();
 
     constructor() {
         super({
@@ -70,6 +90,8 @@ export class SearchEngineSettings extends BaseSettingsPanel {
         this.searchEngineList.addEventListener('click', this.handleSearchEngineListClick.bind(this), { signal });
         this.searchEngineList.addEventListener('input', this.handleSearchEngineListInput.bind(this), { signal });
         this.searchEngineList.addEventListener('change', this.handleSearchEngineListInput.bind(this), { signal });
+        // 设置搜索命中：reveal 给命中行加高亮类前会派发该事件，就地展开命中分组。
+        this.searchEngineList.addEventListener('jdb:enhancement:reveal-card', this.handleSearchRevealCard.bind(this), { signal });
         this.categoryFilter?.addEventListener('change', () => {
             this.updateSearchEnginesFromUI();
             this.renderSearchEngines();
@@ -174,17 +196,41 @@ export class SearchEngineSettings extends BaseSettingsPanel {
 
     /**
      * 渲染搜索引擎列表
+     * F1：行按分类分组为可折叠卡片；分组头显示分类名与条目数，折叠态隐藏行。
      */
     private renderSearchEngines(): void {
         if (!this.searchEngineList) return;
 
         this.searchEngineList.innerHTML = ''; // Clear existing entries
 
+        // 搜索命中先落位：命中分组可能被分类筛选隐藏或处于折叠态，先恢复可见与展开。
+        this.alignSearchHitGroup();
+
         const fullEngines = Array.isArray(STATE.settings.searchEngines)
             ? STATE.settings.searchEngines
             : [];
         const category = this.categoryFilter?.value || 'all';
+
+        const buckets = this.buildCategoryBuckets(fullEngines, category);
+        buckets.forEach(bucket => {
+            this.searchEngineList.appendChild(this.renderSearchEngineGroup(bucket));
+        });
+    }
+
+    /**
+     * 按分类把可见引擎分桶；分组顺序跟随官方分类选项，空分类不渲染。
+     * 行沿用旧平铺列表的跳过口径（无效项、example.com 测试数据、Google favicon）。
+     */
+    private buildCategoryBuckets(fullEngines: SearchEngine[], category: string): SearchEngineCategoryBucket[] {
         const visibleEngines = filterSearchEnginesByCategory(fullEngines, category);
+        const buckets: SearchEngineCategoryBucket[] = SEARCH_ENGINE_CATEGORY_OPTIONS.map(option => ({
+            category: option.value,
+            label: option.label,
+            entries: [],
+        }));
+        const bucketByCategory = new Map<string, SearchEngineCategoryBucket>(
+            buckets.map(bucket => [bucket.category, bucket])
+        );
 
         visibleEngines.forEach((engine: SearchEngine, visibleIndex: number) => {
             if (!engine) {
@@ -203,74 +249,184 @@ export class SearchEngineSettings extends BaseSettingsPanel {
                 return;
             }
 
-            const isBundled = isBundledSearchEngine(engine);
-            const bundledHidden = isBundled && engine.enabled === false;
-            const readonlyAttr = isBundled ? 'disabled aria-disabled="true"' : '';
-            const bundledLabel = isBundled ? '<span class="search-engine-builtin-label">内置</span>' : '';
-            const index = fullEngines.indexOf(engine);
-            const engineId = String(engine.id || '').trim();
-            const searchTargetEngineId = engineId.toLowerCase();
-            const engineDiv = document.createElement('div');
-            engineDiv.className = `search-engine-item${isBundled ? ' is-bundled' : ''}${bundledHidden ? ' is-hidden' : ''}`;
-            engineDiv.dataset.engineId = engineId;
-            engineDiv.dataset.index = String(index);
-            if (searchTargetEngineId) {
-                engineDiv.dataset.settingsSearchTarget = `search-engine:${searchTargetEngineId}`;
-            }
-
-            const iconSrc = resolveSearchEngineIcon(engine);
-            const engineName = this.escapeAttr(engine.name || '');
-            const urlTemplate = this.escapeAttr(engine.urlTemplate || '');
-            const iconValue = this.escapeAttr(engine.icon || '');
-            const currentCategory = getSearchEngineCategory(engine);
-            const categoryOptions = SEARCH_ENGINE_CATEGORY_OPTIONS
-                .map(item => `<option value="${item.value}"${item.value === currentCategory ? ' selected' : ''}>${item.label}</option>`)
-                .join('');
-            const enabledChecked = engine.enabled !== false ? 'checked' : '';
-
-            engineDiv.innerHTML = `
-                <div class="icon-preview">
-                    <img src="${iconSrc}" alt="${engineName}" class="engine-icon" data-fallback="${chrome.runtime.getURL('assets/alternate-search.png')}">
-                </div>
-                <label class="enabled-cell" title="控制该搜索引擎是否在详情页和番号库显示">
-                    <input type="checkbox" class="enabled-input" data-index="${index}" ${enabledChecked}>
-                    <span class="enabled-slider" aria-hidden="true"></span>
-                </label>
-                <div class="search-engine-name-cell">
-                    <input type="text" value="${engineName}" class="name-input" data-index="${index}" placeholder="名称" ${readonlyAttr}>
-                    ${bundledLabel}
-                </div>
-                <select class="category-select" data-index="${index}" ${readonlyAttr}>
-                    ${categoryOptions}
-                </select>
-                <input type="text" value="${urlTemplate}" class="url-template-input" data-index="${index}" placeholder="URL 模板" ${readonlyAttr}>
-                <input type="text" value="${iconValue}" class="icon-url-input" data-index="${index}" placeholder="Icon URL" ${readonlyAttr}>
-                <div class="actions-container">
-                    ${isBundled ? `<button class="button-like hide-engine" data-index="${index}" title="${bundledHidden ? '恢复该内置入口' : '隐藏该内置入口（详情页与列表不再显示）'}">${bundledHidden ? '恢复' : '隐藏'}</button>` : ''}
-                    <button class="button-like danger delete-engine" data-index="${index}" ${isBundled ? 'disabled title="内置搜索引擎暂不支持删除"' : ''}><i class="fas fa-trash"></i></button>
-                </div>
-            `;
-
-            // 内置入口隐藏/恢复：enabled 是隐藏态唯一来源（与行内开关同源），切换后重渲染行。
-            if (isBundled) {
-                engineDiv.querySelector('.hide-engine')?.addEventListener('click', () => {
-                    const target = STATE.settings.searchEngines[index];
-                    if (!target) return;
-                    target.enabled = target.enabled === false;
-                    this.renderSearchEngines();
-                });
-            }
-
-            // 添加错误处理事件监听器
-            const img = engineDiv.querySelector('.engine-icon') as HTMLImageElement;
-            if (img) {
-                img.addEventListener('error', function() {
-                    this.src = this.dataset.fallback || chrome.runtime.getURL('assets/alternate-search.png');
-                });
-            }
-
-            this.searchEngineList.appendChild(engineDiv);
+            const bucket = bucketByCategory.get(getSearchEngineCategory(engine));
+            if (!bucket) return;
+            bucket.entries.push({ engine, index: fullEngines.indexOf(engine) });
         });
+
+        return buckets.filter(bucket => bucket.entries.length > 0);
+    }
+
+    /**
+     * 渲染一个分类分组卡片：分组头（caret + 分类名 + 条目数）+ 行容器。
+     * 折叠态由 collapsedGroups 决定，折叠时行容器以 is-collapsed 类隐藏。
+     */
+    private renderSearchEngineGroup(bucket: SearchEngineCategoryBucket): HTMLElement {
+        const collapsed = this.collapsedGroups.get(bucket.category) === true;
+        const group = document.createElement('div');
+        group.className = `search-engine-group${collapsed ? ' is-collapsed' : ''}`;
+        group.dataset.category = bucket.category;
+
+        const countText = collapsed
+            ? `${bucket.entries.length} 项 · 已折叠`
+            : `${bucket.entries.length} 项`;
+        group.innerHTML = `
+            <button type="button" class="search-engine-group-head" aria-expanded="${collapsed ? 'false' : 'true'}">
+                <span class="search-engine-group-caret" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+                <span class="search-engine-group-title">${this.escapeAttr(bucket.label)}</span>
+                <span class="search-engine-group-count" data-count="${bucket.entries.length}">${this.escapeAttr(countText)}</span>
+            </button>
+            <div class="search-engine-group-body"></div>
+        `;
+
+        const body = group.querySelector<HTMLElement>('.search-engine-group-body');
+        if (body) {
+            bucket.entries.forEach(entry => {
+                body.appendChild(this.renderSearchEngineRow(entry.engine, entry.index));
+            });
+        }
+        return group;
+    }
+
+    /**
+     * 渲染一行搜索引擎（行结构与旧平铺列表一致，仅容器由列表改为分组体）。
+     */
+    private renderSearchEngineRow(engine: SearchEngine, index: number): HTMLElement {
+        const isBundled = isBundledSearchEngine(engine);
+        const bundledHidden = isBundled && engine.enabled === false;
+        const readonlyAttr = isBundled ? 'disabled aria-disabled="true"' : '';
+        const bundledLabel = isBundled ? '<span class="search-engine-builtin-label">内置</span>' : '';
+        const engineId = String(engine.id || '').trim();
+        const searchTargetEngineId = engineId.toLowerCase();
+        const engineDiv = document.createElement('div');
+        engineDiv.className = `search-engine-item${isBundled ? ' is-bundled' : ''}${bundledHidden ? ' is-hidden' : ''}`;
+        engineDiv.dataset.engineId = engineId;
+        engineDiv.dataset.index = String(index);
+        if (searchTargetEngineId) {
+            engineDiv.dataset.settingsSearchTarget = `search-engine:${searchTargetEngineId}`;
+        }
+
+        const iconSrc = resolveSearchEngineIcon(engine);
+        const engineName = this.escapeAttr(engine.name || '');
+        const urlTemplate = this.escapeAttr(engine.urlTemplate || '');
+        const iconValue = this.escapeAttr(engine.icon || '');
+        const currentCategory = getSearchEngineCategory(engine);
+        const categoryOptions = SEARCH_ENGINE_CATEGORY_OPTIONS
+            .map(item => `<option value="${item.value}"${item.value === currentCategory ? ' selected' : ''}>${item.label}</option>`)
+            .join('');
+        const enabledChecked = engine.enabled !== false ? 'checked' : '';
+
+        engineDiv.innerHTML = `
+            <div class="icon-preview">
+                <img src="${iconSrc}" alt="${engineName}" class="engine-icon" data-fallback="${chrome.runtime.getURL('assets/alternate-search.png')}">
+            </div>
+            <label class="enabled-cell" title="控制该搜索引擎是否在详情页和番号库显示">
+                <input type="checkbox" class="enabled-input" data-index="${index}" ${enabledChecked}>
+                <span class="enabled-slider" aria-hidden="true"></span>
+            </label>
+            <div class="search-engine-name-cell">
+                <input type="text" value="${engineName}" class="name-input" data-index="${index}" placeholder="名称" ${readonlyAttr}>
+                ${bundledLabel}
+            </div>
+            <select class="category-select" data-index="${index}" ${readonlyAttr}>
+                ${categoryOptions}
+            </select>
+            <input type="text" value="${urlTemplate}" class="url-template-input" data-index="${index}" placeholder="URL 模板" ${readonlyAttr}>
+            <input type="text" value="${iconValue}" class="icon-url-input" data-index="${index}" placeholder="Icon URL" ${readonlyAttr}>
+            <div class="actions-container">
+                ${isBundled ? `<button class="button-like hide-engine" data-index="${index}" title="${bundledHidden ? '恢复该内置入口' : '隐藏该内置入口（详情页与列表不再显示）'}">${bundledHidden ? '恢复' : '隐藏'}</button>` : ''}
+                <button class="button-like danger delete-engine" data-index="${index}" ${isBundled ? 'disabled title="内置搜索引擎暂不支持删除"' : ''}><i class="fas fa-trash"></i></button>
+            </div>
+        `;
+
+        // 内置入口隐藏/恢复：enabled 是隐藏态唯一来源（与行内开关同源），切换后重渲染行。
+        if (isBundled) {
+            engineDiv.querySelector('.hide-engine')?.addEventListener('click', () => {
+                const target = STATE.settings.searchEngines[index];
+                if (!target) return;
+                target.enabled = target.enabled === false;
+                this.renderSearchEngines();
+            });
+        }
+
+        // 添加错误处理事件监听器
+        const img = engineDiv.querySelector('.engine-icon') as HTMLImageElement;
+        if (img) {
+            img.addEventListener('error', function() {
+                this.src = this.dataset.fallback || chrome.runtime.getURL('assets/alternate-search.png');
+            });
+        }
+
+        return engineDiv;
+    }
+
+    /**
+     * 切换分组折叠态：与分类筛选切换同源，先把行内编辑同步回状态再重渲染，避免丢失未保存输入。
+     */
+    private toggleSearchEngineGroup(groupHead: Element): void {
+        const group = groupHead.closest<HTMLElement>('.search-engine-group');
+        const category = group?.dataset.category;
+        if (!group || category === undefined) return;
+        this.collapsedGroups.set(category, this.collapsedGroups.get(category) !== true);
+        this.updateSearchEnginesFromUI();
+        this.renderSearchEngines();
+    }
+
+    /**
+     * 设置搜索命中：reveal 已准备给命中行加高亮类，这里就地展开其分组。
+     * 不重渲染，避免替换行节点后高亮与滚动落在已脱离文档的旧节点上。
+     */
+    private handleSearchRevealCard(event: Event): void {
+        const detail = (event as CustomEvent<{ target?: Element }>).detail;
+        const row = detail?.target ?? event.target;
+        if (!(row instanceof Element)) return;
+        const group = row.closest<HTMLElement>('.search-engine-group');
+        const category = group?.dataset.category;
+        if (!group || category === undefined) return;
+        if (this.collapsedGroups.get(category) !== true) return;
+        this.collapsedGroups.set(category, false);
+        this.applySearchEngineGroupCollapseState(group);
+    }
+
+    /**
+     * 按 collapsedGroups 同步分组折叠外观（类、caret、条目数、aria-expanded）。
+     */
+    private applySearchEngineGroupCollapseState(group: HTMLElement): void {
+        const category = group.dataset.category;
+        if (category === undefined) return;
+        const collapsed = this.collapsedGroups.get(category) === true;
+        group.classList.toggle('is-collapsed', collapsed);
+        group.querySelector('.search-engine-group-head')?.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        const caret = group.querySelector('.search-engine-group-caret');
+        if (caret) {
+            caret.textContent = collapsed ? '▸' : '▾';
+        }
+        const count = group.querySelector<HTMLElement>('.search-engine-group-count');
+        if (count) {
+            const total = count.dataset.count || '0';
+            count.textContent = collapsed ? `${total} 项 · 已折叠` : `${total} 项`;
+        }
+    }
+
+    /**
+     * 搜索命中落位：在 reveal 消费目标前读取同一份 sessionStorage 目标，
+     * 命中分组被分类筛选隐藏时恢复「全部」，并解除其折叠态，保证命中行可见、可高亮。
+     */
+    private alignSearchHitGroup(): void {
+        const target = readStoredSettingsSearchTarget();
+        if (!target) return;
+        const engineId = extractSearchEngineIdFromTargetSelector(target.targetSelector);
+        if (!engineId) return;
+        const engines = Array.isArray(STATE.settings.searchEngines)
+            ? STATE.settings.searchEngines
+            : [];
+        const engine = engines.find(item => String(item.id || '').trim().toLowerCase() === engineId);
+        if (!engine) return;
+        const category = getSearchEngineCategory(engine);
+        if (this.categoryFilter && this.categoryFilter.value !== 'all' && this.categoryFilter.value !== category) {
+            this.categoryFilter.value = 'all';
+        }
+        this.collapsedGroups.delete(category);
     }
 
     /**
@@ -469,6 +625,11 @@ export class SearchEngineSettings extends BaseSettingsPanel {
      */
     private handleSearchEngineListClick(event: Event): void {
         const target = event.target as HTMLElement;
+        const groupHead = target.closest('.search-engine-group-head');
+        if (groupHead) {
+            this.toggleSearchEngineGroup(groupHead);
+            return;
+        }
         const removeButton = target.closest('.delete-engine');
         if (removeButton) {
             const index = parseInt(removeButton.getAttribute('data-index')!, 10);

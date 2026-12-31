@@ -440,3 +440,80 @@
         display: none;
     }
 }
+
+/* ===== F1：分组折叠卡片（设置页·搜索与分组折叠） ===== */
+
+/* 分组卡片：与行同一套卡片语言——白底、1px 描边、小圆角 */
+#search-engine-settings .search-engine-group {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    margin-bottom: 10px;
+    overflow: hidden;
+}
+
+#search-engine-settings .search-engine-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#search-engine-settings .search-engine-group-head:hover {
+    background: var(--bg-hover, var(--bg-tertiary));
+}
+
+#search-engine-settings .search-engine-group-head:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
+/* 展开态分组头与行容器之间加分隔线；折叠态只剩头部 */
+#search-engine-settings .search-engine-group:not(.is-collapsed) .search-engine-group-head {
+    border-bottom: 1px solid var(--border-color);
+}
+
+#search-engine-settings .search-engine-group-caret {
+    flex: 0 0 auto;
+    width: 14px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+#search-engine-settings .search-engine-group-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+#search-engine-settings .search-engine-group-count {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* 折叠态：隐藏行容器，头部保留分类名与条目数 */
+#search-engine-settings .search-engine-group.is-collapsed .search-engine-group-body {
+    display: none;
+}
+
+#search-engine-settings .search-engine-group-body {
+    padding: 10px;
+}
+
+#search-engine-settings .search-engine-group-body .search-engine-item:last-child {
+    margin-bottom: 0;
+}
+
+/* 搜索框聚焦命中态：聚焦且已有命中结果时红描边（F1 设计口径，命中即展开并高亮） */
+.jdb-settings-search:has(.jdb-settings-search-result) .jdb-settings-search-input-wrap:focus-within {
+    border-color: var(--error, #ef4444);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--error, #ef4444) 16%, transparent);
+}
