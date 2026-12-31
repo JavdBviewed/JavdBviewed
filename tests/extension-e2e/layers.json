@@ -190,7 +190,7 @@
     },
     "logCenterCoverage.spec.ts": {
       "layer": "synthetic",
-      "why": "无外部前置门：更新检查失败由本机路由桩返回，日志页读取本地日志"
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
     "mediaCleanupConvergeReal.spec.ts": {
       "layer": "live",
@@ -225,6 +225,10 @@
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
     "missavLocalIntegration.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
+    "multisiteFeatureMount.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },

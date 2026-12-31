@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSiteRegistry, avmooAdapter, type SitePage } from '../../apps/extension/src/features/siteSupport';
-import { avmooActorPage, avmooCard, avmooDetail, avmooList } from '../fixtures/avmoo';
+import { avmooActorPage, avmooCard, avmooDetail, avmooDetailJa, avmooList } from '../fixtures/avmoo';
 
 const registry = () => createSiteRegistry([{ adapter: avmooAdapter, origins: ['https://avmoo.shop', 'https://avmoo.com', 'https://mirror.example'] }]);
 const parse = (path = '/ja/released', origin = 'https://avmoo.shop') => registry().parse({ url: origin + path, document, pageInstanceId: 'avmoo-test' });
@@ -50,6 +50,26 @@ describe('AVMOO read-only adapter', () => {
     const snapshot = content(parse('/ja/movies/ABC-001'));
     expect(snapshot.movies[0].actors).toMatchObject({ coverage: 'partial', value: [{ ref: { siteId: 'avmoo', kind: 'actor', externalId: 'actor-a' }, name: 'Actor A', url: 'https://avmoo.shop/ja/actresses/actor-a' }] });
     expect(snapshot.movies[0].genres).toMatchObject({ coverage: 'partial', value: [{ ref: { siteId: 'avmoo', kind: 'genre', externalId: 'uncensored' }, name: 'Uncensored', url: 'https://avmoo.shop/ja/genres/uncensored' }] });
+  });
+
+  it('reads ja-locale detail rows and the standalone actresses block', () => {
+    document.body.innerHTML = avmooDetailJa();
+    const snapshot = content(parse('/ja/movies/sqte00749'));
+    expect(snapshot.movies[0]).toMatchObject({ code: { raw: 'SQTE-750', normalized: 'SQTE-750' }, title: { value: '休日に彼女と。', coverage: 'complete' }, releaseDate: { value: '2026-12-31' }, durationMinutes: { value: 108 } });
+    expect(snapshot.movies[0].actors).toMatchObject({ coverage: 'partial', value: [{ ref: { siteId: 'avmoo', kind: 'actor', externalId: 'kyrqorn' }, name: '花守夏歩' }] });
+    expect(snapshot.movies[0].genres?.value).toEqual([{ ref: { siteId: 'avmoo', kind: 'genre', externalId: 'bkmgzyk' }, name: '单体作', url: 'https://avmoo.shop/ja/genres/bkmgzyk' }]);
+    expect(snapshot.movies[0].series?.value).toEqual([{ ref: { siteId: 'avmoo', kind: 'series', externalId: 'kqegaek' }, name: '休日に彼女と。', url: 'https://avmoo.shop/ja/series/kqegaek' }]);
+    expect(snapshot.movies[0].makers?.value).toEqual([{ ref: { siteId: 'avmoo', kind: 'maker', externalId: 'lnxzpdn' }, name: 'S-Cute', url: 'https://avmoo.shop/ja/studios/lnxzpdn' }]);
+    expect(snapshot.movies[0].publishers?.value).toEqual([{ ref: { siteId: 'avmoo', kind: 'publisher', externalId: 'lkbxepk' }, name: 'S-Cute', url: 'https://avmoo.shop/ja/labels/lkbxepk' }]);
+  });
+
+  it('resolves tw-prefixed entity links after a site language switch', () => {
+    document.body.innerHTML = avmooDetailJa();
+    document.querySelector('.actress-card')?.setAttribute('href', '/tw/actresses/kyrqorn');
+    document.querySelector('.detail-list a[href="/ja/genres/bkmgzyk"]')?.setAttribute('href', '/tw/genres/bkmgzyk');
+    const snapshot = content(parse('/tw/movies/sqte00749'));
+    expect(snapshot.movies[0].actors?.value[0]).toMatchObject({ ref: { siteId: 'avmoo', kind: 'actor', externalId: 'kyrqorn' } });
+    expect(snapshot.movies[0].genres?.value[0]).toMatchObject({ ref: { siteId: 'avmoo', kind: 'genre', externalId: 'bkmgzyk' } });
   });
 
   it('recognizes the actor route while retaining movie cards', () => {

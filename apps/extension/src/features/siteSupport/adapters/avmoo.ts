@@ -59,20 +59,21 @@ function parseDetail(context: SiteContext, document: Document): SitePage {
   const info = document.querySelector('.detail-list');
   const heading = document.querySelector('h1');
   if (!info || !heading) return unsupportedPage('missing-content');
-  // 番号取「识别码」行（比 h1 前缀稳）；标题取 h1 去掉番号前缀。
+  // 番号取「品番/識別碼」行（比 h1 前缀稳）；标题取 h1 去掉番号前缀。
+  // 行标签随站点语言变体：ja（品番/発売日/収録時間/監督/メーカー/レーベル/シリーズ/ジャンル）与 zh（識別碼/發行日期/長度/製作商/發行商/類別/演員）都登记。
   const codeRow = [...info.querySelectorAll('.detail-row')].find(row =>
-    /^(?:識別碼|识别码|ID)\s*[:：]?$/i.test(row.querySelector('.detail-label')?.textContent?.trim() || ''));
+    /^(?:識別碼|识别码|品番|ID)\s*[:：]?$/i.test(row.querySelector('.detail-label')?.textContent?.trim() || ''));
   const code = explicitCode(sourceText(codeRow?.querySelector('.detail-value')));
   const headingText = sourceText(heading).replace(/\s+/g, ' ').trim();
   const title = code && headingText.startsWith(code.raw + ' ') ? headingText.slice(code.raw.length).trim() : headingText;
   const cover = safeHttpUrl(document.querySelector('img.poster')?.getAttribute('src'), context.origin);
   const ref = { siteId: context.siteId, kind: 'movie' as const, externalId: context.route.mainId };
   const movie: MovieSnapshot = {
-    ...readDetailMetadata({ context, root: info, rowSelector: '.detail-row', labelSelector: '.detail-label', valueSelector: '.detail-value', routes: ENTITY_ROUTES, labels: {
-      releaseDate: /^(?:發行時間|发行时间|Release|Released)/i, durationMinutes: /^(?:長度|长度|Length)/i,
-      actors: /^(?:演員|演员|Cast)/i, directors: /^(?:導演|导演|Director)/i,
-      makers: /^(?:製作商|制作商|Studio|Maker)/i, publishers: /^(?:發行商|发行商|Label)/i,
-      series: /^(?:系列|Series)/i, genres: /^(?:類別|类别|Genre)/i,
+    ...readDetailMetadata({ context, root: info, rowSelector: '.detail-row', labelSelector: '.detail-label', valueSelector: '.detail-value', routes: ENTITY_ROUTES, actorContainers: [document.querySelector('section.actresses') ?? info], labels: {
+      releaseDate: /^(?:發行時間|发行时间|発売日|Release|Released)/i, durationMinutes: /^(?:長度|长度|収録時間|Length)/i,
+      actors: /^(?:演員|演员|女優|Cast)/i, directors: /^(?:導演|导演|監督|Director)/i,
+      makers: /^(?:製作商|制作商|メーカー|Studio|Maker)/i, publishers: /^(?:發行商|发行商|レーベル|Label)/i,
+      series: /^(?:系列|シリーズ|Series)/i, genres: /^(?:類別|类别|ジャンル|Genre)/i,
     } }),
     ref, url: context.url,
     ...(code ? { code } : {}),

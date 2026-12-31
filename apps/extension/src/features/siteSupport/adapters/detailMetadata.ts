@@ -8,7 +8,8 @@ export interface DetailLabels { releaseDate: RegExp; durationMinutes: RegExp; ac
 export function resolveEntityRoute(url: URL, siteId: string, routes: EntityRoutes): SourceEntity['ref'] | null {
   if (url.search || url.hash || url.username || url.password) return null;
   const segments = url.pathname.split('/').filter(Boolean);
-  if (['en', 'ja', 'ko'].includes(segments[0])) segments.shift();
+  // 语言前缀可选：AVMOO 实体链接随站点语言带 ja|tw|cn|en 前缀，JavDB/JavBus 无；一律去掉再匹配实体段。
+  if (['en', 'ja', 'ko', 'tw', 'cn'].includes(segments[0])) segments.shift();
   if (segments.length !== 2 || !/^[a-z0-9][a-z0-9._-]*$/i.test(segments[1])) return null;
   const kind = (Object.keys(routes) as SourceEntityKind[]).find(kind => routes[kind] === segments[0]);
   return kind ? { siteId, kind, externalId: segments[1] } : null;

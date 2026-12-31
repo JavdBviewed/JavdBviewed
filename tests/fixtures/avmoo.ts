@@ -34,3 +34,22 @@ export const avmooDetail = (code = 'ABC-001') =>
 /** 演员页：/ja/actresses/<id>，正文仍是 .movie-card 卡片。 */
 export const avmooActorPage = (actorId = 'actor-a', cards = avmooCard()) =>
   `<h1>Actor A</h1><div class="masonry-wall">${cards}</div>`;
+
+/**
+ * 详情页 ja 形态（2026-12-31 真站实测）：行标签为品番/発売日/収録時間/監督/メーカー/レーベル/シリーズ/ジャンル；
+ * 演员不在 .detail-list 行内，而是独立块 section.actresses > .actress-grid > a.actress-card（头像+名）。
+ */
+export const avmooDetailJa = (code = 'SQTE-750') =>
+  `<h1>${code} 休日に彼女と。</h1>`
+  + `<section class="actresses"><div class="actress-grid"><a href="/ja/actresses/kyrqorn" class="actress-card"><span>花守夏歩</span></a></div></section>`
+  + `<img class="poster" src="${avmooOrigin}/vies/sqte00749/poster/ps.jpg">`
+  + `<div class="detail-list">`
+  + `<div class="detail-row"><span class="detail-label">品番:</span><span class="detail-value">${code}</span></div>`
+  + `<div class="detail-row"><span class="detail-label">発売日:</span><span class="detail-value">2026-12-31</span></div>`
+  + `<div class="detail-row"><span class="detail-label">収録時間:</span><span class="detail-value">108分</span></div>`
+  + `<div class="detail-row"><span class="detail-label">監督:</span><span class="detail-value">-</span></div>`
+  + `<div class="detail-row"><span class="detail-label">メーカー:</span><span class="detail-value"><a href="/ja/studios/lnxzpdn">S-Cute</a></span></div>`
+  + `<div class="detail-row"><span class="detail-label">レーベル:</span><span class="detail-value"><a href="/ja/labels/lkbxepk">S-Cute</a></span></div>`
+  + `<div class="detail-row"><span class="detail-label">シリーズ:</span><span class="detail-value"><a href="/ja/series/kqegaek">休日に彼女と。</a></span></div>`
+  + `<div class="detail-row"><span class="detail-label">ジャンル:</span><span class="detail-value"><a href="/ja/genres/bkmgzyk">单体作</a></span></div>`
+  + `</div>`;
