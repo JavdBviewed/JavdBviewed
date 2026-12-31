@@ -2433,10 +2433,76 @@
 }
 
 .sync-site-nav-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    align-self: flex-start;
+    flex: 0 0 auto;
+    padding: 1px 8px;
+    border: 1px solid var(--border-primary);
+    border-radius: 999px;
     font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.sync-site-nav-state-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #cbd5e1;
+}
+
+.sync-site-nav-state-ready {
+    color: #0d9458;
+    background: rgba(13, 148, 88, 0.10);
+    border-color: rgba(13, 148, 88, 0.28);
+}
+
+.sync-site-nav-state-ready .sync-site-nav-state-dot {
+    background: #10b981;
+}
+
+.sync-site-nav-state-expired {
+    color: #b45309;
+    background: rgba(180, 83, 9, 0.08);
+    border-color: rgba(180, 83, 9, 0.28);
+}
+
+.sync-site-nav-state-expired .sync-site-nav-state-dot {
+    background: #f59e0b;
+}
+
+.sync-site-nav-state-local {
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.10);
+    border-color: rgba(37, 99, 235, 0.24);
+}
+
+.sync-site-nav-state-local .sync-site-nav-state-dot {
+    background: #60a5fa;
+}
+
+.sync-site-nav-state-unknown {
     color: var(--text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    background: var(--surface-secondary);
+    border-color: #e2e8f0;
+}
+
+.sync-site-nav-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.sync-site-nav-when {
+    margin-left: auto;
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--text-muted);
     white-space: nowrap;
 }
 
@@ -2531,6 +2597,7 @@
 .sync-pill {
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     max-width: 100%;
     padding: 3px 10px;
     border-radius: 999px;
@@ -2543,10 +2610,32 @@
     white-space: nowrap;
 }
 
+.sync-pill-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #cbd5e1;
+}
+
 .sync-pill-ready {
     color: #0d9458;
     background: rgba(13, 148, 88, 0.10);
     border-color: rgba(13, 148, 88, 0.28);
+}
+
+.sync-pill-ready .sync-pill-dot {
+    background: #10b981;
+}
+
+.sync-pill-expired {
+    color: #b45309;
+    background: rgba(180, 83, 9, 0.08);
+    border-color: rgba(180, 83, 9, 0.28);
+}
+
+.sync-pill-expired .sync-pill-dot {
+    background: #f59e0b;
 }
 
 .sync-pill-local {
@@ -2555,9 +2644,24 @@
     border-color: rgba(37, 99, 235, 0.24);
 }
 
+.sync-pill-local .sync-pill-dot {
+    background: #60a5fa;
+}
+
 .sync-pill-unknown {
     color: var(--text-secondary);
     background: var(--surface-secondary, rgba(128, 128, 128, 0.12));
+}
+
+.sync-pill-unknown .sync-pill-dot {
+    background: #cbd5e1;
+}
+
+/* 站点头里胶囊旁边的小字：还剩多久 / 已过期多久 */
+.sync-site-state-when {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
 }
 
 .sync-site-container-hint {

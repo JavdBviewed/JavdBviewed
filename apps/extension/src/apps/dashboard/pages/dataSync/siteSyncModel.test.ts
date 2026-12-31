@@ -11,7 +11,7 @@ import {
   buildSiteContentRows,
   buildKindChipsNote,
   buildSiteStatusLine,
-  buildSessionStateText,
+  buildSessionState,
   buildTodayMetrics,
   formatClockTime,
   formatCountText,
@@ -121,41 +121,94 @@ describe('数据同步页 · 站点卡片来自登记表', () => {
 });
 
 describe('数据同步页 · 登录态只说本机查得到的事实', () => {
-  it('本机存着这一站的登录态：说"本地存有该站登录态"并带过期时刻', () => {
-    const state = buildSessionStateText(
-      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 6 * 24 * 60 * 60 * 1000 } }),
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('本机存着且没过期：胶囊写「已存登录态」，旁边写还剩多久，完整时刻留给悬停', () => {
+    const state = buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 6 * DAY } }),
       NOW,
     );
+    expect(state.label).toBe('已存登录态');
+    expect(state.tone).toBe('ready');
+    expect(state.auxText).toBe('剩 6 天');
     // 过期时刻按本机时区渲染，用例只钉住"说得出时刻"这件事，不钉具体时分
-    expect(state.text).toMatch(/^本地存有该站登录态 · 到 \d{2}-\d{2} \d{2}:\d{2} 过期$/);
+    expect(state.detail).toMatch(/^本地存有该站登录态 · 到 \d{2}-\d{2} \d{2}:\d{2} 过期$/);
+  });
+
+  it('本机存着但已经过期：胶囊写「已过期」，旁边写已经过期多久', () => {
+    const state = buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 45 * DAY } }),
+      NOW,
+    );
+    expect(state.label).toBe('已过期');
+    expect(state.tone).toBe('expired');
+    expect(state.auxText).toBe('已过期 45 天');
+    expect(state.detail).toContain('本地存有该站登录态');
+  });
+
+  it('剩不到一天时按小时、分钟说，不写小数', () => {
+    expect(buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 5 * 60 * 60 * 1000 } }),
+      NOW,
+    ).auxText).toBe('剩 5 小时');
+    expect(buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 20 * 60 * 1000 } }),
+      NOW,
+    ).auxText).toBe('剩 20 分钟');
+    expect(buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 3 * 60 * 60 * 1000 } }),
+      NOW,
+    ).auxText).toBe('已过期 3 小时');
+    expect(buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW + 30 * 1000 } }),
+      NOW,
+    ).auxText).toBe('剩不到 1 分钟');
+    expect(buildSessionState(
+      entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 30 * 1000 } }),
+      NOW,
+    ).auxText).toBe('刚刚过期');
   });
 
   it('浏览器会话键没有过期时间时不编一个时刻出来', () => {
-    const state = buildSessionStateText(
+    const state = buildSessionState(
       entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: null } }),
       NOW,
     );
-    expect(state.text).toBe('本地存有该站登录态 · 浏览器会话期间有效');
+    expect(state.label).toBe('已存登录态');
+    expect(state.auxText).toBe('会话期内有效');
+    expect(state.detail).toBe('本地存有该站登录态 · 浏览器会话期间有效');
   });
 
-  it('本机没有：说"本地没有该站登录态"', () => {
-    const state = buildSessionStateText(
+  it('本机没有：胶囊写「未存登录态」，没有多久可写', () => {
+    const state = buildSessionState(
       entry({ siteId: 'javbus', hasUploadableSession: true, sessionPresence: { checkable: true, present: false, expiresAt: null } }),
       NOW,
     );
-    expect(state.text).toBe('本地没有该站登录态');
+    expect(state.label).toBe('未存登录态');
+    expect(state.auxText).toBe('');
+    expect(state.detail).toBe('本地没有该站登录态');
   });
 
   it('没有可检查的会话规格时不断言有没有登录态，只说通道', () => {
-    expect(buildSessionStateText(entry({ siteId: 'javbus' }), NOW).text).toBe('登录态不上传');
-    expect(buildSessionStateText(
+    const noUpload = buildSessionState(entry({ siteId: 'javbus' }), NOW);
+    expect(noUpload.label).toBe('不上传登录态');
+    expect(noUpload.tone).toBe('local');
+    expect(noUpload.auxText).toBe('');
+    expect(buildSessionState(
       entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: null }),
       NOW,
-    ).text).toBe('登录态可上云');
-    expect(buildSessionStateText(
+    ).label).toBe('登录态可上云');
+    expect(buildSessionState(
       entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: false, present: false, expiresAt: null } }),
       NOW,
-    ).text).toBe('登录态可上云');
+    ).label).toBe('登录态可上云');
+  });
+
+  it('未登记的站点：胶囊写「站点未登记」，没有多久可写', () => {
+    const state = buildSessionState(entry({ siteId: 'whoever', registered: false }), NOW);
+    expect(state.label).toBe('站点未登记');
+    expect(state.tone).toBe('unknown');
+    expect(state.auxText).toBe('');
   });
 
   it('任何一档说法都不出现"凭据有效"或"需要重新登录"这类断言', () => {
@@ -167,19 +220,23 @@ describe('数据同步页 · 登录态只说本机查得到的事实', () => {
       entry({ siteId: 'whoever', registered: false }),
     ];
     for (const item of cases) {
-      const text = buildSessionStateText(item, NOW).text;
+      const state = buildSessionState(item, NOW);
+      const text = [state.label, state.auxText, state.detail].join(' ');
       for (const word of wordlist) {
         expect(text).not.toContain(word);
       }
     }
   });
 
-  it('过期时刻早于现在也只报时刻，不顺势断言"要重新登录"', () => {
+  it('过期时刻早于现在也只报「已过期」多少，不顺势断言"要重新登录"', () => {
     const card = buildSiteCards(model([
       entry({ siteId: 'javdb', hasUploadableSession: true, sessionPresence: { checkable: true, present: true, expiresAt: NOW - 60 * 1000 } }),
     ])).at(0);
-    expect(card?.stateText).toContain('本地存有该站登录态');
-    expect(card?.stateText).not.toContain('重新登录');
+    expect(card?.stateText).toBe('已过期');
+    expect(card?.stateTone).toBe('expired');
+    expect(card?.stateAuxText).toBe('已过期 1 分钟');
+    expect(card?.stateDetailText).toContain('本地存有该站登录态');
+    expect(card?.stateDetailText).not.toContain('重新登录');
   });
 });
 

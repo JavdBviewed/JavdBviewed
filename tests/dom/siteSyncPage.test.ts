@@ -136,14 +136,47 @@ describe('数据同步页 · 站点总览', () => {
     expect(names).toEqual(['JavDB', 'JavBus', 'StripChat']);
   });
 
-  it('登录态那一行只说本机事实：有就说有并带过期时刻，没有就说没有', () => {
+  it('登录态那一行只说本机事实：胶囊写状态，多久写旁边小字，完整时刻放悬停', () => {
     makeView(THREE_SITES);
-    expect(document.querySelector('[data-site-state="javdb"]')?.textContent).toContain('本地存有该站登录态');
-    expect(document.querySelector('[data-site-state="javdb"]')?.textContent).toContain('过期');
+    const javdbPill = document.querySelector('[data-site-state="javdb"]');
+    expect(javdbPill?.textContent).toBe('已存登录态');
+    expect(javdbPill?.getAttribute('title')).toContain('本地存有该站登录态 · 到 ');
+    expect(javdbPill?.getAttribute('title')).toContain('过期');
+    expect(document.querySelector('[data-site-state-aux="javdb"]')?.textContent).toBe('剩 6 天');
     openSite('javbus');
-    expect(document.querySelector('[data-site-state="javbus"]')?.textContent).toBe('本地没有该站登录态');
+    expect(document.querySelector('[data-site-state="javbus"]')?.textContent).toBe('未存登录态');
+    expect(document.querySelector('[data-site-state-aux="javbus"]')).toBeNull();
     openSite('stripchat');
-    expect(document.querySelector('[data-site-state="stripchat"]')?.textContent).toBe('登录态不上传');
+    expect(document.querySelector('[data-site-state="stripchat"]')?.textContent).toBe('不上传登录态');
+  });
+
+  it('左列站点项用同一套状态徽标：多久右对齐，没得写就不放', () => {
+    makeView(THREE_SITES);
+    const javdbState = document.querySelector('[data-site-nav-state="javdb"]');
+    expect(javdbState?.textContent).toBe('已存登录态');
+    expect(javdbState?.classList.contains('sync-site-nav-state-ready')).toBe(true);
+    expect(document.querySelector('[data-site-card="javdb"] .sync-site-nav-when')?.textContent).toBe('剩 6 天');
+    expect(document.querySelector('[data-site-card="javdb"]')?.getAttribute('title')).toContain('本地存有该站登录态');
+    expect(document.querySelector('[data-site-card="javbus"] .sync-site-nav-when')).toBeNull();
+    expect(document.querySelector('[data-site-nav-state="javbus"]')?.textContent).toBe('未存登录态');
+    expect(document.querySelector('[data-site-nav-state="stripchat"]')?.textContent).toBe('不上传登录态');
+  });
+
+  it('本机存着但已经过期的站点：左列与站点头都写「已过期」并带上过期多久', () => {
+    makeView([entry({
+      siteId: 'javdb',
+      lineLabel: 'JavDB',
+      sessionPresence: { checkable: true, present: true, expiresAt: NOW - 45 * 24 * 60 * 60 * 1000 },
+    })]);
+    const navState = document.querySelector('[data-site-nav-state="javdb"]');
+    expect(navState?.textContent).toBe('已过期');
+    expect(navState?.classList.contains('sync-site-nav-state-expired')).toBe(true);
+    expect(document.querySelector('.sync-site-nav-when')?.textContent).toBe('已过期 45 天');
+    expect(document.querySelector('[data-site-state="javdb"]')?.textContent).toBe('已过期');
+    expect(document.querySelector('[data-site-state-aux="javdb"]')?.textContent).toBe('已过期 45 天');
+    // 过期时刻本身仍在悬停里说得出
+    expect(document.querySelector('[data-site-state="javdb"]')?.getAttribute('title')).toContain('过期');
+    expect(document.body.textContent || '').not.toContain('重新登录');
   });
 
   it('登记了名字的站点一律按"会话来自扩展上传"，不给任何站单开"不上传"', () => {

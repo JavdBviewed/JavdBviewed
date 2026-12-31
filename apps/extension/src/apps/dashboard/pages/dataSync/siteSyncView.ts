@@ -366,12 +366,18 @@ export class SiteSyncView {
   private renderSiteNavItem(card: SiteSyncCardModel): string {
     const badge = siteBadge(card);
     const active = card.siteId === this.selectedSiteId;
+    const when = card.stateAuxText
+      ? `<span class="sync-site-nav-when">${escapeHtml(card.stateAuxText)}</span>`
+      : '';
     return [
-      `<button type="button" class="sync-site-nav-item${active ? ' is-active' : ''}" role="tab" aria-selected="${active ? 'true' : 'false'}" aria-controls="${SITE_SYNC_CONTAINER_ID}" data-site-card="${escapeHtml(card.siteId)}" data-sync-action="select-site" data-site="${escapeHtml(card.siteId)}" title="${escapeHtml(card.stateText)}">`,
+      `<button type="button" class="sync-site-nav-item${active ? ' is-active' : ''}" role="tab" aria-selected="${active ? 'true' : 'false'}" aria-controls="${SITE_SYNC_CONTAINER_ID}" data-site-card="${escapeHtml(card.siteId)}" data-sync-action="select-site" data-site="${escapeHtml(card.siteId)}" title="${escapeHtml(card.stateDetailText)}">`,
       `<span class="sync-site-nav-badge" style="background:${badge.bg};color:${badge.fg}">${escapeHtml(badge.letter)}</span>`,
       `<span class="sync-site-nav-body">`,
       `<span class="sync-site-name">${escapeHtml(card.name)}</span>`,
-      `<span class="sync-site-nav-state">${escapeHtml(card.stateText)}</span>`,
+      `<span class="sync-site-nav-meta">`,
+      `<span class="sync-site-nav-state sync-site-nav-state-${card.stateTone}" data-site-nav-state="${escapeHtml(card.siteId)}"><span class="sync-site-nav-state-dot" aria-hidden="true"></span>${escapeHtml(card.stateText)}</span>`,
+      when,
+      `</span>`,
       `</span>`,
       `<span class="sync-site-nav-chevron" aria-hidden="true">›</span>`,
       `</button>`,
@@ -469,7 +475,10 @@ export class SiteSyncView {
       `<div class="sync-site-head-main">`,
       `<div class="sync-site-head-title">`,
       `<span class="sync-site-container-name">${escapeHtml(card.name)}</span>`,
-      `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(siteId)}">${escapeHtml(card.stateText)}</span>`,
+      `<span class="sync-pill sync-pill-${card.stateTone}" data-site-state="${escapeHtml(siteId)}" title="${escapeHtml(card.stateDetailText)}"><span class="sync-pill-dot" aria-hidden="true"></span>${escapeHtml(card.stateText)}</span>`,
+      card.stateAuxText
+        ? `<span class="sync-site-state-when" data-site-state-aux="${escapeHtml(siteId)}">${escapeHtml(card.stateAuxText)}</span>`
+        : '',
       `</div>`,
       `</div>`,
       `<button type="button" class="sync-btn sync-btn-primary sync-site-head-fetch" data-sync-action="fetch-session" data-site="${escapeHtml(siteId)}">获取登录态</button>`,

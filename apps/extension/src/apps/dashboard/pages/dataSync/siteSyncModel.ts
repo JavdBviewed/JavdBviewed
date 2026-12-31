@@ -41,10 +41,14 @@ export interface SiteSyncCardModel {
   /** 给用户看的站点名 */
   name: string;
   channel: SiteSyncChannel;
-  /** 状态胶囊文案：只说事实，不断言有效性 */
+  /** 状态胶囊文案：只写状态（3–6 个字），只说事实，不断言有效性 */
   stateText: string;
   /** 胶囊的强调色档位（只影响样式类名，不影响内容） */
-  stateTone: 'ready' | 'local' | 'unknown';
+  stateTone: SiteSyncStateTone;
+  /** 胶囊旁边的小字：还剩多久 / 已过期多久；没有就空串 */
+  stateAuxText: string;
+  /** 悬停提示用的完整一句（含到期时刻） */
+  stateDetailText: string;
   /** 会话来源那一行 */
   sessionText: string;
   /** 可同步内容的小标签 */
@@ -64,6 +68,9 @@ export interface SiteSyncCardModel {
   sourceText: string;
   validUntilText: string;
 }
+
+/** 登录态那一行的强调色档位：绿=存有未过期、橙=已过期、蓝=不上传、灰=没存/未登记 */
+export type SiteSyncStateTone = 'ready' | 'expired' | 'local' | 'unknown';
 
 /** 单站视图里"这个站点能同步什么"的一行。 */
 export interface SiteContentRowModel {
@@ -220,26 +227,65 @@ export function formatCountText(count: number | null | undefined): string | null
   return `${count.toLocaleString('en-US')} 条`;
 }
 
+/** 登录态那一行的四段说法：胶囊只写状态、小字写多久、完整一句留给悬停。 */
+export interface SiteSessionState {
+  /** 胶囊文案：只写状态，3–6 个字 */
+  label: string;
+  tone: SiteSyncStateTone;
+  /** 胶囊旁边的小字：剩多久 / 已过期多久；没有就空串 */
+  auxText: string;
+  /** 悬停提示用的完整一句（含到期时刻） */
+  detail: string;
+}
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/** 胶囊旁边的小字：还剩多久 / 已经过期多久；只报整档，不编小数。 */
+function formatAuxText(overdue: boolean, ms: number): string {
+  const span = Math.max(0, ms);
+  if (span < MINUTE_MS) return overdue ? '刚刚过期' : '剩不到 1 分钟';
+  const unit = span < HOUR_MS
+    ? `${Math.floor(span / MINUTE_MS)} 分钟`
+    : span < DAY_MS
+      ? `${Math.floor(span / HOUR_MS)} 小时`
+      : `${Math.floor(span / DAY_MS)} 天`;
+  return overdue ? `已过期 ${unit}` : `剩 ${unit}`;
+}
+
 /**
- * 状态胶囊：只说本机查得到的事实。
- * 这一页不下"有效 / 无效"这类结论——那要真去站点试一次才知道；
- * 有效性判断在云端管理台那一页做。这里只报"存着没有"与"什么时候过期"。
+ * 登录态那一行：胶囊只写状态，多久放进旁边的小字，完整一句留给悬停。
+ *
+ * 左列站点项与右侧站点头共用这四个字段。这一页仍不下"有效 / 无效"这类结论——
+ * 那要真去站点试一次才知道；这里只报"存着没有"与"什么时候过期"。
  */
-export function buildSessionStateText(
-  entry: SiteSyncEntryInput,
-  now: number,
-): { text: string; tone: SiteSyncCardModel['stateTone'] } {
+export function buildSessionState(entry: SiteSyncEntryInput, now: number): SiteSessionState {
   const channel = resolveSiteChannel(entry);
-  if (channel === 'unregistered') return { text: '站点未登记', tone: 'unknown' };
-  if (channel === 'no-session-upload') return { text: '登录态不上传', tone: 'local' };
+  if (channel === 'unregistered') {
+    return { label: '站点未登记', tone: 'unknown', auxText: '', detail: '站点未登记' };
+  }
+  if (channel === 'no-session-upload') {
+    return { label: '不上传登录态', tone: 'local', auxText: '', detail: '登录态不上传' };
+  }
   const presence = entry.sessionPresence;
-  if (!presence || !presence.checkable) return { text: '登录态可上云', tone: 'ready' };
-  if (!presence.present) return { text: '本地没有该站登录态', tone: 'unknown' };
+  if (!presence || !presence.checkable) {
+    return { label: '登录态可上云', tone: 'ready', auxText: '', detail: '登录态可上云' };
+  }
+  if (!presence.present) {
+    return { label: '未存登录态', tone: 'unknown', auxText: '', detail: '本地没有该站登录态' };
+  }
   const until = formatClockTime(presence.expiresAt, now);
-  return {
-    text: until ? `本地存有该站登录态 · 到 ${until} 过期` : '本地存有该站登录态 · 浏览器会话期间有效',
-    tone: 'ready',
-  };
+  const detail = until
+    ? `本地存有该站登录态 · 到 ${until} 过期`
+    : '本地存有该站登录态 · 浏览器会话期间有效';
+  if (presence.expiresAt == null) {
+    return { label: '已存登录态', tone: 'ready', auxText: '会话期内有效', detail };
+  }
+  if (presence.expiresAt <= now) {
+    return { label: '已过期', tone: 'expired', auxText: formatAuxText(true, now - presence.expiresAt), detail };
+  }
+  return { label: '已存登录态', tone: 'ready', auxText: formatAuxText(false, presence.expiresAt - now), detail };
 }
 
 /** 一张站点卡片。 */
@@ -265,15 +311,17 @@ export function buildSiteCard(
     'no-session-upload': '数据在你已打开的页面里读取',
     unregistered: '没有登记的同步通道，只在你本机',
   }[channel];
-  const state = buildSessionStateText(entry, options.now);
+  const state = buildSessionState(entry, options.now);
   const lastSync = formatRelativeTime(options.lastSyncAt ?? null, options.now);
 
   return {
     siteId: entry.siteId,
     name: siteDisplayName(entry.siteId, { lineLabel: options.lineLabel, actorSourceLabel: options.actorSourceLabel }),
     channel,
-    stateText: state.text,
+    stateText: state.label,
     stateTone: state.tone,
+    stateAuxText: state.auxText,
+    stateDetailText: state.detail,
     sessionText: sessionCopy,
     kindChips: chips,
     kindChipsNote: buildKindChipsNote(entry, entry.actorCount),
