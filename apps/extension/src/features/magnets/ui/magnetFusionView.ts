@@ -11,6 +11,7 @@ import {
   selectMagnetFusionResults,
   type MagnetFusionState,
 } from '../application/magnetFusionModel';
+import { HIGH_QUALITY_MIN_SIZE_BYTES, isHighQualityMagnet } from '../domain/highQualityMagnet';
 import type { MagnetResult, MagnetSortMode } from '../domain/types';
 import { createUnifiedMagnetItem } from './unifiedMagnetItem';
 
@@ -154,6 +155,16 @@ export function renderMagnetFusionPanel(
   addSourceChip('all', '全部', counts.total);
   counts.bySource.forEach(({ source, count }) => addSourceChip(sourceKey(source), source, count));
 
+  // —— 高质量过滤芯片（样式与来源芯片一致；判定口径见 domain/highQualityMagnet，出处 JAV-JHS）——
+  const highQualityCount = allResults.filter(isHighQualityMagnet).length;
+  const hqChip = el('button', `jdb-mag-source-chip jdb-mag-hq-chip${state.highQualityOnly ? ' is-active' : ''}`, `高质量 ${highQualityCount}`);
+  hqChip.type = 'button';
+  hqChip.title = `仅保留高质量证据的结果：体积 ≥ ${Math.round(HIGH_QUALITY_MIN_SIZE_BYTES / (1024 ** 3))}GB，或名称/标签含 4K、质量组标记（-c/-u/-uc）、字幕`;
+  hqChip.addEventListener('click', () => {
+    callbacks.onStateChange({ highQualityOnly: !state.highQualityOnly, page: 1 });
+  });
+  sourceBar.appendChild(hqChip);
+
   // —— 图例 ——
   const legend = el('div', 'jdb-mag-legend');
   legend.appendChild(el('span', 'jdb-mag-legend-label', '图例'));
@@ -187,13 +198,16 @@ export function renderMagnetFusionPanel(
     empty.append(el('div', 'jdb-mag-empty-title', queryText ? `没有匹配「${queryText}」的结果。` : '没有符合当前筛选的结果。'));
     const breakdown = counts.bySource.map(({ source, count }) => `${source} ${count} 条`).join('、');
     empty.append(el('div', 'jdb-mag-empty-note', `换个关键字，或切到「全部」看所有来源。当前共 ${allResults.length} 条磁链，其中 ${breakdown}。`));
+    if (state.highQualityOnly) {
+      empty.append(el('div', 'jdb-mag-empty-note', '高质量过滤已开启，关闭上方「高质量」芯片可看全部结果。'));
+    }
     const actions = el('div', 'jdb-mag-empty-actions');
     const clearQuery = el('button', 'jdb-mag-ghost-btn', '清空关键字');
     clearQuery.type = 'button';
-    clearQuery.addEventListener('click', () => callbacks.onStateChange({ query: '', subtitleOnly: false, sourceFilter: 'all', page: 1 }));
+    clearQuery.addEventListener('click', () => callbacks.onStateChange({ query: '', subtitleOnly: false, sourceFilter: 'all', highQualityOnly: false, page: 1 }));
     const showAll = el('button', 'jdb-mag-ghost-btn', `看全部 ${allResults.length} 条`);
     showAll.type = 'button';
-    showAll.addEventListener('click', () => callbacks.onStateChange({ query: '', subtitleOnly: false, sourceFilter: 'all', page: 1 }));
+    showAll.addEventListener('click', () => callbacks.onStateChange({ query: '', subtitleOnly: false, sourceFilter: 'all', highQualityOnly: false, page: 1 }));
     actions.append(clearQuery, showAll);
     empty.appendChild(actions);
     panel.appendChild(empty);

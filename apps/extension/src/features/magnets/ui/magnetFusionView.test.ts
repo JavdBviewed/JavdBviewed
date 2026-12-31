@@ -27,6 +27,7 @@ const STATE: MagnetFusionState = {
   groupMode: 'none',
   sortMode: 'default',
   subtitleOnly: false,
+  highQualityOnly: false,
   query: '',
   sourceFilter: 'all',
   page: 1,
@@ -114,7 +115,7 @@ describe('renderMagnetFusionPanel', () => {
     const clear = Array.from(container.querySelectorAll<HTMLButtonElement>('.jdb-mag-ghost-btn'))
       .find((button) => button.textContent === '清空关键字');
     clear?.click();
-    expect(cb.onStateChange).toHaveBeenCalledWith({ query: '', subtitleOnly: false, sourceFilter: 'all', page: 1 });
+    expect(cb.onStateChange).toHaveBeenCalledWith({ query: '', subtitleOnly: false, sourceFilter: 'all', highQualityOnly: false, page: 1 });
     expect(container.querySelector('.jdb-mag-batch')).toBeNull();
   });
 

@@ -127,7 +127,7 @@ export class MagnetSearchManager {
   private nativeMagnetResults: MagnetResult[] = [];
   private currentMagnetPage = 1;
   private currentMagnetSourceFilter = 'all';
-  private magnetFusionState: MagnetFusionState = { groupMode: 'none', sortMode: 'default', subtitleOnly: false, query: '', sourceFilter: 'all', page: 1 };
+  private magnetFusionState: MagnetFusionState = { groupMode: 'none', sortMode: 'default', subtitleOnly: false, highQualityOnly: false, query: '', sourceFilter: 'all', page: 1 };
   private selectedMagnetKeys = new Set<string>();
   private openListConfigured = false;
   private restoreQueryFocus = false;
@@ -977,6 +977,9 @@ export class MagnetSearchManager {
       // 重新显示所有磁力数据（筛选/搜索/分组由融合面板统一处理）
       this.currentMagnetResults = limitedResults;
       this.currentMagnetSourceFilter = 'all';
+      // 新结果到达时重置搜索/来源/字幕筛选；高质量过滤是页内视图偏好——
+      // 管理器是模块级单例，SPA 切换番号重挂载面板时保留开启状态，
+      // 整页刷新才回到默认关闭（不进全局设置）。
       this.magnetFusionState = {
         ...this.magnetFusionState,
         sortMode: normalizeMagnetSortMode(this.config.sortMode),

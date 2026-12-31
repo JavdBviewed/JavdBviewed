@@ -32,6 +32,7 @@ const BASE_STATE: MagnetFusionState = {
   groupMode: 'none',
   sortMode: 'default',
   subtitleOnly: false,
+  highQualityOnly: false,
   query: '',
   sourceFilter: 'all',
   page: 1,

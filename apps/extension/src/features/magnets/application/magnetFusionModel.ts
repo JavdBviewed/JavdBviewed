@@ -5,6 +5,7 @@
  */
 import { getResultSources } from './resultMerge';
 import { sortMagnetResultsByMode } from './resultSort';
+import { isHighQualityMagnet } from '../domain/highQualityMagnet';
 import type { MagnetResult, MagnetSortMode } from '../domain/types';
 
 export type MagnetGroupMode = 'none' | 'source' | 'quality';
@@ -13,6 +14,8 @@ export interface MagnetFusionState {
   groupMode: MagnetGroupMode;
   sortMode: MagnetSortMode;
   subtitleOnly: boolean;
+  /** 高质量过滤开关（页内视图偏好，出处 JAV-JHS；判定见 domain/highQualityMagnet） */
+  highQualityOnly: boolean;
   query: string;
   sourceFilter: string;
   page: number;
@@ -94,6 +97,7 @@ export function matchesMagnetQuery(result: MagnetResult, query: string): boolean
 export function selectMagnetFusionResults(results: MagnetResult[], state: MagnetFusionState): MagnetResult[] {
   let next = filterBySource(results, state.sourceFilter);
   if (state.subtitleOnly) next = next.filter((result) => result.hasSubtitle);
+  if (state.highQualityOnly) next = next.filter(isHighQualityMagnet);
   if (state.query.trim()) next = next.filter((result) => matchesMagnetQuery(result, state.query));
   return sortMagnetResultsByMode(next, state.sortMode);
 }
