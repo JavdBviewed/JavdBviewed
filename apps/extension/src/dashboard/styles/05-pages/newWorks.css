@@ -3686,3 +3686,17 @@ input:checked + .toggle-slider:before {
     line-height: 1.6;
     color: var(--text-secondary, #64748b);
 }
+
+/* 列表差分更新：新增条目淡入上移；离场条目由 JS 设高度/透明度到 0，走 .new-work-item 的 transition 收起 */
+@keyframes nwb-item-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.new-work-item--enter {
+    animation: nwb-item-in 0.18s ease-out;
+}
+
+.new-work-item--leave {
+    pointer-events: none;
+}

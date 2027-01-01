@@ -52,10 +52,17 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
     return undefined;
   }
 
+  const renderKey = `${filters.search}\u0000${filters.filter}\u0000${filters.sort}\u0000${page}\u0000${pageSize}`;
+  const previousKey = container.getAttribute('data-nwb-render-key') || '';
+  const hasRendered = container.querySelector('.new-work-item, .new-works-empty, .error-message') !== null;
+  const sameView = hasRendered && previousKey === renderKey;
+
   try {
     deps.logInfo('开始渲染新作品列表，当前过滤条件:', filters);
     deps.setAllResultsAvailable?.(undefined);
-    container.innerHTML = buildNewWorksLoadingHtml();
+    // 只有第一次还没内容时才显示加载占位；之后刷新（番号库状态更新、页签切回等）保留旧列表，
+    // 拿到新数据后按 id 做差分更新，避免整块闪成「加载中...」再闪回来。
+    if (!hasRendered) container.innerHTML = buildNewWorksLoadingHtml();
 
     const result = await deps.getNewWorks({
       ...filters,
@@ -68,6 +75,7 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
     if (result.works.length === 0) {
       deps.logInfo('没有新作品数据，显示空状态');
       container.innerHTML = buildNewWorksEmptyHtml();
+      container.setAttribute('data-nwb-render-key', renderKey);
       renderNewWorksCounts(filters, 0, doc);
       renderNewWorksPagination({ total: 0, page, pageSize, deps, doc });
       deps.setAllResultsAvailable?.(0);
@@ -75,9 +83,15 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
     }
 
     deps.logInfo(`开始渲染 ${result.works.length} 个新作品`);
-    container.innerHTML = result.works
-      .map(work => buildNewWorkItemHtml(work, { selected: selectedWorks.has(work.id) }))
-      .join('');
+    if (sameView && container.querySelector('.new-work-item')) {
+      updateNewWorksListItemsInPlace(container, result.works, selectedWorks, doc);
+    } else {
+      container.innerHTML = result.works
+        .map(work => buildNewWorkItemHtml(work, { selected: selectedWorks.has(work.id) }))
+        .join('');
+      container.querySelectorAll('.new-work-item').forEach(item => item.classList.add('new-work-item--enter'));
+    }
+    container.setAttribute('data-nwb-render-key', renderKey);
     renderNewWorksCounts(filters, result.total, doc);
     renderNewWorksPagination({ total: result.total, page, pageSize, deps, doc });
     deps.updateBatchOpenUnreadButton();
@@ -88,8 +102,104 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
   } catch (error) {
     deps.logError('渲染新作品列表失败:', error);
     container.innerHTML = buildNewWorksErrorHtml();
+    container.removeAttribute('data-nwb-render-key');
     deps.setAllResultsAvailable?.(undefined);
     return undefined;
+  }
+}
+
+/** 把一段作品 HTML 变成真实节点（用于差分更新新增条目） */
+function createNewWorkItemElement(work: NewWorkRecord, selectedWorks: Set<string>, doc: Document): HTMLElement {
+  const tpl = doc.createElement('template');
+  tpl.innerHTML = buildNewWorkItemHtml(work, { selected: selectedWorks.has(work.id) }).trim();
+  return tpl.content.firstElementChild as HTMLElement;
+}
+
+/** 已有条目只发生已读/未读变化时，原地换状态类与「标为已读」按钮，不重建节点（避免图片/悬停闪） */
+function syncNewWorkItemReadState(item: HTMLElement, work: NewWorkRecord, doc: Document): void {
+  const wantRead = work.isRead === true;
+  if (item.classList.contains('read') === wantRead) return;
+  item.classList.toggle('read', wantRead);
+  item.classList.toggle('unread', !wantRead);
+  const actions = item.querySelector('.new-work-actions');
+  if (!actions) return;
+  const markReadBtn = actions.querySelector('.new-work-action-btn.mark-read-btn');
+  if (wantRead) {
+    markReadBtn?.remove();
+    return;
+  }
+  if (!markReadBtn) {
+    const btn = doc.createElement('button');
+    btn.className = 'new-work-action-btn mark-read-btn';
+    btn.setAttribute('data-action', 'mark-read');
+    btn.innerHTML = '<i class="fas fa-check-circle"></i> 标为已读';
+    actions.insertBefore(btn, actions.firstChild);
+  }
+}
+
+/** 条目离场：先固定高度再收起，高度/透明度过渡完再移除节点 */
+function removeNewWorkItemWithAnimation(item: HTMLElement, doc: Document): void {
+  if (item.getAttribute('data-nwb-leaving') === '1') return;
+  item.setAttribute('data-nwb-leaving', '1');
+  item.setAttribute('aria-hidden', 'true');
+  const view = doc.defaultView;
+  const timer = view?.setTimeout?.bind(view) ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  item.style.height = `${item.offsetHeight}px`;
+  item.style.overflow = 'hidden';
+  item.style.pointerEvents = 'none';
+  void item.offsetHeight; // 先让起始高度生效，再收起，保证过渡可见
+  item.classList.add('new-work-item--leave');
+  item.style.height = '0px';
+  item.style.opacity = '0';
+  item.style.marginBottom = '0px';
+  item.style.paddingTop = '0px';
+  item.style.paddingBottom = '0px';
+  let removed = false;
+  const remove = (): void => {
+    if (removed) return;
+    removed = true;
+    item.remove();
+  };
+  item.addEventListener('transitionend', remove, { once: true });
+  timer(remove, 260);
+}
+
+/** 同一查询下刷新：按 data-work-id 做增删改的差分，不整块重绘 */
+function updateNewWorksListItemsInPlace(
+  container: HTMLElement,
+  works: NewWorkRecord[],
+  selectedWorks: Set<string>,
+  doc: Document,
+): void {
+  const existing = new Map<string, HTMLElement>();
+  container.querySelectorAll<HTMLElement>('.new-work-item').forEach(item => {
+    const id = item.getAttribute('data-work-id');
+    if (!id) return;
+    if (item.getAttribute('data-nwb-leaving') === '1') { item.remove(); return; }
+    existing.set(id, item);
+  });
+  const wantedIds = new Set(works.map(work => work.id));
+  for (const [id, item] of [...existing]) {
+    if (wantedIds.has(id)) continue;
+    existing.delete(id);
+    removeNewWorkItemWithAnimation(item, doc);
+  }
+  let anchor: ChildNode | null = null;
+  for (let index = works.length - 1; index >= 0; index -= 1) {
+    const work = works[index];
+    let node = existing.get(work.id);
+    if (!node) {
+      node = createNewWorkItemElement(work, selectedWorks, doc);
+      node.classList.add('new-work-item--enter');
+      existing.set(work.id, node);
+    } else {
+      syncNewWorkItemReadState(node, work, doc);
+    }
+    // 用元素兄弟判断顺序（节点之间有模板空白文本节点），顺序没变就不挪动，避免动画重播
+    if (node.parentNode !== container || node.nextElementSibling !== anchor) {
+      container.insertBefore(node, anchor);
+    }
+    anchor = node;
   }
 }
 
@@ -202,6 +312,9 @@ export function attachNewWorkItemListeners(
   workItems.forEach(item => {
     const workId = item.getAttribute('data-work-id');
     if (!workId) return;
+    // 差分更新会保留旧节点：同一节点只绑一次监听，避免重复触发
+    if (item.getAttribute('data-nwb-items-bound') === '1') return;
+    item.setAttribute('data-nwb-items-bound', '1');
 
     const checkbox = item.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
     checkbox?.addEventListener('change', event => {
