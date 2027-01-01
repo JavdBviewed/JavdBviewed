@@ -741,6 +741,8 @@ export class ContentFilterManager {
         '.date',
         '.release-date',
         '.video-meta-panel .value',
+        // JavDB 新版列表卡日期节点（演员穿透行定位日期也用这一枚）
+        '.video-date',
         // JavBus 列表卡：`.photo-info` 里有两枚 <date>（番号 / 发行日期），逐枚匹配到日期格式为止。
         '.photo-info date'
       ];
@@ -1309,8 +1311,25 @@ export class ContentFilterManager {
   }
 
   private findObservationRoot(): HTMLElement {
+    // 与自动翻页追加目标保持一致：分页导航（.pagination）前最后一个影片列表才是会追加新卡片的主列表。
+    // 页面可能先有推荐区 .movie-list（如 weekly），再是分页主列表；取第一个会把观察器绑到推荐区，
+    // 自动翻页追加到主列表的新卡片就永远进不了增量队列（列表增强在 0dc461e51 已用同一口径）。
+    const pagination = document.querySelector('.pagination');
+    const pickPaged = (lists: HTMLElement[]): HTMLElement | null => {
+      if (pagination) {
+        const preceding = lists.filter(list => Boolean(list.compareDocumentPosition(pagination) & Node.DOCUMENT_POSITION_FOLLOWING));
+        if (preceding.length > 0) return preceding[preceding.length - 1];
+      }
+      return lists[lists.length - 1] ?? null;
+    };
+    const movieLists = Array.from(document.querySelectorAll<HTMLElement>('.movie-list'));
+    const pagedMovieList = pickPaged(movieLists);
+    if (pagedMovieList) return pagedMovieList;
+    const videoLists = Array.from(document.querySelectorAll<HTMLElement>('.video-list'));
+    const pagedVideoList = pickPaged(videoLists);
+    if (pagedVideoList) return pagedVideoList;
     return document.querySelector<HTMLElement>(
-      '.movie-list, .video-list, .videos, .movies, .list, .grid, .grid-list',
+      '.videos, .movies, .list, .grid, .grid-list',
     ) || document.body;
   }
 

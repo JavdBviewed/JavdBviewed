@@ -169,13 +169,29 @@ export function recomputeListHiding(
   enablement: ListHidingEnablement,
 ): ListHidingSource[] {
   const effective = computeEffectiveHiding(item, enablement);
+  // 关键字/日期规则（contentFilterManager）用 data-hidden-by-filter + display:none!important 持有隐藏；
+  // 列表隐藏重算没有自己的来源时不能把这层 display 清掉，否则被内容过滤隐藏的卡片会重新露出来，
+  // 且 data-filter-processed 还在、引擎不会再评。两边同时生效时保持内容过滤的 important 归属。
+  const contentFilterHidden = item.hasAttribute('data-hidden-by-filter')
+    || item.classList.contains('content-filter-hidden');
 
   if (effective.length > 0) {
-    item.style.display = 'none';
+    if (contentFilterHidden) {
+      item.style.setProperty('display', 'none', 'important');
+    } else {
+      item.style.display = 'none';
+    }
     item.setAttribute(LIST_HIDE_DEFAULT_ATTR, 'true');
     item.setAttribute('data-hide-reason', effective.map(source => LIST_HIDE_REASON_BY_SOURCE[source]).join(','));
   } else {
-    item.style.display = '';
+    if (contentFilterHidden) {
+      // 之前若被列表隐藏写成普通 display:none，这里恢复 important 归属，方便内容过滤退出时自己摘掉
+      if (!(item.style.getPropertyValue('display') === 'none' && item.style.getPropertyPriority('display') === 'important')) {
+        item.style.setProperty('display', 'none', 'important');
+      }
+    } else {
+      item.style.display = '';
+    }
     item.removeAttribute(LIST_HIDE_DEFAULT_ATTR);
     item.removeAttribute('data-hide-reason');
   }

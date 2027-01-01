@@ -98,4 +98,36 @@ describe('list-hiding 来源标记与重算', () => {
     const missing = readListHidingEnablement(null);
     expect(missing).toEqual({ viewed: false, browsed: false, want: false, vr: false, actor: false, category: false, mediaLibrary: false, realWatched: false });
   });
+
+  it('内容过滤隐藏的卡片：列表隐藏重算无来源时不得恢复显示，保留 important 归属', () => {
+    const item = createItem();
+    item.classList.add('content-filter-hidden');
+    item.setAttribute('data-hidden-by-filter', 'true');
+    item.style.setProperty('display', 'none', 'important');
+
+    const effective = recomputeListHiding(item, ALL_OFF);
+    expect(effective).toEqual([]);
+    expect(item.style.display).toBe('none');
+    expect(item.style.getPropertyPriority('display')).toBe('important');
+    expect(item.classList.contains('content-filter-hidden')).toBe(true);
+    expect(item.hasAttribute('data-hidden-by-filter')).toBe(true);
+    expect(item.hasAttribute('data-hidden-by-default')).toBe(false);
+  });
+
+  it('内容过滤与列表隐藏同时生效/退出时互不误删：列表隐藏退出仍保持内容过滤隐藏', () => {
+    const item = createItem();
+    item.classList.add('content-filter-hidden');
+    item.setAttribute('data-hidden-by-filter', 'true');
+    item.style.setProperty('display', 'none', 'important');
+    setHidingSource(item, 'viewed', true);
+
+    expect(recomputeListHiding(item, ALL_ON).sort()).toEqual(['viewed']);
+    expect(item.style.display).toBe('none');
+
+    // 列表隐藏来源退出（如关掉隐藏已看）：内容过滤仍生效，必须仍是 none!important
+    expect(recomputeListHiding(item, ALL_OFF)).toEqual([]);
+    expect(item.style.display).toBe('none');
+    expect(item.style.getPropertyPriority('display')).toBe('important');
+    expect(item.hasAttribute('data-hidden-by-default')).toBe(false);
+  });
 });
