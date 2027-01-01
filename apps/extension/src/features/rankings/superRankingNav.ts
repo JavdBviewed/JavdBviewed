@@ -225,12 +225,11 @@ function renderMovieGrid(root: HTMLElement, movies: SuperRankingMovie[], emptyTe
 }
 
 async function fetchPlaybackMovies(period: string): Promise<SuperRankingMovie[]> {
-  const signature = await ReviewBreakerService.generateSignature();
   const url = `${API_BASE}/v1/rankings/playback?period=${encodeURIComponent(period)}&filter_by=high_score`;
   const { success, status, data, error } = await bgFetchJSON<any>({
     url,
     method: 'GET',
-    headers: { jdSignature: signature },
+    headers: await ReviewBreakerService.signedHeaders('GET', url),
     timeoutMs: 15000,
   });
 
@@ -242,16 +241,15 @@ async function fetchPlaybackMovies(period: string): Promise<SuperRankingMovie[]>
 }
 
 async function fetchTop250Movies(handleType: string, typeValue: string, page: number, token: string): Promise<any> {
-  const signature = await ReviewBreakerService.generateSignature();
   const url = `${API_BASE}/v1/movies/top?start_rank=1&type=${encodeURIComponent(handleType)}&type_value=${encodeURIComponent(typeValue)}&ignore_watched=false&page=${page}&limit=50`;
   const { success, status, data, error } = await bgFetchJSON<any>({
     url,
     method: 'GET',
     headers: {
+      ...(await ReviewBreakerService.signedHeaders('GET', url)),
       'user-agent': 'Dart/3.5 (dart:io)',
       'accept-language': 'zh-TW',
       authorization: `Bearer ${token}`,
-      jdsignature: signature,
     },
     timeoutMs: 15000,
   });
@@ -263,7 +261,6 @@ async function fetchTop250Movies(handleType: string, typeValue: string, page: nu
 }
 
 async function loginTop250(username: string, password: string): Promise<string> {
-  const signature = await ReviewBreakerService.generateSignature();
   const params = new URLSearchParams({
     username,
     password,
@@ -276,14 +273,15 @@ async function loginTop250(username: string, password: string): Promise<string> 
     app_version_number: '1.9.29',
     app_channel: 'official',
   });
+  const url = `${API_BASE}/v1/sessions?${params.toString()}`;
   const { success, status, data, error } = await bgFetchJSON<any>({
-    url: `${API_BASE}/v1/sessions?${params.toString()}`,
+    url,
     method: 'POST',
     headers: {
+      ...(await ReviewBreakerService.signedHeaders('POST', url)),
       'Content-Type': 'multipart/form-data; boundary=--dio-boundary-2210433284',
       'user-agent': 'Dart/3.5 (dart:io)',
       'accept-language': 'zh-TW',
-      jdSignature: signature,
     },
     timeoutMs: 15000,
   });

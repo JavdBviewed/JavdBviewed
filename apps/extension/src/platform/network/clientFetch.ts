@@ -29,6 +29,8 @@ interface NetFetchParams {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  /** 随请求带上该 host 的浏览器 cookie（登录态接口用，如 JavDB 搜索）。 */
+  withCookies?: boolean;
 }
 
 /** 通过 background 代理发起 HTTP 请求，返回文本 */

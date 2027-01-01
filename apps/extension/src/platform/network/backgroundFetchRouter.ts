@@ -23,6 +23,8 @@ interface NetFetchPayload {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  /** 随请求带上该 host 的浏览器 cookie（登录态接口用）。 */
+  withCookies?: boolean;
 }
 
 /** 代理响应（文本 / JSON 两种形态合并） */
@@ -91,7 +93,7 @@ export function registerNetProxyRouter(deps: NetProxyRouterDeps = {}): void {
 
       if (type === 'NET:fetchText' || type === 'NET:fetchJSON') {
         const payload: NetFetchPayload = message.payload || {};
-        const { url, method = 'GET', headers, body, timeoutMs } = payload;
+        const { url, method = 'GET', headers, body, timeoutMs, withCookies } = payload;
 
         (async () => {
           try {
@@ -102,7 +104,7 @@ export function registerNetProxyRouter(deps: NetProxyRouterDeps = {}): void {
                 headers: sanitizeHeaders(headers),
                 body,
                 // mode/cors 在 SW 中默认可跨域，保持默认
-                ...(retry ? { credentials: 'include' as RequestCredentials } : {}),
+                ...(retry || withCookies ? { credentials: 'include' as RequestCredentials } : {}),
                 // @ts-ignore
                 timeoutMs,
               });

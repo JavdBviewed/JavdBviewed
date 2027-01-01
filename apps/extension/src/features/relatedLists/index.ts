@@ -65,7 +65,6 @@ export class RelatedListsService {
     safeLimit: number,
   ): Promise<RelatedListsResponse> {
     try {
-      const signature = await ReviewBreakerService.generateSignature();
       const params = new URLSearchParams({
         movie_id: movieId,
         page: String(safePage),
@@ -77,9 +76,7 @@ export class RelatedListsService {
       const { success, status, data, error } = await bgFetchJSON<any>({
         url,
         method: 'GET',
-        headers: {
-          jdSignature: signature,
-        },
+        headers: await ReviewBreakerService.signedHeaders('GET', url),
         timeoutMs: 15000,
       });
 

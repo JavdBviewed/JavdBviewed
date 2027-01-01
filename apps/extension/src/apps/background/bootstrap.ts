@@ -42,7 +42,7 @@ import {
 } from './dynamicContentScripts';
 import { registerScoutDomainsOnStartup } from './scoutDomainRegister';
 import { syncDrive115DailyAlarmFromSettings } from './drive115UserRefresh';
-import { installCoversRefererDNR } from './dnrRules';
+import { installCoversRefererDNR, installJdApiOriginDNR } from './dnrRules';
 import { installAdBlockDnr } from './adDomainDnr';
 import { registerInlinePlayerDnrRouter } from '../../features/inlinePlayer/background/inlinePlayerDnr';
 import { registerBackgroundErrorHandlers } from './errorHandlers';
@@ -148,6 +148,7 @@ if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 if (shouldRunBootstrapStep('net-proxy-router')) registerInlinePlayerDnrRouter();
 
 if (shouldRunBootstrapStep('covers-referer-dnr')) installCoversRefererDNR();
+if (shouldRunBootstrapStep('jd-api-origin-dnr')) installJdApiOriginDNR();
 if (shouldRunBootstrapStep('ad-domain-dnr')) installAdBlockDnr();
 if (shouldRunBootstrapStep('drive115-alarm')) syncDrive115DailyAlarmFromSettings().catch(() => {});
 if (shouldRunBootstrapStep('alarm-wiring')) initializeBackgroundAlarmWiring();

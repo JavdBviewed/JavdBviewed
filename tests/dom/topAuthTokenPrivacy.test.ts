@@ -12,7 +12,7 @@ vi.mock('../../apps/extension/src/platform/network/clientFetch', () => ({
   bgFetchJSON: vi.fn(),
 }));
 vi.mock('../../apps/extension/src/features/reviewUnlock', () => ({
-  ReviewBreakerService: { generateSignature: vi.fn(async () => 'sig') },
+  ReviewBreakerService: { generateSignature: vi.fn(async () => 'sig'), signedHeaders: vi.fn(async () => ({ 'x-jd-device': 'dev', 'x-jd-ts': '1', 'x-jd-nonce': 'n', 'x-jd-sign': 'sig' })) },
 }));
 
 import { appendSuperRankingTop250Page } from '../../apps/extension/src/features/rankings/superRankingNav';

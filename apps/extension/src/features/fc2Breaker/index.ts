@@ -99,8 +99,6 @@ export class FC2BreakerService {
    */
   private static async getReviewsFromJavDB(movieId: string): Promise<FC2ReviewInfo[]> {
     const url = `${this.API_BASE}/v1/movies/${movieId}/reviews`;
-    const signature = await ReviewBreakerService.generateSignature();
-    
     log(`[FC2Breaker] Fetching reviews from JavDB API: ${url}`);
 
     try {
@@ -109,9 +107,8 @@ export class FC2BreakerService {
         method: 'GET',
         timeoutMs: 15000,
         headers: {
-          'jdSignature': signature,
+          ...(await ReviewBreakerService.signedHeaders('GET', `${url}?page=1&sort_by=hotly&limit=10`)),
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          'Accept': 'application/json',
         }
       });
 
@@ -133,8 +130,6 @@ export class FC2BreakerService {
    */
   private static async getMagnetsFromJavDB(movieId: string): Promise<FC2MagnetInfo[]> {
     const url = `${this.API_BASE}/v1/movies/${movieId}/magnets`;
-    const signature = await ReviewBreakerService.generateSignature();
-    
     log(`[FC2Breaker] Fetching magnets from JavDB API: ${url}`);
 
     try {
@@ -143,9 +138,8 @@ export class FC2BreakerService {
         method: 'GET',
         timeoutMs: 15000,
         headers: {
-          'jdSignature': signature,
+          ...(await ReviewBreakerService.signedHeaders('GET', url)),
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          'Accept': 'application/json',
         }
       });
 
@@ -163,8 +157,6 @@ export class FC2BreakerService {
   }
   private static async getMovieDetailFromJavDB(movieId: string): Promise<FC2VideoInfo> {
     const url = `${this.API_BASE}/v4/movies/${movieId}`;
-    const signature = await ReviewBreakerService.generateSignature();
-    
     log(`[FC2Breaker] Fetching movie detail from JavDB API: ${url}`);
 
     const { success, status, data, error } = await bgFetchJSON({
@@ -172,9 +164,8 @@ export class FC2BreakerService {
       method: 'GET',
       timeoutMs: 15000,
       headers: {
-        'jdSignature': signature,
+        ...(await ReviewBreakerService.signedHeaders('GET', url)),
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept': 'application/json',
       }
     });
 

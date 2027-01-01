@@ -11,7 +11,7 @@ vi.mock('../../platform/network/clientFetch', () => ({
   bgFetchJSON: vi.fn(),
 }));
 vi.mock('../reviewUnlock', () => ({
-  ReviewBreakerService: { generateSignature: vi.fn(async () => 'sig') },
+  ReviewBreakerService: { generateSignature: vi.fn(async () => 'sig'), signedHeaders: vi.fn(async () => ({ 'x-jd-device': 'dev', 'x-jd-ts': '1', 'x-jd-nonce': 'n', 'x-jd-sign': 'sig' })) },
 }));
 
 import { appendSuperRankingTop250Page } from './superRankingNav';
