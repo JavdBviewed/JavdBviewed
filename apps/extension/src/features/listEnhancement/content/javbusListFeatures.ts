@@ -19,6 +19,7 @@ import { ensureCoverHost } from '../../../utils/coverHost';
 import { clearLibraryStatusBadges, ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
 import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { log } from '../../contentState';
+import { contentFilterManager } from '../../contentFilter';
 import { isListEnhancementEnabled } from '../../../shared/utils/listEnhancementGates';
 import { createTitleTranslateButton } from '../titleBatchTranslate';
 import { createBulkMagnetExtractMount } from '../bulkMagnetExtract';
@@ -543,8 +544,28 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
         listRoot = root;
         origCounter = 0;
         appendObserver?.disconnect();
-        appendObserver = new MutationObserver(() => {
-            if (disposed || sortMode === 'date') return;
+        appendObserver = new MutationObserver(mutations => {
+            if (disposed) return;
+            // 自动翻页追加的新卡（站点脚本或本扩展拉取后 appendChild）：显式通知内容过滤引擎做增量扫描，
+            // 不只依赖 DOM 观察器根是否覆盖到追加容器。幂等由引擎 data-filter-processed 守卫保证；
+            // 内容过滤子开关关闭时引擎内部短路（未装配即返回），此处不新加开关。
+            const cards = new Set<HTMLElement>();
+            for (const mutation of mutations) {
+                for (const node of mutation.addedNodes) {
+                    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                    const element = node as HTMLElement;
+                    if (element.matches(profile.cardSelector)) cards.add(element);
+                    element.querySelectorAll<HTMLElement>(profile.cardSelector).forEach(card => cards.add(card));
+                }
+            }
+            if (cards.size > 0) {
+                try {
+                    contentFilterManager.notifyItemsAppended([...cards]);
+                } catch (error) {
+                    log('Failed to notify content filter about appended items:', error);
+                }
+            }
+            if (sortMode === 'date') return;
             void applySortMode();
         });
         appendObserver.observe(root, { childList: true });

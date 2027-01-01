@@ -24,4 +24,11 @@ describe('onItemsAppended 新卡补齐接线（source lock）', () => {
     // 追加卡片显式通知内容过滤引擎，不再只依赖 DOM 观察器根是否覆盖到追加容器
     expect(seg).toContain('contentFilterManager.notifyItemsAppended(event.items)');
   });
+
+  it('onNewItems 观察器捕获的新卡同样显式送内容过滤引擎（与 onItemsAppended 同批口径）', () => {
+    const idx = SRC.indexOf('onNewItems:');
+    expect(idx, 'manager 未接线 onNewItems').toBeGreaterThan(-1);
+    const seg = SRC.slice(idx, idx + 800);
+    expect(seg).toContain('contentFilterManager.notifyItemsAppended(items)');
+  });
 });

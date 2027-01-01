@@ -516,6 +516,14 @@ class ListEnhancementManager {
       onNewItems: items => {
         this.processContainerAttributes();
         processListItems(items.filter(item => Boolean(extractListItemVideoInfo(item))));
+        // 与滚动翻页 onItemsAppended 同一批口径：观察器捕获的新卡（含直接 append 的）显式送
+        // 内容过滤引擎增量队列——幂等由引擎已检守卫保证，重复调用为 no-op；
+        // 内容过滤子开关关闭时引擎内部短路，此处不新加开关。
+        try {
+          contentFilterManager.notifyItemsAppended(items);
+        } catch (error) {
+          log('Failed to notify content filter about appended items:', error);
+        }
       },
     });
   }
