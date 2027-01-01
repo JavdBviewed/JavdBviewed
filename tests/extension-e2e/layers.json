@@ -372,6 +372,10 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
+    "statusFaviconPush.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
+    },
     "webdavRestoreFlow.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"

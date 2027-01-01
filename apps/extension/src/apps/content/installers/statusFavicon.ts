@@ -67,6 +67,7 @@ export const statusFaviconInstaller: EnhancementInstaller = {
                 serial += 1;
                 detailRef = null;
                 favicon.restore();
+                favicon.dispose();
             },
         };
     },

@@ -8,6 +8,7 @@
 import { contentLog } from '../../platform/logging/verbosity';
 import type { ExtensionSettings, VideoRecord, ViewedStatusSummary } from '../../types';
 import type { EmbyLibraryState } from '../embyLibrary/types';
+import type { StatusFaviconDisplayState } from '../videoStatus/statusFavicon';
 
 export interface ContentState {
     settings: ExtensionSettings | null;
@@ -98,10 +99,10 @@ export const TOAST_CONFIG = {
 };
 
 // 跟踪当前状态，避免重复设置
-export let currentFaviconState: 'original' | 'viewed' | 'want' | 'browsed' | null = null;
+export let currentFaviconState: StatusFaviconDisplayState | null = null;
 export let currentTitleStatus: string | null = null;
 
-export function setCurrentFaviconState(state: 'original' | 'viewed' | 'want' | 'browsed' | null): void {
+export function setCurrentFaviconState(state: StatusFaviconDisplayState | null): void {
     currentFaviconState = state;
 }
 

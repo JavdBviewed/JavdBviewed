@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, VIDEO_STATUS } from '../../apps/extension/src/utils/c
 import { getSettings } from '../../apps/extension/src/utils/storage';
 import { statusFaviconStateFor, statusFaviconUrlFor } from '../../apps/extension/src/features/videoStatus/statusFavicon';
 import { updateFaviconForStatus } from '../../apps/extension/src/features/videoStatus/statusManager';
+import { setStatusFaviconOverlay } from '../../apps/extension/src/features/videoStatus/statusFaviconOverlay';
 import { STATE, setCurrentFaviconState } from '../../apps/extension/src/features/contentState';
 vi.mock('../../apps/extension/src/utils/storage', () => ({ getSettings: vi.fn() }));
 
@@ -45,6 +46,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   dispose?.(); dispose = undefined; vi.useRealTimers();
+  setStatusFaviconOverlay(null);
   (globalThis as { __siteListener?: unknown }).__siteListener = undefined;
   document.head.innerHTML = ''; document.body.replaceChildren();
   history.replaceState(null, '', '/');
@@ -60,6 +62,8 @@ describe('favicon 状态映射（站点无关纯函数）', () => {
     expect(statusFaviconUrlFor('viewed')).toContain('switch-viewed.png');
     expect(statusFaviconUrlFor('want')).toContain('switch-want.png');
     expect(statusFaviconUrlFor('browsed')).toContain('switch-browsed.png');
+    expect(statusFaviconUrlFor('pushPending')).toContain('switch-orange.png');
+    expect(statusFaviconUrlFor('pushFailed')).toContain('switch-red.png');
   });
 });
 
@@ -94,6 +98,22 @@ describe('JavBus 详情页图标接线（statusFavicon installer）', () => {
     // 控制器捕获的是解析后的绝对 href，恢复时带 ?t= 防缓存后缀
     expect(iconLink()?.getAttribute('href')).toMatch(/\/original\.ico\?t=\d+$/);
   });
+
+  it('推送临时态：处理中/失败覆盖记录图标，结束后恢复已浏览图标', async () => {
+    document.head.innerHTML = '<link rel="icon" href="/original.ico">';
+    history.replaceState(null, '', '/ABC-001'); document.body.innerHTML = detail();
+    start('fav-overlay'); await tick();
+    expect(iconLink()?.href).toContain('assets/switch-browsed.png');
+
+    setStatusFaviconOverlay('pushPending');
+    expect(iconLink()?.href).toContain('assets/switch-orange.png');
+
+    setStatusFaviconOverlay('pushFailed');
+    expect(iconLink()?.href).toContain('assets/switch-red.png');
+
+    setStatusFaviconOverlay(null);
+    expect(iconLink()?.href).toContain('assets/switch-browsed.png');
+  });
 });
 
 describe('JavDB 遗留 statusManager 门控', () => {
@@ -102,10 +122,12 @@ describe('JavDB 遗留 statusManager 门控', () => {
     document.head.innerHTML = `<link rel="icon" href="${FAV}">`;
     STATE.originalFaviconUrl = FAV;
     setCurrentFaviconState(null);
+    setStatusFaviconOverlay(null);
     STATE.settings = structuredClone(DEFAULT_SETTINGS);
     STATE.records = {};
   });
   afterEach(() => {
+    setStatusFaviconOverlay(null);
     STATE.settings = null as unknown as typeof STATE.settings;
     STATE.records = {};
     STATE.originalFaviconUrl = '';
@@ -127,5 +149,53 @@ describe('JavDB 遗留 statusManager 门控', () => {
     const before = iconLink();
     updateFaviconForStatus(VIDEO_STATUS.VIEWED);
     expect(iconLink()).toBe(before);
+  });
+
+  it('推送临时态优先于记录状态：处理中贴橙色、失败贴红色，期间状态刷新不覆盖', () => {
+    updateFaviconForStatus(VIDEO_STATUS.VIEWED);
+    expect(iconLink()?.href).toContain('assets/switch-viewed.png');
+
+    setStatusFaviconOverlay('pushPending');
+    expect(iconLink()?.href).toContain('assets/switch-orange.png');
+
+    // 推送期间页面状态轮询仍会到达，但不能把橙色覆盖回记录状态
+    updateFaviconForStatus(VIDEO_STATUS.WANT);
+    expect(iconLink()?.href).toContain('assets/switch-orange.png');
+
+    setStatusFaviconOverlay('pushFailed');
+    expect(iconLink()?.href).toContain('assets/switch-red.png');
+
+    setStatusFaviconOverlay(null);
+    expect(iconLink()?.href).toContain('assets/switch-want.png');
+  });
+
+  it('推送失败后自动标记已看：临时态结束时按最新记录恢复绿色图标', () => {
+    history.replaceState(null, '', '/v/ABC-001');
+    STATE.records = {
+      'ABC-001': {
+        id: 'ABC-001', title: 'Synthetic', status: VIDEO_STATUS.WANT, tags: [], createdAt: 1, updatedAt: 1,
+      },
+    };
+    updateFaviconForStatus(VIDEO_STATUS.WANT);
+    setStatusFaviconOverlay('pushFailed');
+    expect(iconLink()?.href).toContain('assets/switch-red.png');
+
+    // 模拟推送成功后的状态写入（轮询可能已停止，临时态结束必须自己重读记录）
+    STATE.records['ABC-001'] = { ...STATE.records['ABC-001'], status: VIDEO_STATUS.VIEWED };
+    setStatusFaviconOverlay(null);
+    expect(iconLink()?.href).toContain('assets/switch-viewed.png');
+  });
+
+  it('更换网页图标开关关闭时：临时态也不贴图标，关掉即恢复站点原图标', () => {
+    updateFaviconForStatus(VIDEO_STATUS.VIEWED);
+    setStatusFaviconOverlay('pushFailed');
+    expect(iconLink()?.href).toContain('assets/switch-red.png');
+
+    (STATE.settings as unknown as { userExperience: Record<string, unknown> }).userExperience.enableStatusFavicon = false;
+    updateFaviconForStatus(VIDEO_STATUS.VIEWED);
+    expect(iconLink()?.getAttribute('href')).toContain('/favicon.ico?t=');
+
+    setStatusFaviconOverlay(null);
+    expect(iconLink()?.getAttribute('href')).toContain('/favicon.ico?t=');
   });
 });

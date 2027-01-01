@@ -10,6 +10,7 @@ vi.mock('../../platform/browser/toast', () => ({ showToast }));
 
 import { initOpenListPush } from './content';
 import { createUnifiedMagnetItem } from '../magnets/ui/unifiedMagnetItem';
+import { getStatusFaviconOverlay } from '../videoStatus/statusFaviconOverlay';
 
 describe('OpenList magnet push button', () => {
   afterEach(() => { document.body.innerHTML = ''; vi.clearAllMocks(); });
@@ -44,6 +45,27 @@ describe('OpenList magnet push button', () => {
     addOfflineDownload.mockResolvedValueOnce({ success: false, message: 'permission denied' });
     button?.click();
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('permission denied', 'error'));
+  });
+
+  it('推送期间与失败时切标签图标临时态，成功后恢复记录状态', async () => {
+    document.body.innerHTML = '<div id="magnets-content"><div class="item"><a href="magnet:?xt=abc">file</a><div class="buttons"></div></div></div>';
+    getSettings.mockResolvedValue({ openlist: { baseUrl: 'http://nas.local', token: 'key' } });
+    await initOpenListPush();
+    const button = document.querySelector<HTMLButtonElement>('.openlist-push-btn');
+    expect(button).not.toBeNull();
+
+    let resolvePush: ((value: { success: boolean; tasks: unknown[] }) => void) | undefined;
+    addOfflineDownload.mockReturnValueOnce(new Promise((resolve) => {
+      resolvePush = resolve;
+    }));
+    button?.click();
+    await vi.waitFor(() => expect(getStatusFaviconOverlay()).toBe('pushPending'));
+    resolvePush?.({ success: true, tasks: [] });
+    await vi.waitFor(() => expect(getStatusFaviconOverlay()).toBeNull());
+
+    addOfflineDownload.mockResolvedValueOnce({ success: false, message: 'boom' });
+    button?.click();
+    await vi.waitFor(() => expect(getStatusFaviconOverlay()).toBe('pushFailed'));
   });
 
   it('uses current settings for each new push so disabling cleanup takes effect on open tabs', async () => {

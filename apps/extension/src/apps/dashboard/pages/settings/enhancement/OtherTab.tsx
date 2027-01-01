@@ -321,7 +321,7 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
         <SettingToggleRow
           id="enableStatusFavicon"
           label="按状态更换网页图标"
-          description="已看绿、想看蓝、已浏览黄；无记录保持站点原图标。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表徽标"
+          description="已看绿、想看蓝、已浏览黄；推送中橙、失败红，结束后恢复记录状态；无记录保持站点原图标。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表徽标"
           checked={form.enableStatusFavicon}
           onChange={(v) => setToggle('enableStatusFavicon', v)}
         />

@@ -9,6 +9,7 @@ import { getSettings } from '../../utils/storage';
 import { handlePushToDrive115 } from '../drive115/content';
 import { addOfflineDownload } from '../openlist/openlistClient';
 import { normalizeOpenListSettings } from '../openlist/openlistSettingsModel';
+import { beginMagnetPushFavicon, endMagnetPushFavicon } from '../videoStatus/pushFavicon';
 
 /** 评论区链接快捷按钮的渲染选项 */
 export interface ReviewLinkShortcutsOptions {
@@ -201,6 +202,8 @@ function createOpenlistButton(link: string): HTMLButtonElement {
     if (button.disabled) return;
     button.disabled = true;
     button.textContent = '推送中…';
+    beginMagnetPushFavicon();
+    let succeeded = false;
     void getSettings().then((current) => {
       const latest = normalizeOpenListSettings(current.openlist);
       if (!latest.baseUrl || !latest.token) throw new Error('请先配置 OpenList 服务器地址和令牌');
@@ -211,6 +214,7 @@ function createOpenlistButton(link: string): HTMLButtonElement {
         button.textContent = 'openlist';
         return;
       }
+      succeeded = true;
       button.textContent = '已推送';
       showToast(`已推送 OpenList${result.tasks?.[0]?.id ? ` · ${result.tasks[0].id}` : ''}`, 'success');
     }).catch((error: unknown) => {
@@ -218,6 +222,7 @@ function createOpenlistButton(link: string): HTMLButtonElement {
       button.textContent = 'openlist';
     }).finally(() => {
       button.disabled = false;
+      endMagnetPushFavicon(succeeded);
     });
   });
   return button;

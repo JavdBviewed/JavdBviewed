@@ -13,6 +13,12 @@ import { log, setContentRecord } from '../../contentState';
 import { extractVideoIdFromPage } from '../../../platform/browser';
 import { getSettings, saveSettings } from '../../../utils/storage';
 import {
+    beginMagnetPushFavicon,
+    clearMagnetPushFavicon,
+    endMagnetPushFavicon,
+    failMagnetPushFavicon,
+} from '../../videoStatus/pushFavicon';
+import {
     getDefaultManualPushDirectory,
     getManualPushInitialDirectory,
     resolveManualPushDirectory,
@@ -300,6 +306,17 @@ export async function handlePushToDrive115(
         return rootTask;
     };
     const originalText = button.innerHTML;
+    let faviconStarted = false;
+    let pushSucceeded = false;
+    const finishPushFavicon = (succeeded: boolean): void => {
+        if (!faviconStarted) {
+            if (succeeded) clearMagnetPushFavicon();
+            else failMagnetPushFavicon();
+            return;
+        }
+        faviconStarted = false;
+        endMagnetPushFavicon(succeeded);
+    };
     log(`[Drive115] handlePushToDrive115 start: ${videoId} | ${magnetName} | ${pageContext.pageInstanceId}`);
     const stageStartTimes = new Map<string, number>();
     const beginStage = async (stage: string, detail: string, progressPct: number) => {
@@ -337,6 +354,7 @@ export async function handlePushToDrive115(
         const enabled = cachedSettings.enabled;
         if (!enabled) {
             showToast('115网盘功能未启用，请先在设置中启用', 'error');
+            finishPushFavicon(false);
             return;
         }
 
@@ -360,6 +378,7 @@ export async function handlePushToDrive115(
         } catch (error) {
             log('[Drive115] Manual directory picker failed:', error);
             showToast('加载 115 目录失败，请重试', 'error');
+            finishPushFavicon(false);
             button.innerHTML = originalText;
             button.disabled = false;
             return;
@@ -427,6 +446,7 @@ export async function handlePushToDrive115(
                 button.innerHTML = '已推送';
                 button.className = 'button is-success is-small drive115-push-btn';
                 showToast(`${magnetName} 已在其他页面推送成功`, 'success');
+                finishPushFavicon(true);
                 setTimeout(() => {
                     button.innerHTML = originalText;
                     button.disabled = false;
@@ -440,6 +460,7 @@ export async function handlePushToDrive115(
                 // 失败复用：立即标记 force，避免再次点击仍命中 error 终态
                 button.dataset.drive115Force = '1';
                 showToast(`${magnetName} 此前推送失败，可强制重推`, 'error');
+                finishPushFavicon(false);
                 setTimeout(() => {
                     button.innerHTML = originalText;
                     button.disabled = false;
@@ -468,6 +489,8 @@ export async function handlePushToDrive115(
         button.disabled = true;
         button.innerHTML = '&nbsp;推送中...&nbsp;';
         button.className = 'button is-warning is-small drive115-push-btn is-loading';
+        faviconStarted = true;
+        beginMagnetPushFavicon();
 
         await progressManagedTask(rootTask.taskId, { stage: 'queue', detail: 'waiting-for-lease', progressPct: 1 });
 
@@ -534,6 +557,7 @@ export async function handlePushToDrive115(
 
         if (result.success) {
             // 成功状态
+            pushSucceeded = true;
             button.dataset.drive115Force = '1';
             button.innerHTML = '推送成功';
             button.className = 'button is-success is-small drive115-push-btn';
@@ -561,6 +585,7 @@ export async function handlePushToDrive115(
                     if (!options.markWatched) {
                         await progressManagedTask(task.taskId, { stage: 'done', detail: 'push + mark complete', progressPct: 100 });
                         await completeManagedTask(task.taskId);
+                        finishPushFavicon(true);
                         return;
                     }
                 }
@@ -584,6 +609,7 @@ export async function handlePushToDrive115(
             const task = getRootTask();
             await progressManagedTask(task.taskId, { stage: 'done', detail: 'push complete', progressPct: 100 });
             await completeManagedTask(task.taskId);
+            finishPushFavicon(true);
             // 成功后恢复按钮并允许 force 重推（绕过 done 终态复用）
             setTimeout(() => {
                 button.innerHTML = originalText || '&nbsp;推送115&nbsp;';
@@ -595,6 +621,7 @@ export async function handlePushToDrive115(
             throw new Error(result.error || '推送失败');
         }
     } catch (error) {
+        finishPushFavicon(pushSucceeded);
         if (rootTask) {
             await failManagedTask(rootTask.taskId, error instanceof Error ? error.message : String(error));
         }

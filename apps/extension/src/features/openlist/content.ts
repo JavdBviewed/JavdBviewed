@@ -2,6 +2,7 @@ import { showToast } from '../../platform/browser/toast';
 import { getSettings } from '../../utils/storage';
 import { addOfflineDownload } from './openlistClient';
 import { normalizeOpenListSettings } from './openlistSettingsModel';
+import { beginMagnetPushFavicon, endMagnetPushFavicon } from '../videoStatus/pushFavicon';
 
 const observers = new WeakMap<Element, MutationObserver>();
 
@@ -27,6 +28,8 @@ export async function initOpenListPush(documentRef: Document = document): Promis
     button.addEventListener('click', () => {
       if (button.disabled) return;
       button.disabled = true;
+      beginMagnetPushFavicon();
+      let succeeded = false;
       void getSettings().then(current => {
         const latest = normalizeOpenListSettings(current.openlist);
         if (!latest.baseUrl || !latest.token) throw new Error('请先配置 OpenList 服务器地址和令牌');
@@ -36,10 +39,14 @@ export async function initOpenListPush(documentRef: Document = document): Promis
           showToast(result.message || 'OpenList 推送失败', 'error');
           return;
         }
+        succeeded = true;
         showToast(`已推送 OpenList${result.tasks?.[0]?.id ? ` · ${result.tasks[0].id}` : ''}`, 'success');
       }).catch((error: unknown) => {
         showToast(error instanceof Error ? error.message : 'OpenList 推送失败', 'error');
-      }).finally(() => { button.disabled = false; });
+      }).finally(() => {
+        button.disabled = false;
+        endMagnetPushFavicon(succeeded);
+      });
     });
     return button;
   };

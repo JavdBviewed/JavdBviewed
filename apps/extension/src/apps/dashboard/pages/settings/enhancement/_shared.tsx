@@ -102,7 +102,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '密码显示助手': { icon: '🔐', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '按设置的手势或悬停方式显示密码明文。', usage: 'JavBus/MissAV 由通用口令框脚本覆盖全站密码输入框（含站点登录页）；详情页资源区提取码展示以站点口令框形态为准。' },
   '去除原站广告': { icon: '🚫', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV' },
   '访问录入番号库': { icon: '📥', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '进入影片详情页自动标「已浏览」并写入本地番号库（三站行为一致）。', usage: '默认开启。关闭后访问即什么都不录：详情页不再自动标「已浏览」入库，「来源资料」采集同步停止；原站的看过/想看标记同步与历史数据不受本开关影响。' },
-  '更换网页图标': { icon: '🔖', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '详情页标签图标按本机记录状态更换：已看绿、想看蓝、已浏览黄；无记录时保持站点原图标（三站行为一致）。', usage: '默认开启。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表状态徽标。' },
+  '更换网页图标': { icon: '🔖', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '详情页标签图标按本机记录状态更换：已看绿、想看蓝、已浏览黄；推送磁力链接处理中为橙、失败为红，结束后回到记录状态；无记录时保持站点原图标（三站行为一致）。', usage: '默认开启。关闭后立即恢复并保持站点原 favicon，不影响番号库数据与列表状态徽标。' },
   // 内置升格 9 项（2026-11-19 Batch B，默认开；sites=能力注册表/账本真实生效站点）
   '标签页标题状态后缀': { icon: '🏷️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页标签页标题尾部按本机记录状态追加 [已观看]/[我想看]/[已浏览]。', usage: '默认开启。关闭后剥离已追加后缀且不再更新，不影响记录数据与列表状态徽标。' },
   '导航栏助手角标': { icon: '📍', status: '可用', tone: 'available', sites: 'JavDB', effect: '站点导航栏用户区追加扩展助手角标入口。', usage: '默认开启。关闭后当前页角标即时移除。' },

@@ -35,3 +35,14 @@ it('retains the existing JavDB status writer when no source callback is supplied
   expect(send).toHaveBeenCalledWith({type:'UPDATE_WATCHED_STATUS',videoId:'ABC-001',status:'watched'},expect.any(Function));expect(f.legacy).toHaveBeenCalledOnce();expect(f.complete).toHaveBeenCalledOnce();
  }finally{send.mockRestore();}
 });
+it('marks the tab icon red after a failed push and clears it after a successful retry',async()=>{
+ const {handlePushToDrive115}=await import('../../apps/extension/src/features/drive115/content');
+ const {getStatusFaviconOverlay}=await import('../../apps/extension/src/features/videoStatus/statusFaviconOverlay');
+ const magnet='magnet:?xt=urn:btih:'+'2'.repeat(40);
+ f.add.mockResolvedValueOnce({success:false,message:'synthetic failure'});
+ await handlePushToDrive115(document.createElement('button'),'ABC-001',magnet,'Synthetic',{markWatched:vi.fn().mockResolvedValue(undefined)});
+ expect(getStatusFaviconOverlay()).toBe('pushFailed');
+ f.add.mockResolvedValueOnce({success:true});
+ await handlePushToDrive115(document.createElement('button'),'ABC-001',magnet,'Synthetic',{markWatched:vi.fn().mockResolvedValue(undefined)});
+ expect(getStatusFaviconOverlay()).toBeNull();
+});

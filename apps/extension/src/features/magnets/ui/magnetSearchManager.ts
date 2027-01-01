@@ -13,6 +13,7 @@ import { siteDisplayName } from '../../../shared/siteIdentity';
 import { defaultHttpClient } from '../../../platform/network/httpClient';
 import { classifyPreviewFetchError } from '../../../platform/network/errorClassifier';
 import { handlePushToDrive115 } from '../../drive115/content';
+import { beginMagnetPushFavicon, endMagnetPushFavicon } from '../../videoStatus/pushFavicon';
 import { performanceOptimizer } from '../../../platform/tasks';
 import { dbMagnetsQuery, dbMagnetsUpsert } from '../../../platform/storage/dbRuntimeClient';
 import { getOrFetchSessionResult } from '../../../platform/storage/sessionResultCache';
@@ -1157,6 +1158,8 @@ export class MagnetSearchManager {
 
   private async pushOpenListBatch(urls: string[]): Promise<void> {
     if (urls.length === 0) return;
+    beginMagnetPushFavicon();
+    let succeeded = false;
     try {
       const [{ getSettings }, { normalizeOpenListSettings }, { addOfflineDownload }] = await Promise.all([
         import('../../../utils/storage'),
@@ -1170,9 +1173,12 @@ export class MagnetSearchManager {
         showToast(result.message || 'OpenList 推送失败', 'error');
         return;
       }
+      succeeded = true;
       showToast(`已推送 ${urls.length} 条到 OpenList`, 'success');
     } catch (error: unknown) {
       showToast(error instanceof Error ? error.message : 'OpenList 推送失败', 'error');
+    } finally {
+      endMagnetPushFavicon(succeeded);
     }
   }
 

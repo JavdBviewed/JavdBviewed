@@ -18,3 +18,15 @@ export {
     getStatusesByPriority,
     safeUpdateStatus,
 } from './statusPriority';
+
+export {
+    beginMagnetPushFavicon,
+    clearMagnetPushFavicon,
+    endMagnetPushFavicon,
+    failMagnetPushFavicon,
+} from './pushFavicon';
+
+export {
+    getStatusFaviconOverlay,
+    setStatusFaviconOverlay,
+} from './statusFaviconOverlay';

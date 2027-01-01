@@ -11,11 +11,21 @@ import { extractVideoIdFromPage } from '../../platform/browser';
 import { setFavicon } from '../../platform/browser/domUtils';
 import { isStatusFaviconEnabled } from '../../shared/utils/basicParityGates';
 import { isStatusTitleSuffixEnabled } from '../../shared/utils/builtinPromoteGates';
-import { statusFaviconStateFor, statusFaviconUrlFor } from './statusFavicon';
+import {
+    statusFaviconStateFor,
+    statusFaviconUrlFor,
+    type StatusFaviconDisplayState,
+} from './statusFavicon';
+import {
+    getStatusFaviconOverlay,
+    subscribeStatusFaviconOverlay,
+} from './statusFaviconOverlay';
 
 // 缓存视频ID，避免重复提取
 let cachedVideoId: string | null = null;
 let lastPathname: string = '';
+// 最近一次显式同步的记录状态；undefined 表示尚未同步过，需要时再按当前记录读取
+let faviconBaseStatus: string | null | undefined;
 
 // 标题兜底重写定时器句柄：此前为裸 setTimeout（100ms），句柄即抛——用例拆环境后
 // 迟到触发时无法从任何路径取消，回调里的裸 document 访问直接 ReferenceError。
@@ -81,7 +91,14 @@ export function checkAndUpdateVideoStatus(): void {
     }
 }
 
-export function updateFaviconForStatus(status: string | null): void {
+function readCurrentRecordStatus(): string | null | undefined {
+    const videoId = cachedVideoId || extractVideoIdFromPage();
+    if (!videoId) return undefined;
+    const record = STATE.records[videoId];
+    return record ? record.status : null;
+}
+
+function applyFaviconState(): void {
     // 「更换网页图标」开关（增强页可见，默认开=既有行为）：关闭时不动 favicon；
     // 若本标签页此前被扩展改过图标，立即恢复站点原图标后返回。
     if (!isStatusFaviconEnabled(STATE.settings)) {
@@ -95,8 +112,12 @@ export function updateFaviconForStatus(status: string | null): void {
         return;
     }
 
-    // 计算目标状态键：original / viewed / want / browsed（映射与 JavBus/MissAV 新运行时共用）
-    const targetState = statusFaviconStateFor(status);
+    // 推送临时态优先于记录状态；临时态结束即回到记录状态图标
+    const overlay = getStatusFaviconOverlay();
+    const baseStatus = faviconBaseStatus !== undefined
+        ? faviconBaseStatus
+        : (readCurrentRecordStatus() ?? null);
+    const targetState: StatusFaviconDisplayState = overlay ?? statusFaviconStateFor(baseStatus);
 
     // 如果状态没有改变，跳过设置
     if (currentFaviconState === targetState) {
@@ -121,6 +142,20 @@ export function updateFaviconForStatus(status: string | null): void {
     setFavicon(url);
     setCurrentFaviconState(targetState);
 }
+
+export function updateFaviconForStatus(status: string | null): void {
+    faviconBaseStatus = status;
+    applyFaviconState();
+}
+
+// 推送临时态变化：图标立即跟随；从临时态回到记录状态前先读一次最新记录（如推送成功自动标已看）
+subscribeStatusFaviconOverlay((overlay) => {
+    if (overlay === null) {
+        const latestStatus = readCurrentRecordStatus();
+        if (latestStatus !== undefined) faviconBaseStatus = latestStatus;
+    }
+    applyFaviconState();
+});
 
 /**
  * 设置变更后对当前详情页重算一次标签图标：
