@@ -3700,3 +3700,13 @@ input:checked + .toggle-slider:before {
 .new-work-item--leave {
     pointer-events: none;
 }
+
+/* 空态淡入（条目收完或首次无数据时挂上） */
+@keyframes nwb-empty-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.new-works-empty--enter {
+    animation: nwb-empty-in 0.2s ease-out;
+}

@@ -2,7 +2,10 @@ import type { NewWorkRecord } from '../../types';
 import type { NewWorksStats } from '../../types';
 import type { NewWorksFilters } from './newWorksFilterTypes';
 import {
+  buildNewWorkCoverHtml,
   buildNewWorkItemHtml,
+  buildNewWorkMetaHtml,
+  buildNewWorkTagsHtml,
   buildNewWorksEmptyHtml,
   buildNewWorksErrorHtml,
   buildNewWorksLoadingHtml,
@@ -74,15 +77,23 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
 
     if (result.works.length === 0) {
       deps.logInfo('没有新作品数据，显示空状态');
-      container.innerHTML = buildNewWorksEmptyHtml();
-      container.setAttribute('data-nwb-render-key', renderKey);
       renderNewWorksCounts(filters, 0, doc);
       renderNewWorksPagination({ total: 0, page, pageSize, deps, doc });
       deps.setAllResultsAvailable?.(0);
+      container.setAttribute('data-nwb-render-key', renderKey);
+      const currentItems = Array.from(container.querySelectorAll<HTMLElement>('.new-work-item'));
+      if (sameView && currentItems.length > 0) {
+        // 同查询下结果变空：先让现有条目逐个收起，收完再显示空态，不瞬间清空
+        scheduleEmptyStateAfterItemsLeave(container, doc);
+      } else if (!container.querySelector('.new-works-empty')) {
+        installNewWorksEmptyState(container, doc);
+      }
       return result;
     }
 
     deps.logInfo(`开始渲染 ${result.works.length} 个新作品`);
+    // 上一轮空结果过渡还没收完时，取消它的定时安装，避免把新列表覆盖成空态
+    container.removeAttribute('data-nwb-empty-token');
     if (sameView && container.querySelector('.new-work-item')) {
       updateNewWorksListItemsInPlace(container, result.works, selectedWorks, doc);
     } else {
@@ -101,6 +112,7 @@ export async function renderNewWorksListRuntime(input: RenderNewWorksListRuntime
     return result;
   } catch (error) {
     deps.logError('渲染新作品列表失败:', error);
+    container.removeAttribute('data-nwb-empty-token');
     container.innerHTML = buildNewWorksErrorHtml();
     container.removeAttribute('data-nwb-render-key');
     deps.setAllResultsAvailable?.(undefined);
@@ -113,6 +125,119 @@ function createNewWorkItemElement(work: NewWorkRecord, selectedWorks: Set<string
   const tpl = doc.createElement('template');
   tpl.innerHTML = buildNewWorkItemHtml(work, { selected: selectedWorks.has(work.id) }).trim();
   return tpl.content.firstElementChild as HTMLElement;
+}
+
+const EMPTY_STATE_DELAY_MS = 280;
+
+/** 安装空态并带淡入类（首次为空、换筛选为空、条目收完后的空态共用） */
+function installNewWorksEmptyState(container: HTMLElement, doc: Document): void {
+  container.removeAttribute('data-nwb-empty-token');
+  container.innerHTML = buildNewWorksEmptyHtml();
+  container.querySelector('.new-works-empty')?.classList.add('new-works-empty--enter');
+}
+
+/** 同查询下结果变空：让现有条目收起，收完再挂空态；期间有新的列表渲染会移除 data-nwb-empty-token 取消 */
+function scheduleEmptyStateAfterItemsLeave(container: HTMLElement, doc: Document): void {
+  const items = Array.from(container.querySelectorAll<HTMLElement>('.new-work-item'));
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  container.setAttribute('data-nwb-empty-token', token);
+  items.forEach(item => removeNewWorkItemWithAnimation(item, doc));
+  const view = doc.defaultView;
+  const timer = view?.setTimeout?.bind(view) ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  timer(() => {
+    if (container.getAttribute('data-nwb-empty-token') !== token) return;
+    if (container.querySelector('.new-work-item')) return;
+    installNewWorksEmptyState(container, doc);
+  }, EMPTY_STATE_DELAY_MS);
+}
+
+/** 取一段 HTML 的首个元素节点（用于原地比对/插入） */
+function parseFirstElementHtml(html: string, doc: Document): HTMLElement | null {
+  const template = doc.createElement('template');
+  template.innerHTML = html.trim();
+  return template.content.firstElementChild as HTMLElement | null;
+}
+
+function normalizeHtmlForCompare(html: string): string {
+  return html.replace(/\s+/g, ' ').trim();
+}
+
+/** 已有条目：标题 / 封面 / 元信息 / 标签 / 链接属性 / 勾选有变化时只更新对应块，节点与未变化的图片保留 */
+function syncNewWorkItemContent(
+  item: HTMLElement,
+  work: NewWorkRecord,
+  selectedWorks: Set<string>,
+  doc: Document,
+): void {
+  const attrs: Array<[string, string]> = [
+    ['data-javdb-url', work.javdbUrl || ''],
+    ['data-site-id', work.siteId || ''],
+    ['data-site-path', work.sitePath || ''],
+  ];
+  attrs.forEach(([name, value]) => {
+    if ((item.getAttribute(name) || '') !== value) item.setAttribute(name, value);
+  });
+
+  const wantSelected = selectedWorks.has(work.id);
+  if (item.classList.contains('selected') !== wantSelected) {
+    item.classList.toggle('selected', wantSelected);
+    const checkbox = item.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (checkbox) checkbox.checked = wantSelected;
+  }
+
+  const titleEl = item.querySelector('.new-work-title');
+  if (titleEl && titleEl.textContent !== work.title) titleEl.textContent = work.title;
+
+  const coverWrap = item.querySelector('.new-work-cover-wrap');
+  if (coverWrap) {
+    const desiredWrap = parseFirstElementHtml(buildNewWorkCoverHtml(work), doc);
+    const desiredImg = desiredWrap?.querySelector<HTMLImageElement>('img.new-work-cover');
+    const currentImg = coverWrap.querySelector<HTMLImageElement>('img.new-work-cover');
+    if (desiredWrap && desiredImg && currentImg) {
+      const desiredSrc = desiredImg.getAttribute('src') || '';
+      const currentSrc = currentImg.getAttribute('src') || '';
+      if (desiredSrc !== currentSrc) {
+        coverWrap.innerHTML = desiredWrap.innerHTML;
+      } else {
+        // 封面地址没变：只同步延迟加载标记与 alt，避免图片重新加载闪一下
+        const desiredMarker = desiredImg.getAttribute(DASH_REMOTE_SRC_ATTR) || '';
+        if ((currentImg.getAttribute(DASH_REMOTE_SRC_ATTR) || '') !== desiredMarker) {
+          currentImg.setAttribute(DASH_REMOTE_SRC_ATTR, desiredMarker);
+        }
+        const desiredAlt = desiredImg.getAttribute('alt') || '';
+        if ((currentImg.getAttribute('alt') || '') !== desiredAlt) currentImg.setAttribute('alt', desiredAlt);
+      }
+    } else if (!desiredWrap || normalizeHtmlForCompare(coverWrap.innerHTML) !== normalizeHtmlForCompare(desiredWrap.innerHTML)) {
+      coverWrap.innerHTML = desiredWrap ? desiredWrap.innerHTML : '';
+    }
+  }
+
+  const metaEl = item.querySelector('.new-work-meta');
+  if (metaEl) {
+    const desiredMeta = parseFirstElementHtml(buildNewWorkMetaHtml(work), doc);
+    if (desiredMeta && normalizeHtmlForCompare(metaEl.outerHTML) !== normalizeHtmlForCompare(desiredMeta.outerHTML)) {
+      metaEl.innerHTML = desiredMeta.innerHTML;
+    }
+  }
+
+  const tagsEl = item.querySelector('.new-work-tags');
+  const tagsHtml = buildNewWorkTagsHtml(work.tags || []).trim();
+  if (tagsHtml) {
+    const desiredTags = parseFirstElementHtml(tagsHtml, doc);
+    if (desiredTags) {
+      if (tagsEl) {
+        if (normalizeHtmlForCompare(tagsEl.outerHTML) !== normalizeHtmlForCompare(desiredTags.outerHTML)) {
+          tagsEl.innerHTML = desiredTags.innerHTML;
+        }
+      } else {
+        const info = item.querySelector('.new-work-info');
+        const meta = item.querySelector('.new-work-meta');
+        if (info) info.insertBefore(desiredTags, meta ? meta.nextSibling : null);
+      }
+    }
+  } else if (tagsEl) {
+    tagsEl.remove();
+  }
 }
 
 /** 已有条目只发生已读/未读变化时，原地换状态类与「标为已读」按钮，不重建节点（避免图片/悬停闪） */
@@ -194,6 +319,7 @@ function updateNewWorksListItemsInPlace(
       existing.set(work.id, node);
     } else {
       syncNewWorkItemReadState(node, work, doc);
+      syncNewWorkItemContent(node, work, selectedWorks, doc);
     }
     // 用元素兄弟判断顺序（节点之间有模板空白文本节点），顺序没变就不挪动，避免动画重播
     if (node.parentNode !== container || node.nextElementSibling !== anchor) {
@@ -211,6 +337,8 @@ interface RenderNewWorksPaginationInput {
   doc: Document;
 }
 
+const paginationDeps = new WeakMap<HTMLElement, Pick<RenderNewWorksListRuntimeDeps, 'setPage' | 'render'>>();
+
 function renderNewWorksPagination(input: RenderNewWorksPaginationInput): void {
   const { total, page, pageSize, deps, doc } = input;
   const container = doc.getElementById('newWorksPagination');
@@ -221,19 +349,56 @@ function renderNewWorksPagination(input: RenderNewWorksPaginationInput): void {
     currentPage: page,
     pageSize,
   });
-  container.innerHTML = paginationHtml;
-  if (!paginationHtml) return;
 
-  container.querySelectorAll('.page-button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn as HTMLElement;
-      if (target.hasAttribute('disabled')) return;
+  if (!paginationHtml) {
+    if (container.firstChild) container.replaceChildren();
+    container.removeAttribute('data-nwb-pagination-html');
+    return;
+  }
 
-      const nextPage = parseInt(target.dataset.page || '1');
-      deps.setPage(nextPage);
-      deps.render();
+  // 点击走容器委托，按钮复用后不需要重新绑定；每次渲染更新闭包里的 deps，避免用到旧回调
+  paginationDeps.set(container, deps);
+  if (container.getAttribute('data-nwb-pagination-bound') !== '1') {
+    container.setAttribute('data-nwb-pagination-bound', '1');
+    container.addEventListener('click', event => {
+      const target = (event.target as Element | null)?.closest('.page-button') as HTMLElement | null;
+      if (!target || target.hasAttribute('disabled')) return;
+      const currentDeps = paginationDeps.get(container);
+      if (!currentDeps) return;
+      currentDeps.setPage(parseInt(target.dataset.page || '1', 10));
+      currentDeps.render();
     });
+  }
+
+  // 分页按钮集合没变时不碰 DOM；变了也按位置复用已有按钮，只更新类名/属性/文字
+  if (container.getAttribute('data-nwb-pagination-html') === paginationHtml && container.firstElementChild) return;
+  Array.from(container.childNodes).forEach(node => {
+    if (node.nodeType !== 1) node.remove();
   });
+  const desired = Array.from(parseFirstElementHtml(`<div>${paginationHtml}</div>`, doc)?.children ?? []) as HTMLElement[];
+  const existing = Array.from(container.children) as HTMLElement[];
+  desired.forEach((next, index) => {
+    const current = existing[index];
+    if (current && current.tagName === 'BUTTON') {
+      const currentBtn = current as HTMLButtonElement;
+      if (currentBtn.className !== next.className) currentBtn.className = next.className;
+      const dataPage = next.getAttribute('data-page');
+      if (dataPage === null) currentBtn.removeAttribute('data-page'); else currentBtn.setAttribute('data-page', dataPage);
+      const title = next.getAttribute('title');
+      if (title === null) currentBtn.removeAttribute('title'); else currentBtn.setAttribute('title', title);
+      const disabled = next.hasAttribute('disabled');
+      if (currentBtn.disabled !== disabled) currentBtn.disabled = disabled;
+      if (currentBtn.innerHTML !== next.innerHTML) currentBtn.innerHTML = next.innerHTML;
+    } else if (current) {
+      current.replaceWith(next);
+    } else {
+      container.appendChild(next);
+    }
+  });
+  for (let index = existing.length - 1; index >= desired.length; index -= 1) {
+    existing[index].remove();
+  }
+  container.setAttribute('data-nwb-pagination-html', paginationHtml);
 }
 
 // 11-02 G2/G3：搜索结果计数（仅搜索非空时显示）+ 分页旁总数（恒显，空态含 0）
@@ -241,7 +406,12 @@ function renderNewWorksCounts(filters: NewWorksFilters, total: number, doc: Docu
   const searchCount = doc.getElementById('newWorksSearchCount');
   if (searchCount) {
     if (filters.search.trim() !== '') {
-      searchCount.innerHTML = `共 <span class="count-number">${total}</span> 条结果`;
+      const numberEl = searchCount.querySelector('.count-number');
+      if (numberEl) {
+        if (numberEl.textContent !== String(total)) numberEl.textContent = String(total);
+      } else {
+        searchCount.innerHTML = `共 <span class="count-number">${total}</span> 条结果`;
+      }
       searchCount.style.display = 'flex';
     } else {
       searchCount.style.display = 'none';

@@ -49,7 +49,21 @@ export function buildNewWorkItemHtml(work: NewWorkRecord, options: BuildNewWorkI
                 ${buildNewWorkCoverHtml(work)}
                 <div class="new-work-info">
                     <h3 class="new-work-title">${work.title}</h3>
-                    <div class="new-work-meta">
+                    ${buildNewWorkMetaHtml(work)}
+                    ${tagsHtml}
+                </div>
+                <div class="new-work-actions">
+                    ${!work.isRead ? '<button class="new-work-action-btn mark-read-btn" data-action="mark-read"><i class="fas fa-check-circle"></i> 标为已读</button>' : ''}
+                    <button class="new-work-action-btn visit-btn" data-action="visit"><i class="fas fa-play"></i> 去看看</button>
+                    <button class="new-work-action-btn delete-btn" data-action="delete"><i class="fas fa-times"></i> 移除</button>
+                </div>
+            </li>
+        `;
+}
+
+/** 条目元信息（演员 / 发现时间 / 发行时间 / 云扫描标记）；列表原地更新时按块比对 */
+export function buildNewWorkMetaHtml(work: NewWorkRecord): string {
+  return `<div class="new-work-meta">
                         <span class="new-work-actor">
                             <i class="fas fa-user"></i>
                             ${work.actorName}
@@ -65,16 +79,7 @@ export function buildNewWorkItemHtml(work: NewWorkRecord, options: BuildNewWorkI
                             </span>
                         ` : ''}
                         ${work.sourceType === 'cloud-scan' ? '<span class="new-work-source-badge">云扫描</span>' : ''}
-                    </div>
-                    ${tagsHtml}
-                </div>
-                <div class="new-work-actions">
-                    ${!work.isRead ? '<button class="new-work-action-btn mark-read-btn" data-action="mark-read"><i class="fas fa-check-circle"></i> 标为已读</button>' : ''}
-                    <button class="new-work-action-btn visit-btn" data-action="visit"><i class="fas fa-play"></i> 去看看</button>
-                    <button class="new-work-action-btn delete-btn" data-action="delete"><i class="fas fa-times"></i> 移除</button>
-                </div>
-            </li>
-        `;
+                    </div>`;
 }
 
 // 11-02 G4：页码窗口改 records 同形（复用 buildRecordsPaginationModel 纯函数）：
@@ -101,7 +106,7 @@ export function buildNewWorksPaginationHtml(input: BuildNewWorksPaginationHtmlIn
   return paginationHtml;
 }
 
-function buildNewWorkCoverHtml(work: NewWorkRecord): string {
+export function buildNewWorkCoverHtml(work: NewWorkRecord): string {
   if (!work.coverImage) {
     return '<div class="new-work-cover-wrap"><div class="new-work-cover"></div></div>';
   }
@@ -126,7 +131,7 @@ function buildNewWorkCoverHtml(work: NewWorkRecord): string {
                 `;
 }
 
-function buildNewWorkTagsHtml(tags: string[]): string {
+export function buildNewWorkTagsHtml(tags: string[]): string {
   if (tags.length === 0) {
     return '';
   }

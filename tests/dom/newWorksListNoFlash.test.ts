@@ -154,4 +154,110 @@ describe('新作品列表刷新不闪加载占位', () => {
     expect(afterA).not.toBe(nodeA);
     expect(afterA.classList.contains('new-work-item--enter')).toBe(true);
   });
+
+  it('同查询刷新：结果变空时先让现有条目收起，收完再显示带淡入的空态', async () => {
+    await renderWith(async () => ({ works: [work('a'), work('b')], total: 2 }));
+    await renderWith(async () => ({ works: [], total: 0 }));
+
+    // 刚返回空结果：条目正在离场，空态还没挂上
+    expect(document.querySelector('.new-works-empty')).toBeNull();
+    expect(document.querySelectorAll('.new-work-item[data-nwb-leaving="1"]')).toHaveLength(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(document.querySelectorAll('.new-work-item')).toHaveLength(0);
+    const empty = document.querySelector('.new-works-empty');
+    expect(empty).not.toBeNull();
+    expect(empty?.classList.contains('new-works-empty--enter')).toBe(true);
+  });
+
+  it('空态过渡中又拿到新数据：取消空态安装，换回列表', async () => {
+    await renderWith(async () => ({ works: [work('a')], total: 1 }));
+    await renderWith(async () => ({ works: [], total: 0 }));
+    await renderWith(async () => ({ works: [work('c')], total: 1 }));
+    expect(document.querySelectorAll('.new-work-item')).toHaveLength(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(document.querySelector('.new-works-empty')).toBeNull();
+    expect([...document.querySelectorAll<HTMLElement>('.new-work-item')].map(el => el.getAttribute('data-work-id'))).toEqual(['c']);
+  });
+
+  it('同查询刷新：标题/封面/元信息/标签有变化时原地更新对应块，条目节点保留', async () => {
+    await renderWith(async () => ({
+      works: [work('a', { title: '旧标题', coverImage: 'https://img.example.com/old.jpg', tags: ['旧标签'], actorName: '旧演员' })],
+      total: 1,
+    }));
+    const node = document.querySelector<HTMLElement>('[data-work-id="a"]')!;
+
+    await renderWith(async () => ({
+      works: [work('a', {
+        title: '新标题',
+        coverImage: 'https://img.example.com/new.jpg',
+        tags: ['新标签', '加长'],
+        actorName: '新演员',
+        releaseDate: '2026-06-01',
+      })],
+      total: 1,
+    }));
+
+    const after = document.querySelector<HTMLElement>('[data-work-id="a"]')!;
+    expect(after).toBe(node);
+    expect(after.querySelector('.new-work-title')?.textContent).toBe('新标题');
+    expect(after.querySelector('.new-work-actor')?.textContent).toContain('新演员');
+    expect(after.querySelector('.new-work-release')?.textContent).toContain('2026-06-01');
+    expect(after.querySelector('img.new-work-cover')?.getAttribute('src')).toBe('https://img.example.com/new.jpg');
+    expect([...after.querySelectorAll('.new-work-tag')].map(el => el.textContent)).toEqual(['新标签', '加长']);
+  });
+
+  it('同查询刷新：只有标题变化时封面 img 节点保留不重建', async () => {
+    await renderWith(async () => ({
+      works: [work('a', { title: '旧标题', coverImage: 'https://img.example.com/same.jpg' })],
+      total: 1,
+    }));
+    const img = document.querySelector<HTMLElement>('[data-work-id="a"] img.new-work-cover')!;
+
+    await renderWith(async () => ({
+      works: [work('a', { title: '新标题', coverImage: 'https://img.example.com/same.jpg' })],
+      total: 1,
+    }));
+    const afterImg = document.querySelector<HTMLElement>('[data-work-id="a"] img.new-work-cover');
+    expect(afterImg).toBe(img);
+    expect(afterImg?.getAttribute('alt')).toBe('新标题');
+  });
+
+  it('分页条原地更新：按钮节点复用，只切换 active/disabled；无变化不碰 DOM', async () => {
+    const works = Array.from({ length: 10 }, (_, i) => work(`w${i}`));
+    const deps1 = makeDeps(async () => ({ works, total: 50 }));
+    await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps: deps1 });
+    const page2Btn = document.querySelector<HTMLButtonElement>('#newWorksPagination .page-button[data-page="2"]')!;
+    const page3Btn = document.querySelector<HTMLButtonElement>('#newWorksPagination .page-button[data-page="3"]')!;
+    const list = document.getElementById('newWorksPagination')!;
+    let replaced = 0;
+    const observer = new MutationObserver((muts) => {
+      for (const m of muts) {
+        for (const n of m.addedNodes) if (n === page2Btn || n === page3Btn) replaced += 1;
+      }
+    });
+    observer.observe(list, { childList: true, subtree: true });
+
+    // 同一页、总条数变化但页数不变：按钮一个都不动
+    const deps2 = makeDeps(async () => ({ works, total: 45 }));
+    await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps: deps2 });
+    expect(document.querySelector('#newWorksPagination .page-button[data-page="2"]')).toBe(page2Btn);
+
+    // 换到第 2 页：按钮仍是原节点，只切 active
+    const deps3 = makeDeps(async () => ({ works, total: 45 }));
+    await renderNewWorksListRuntime({ filters: FILTERS, page: 2, pageSize: 10, selectedWorks: new Set(), deps: deps3 });
+    const page2After = document.querySelector<HTMLButtonElement>('#newWorksPagination .page-button[data-page="2"]')!;
+    expect(page2After).toBe(page2Btn);
+    expect(document.querySelector('#newWorksPagination .page-button[data-page="3"]')).toBe(page3Btn);
+    expect(page2After.classList.contains('active')).toBe(true);
+    expect(document.querySelector('#newWorksPagination .page-button[data-page="1"]')?.classList.contains('active')).toBe(false);
+    observer.disconnect();
+    expect(replaced).toBe(0);
+
+    // 复用后的按钮点击仍用最新一次渲染的回调
+    page3Btn.click();
+    expect(deps3.setPage).toHaveBeenCalledWith(3);
+    expect(deps3.render).toHaveBeenCalledTimes(1);
+  });
 });
