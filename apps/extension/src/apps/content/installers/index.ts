@@ -13,6 +13,7 @@ import { actorPageRemarksInstaller } from './actorPageRemarks';
 import { reviewUnlockJavbusInstaller } from './reviewUnlockJavbus';
 import { contentFilterManager } from '../../../features/contentFilter';
 import { detailEntryPanelInstaller } from './detailEntryPanel';
+import { detailStateButtonsInstaller } from './detailStateButtons';
 import { detailAnchorsInstaller } from './detailAnchors';
 import { titleTranslationInstaller } from './titleTranslation';
 import { createSiteCardActorPenetration } from '../../../features/listEnhancement/actorPenetration/siteCardActorPenetration';
@@ -288,6 +289,7 @@ export const ENHANCEMENT_INSTALLERS: readonly EnhancementInstaller[] = [
         },
     },
     detailEntryPanelInstaller,
+    detailStateButtonsInstaller,
     {
         id: 'listClickBehavior',
         features: [

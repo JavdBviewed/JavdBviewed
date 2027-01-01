@@ -80,7 +80,7 @@ export const ENHANCEMENT_FEATURE_META: Record<string, EnhancementFeatureMeta> = 
   '智能标题翻译': { icon: '🈳', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV', effect: '自动将日文标题翻译为中文。', usage: 'JavDB 走详情页增强链路；JavBus/MissAV 在详情页标题旁注入译文（追加或替换随显示模式，替换保留番号前缀）；翻译通道跟随传统翻译/AI 服务设置。' },
   '详情页增强': { icon: '🎛️', status: '可用', tone: 'available', sites: 'JavDB', effect: '影片详情页 UI 增强总开关（封面、标题、评论区、相关清单、外部入口等）。', usage: '关闭后详情页不注入增强 UI；状态同步与数据行为（想看同步、自动已看）不受影响。' },
   '状态标记/数据行为': { icon: '✅', status: '可用', tone: 'available', sites: 'JavDB', effect: '同步想看状态，并在推送 115 后自动标记已看。', usage: '属于数据行为，不受「详情页增强」主开关约束。' },
-  '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB', effect: '在影片页提供本地收藏与评分能力。' },
+  '影片页收藏与评分': { icon: '⭐', status: '可用', tone: 'available', sites: 'JavDB + JavBus + AVMOO + JAVLibrary', effect: '在影片页提供本地收藏与评分能力。JavBus/AVMOO/JAVLibrary 详情标题行后另有四状态快捷按钮（屏蔽/收藏/已下载/已看），共用本子开关。', usage: '四状态按钮中屏蔽写入内容过滤黑名单，收藏/已下载/已看写入番号库记录。' },
   '外部入口面板': { icon: '🔗', status: '可用', tone: 'available', sites: 'JavDB + JavBus + MissAV + 123AV', effect: '统一管理影片详情页的在线可看、外部搜索和字幕搜索入口；123AV 番号页另提供 FC2 弹窗入口。', usage: '外部搜索和字幕搜索入口来源于搜索引擎设置中的分类。' },
   '演员备注': { icon: '📝', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '显示演员基础备注（年龄、身高、罩杯、引退）与 Wiki 外链。', usage: '数据源为 Wikipedia 和 xslist；开启后会增加页面增强阶段的请求与处理耗时。JavBus 侧挂演员页页头与详情页演员链接。' },
   '评论区增强': { icon: '💬', status: '可用', tone: 'available', sites: 'JavDB + JavBus', effect: '为评论区补充链接识别、破解和推送操作。', usage: '可分别开启评论突破、磁链点击和评论磁链推送 115。JavBus 详情页原生无评论区，开启后挂「评论」解锁面板，点击以同源 API 取全量评论（作者/评分/日期/点赞），失败保留重试。' },

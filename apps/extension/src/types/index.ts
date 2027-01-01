@@ -244,6 +244,8 @@ export interface VideoRecord {
   favoriteIndexed?: number;
   listIds?: string[];                                 // 所属清单 ID 列表
   favoritedAt?: number;                               // 收藏时间戳
+  /** 下载标记时间戳（详情页四状态按钮「已下载」写入；缺=未下载，与 favoritedAt 同族）。 */
+  downloadedAt?: number;
   /** 媒体源类型（wire 值）；仅观看/播放事件源可知时写入，源未知省略，禁猜默认 */
   sourceType?: VideoRecordSourceWire;
   /** 提供方侧唯一 id（emby/jellyfin itemId、115 源级 id）；与 sourceType 成对出现 */
