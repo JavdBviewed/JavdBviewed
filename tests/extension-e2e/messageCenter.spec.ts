@@ -297,4 +297,50 @@ test.describe('消息中心', () => {
       await context.close();
     }
   });
+
+  test('列表行快捷删除：面板与全部消息页都能一键删本地消息，不展开正文', async ({}, testInfo) => {
+    const context = await launchExtensionContext(
+      resolveTestHarnessOptions(testInfo.outputPath('profile')),
+      { headless: false, channel: process.env.JAVDB_EXTENSION_CHANNEL ?? 'chromium' },
+    );
+
+    try {
+      const extensionId = await readExtensionId(context);
+      await suppressReleaseAnnouncementForTest(context);
+      const fixtures = buildFixtures(Date.now());
+      await stubMessageRoutes(context, fixtures);
+      await seedMessageCenterState(context);
+
+      const page = await openDashboard(context, extensionId);
+      const panel = page.locator('[data-msgc-panel]');
+      await page.locator('#jdb-msgc-bell').click();
+      await expect(panel).toBeVisible();
+      await expect(page.locator('[data-msgc-key="official:o1"]')).toBeVisible();
+      // 本机消息等其他来源可能同时存在：按删除前的未读数做相对断言，不依赖固定总数
+      const unreadBefore = Number(await page.locator('[data-msgc-unread]').getAttribute('data-msgc-unread-count'));
+
+      // 未展开时列表行就有快捷删除按钮；点它只删除本地、不触发展开/已读
+      const quickDelete = page.locator('[data-msgc-key="official:o1"] [data-msgc-focus="quick-delete:official:o1"]');
+      await expect(quickDelete).toBeVisible();
+      await expect(quickDelete).toHaveAttribute('aria-label', '删除本地消息');
+      await page.screenshot({ path: '/tmp/msgc/msgc-quickdelete-panel.png' });
+      await quickDelete.click();
+      await expect(page.locator('[data-msgc-key="official:o1"]')).toHaveCount(0);
+      await expect(page.locator('[data-msgc-unread]')).toHaveAttribute('data-msgc-unread-count', String(unreadBefore - 1));
+      await expect(page.locator('[data-msgc-detail="official:o1"]')).toHaveCount(0);
+
+      // 全屏列表同样支持行内快捷删除
+      await page.locator('[data-msgc-panel] [data-msgc-action="open-all"]').click();
+      const allView = page.locator('[data-msgc-all]');
+      await expect(allView).toBeVisible();
+      await expect(allView.locator('[data-msgc-key]')).not.toHaveCount(0);
+      await expect(allView.locator('[data-msgc-key="cloud:c1"]')).toBeVisible();
+      const allUnreadBefore = Number(await page.locator('[data-msgc-all-unread]').getAttribute('data-msgc-unread-count'));
+      await allView.locator('[data-msgc-key="cloud:c1"] [data-msgc-focus="quick-delete:cloud:c1"]').click();
+      await expect(allView.locator('[data-msgc-key="cloud:c1"]')).toHaveCount(0);
+      await expect(page.locator('[data-msgc-all-unread]')).toHaveAttribute('data-msgc-unread-count', String(allUnreadBefore - 1));
+    } finally {
+      await context.close();
+    }
+  });
 });

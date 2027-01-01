@@ -292,4 +292,22 @@ describe('查看全部消息', () => {
     expect(allOverlay().hidden).toBe(true);
     expect(harness.panel.isOpen()).toBe(false);
   });
+
+  it('查看全部消息也支持列表行快捷删除，不展开正文', async () => {
+    harness = createHarness(snapshot({
+      messages: [client({ id: 'a1', title: '全屏快捷删' }), client({ id: 'a2', title: '保留' })],
+    }));
+
+    await openAllThroughPanel();
+    const item = q<HTMLElement>('[data-msgc-key="official:a1"]');
+    const quickDelete = item.querySelector<HTMLButtonElement>('[data-msgc-focus="quick-delete:official:a1"]');
+    expect(quickDelete).not.toBeNull();
+    quickDelete?.click();
+    await flush();
+
+    expect(harness.deps.deleteLocal).toHaveBeenCalledWith('official:a1');
+    expect(harness.deps.markRead).not.toHaveBeenCalled();
+    expect(keyList(allViewEl())).toEqual(['official:a2']);
+    expect(q('[data-msgc-all-unread]').textContent).toBe('1 条 · 1 条未读');
+  });
 });

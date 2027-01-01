@@ -394,6 +394,38 @@ export const MESSAGE_CENTER_CSS = `
   color: var(--text-muted);
   white-space: nowrap;
 }
+/* 条目快捷删除：列表行右侧常驻小图标，悬停/聚焦加强；点击不展开正文 */
+.jdb-msgc-quickdelete {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: -2px -2px -2px 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.jdb-msgc-item:hover .jdb-msgc-quickdelete,
+.jdb-msgc-quickdelete:focus-visible {
+  opacity: 1;
+}
+.jdb-msgc-quickdelete:hover {
+  color: var(--danger, var(--error));
+  background: color-mix(in srgb, var(--danger, var(--error)) 12%, transparent);
+}
+.jdb-msgc-quickdelete:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
 .jdb-msgc-summary {
   margin: 4px 0 0;
   font-size: 12px;

@@ -101,6 +101,20 @@ export function renderMessageItem(
   time.textContent = formatMessageTime(message.publishedAt, now);
   top.appendChild(time);
 
+  // 快捷删除：不用展开正文，点条目上的图标直接本地删除（事件委托会拦下，不触发展开/标已读）
+  const quickDelete = document.createElement('button');
+  quickDelete.type = 'button';
+  quickDelete.className = 'jdb-msgc-quickdelete';
+  quickDelete.title = '删除本地';
+  quickDelete.setAttribute('aria-label', '删除本地消息');
+  quickDelete.setAttribute('data-msgc-action', 'delete');
+  quickDelete.setAttribute('data-msgc-focus', `quick-delete:${message.key}`);
+  const quickDeleteIcon = document.createElement('i');
+  quickDeleteIcon.className = 'fas fa-trash';
+  quickDeleteIcon.setAttribute('aria-hidden', 'true');
+  quickDelete.appendChild(quickDeleteIcon);
+  top.appendChild(quickDelete);
+
   main.appendChild(top);
 
   const summaryText = buildMessageSummary(message.body);

@@ -611,4 +611,26 @@ describe('消息中心面板', () => {
       Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true, writable: true });
     }
   });
+
+  it('快捷删除：列表行右侧删除按钮可一键删本地消息，不展开、不标记已读', async () => {
+    harness = createHarness(snapshot({
+      messages: [client({ id: 'a1', title: '要快捷删除的' }), client({ id: 'a2', title: '留下的' })],
+    }));
+
+    await harness.panel.open();
+    await flush();
+    const item = q<HTMLElement>('[data-msgc-key="official:a1"]');
+    const quickDelete = item.querySelector<HTMLButtonElement>('[data-msgc-focus="quick-delete:official:a1"]');
+    expect(quickDelete).not.toBeNull();
+    expect(quickDelete?.getAttribute('aria-label')).toBe('删除本地消息');
+
+    quickDelete?.click();
+    await flush();
+
+    expect(harness.deps.deleteLocal).toHaveBeenCalledWith('official:a1');
+    expect(harness.deps.markRead).not.toHaveBeenCalled();
+    expect(qa('[data-msgc-key]').map(node => node.getAttribute('data-msgc-key'))).toEqual(['official:a2']);
+    expect(q('[data-msgc-unread]').textContent).toBe('1 条 · 1 条未读');
+    expect(harness.panel.isExpanded('official:a1')).toBe(false);
+  });
 });
