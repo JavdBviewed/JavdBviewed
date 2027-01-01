@@ -268,7 +268,10 @@ export class NewWorksTab {
                 getCooldownSeconds: () => this.getUnreadBatchOpenCooldownSeconds(),
                 updateButton: options => this.updateBatchOpenUnreadButton(options),
                 getNewWorks: query => newWorksManager.getNewWorks(query as any),
-                confirm: options => showBatchOpenConfirmDialog({ messageHtml: options.message }),
+                confirm: async (options) => showBatchOpenConfirmDialog({
+                    messageHtml: options.message,
+                    continuousMessageHtml: await this.buildContinuousConfirmMessage(options.message),
+                }),
                 openWorkUrl: link => this.openNewWorkUrl(link),
                 startContinuous: () => this.startContinuousBatchOpen(),
                 wait: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
@@ -348,6 +351,23 @@ export class NewWorksTab {
         this.continuousProgressModal?.close();
         this.continuousProgressModal = null;
         this.startUnreadBatchOpenCooldown();
+    }
+
+    /**
+     * 勾选持续模式后的确认弹窗正文：把「当前页共有 N 个…」换成「全部未读共 N 个…」。
+     * 查不到总数时返回 undefined（弹窗保留原正文，不编数字）。
+     */
+    private async buildContinuousConfirmMessage(baseMessage: string): Promise<string | undefined> {
+        try {
+            const result = await newWorksManager.getNewWorks({ filter: 'unread', page: 1, pageSize: 1, includeStats: false });
+            const total = typeof result.total === 'number' && result.total > 0 ? result.total : 0;
+            if (total <= 0) return undefined;
+            const summary = `全部未读共 ${total} 个作品，将开启持续模式逐批打开（每批 ${UNREAD_BATCH_OPEN_SIZE} 个，批次间隔 ${UNREAD_BATCH_OPEN_INTERVAL_SECONDS} 秒）：本次打开的影片页少于 ${UNREAD_BATCH_OPEN_SIZE} 个时自动打开下一批，继续吗？`;
+            const replaced = baseMessage.replace(/^<p>[\s\S]*?<\/p>/, `<p>${summary}</p>`);
+            return replaced === baseMessage ? undefined : replaced;
+        } catch {
+            return undefined;
+        }
     }
 
     /** 全部未读（持续模式用）：按发现时间倒序分页取全量，不限当前页 */

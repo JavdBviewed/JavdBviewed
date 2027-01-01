@@ -10,6 +10,8 @@
 export interface BatchOpenConfirmDialogOptions {
   /** 正文（可含 HTML）：沿用调用方拼好的文案 */
   messageHtml: string;
+  /** 勾选「持续模式」后替换显示的正文（可含 HTML）；不传则正文不变 */
+  continuousMessageHtml?: string;
   /** 持续模式勾选默认状态（默认不勾选） */
   defaultContinuous?: boolean;
   confirmText?: string;
@@ -66,7 +68,13 @@ export function showBatchOpenConfirmDialog(
     const option = optionWrap.firstElementChild as HTMLElement;
     body.appendChild(option);
     const checkbox = option.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (checkbox) checkbox.checked = options.defaultContinuous === true;
+    if (checkbox) {
+      checkbox.checked = options.defaultContinuous === true;
+      checkbox.addEventListener('change', () => {
+        if (!options.continuousMessageHtml) return;
+        message.innerHTML = checkbox.checked ? options.continuousMessageHtml : options.messageHtml;
+      });
+    }
 
     const footer = document.createElement('div');
     footer.className = 'modal-footer';
