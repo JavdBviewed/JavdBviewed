@@ -1,5 +1,6 @@
 import { assertViewedSourceTarget, type ViewedSourceGuard } from './viewedSourceLookup';
 import { isLocalMovieList } from '../../shared/protocols/siteMovie';
+import { notifyViewedChanged } from './viewedChangeEvents';
 /**
  * @file indexedDb.ts
  * @description IndexedDB 门面（Facade） —— 提供稳定的 CRUD API，内部由 focused modules 实现
@@ -66,6 +67,18 @@ export type {
   ViewedListIndexRecord,
   ViewedTagIndexRecord,
 } from './indexedDbSchema';
+
+/**
+ * 番号库写入成功后广播变化事件。
+ * 通知本身已有兜底保护，这里再吞一层，确保通知异常不影响写库函数的返回值与错误路径。
+ */
+function notifyViewedChangedSafely(ids: readonly string[]): void {
+  try {
+    notifyViewedChanged(ids);
+  } catch {
+    // 通知失败不影响写库结果
+  }
+}
 
 // ----- daily trends (records/actors/newWorks) -----
 
@@ -732,7 +745,7 @@ export async function viewedPatchListIds(
   videoId: string,
   listId: string,
   action: 'add' | 'remove',
-  options?: BulkPutCloudOptions & { requireLocalList?: boolean; sourceGuard?: ViewedSourceGuard },
+  options?: BulkPutCloudOptions & { requireLocalList?: boolean; sourceGuard?: ViewedSourceGuard; skipViewedChangeNotify?: boolean },
 ): Promise<ViewedListPatchResult> {
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList', ...(options?.requireLocalList ? ['lists' as const] : [])], 'readwrite');
@@ -760,6 +773,8 @@ export async function viewedPatchListIds(
   await viewedStore.put(record as any);
   await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), oldRecord, record);
   await tx.done;
+  // 仅成员关系实际变化时广播；批量入口会自行合并通知（skipViewedChangeNotify）。
+  if (changed && options?.skipViewedChangeNotify !== true) notifyViewedChangedSafely([videoId]);
   if (changed && options?.skipCloudEnqueue !== true) {
     // 本地写入在此点已持久化；入队与 viewedPut 同口径 fire-and-forget，不阻塞主路径。
     scheduleEnqueue(() => enqueueVideoChange(record as unknown as VideoRecord));
@@ -792,19 +807,25 @@ export async function viewedBulkPatchListIds(
   let successCount = 0;
   let failCount = 0;
   const changedRecords: VideoRecord[] = [];
+  const changedIds: string[] = [];
 
   // 串行执行，单条失败不中断整体流程；单条版只记账变化（skipCloudEnqueue），
   // 末尾一次性合并入队，避免 'all' 场景 N 次串行 pending 存储往返。
   for (const videoId of ids) {
     try {
-      const result = await viewedPatchListIds(videoId, listId, action, { skipCloudEnqueue: true });
-      if (result.changed && result.record) changedRecords.push(result.record);
+      const result = await viewedPatchListIds(videoId, listId, action, { skipCloudEnqueue: true, skipViewedChangeNotify: true });
+      if (result.changed && result.record) {
+        changedRecords.push(result.record);
+        changedIds.push(videoId);
+      }
       successCount++;
     } catch {
       failCount++;
     }
   }
 
+  // 批量改动合并成一条事件，不逐条广播。
+  if (changedIds.length) notifyViewedChangedSafely(changedIds);
   if (changedRecords.length && options?.skipCloudEnqueue !== true) {
     scheduleEnqueue(() => enqueueVideoChanges(changedRecords));
   }
@@ -835,6 +856,8 @@ export async function viewedPut(record: VideoRecord): Promise<ViewedPutResult> {
   await viewedStore.put(normalized as any);
   await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), oldRecord, normalized);
   await tx.done;
+  // 回收站软删保护在上方已提前返回（skipped），能走到这里就是确实写入。
+  notifyViewedChangedSafely([normalized.id]);
   // A local database write is durable before this point. Cloud's pending queue
   // must not hold content-page work or its cross-page lease open.
   scheduleEnqueue(() => enqueueVideoChange(normalized as VideoRecord));
@@ -866,6 +889,7 @@ async function patchExistingViewedRecord(id: string, change: (previous: VideoRec
     await store.put(next);
     await syncViewedSecondaryIndexes(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), previous, next);
     await tx.done;
+    notifyViewedChangedSafely([next.id]);
     scheduleEnqueue(() => enqueueVideoChange(next));
     // 3a 防复活：status/收藏变更跟进继承行（bindingRevision≥1 的 BIND 行由桥的与门排除）。
     // fire-and-forget，不影响事务与返回值（同 viewedDelete 纪律）。
@@ -896,7 +920,10 @@ export async function viewedAddMissingMediaRecords(records: VideoRecord[]): Prom
     }
     await tx.done;
   } catch (error) { try { tx.abort(); } catch {} try { await tx.done; } catch {} throw error; }
-  if (written.length) scheduleEnqueue(() => enqueueVideoChanges(written));
+  if (written.length) {
+    notifyViewedChangedSafely(written.map((r) => r.id));
+    scheduleEnqueue(() => enqueueVideoChanges(written));
+  }
   return written.length;
 
 }
@@ -927,6 +954,8 @@ export async function viewedBulkPut(records: VideoRecord[], options?: BulkPutClo
     try { await tx.done; } catch {}
     throw e;
   }
+  // 已被软删保护跳过的记录不在 written 里，只通知实际写入的 id。
+  if (written.length) notifyViewedChangedSafely(written.map((r) => r.id));
   if (written.length && options?.skipCloudEnqueue !== true) {
     try {
       const { scheduleEnqueue, enqueueVideoChanges } = await import('../../features/cloudSync/enqueueLocalChange');
@@ -1004,6 +1033,7 @@ export async function viewedCleanInjectedSourceTags(
     }
 
     if (written.length > 0) {
+      notifyViewedChangedSafely(written.map((r) => r.id));
       try {
         const { scheduleEnqueue, enqueueVideoChanges } = await import('../../features/cloudSync/enqueueLocalChange');
         scheduleEnqueue(() => enqueueVideoChanges(written));
@@ -1028,17 +1058,22 @@ export async function viewedReplaceAll(records: VideoRecord[]): Promise<number> 
   const tagStore = tx.objectStore('viewedByTag');
   const listStore = tx.objectStore('viewedByList');
   try {
+    // 全量替换会同时删除旧记录与写入新记录，事件需带上二者的并集。
+    const removedIds = await viewedStore.getAllKeys() as string[];
     await viewedStore.clear();
     await tagStore.clear();
     await listStore.clear();
     let written = 0;
+    const writtenIds: string[] = [];
     for (const r of Array.isArray(records) ? records : []) {
       const normalized = normalizeViewedRecord(r);
       await viewedStore.put(normalized as any);
       await syncViewedSecondaryIndexes(tagStore, listStore, null, normalized);
       written++;
+      writtenIds.push(normalized.id);
     }
     await tx.done;
+    notifyViewedChangedSafely([...removedIds, ...writtenIds]);
     return written;
   } catch (e) {
     try { await tx.done; } catch {}
@@ -1065,6 +1100,7 @@ export async function viewedDelete(videoId: string): Promise<void> {
     // C1-1：墓碑抬 updatedAt=now（服务端 updatedAt LWW 下确定性最新）+ 入云 pending 队列
     const tombstone = { ...record, deletedAt: now, updatedAt: now } as VideoRecord;
     await db.put('viewedRecords', tombstone);
+    notifyViewedChangedSafely([videoId]);
     try {
       const { scheduleEnqueue, enqueueVideoChange } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChange(tombstone));
@@ -1090,6 +1126,7 @@ export async function viewedBulkDelete(videoIds: string[]): Promise<void> {
     }
   }
   if (tombstones.length) {
+    notifyViewedChangedSafely(tombstones.map((r) => r.id));
     try {
       const { scheduleEnqueue, enqueueVideoChanges } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChanges(tombstones));
@@ -1108,6 +1145,7 @@ export async function viewedRestore(videoId: string): Promise<void> {
     // C1-1/S2：恢复抬 updatedAt=now（恢复需新于 deletedAt 才压过远端墓碑）+ 复活实体入队
     const revived = { ...rest, updatedAt: Date.now() } as VideoRecord;
     await db.put('viewedRecords', revived);
+    notifyViewedChangedSafely([videoId]);
     try {
       const { scheduleEnqueue, enqueueVideoChange } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChange(revived));
@@ -1131,6 +1169,7 @@ export async function viewedBulkRestore(videoIds: string[]): Promise<void> {
     }
   }
   if (revivedList.length) {
+    notifyViewedChangedSafely(revivedList.map((r) => r.id));
     try {
       const { scheduleEnqueue, enqueueVideoChanges } = await import('../../features/cloudSync/enqueueLocalChange');
       scheduleEnqueue(() => enqueueVideoChanges(revivedList));
@@ -1142,9 +1181,12 @@ export async function viewedBulkRestore(videoIds: string[]): Promise<void> {
 export async function viewedPurge(videoId: string): Promise<void> {
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
+  const existed = await tx.objectStore('viewedRecords').getKey(videoId);
   await clearViewedSecondaryIndexesByVideoId(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), videoId);
   await tx.objectStore('viewedRecords').delete(videoId);
   await tx.done;
+  // 记录本就不存在时数据库没有变化，不发事件。
+  if (existed !== undefined) notifyViewedChangedSafely([videoId]);
 }
 
 /** 批量永久删除番号 */
@@ -1152,16 +1194,20 @@ export async function viewedBulkPurge(videoIds: string[]): Promise<void> {
   if (!videoIds || videoIds.length === 0) return;
   const db = await initDB();
   const tx = db.transaction(['viewedRecords', 'viewedByTag', 'viewedByList'], 'readwrite');
+  const deletedIds: string[] = [];
   try {
     for (const id of videoIds) {
+      const existed = await tx.objectStore('viewedRecords').getKey(id);
       await clearViewedSecondaryIndexesByVideoId(tx.objectStore('viewedByTag'), tx.objectStore('viewedByList'), id);
       await tx.objectStore('viewedRecords').delete(id);
+      if (existed !== undefined) deletedIds.push(id);
     }
     await tx.done;
   } catch (e) {
     try { await tx.done; } catch {}
     throw e;
   }
+  if (deletedIds.length) notifyViewedChangedSafely(deletedIds);
 }
 
 /** 查询番号回收站（deletedAt != null，按 deletedAt 降序） */
