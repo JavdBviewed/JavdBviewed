@@ -284,9 +284,14 @@ export function ListTab({
                           >
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-semibold">{rule.name}</div>
-                              <div className="text-xs text-[var(--color-fg-muted)]">
-                                关键词：{rule.keyword || '—'} · 动作：{getFilterActionLabel(rule.action)}
-                                {rule.fields.includes('release-date') ? ` · 发行日期：${getFilterDateRangeLabel(rule.releaseDateRange) || '—'}` : ''}
+                              <div className="flex flex-col gap-1 text-xs text-[var(--color-fg-muted)]">
+                                <div>关键词：{rule.keyword || '—'} · 动作：{getFilterActionLabel(rule.action)}</div>
+                                {rule.fields.includes('release-date') ? (
+                                  <span className="filter-rule-date-summary">
+                                    <i className="fas fa-calendar-day" aria-hidden="true" />
+                                    发行日期：{getFilterDateRangeLabel(rule.releaseDateRange) || '—'}
+                                  </span>
+                                ) : null}
                               </div>
                             </div>
                             <div className="flex items-center gap-2">

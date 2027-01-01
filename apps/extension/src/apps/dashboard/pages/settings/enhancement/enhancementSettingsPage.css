@@ -971,34 +971,125 @@
 }
 
 /* 过滤规则 · 发行日期相对今天 */
-.enhancement-filter-rule-modal__relative-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0 0;
-  color: var(--color-fg);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+.enhancement-filter-rule-modal__grid--date {
+  grid-template-columns: minmax(140px, 0.85fr) minmax(230px, 1.15fr) minmax(380px, 2fr);
 }
 
-.enhancement-filter-rule-modal__relative-toggle input[type='checkbox'] {
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-toggle:hover {
+  border-color: var(--color-primary);
+}
+
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-toggle input[type='checkbox'] {
   width: 16px;
   height: 16px;
-  margin: 0;
+  margin: 2px 0 0;
   flex: 0 0 auto;
+  accent-color: var(--color-primary);
+}
+
+.enhancement-filter-rule-modal__relative-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.enhancement-filter-rule-modal__relative-toggle-title {
+  line-height: 1.4;
+}
+
+.enhancement-filter-rule-modal__relative-toggle-hint {
+  color: var(--color-fg-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .enhancement-filter-rule-modal__relative-inputs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   margin-top: 10px;
 }
 
-.enhancement-filter-rule-modal__relative-note {
-  margin: 8px 0 0;
-  color: var(--color-fg-muted);
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
   font-size: 12px;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+}
+
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-field input,
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-field select {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-fg);
+}
+
+.enhancement-filter-rule-modal__section .enhancement-filter-rule-modal__relative-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-size: 11.5px;
   line-height: 1.5;
+}
+
+.enhancement-filter-rule-modal__relative-note i {
+  margin-top: 2px;
+  color: var(--color-primary);
+  flex: 0 0 auto;
+}
+
+/* 规则列表 · 发行日期条件摘要 */
+.filter-rule-date-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface-2);
+  color: var(--color-fg-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.filter-rule-date-summary i {
+  color: var(--color-primary);
+  font-size: 10.5px;
+}
+
+@media (max-width: 760px) {
+  .enhancement-filter-rule-modal__grid--date {
+    grid-template-columns: 1fr;
+  }
 }

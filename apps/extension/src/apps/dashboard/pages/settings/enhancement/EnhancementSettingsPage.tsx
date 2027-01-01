@@ -664,7 +664,7 @@ function FilterRuleEditor({
             <p>例如：隐藏含广告词条</p>
           </section>
 
-          <section className="enhancement-filter-rule-modal__section enhancement-filter-rule-modal__grid">
+          <section className={`enhancement-filter-rule-modal__section enhancement-filter-rule-modal__grid${hasReleaseDate ? ' enhancement-filter-rule-modal__grid--date' : ''}`}>
             <div>
               <label htmlFor="modalInlineRuleAction">动作</label>
               <select id="modalInlineRuleAction" value={draft.action} onChange={(event) => update({ action: event.target.value as KeywordFilterRule['action'] })}>
@@ -687,7 +687,7 @@ function FilterRuleEditor({
               <p>按住 Ctrl/Shift 可多选。「番号」匹配卡片上的番号文本；「视频ID」匹配 /v/ 链接中的标识（非番号）</p>
               <p className="enhancement-filter-rule-modal__field-note">注：列表卡片无演员/厂牌节点，「标签」无提取源——使用这些字段的规则在列表页永不命中；内容过滤仅作用于列表页。</p>
             </div>
-            <div className="enhancement-filter-rule-modal__field-box">
+            <div className={`enhancement-filter-rule-modal__field-box${hasReleaseDate ? ' enhancement-filter-rule-modal__field-box--date' : ''}`}>
               {hasKeywordField ? (
                 <>
                   <label htmlFor="modalInlineRuleKeyword">关键词 / 正则</label>
@@ -724,7 +724,10 @@ function FilterRuleEditor({
                           });
                         }}
                       />
-                      <span>相对今天（按当天日期动态计算）</span>
+                      <span className="enhancement-filter-rule-modal__relative-toggle-text">
+                        <span className="enhancement-filter-rule-modal__relative-toggle-title">相对今天</span>
+                        <span className="enhancement-filter-rule-modal__relative-toggle-hint">按当天日期动态计算，每天自动重算目标日期</span>
+                      </span>
                     </label>
                   ) : null}
                   {comparison === 'between' ? (
@@ -735,11 +738,15 @@ function FilterRuleEditor({
                   ) : usesRelative ? (
                     <>
                       <div className="enhancement-filter-rule-modal__relative-inputs">
-                        <label>距今<input id="modalInlineRuleRelativeAmount" type="number" min={1} step={1} value={relativeAmount} onChange={(event) => {
-                          const raw = parseInt(event.target.value, 10);
-                          updateRelative({ amount: Number.isFinite(raw) && raw > 0 ? raw : 1 });
-                        }} /></label>
-                        <label>单位
+                        <label className="enhancement-filter-rule-modal__relative-field">
+                          <span>距今</span>
+                          <input id="modalInlineRuleRelativeAmount" type="number" min={1} step={1} value={relativeAmount} onChange={(event) => {
+                            const raw = parseInt(event.target.value, 10);
+                            updateRelative({ amount: Number.isFinite(raw) && raw > 0 ? raw : 1 });
+                          }} />
+                        </label>
+                        <label className="enhancement-filter-rule-modal__relative-field">
+                          <span>单位</span>
                           <select
                             id="modalInlineRuleRelativeUnit"
                             value={relative?.unit ?? 'year'}
@@ -752,7 +759,8 @@ function FilterRuleEditor({
                         </label>
                       </div>
                       <p className="enhancement-filter-rule-modal__relative-note">
-                        目标日期 = 今天往前推 {relativeAmount} {relativeUnitLabel}；选「早于」= 发布于该日期之前，选「晚于」= 发布于该日期之后，每天自动按当天日期计算。
+                        <i className="fas fa-circle-info" aria-hidden="true" />
+                        <span>目标日期 = 今天往前推 {relativeAmount} {relativeUnitLabel}；选「早于」= 发布于该日期之前，选「晚于」= 发布于该日期之后，每天自动按当天日期计算。</span>
                       </p>
                     </>
                   ) : (
