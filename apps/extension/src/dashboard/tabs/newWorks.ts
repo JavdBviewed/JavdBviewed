@@ -2,6 +2,7 @@
 // 新作品标签页实现
 
 import { newWorksManager } from '../../features/newWorks';
+import { resolveSiteLink } from '../../features/routeManagement/siteLink';
 import { updateNewWorksCloudScanGuidance } from './newWorksCloudScanGuidanceRuntime';
 // 新站发现合并卡 12-06 从「来源资料」页搬到本页下方，12-07 那页整页删除。
 // 移除未使用的 actorManager 与 newWorksCollector 引用
@@ -233,7 +234,7 @@ export class NewWorksTab {
     }
 
     /**
-     * 批量打开当前页的未读新作品，并标记为已读
+     * 批量打开当前页的未读新作品（只打开，不标已读：已读由和番号库对比后更新）
      */
     private async batchOpenCurrentPageUnread(): Promise<void> {
         await runUnreadBatchOpenWorkflow({
@@ -247,7 +248,6 @@ export class NewWorksTab {
                 getNewWorks: query => newWorksManager.getNewWorks(query as any),
                 confirm: options => showConfirm(options),
                 openWorkUrl: url => this.openNewWorkUrl(url),
-                markAsRead: workIds => newWorksManager.markAsRead(workIds),
                 wait: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
                 startCooldown: () => this.startUnreadBatchOpenCooldown(),
                 render: () => this.render(),
@@ -259,12 +259,14 @@ export class NewWorksTab {
     }
 
     private async openNewWorkUrl(url: string): Promise<void> {
+        // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点+站内路径换成当前线路。
+        const target = await resolveSiteLink(url);
         if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
             await new Promise<void>((resolve) => {
-                try { chrome.tabs.create({ url }, () => resolve()); } catch { resolve(); }
+                try { chrome.tabs.create({ url: target }, () => resolve()); } catch { resolve(); }
             });
         } else {
-            window.open(url, '_blank');
+            window.open(target, '_blank');
         }
     }
 
@@ -462,6 +464,8 @@ export class NewWorksTab {
                     void this.render();
                     void updateNewWorksCloudScanGuidance();
                     this.updateBatchOpenUnreadButton();
+                    // 从作品页切回来时再对一次番号库：已看的作品由番号库状态决定是否离开未读。
+                    if (this.diagnosticMode.autoSync) this.autoSyncScheduler.request();
                 } else {
                     // 初始化可能在隐藏时被取消，恢复后允许重新建立一次初始化流程。
                     void this.initialize().then(() => {
@@ -601,8 +605,7 @@ export class NewWorksTab {
             workId,
             deps: {
                 getNewWorks: query => newWorksManager.getNewWorks(query),
-                openUrl: url => window.open(url, '_blank'),
-                markWorksAsRead: ids => this.markWorksAsRead(ids),
+                openUrl: url => this.openNewWorkUrl(url),
                 logError: (message, error) => console.error(message, error),
             },
         });
@@ -739,7 +742,6 @@ export class NewWorksTab {
                 getCurrentPageWork: id => getSelectedBatchCurrentPageWork(id),
                 findWorkById: id => findSelectedBatchWorkById(id, query => newWorksManager.getNewWorks(query)),
                 openWorkUrl: url => this.openNewWorkUrl(url),
-                markAsRead: workIds => newWorksManager.markAsRead(workIds),
                 removeSelection: workIds => {
                     workIds.forEach(workId => this.state.selectedWorks.delete(workId));
                     this.allResultsSelection.onSelectionChanged();

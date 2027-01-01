@@ -41,7 +41,7 @@ describe('new works item actions workflow', () => {
     expect(runtimeDeps.logError).toHaveBeenCalledWith('标记已读失败:', expect.any(Error));
   });
 
-  it('opens matched work url and marks it as read after visiting', async () => {
+  it('opens matched work url without marking it read', async () => {
     const runtimeDeps = {
       getNewWorks: vi.fn(async () => ({
         works: [
@@ -50,7 +50,6 @@ describe('new works item actions workflow', () => {
         ],
       })),
       openUrl: vi.fn(),
-      markWorksAsRead: vi.fn(async () => undefined),
       logError: vi.fn(),
     };
 
@@ -61,14 +60,12 @@ describe('new works item actions workflow', () => {
 
     expect(runtimeDeps.getNewWorks).toHaveBeenCalledWith({ search: 'B' });
     expect(runtimeDeps.openUrl).toHaveBeenCalledWith('https://javdb.com/v/B');
-    expect(runtimeDeps.markWorksAsRead).toHaveBeenCalledWith(['B']);
   });
 
-  it('skips opening and marking when visited work is not found', async () => {
+  it('skips opening when visited work is not found', async () => {
     const runtimeDeps = {
       getNewWorks: vi.fn(async () => ({ works: [] })),
       openUrl: vi.fn(),
-      markWorksAsRead: vi.fn(async () => undefined),
       logError: vi.fn(),
     };
 
@@ -78,14 +75,12 @@ describe('new works item actions workflow', () => {
     });
 
     expect(runtimeDeps.openUrl).not.toHaveBeenCalled();
-    expect(runtimeDeps.markWorksAsRead).not.toHaveBeenCalled();
   });
 
   it('logs visit failures', async () => {
     const runtimeDeps = {
       getNewWorks: vi.fn(async () => { throw new Error('visit failed'); }),
       openUrl: vi.fn(),
-      markWorksAsRead: vi.fn(async () => undefined),
       logError: vi.fn(),
     };
 

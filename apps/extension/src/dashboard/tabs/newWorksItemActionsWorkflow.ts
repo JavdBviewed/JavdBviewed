@@ -29,8 +29,8 @@ export interface VisitWorkQueryResult {
 
 export interface VisitWorkWorkflowDeps {
   getNewWorks(query: { search: string }): Promise<VisitWorkQueryResult>;
-  openUrl(url: string): void;
-  markWorksAsRead(workIds: string[]): Promise<void>;
+  /** 打开作品页；返回 Promise 时等它走完再收尾 */
+  openUrl(url: string): Promise<void> | void;
   logError(message: string, error: unknown): void;
 }
 
@@ -47,8 +47,9 @@ export async function runVisitWorkWorkflow(input: RunVisitWorkWorkflowInput): Pr
     const work = result.works.find(candidate => candidate.id === workId);
     if (!work) return;
 
-    deps.openUrl(work.javdbUrl);
-    await deps.markWorksAsRead([workId]);
+    // 只负责打开，不在这里标已读：作品页打开后是否进番号库、是什么状态，
+    // 由页面自己的「访问录入番号库」决定，新作品列表再和番号库对比后更新已读。
+    await deps.openUrl(work.javdbUrl);
   } catch (error) {
     deps.logError('访问作品失败:', error);
   }

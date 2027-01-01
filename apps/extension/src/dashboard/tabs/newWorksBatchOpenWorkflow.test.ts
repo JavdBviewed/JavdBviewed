@@ -23,7 +23,6 @@ function deps(overrides: Partial<Parameters<typeof runUnreadBatchOpenWorkflow>[0
     getNewWorks: vi.fn(async () => ({ works: [work('1'), work('2')], total: 2, hasMore: false })),
     confirm: vi.fn(async () => true),
     openWorkUrl: vi.fn(async () => undefined),
-    markAsRead: vi.fn(async () => undefined),
     wait: vi.fn(async () => undefined),
     startCooldown: vi.fn(),
     render: vi.fn(async () => undefined),
@@ -90,10 +89,9 @@ describe('new works unread batch open workflow', () => {
       message: expect.stringContaining('可能提高浏览器的 CPU 和内存占用'),
     }));
     expect(runtimeDeps.openWorkUrl).not.toHaveBeenCalled();
-    expect(runtimeDeps.markAsRead).not.toHaveBeenCalled();
   });
 
-  it('opens unread targets, marks them as read, starts cooldown and renders', async () => {
+  it('opens unread targets, starts cooldown and renders without marking them read', async () => {
     const runtimeDeps = deps();
 
     await runUnreadBatchOpenWorkflow({
@@ -111,10 +109,9 @@ describe('new works unread batch open workflow', () => {
     });
     expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, 'https://javdb.com/v/1');
     expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, 'https://javdb.com/v/2');
-    expect(runtimeDeps.markAsRead).toHaveBeenCalledWith(['1', '2']);
     expect(runtimeDeps.startCooldown).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.render).toHaveBeenCalledTimes(1);
-    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个未读作品并标为已读', 'success');
+    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个未读作品', 'success');
     expect(runtimeDeps.wait).not.toHaveBeenCalled();
   });
 
@@ -135,12 +132,9 @@ describe('new works unread batch open workflow', () => {
       message: expect.stringContaining('当前页共有 12 个未读作品，将分 3 批'),
     }));
     expect(runtimeDeps.openWorkUrl).toHaveBeenCalledTimes(12);
-    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(1, ['1', '2', '3', '4', '5']);
-    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(2, ['6', '7', '8', '9', '10']);
-    expect(runtimeDeps.markAsRead).toHaveBeenNthCalledWith(3, ['11', '12']);
     expect(runtimeDeps.wait).toHaveBeenCalledTimes(2);
     expect(runtimeDeps.wait).toHaveBeenNthCalledWith(1, 10_000);
     expect(runtimeDeps.wait).toHaveBeenNthCalledWith(2, 10_000);
-    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 12 个未读作品并标为已读', 'success');
+    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 12 个未读作品', 'success');
   });
 });

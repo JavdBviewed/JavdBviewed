@@ -11,7 +11,6 @@ function deps(overrides: Partial<Parameters<typeof runSelectedBatchOpenWorkflow>
     getCurrentPageWork: vi.fn((id: string) => id === 'dom-1' ? { id, url: 'https://javdb.com/v/dom-1', isRead: false } : undefined),
     findWorkById: vi.fn(async (id: string) => id === 'remote-1' ? { id, url: 'https://javdb.com/v/remote-1', isRead: true } : undefined),
     openWorkUrl: vi.fn(async () => undefined),
-    markAsRead: vi.fn(async () => undefined),
     removeSelection: vi.fn(),
     render: vi.fn(async () => undefined),
     showMessage: vi.fn(),
@@ -48,7 +47,7 @@ describe('new works selected batch open workflow', () => {
     expect(runtimeDeps.openWorkUrl).not.toHaveBeenCalled();
   });
 
-  it('opens current page and fallback works, marks unread as read, clears selection and renders', async () => {
+  it('opens current page and fallback works, clears selection and renders without marking them read', async () => {
     const runtimeDeps = deps();
 
     await runSelectedBatchOpenWorkflow({ selectedIds: ['dom-1', 'remote-1'], deps: runtimeDeps });
@@ -57,10 +56,9 @@ describe('new works selected batch open workflow', () => {
     expect(runtimeDeps.findWorkById).toHaveBeenCalledWith('remote-1');
     expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, 'https://javdb.com/v/dom-1');
     expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, 'https://javdb.com/v/remote-1');
-    expect(runtimeDeps.markAsRead).toHaveBeenCalledWith(['dom-1']);
     expect(runtimeDeps.removeSelection).toHaveBeenCalledWith(['dom-1', 'remote-1']);
     expect(runtimeDeps.render).toHaveBeenCalledTimes(1);
-    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个已选作品（并标记未读为已读）', 'success');
+    expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个已选作品', 'success');
     expect(runtimeDeps.setLoading).toHaveBeenNthCalledWith(1, true);
     expect(runtimeDeps.setLoading).toHaveBeenLastCalledWith(false);
     expect(runtimeDeps.updateBatchOperations).toHaveBeenCalledTimes(1);
@@ -82,7 +80,6 @@ describe('new works selected batch open workflow', () => {
       message: expect.stringContaining('前 6 个'),
     }));
     expect(runtimeDeps.openWorkUrl).toHaveBeenCalledTimes(6);
-    expect(runtimeDeps.markAsRead).toHaveBeenCalledWith(['dom-1', 'dom-2', 'dom-3', 'dom-4', 'dom-5', 'dom-6']);
   });
 
   it('shows warning when selected works have no resolved urls', async () => {

@@ -33,7 +33,6 @@ export interface UnreadBatchOpenWorkflowDeps {
   getNewWorks(query: NewWorksQueryFilters): Promise<NewWorksBatchOpenResult>;
   confirm(options: NewWorksConfirmOptions): Promise<boolean>;
   openWorkUrl(url: string): Promise<void>;
-  markAsRead(workIds: string[]): Promise<void>;
   /** 批次之间的等待（默认由调用方注入 setTimeout 包装，测试可替换） */
   wait?(ms: number): Promise<void>;
   startCooldown(): void;
@@ -78,9 +77,9 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
       title: '批量打开未读',
       message: targets.length > UNREAD_BATCH_OPEN_SIZE
         ? buildBatchOpenConfirmMessage(
-            `当前页共有 ${targets.length} 个未读作品，将分 ${batchCount} 批在新标签页打开（每批 ${UNREAD_BATCH_OPEN_SIZE} 个，批次间隔 ${UNREAD_BATCH_OPEN_INTERVAL_SECONDS} 秒），并标记为已读，继续吗？`,
+            `当前页共有 ${targets.length} 个未读作品，将分 ${batchCount} 批在新标签页打开（每批 ${UNREAD_BATCH_OPEN_SIZE} 个，批次间隔 ${UNREAD_BATCH_OPEN_INTERVAL_SECONDS} 秒），继续吗？`,
           )
-        : buildBatchOpenConfirmMessage(`将打开 ${targets.length} 个未读作品的新标签页，并标记为已读，继续吗？`),
+        : buildBatchOpenConfirmMessage(`将打开 ${targets.length} 个未读作品的新标签页，继续吗？`),
       confirmText: '继续',
       cancelText: '取消',
       type: 'warning',
@@ -99,12 +98,6 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
         }
       }
 
-      try {
-        await deps.markAsRead(batch.map(work => work.id));
-      } catch (error) {
-        deps.logWarn('批量标记已读失败:', error);
-      }
-
       if (start + UNREAD_BATCH_OPEN_SIZE < targets.length) {
         await wait(UNREAD_BATCH_OPEN_INTERVAL_MS);
       }
@@ -112,7 +105,9 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
 
     deps.startCooldown();
     await deps.render();
-    deps.showMessage(`已打开 ${targets.length} 个未读作品并标为已读`, 'success');
+    // 打开不等于看过：作品页是否进入番号库由页面自己的「访问录入番号库」决定，
+    // 已读状态由新作品列表和番号库对比后更新，这里不替用户标已读。
+    deps.showMessage(`已打开 ${targets.length} 个未读作品`, 'success');
   } catch (error) {
     deps.logError('批量打开未读失败:', error);
     deps.showMessage('批量打开失败，请重试', 'error');
