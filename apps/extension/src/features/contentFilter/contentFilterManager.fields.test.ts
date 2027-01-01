@@ -198,3 +198,74 @@ describe('日期门控：日期规则启用 + 卡上无日期（10-05-contentfil
     }
   });
 });
+
+describe('发行日期解析：英文 locale 月/日/年与英文月份', () => {
+  it('MM/DD/YYYY（JavDB locale=en 的 .meta）按从今天起算的日期规范化', () => {
+    expect(extract(makeCard({ metaDate: '01/06/2027' }))['release-date']).toBe('2027-01-06');
+    expect(extract(makeCard({ metaDate: '12/31/2024' }))['release-date']).toBe('2024-12-31');
+  });
+
+  it('英文月份格式（May 01, 2024 / 01 May 2024）可解析', () => {
+    expect(extract(makeCard({ metaDate: 'May 01, 2024' }))['release-date']).toBe('2024-05-01');
+    expect(extract(makeCard({ metaDate: '1 May 2024' }))['release-date']).toBe('2024-05-01');
+  });
+
+  it('非法日期（2024-02-31 / 13/40/2024）不产出 release-date', () => {
+    expect(extract(makeCard({ metaDate: '2024-02-31' }))['release-date']).toBeUndefined();
+    expect(extract(makeCard({ metaDate: '13/40/2024' }))['release-date']).toBeUndefined();
+  });
+});
+
+describe('checkDateRange：相对今天（before/after + relative）', () => {
+  const manager = new ContentFilterManager({ enabled: false });
+  const checkAt = (dateStr: string, range: NonNullable<KeywordFilterRule['releaseDateRange']>, today: Date): boolean =>
+    (manager as unknown as {
+      checkDateRange(d: string, r: NonNullable<KeywordFilterRule['releaseDateRange']>, today?: Date): boolean;
+    }).checkDateRange(dateStr, range, today);
+  const today = new Date(2027, 0, 1, 12, 0, 0); // 本地 2027-01-01
+
+  it('before + 1 年：早于 2026-01-01 为真，等于/晚于为假（不依赖 exactDate）', () => {
+    const range: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      enabled: true, comparison: 'before', relative: { amount: 1, unit: 'year' },
+    };
+    expect(checkAt('2025-12-31', range, today)).toBe(true);
+    expect(checkAt('2026-01-01', range, today)).toBe(false);
+    expect(checkAt('2026-06-01', range, today)).toBe(false);
+  });
+
+  it('after + 1 年：晚于 2026-01-01（最近一年内）为真，等于/更早为假', () => {
+    const range: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      enabled: true, comparison: 'after', relative: { amount: 1, unit: 'year' },
+    };
+    expect(checkAt('2026-01-02', range, today)).toBe(true);
+    expect(checkAt('2026-01-01', range, today)).toBe(false);
+    expect(checkAt('2025-12-31', range, today)).toBe(false);
+  });
+
+  it('单位按天/月计算，月末往前推自动夹到当月最后一天', () => {
+    const dayRange: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      enabled: true, comparison: 'before', relative: { amount: 30, unit: 'day' },
+    };
+    // 2027-01-01 往前 30 天 = 2026-12-02
+    expect(checkAt('2026-12-01', dayRange, today)).toBe(true);
+    expect(checkAt('2026-12-02', dayRange, today)).toBe(false);
+
+    const monthRange: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      enabled: true, comparison: 'before', relative: { amount: 1, unit: 'month' },
+    };
+    const marchEnd = new Date(2026, 2, 31, 12, 0, 0); // 2026-03-31 → 往前 1 月 = 2026-02-28
+    expect(checkAt('2026-02-27', monthRange, marchEnd)).toBe(true);
+    expect(checkAt('2026-02-28', monthRange, marchEnd)).toBe(false);
+  });
+
+  it('relative 配非法数量/单位 → 不命中（不误当无约束）', () => {
+    const badAmount: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      enabled: true, comparison: 'before', relative: { amount: 0, unit: 'year' },
+    };
+    expect(checkAt('2020-01-01', badAmount, today)).toBe(false);
+    const badUnit = {
+      enabled: true, comparison: 'before', relative: { amount: 1, unit: 'week' },
+    } as unknown as NonNullable<KeywordFilterRule['releaseDateRange']>;
+    expect(checkAt('2020-01-01', badUnit, today)).toBe(false);
+  });
+});

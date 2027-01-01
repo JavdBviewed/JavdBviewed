@@ -352,6 +352,11 @@ export interface KeywordFilterRule {
     startDate?: string;                               // YYYY-MM-DD，between/after 用
     endDate?: string;                                 // YYYY-MM-DD，between/before 用
     exactDate?: string;                               // YYYY-MM-DD，exact 用
+    /** 相对今天：仅 before/after 生效；目标日期 = 今天往前推 amount 个 unit，每天动态计算 */
+    relative?: {
+      amount: number;                                 // 正整数
+      unit: 'day' | 'month' | 'year';
+    };
   };
 }
 

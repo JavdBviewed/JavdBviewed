@@ -969,3 +969,36 @@
 .enhancement-settings-react #enhancement-settings .enhancement-sites-note {
   margin-left: 6px;
 }
+
+/* 过滤规则 · 发行日期相对今天 */
+.enhancement-filter-rule-modal__relative-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  color: var(--color-fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.enhancement-filter-rule-modal__relative-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.enhancement-filter-rule-modal__relative-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.enhancement-filter-rule-modal__relative-note {
+  margin: 8px 0 0;
+  color: var(--color-fg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}

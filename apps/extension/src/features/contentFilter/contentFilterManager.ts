@@ -15,6 +15,99 @@ import { countContentPerformanceEvent, recordContentPerformanceDuration, runChun
 // 重新导出类型以保持向后兼容性
 export type { KeywordFilterRule, ContentFilterConfig };
 
+const EN_MONTH_NUMBERS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+};
+
+function padDatePart(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
+}
+
+/** 校验并拼出 YYYY-MM-DD；非法月日返回 null（避免 2024-02-31 这类脏日期通过） */
+function buildValidYmd(year: number, month: number, day: number): string | null {
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1) return null;
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day > maxDay) return null;
+  return `${year}-${padDatePart(month)}-${padDatePart(day)}`;
+}
+
+function monthNumberFromName(name: string): number | null {
+  const key = name.toLowerCase().replace(/\./g, '').slice(0, 4);
+  if (EN_MONTH_NUMBERS[key] !== undefined) return EN_MONTH_NUMBERS[key];
+  const short = key.slice(0, 3);
+  return EN_MONTH_NUMBERS[short] ?? null;
+}
+
+/**
+ * 解析卡片日期文本为 YYYY-MM-DD。
+ * 支持：年在前（YYYY-MM-DD / YYYY/MM/DD）、en-US 月在前（MM/DD/YYYY），
+ * 以及英文月份（May 01, 2024 / 01 May 2024）。解析失败返回 null。
+ */
+function parseReleaseDateText(text: string): string | null {
+  const raw = text || '';
+  // 年在前：2024-05-01 / 2024/5/1
+  const ymd = raw.match(/(?:^|[^\d])(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?!\d)/);
+  if (ymd) {
+    const parsed = buildValidYmd(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]));
+    if (parsed) return parsed;
+  }
+  // en-US 月/日/年：05/01/2024（JavDB locale=en 的 .meta 格式）
+  const mdy = raw.match(/(?:^|[^\d])(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})(?!\d)/);
+  if (mdy) {
+    const parsed = buildValidYmd(Number(mdy[3]), Number(mdy[1]), Number(mdy[2]));
+    if (parsed) return parsed;
+  }
+  // 英文月份在前：May 01, 2024 / May 1 2024
+  const monthFirst = raw.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/);
+  if (monthFirst) {
+    const month = monthNumberFromName(monthFirst[1]);
+    if (month !== null) {
+      const parsed = buildValidYmd(Number(monthFirst[3]), month, Number(monthFirst[2]));
+      if (parsed) return parsed;
+    }
+  }
+  // 日 + 英文月份在中间：01 May 2024
+  const dayFirst = raw.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b/);
+  if (dayFirst) {
+    const month = monthNumberFromName(dayFirst[2]);
+    if (month !== null) {
+      const parsed = buildValidYmd(Number(dayFirst[3]), month, Number(dayFirst[1]));
+      if (parsed) return parsed;
+    }
+  }
+  return null;
+}
+
+function formatLocalYmd(date: Date): string {
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`;
+}
+
+/** 相对今天的目标日期：今天往前推 amount 天/月/年（按本地日历日计算，月末自动夹到当月最后一天） */
+function resolveRelativeDateYmd(
+  relative: NonNullable<NonNullable<KeywordFilterRule['releaseDateRange']>['relative']>,
+  today: Date,
+): string | null {
+  const amount = Math.floor(Number(relative.amount));
+  if (!Number.isFinite(amount) || amount < 1) return null;
+  const unit = relative.unit;
+  if (unit !== 'day' && unit !== 'month' && unit !== 'year') return null;
+  const todayYmd = formatLocalYmd(today);
+  const [year, month, day] = todayYmd.split('-').map(Number);
+  if (!year || !month || !day) return null;
+  if (unit === 'day') {
+    const target = new Date(Date.UTC(year, month - 1, day) - amount * 86400000);
+    return buildValidYmd(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate());
+  }
+  const months = unit === 'year' ? amount * 12 : amount;
+  const totalMonths = year * 12 + (month - 1) - months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  const maxDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  return buildValidYmd(targetYear, targetMonth, Math.min(day, maxDay));
+}
+
 export class ContentFilterManager {
   private config: ContentFilterConfig;
   private filteredElements: Map<HTMLElement, KeywordFilterRule> = new Map();
@@ -373,9 +466,9 @@ export class ContentFilterManager {
    */
   private applyFiltersToItem(item: HTMLElement): void {
     try {
-      // 检查是否已经处理过
-      if (item.hasAttribute('data-filter-processed')) {
-        return; // 已处理，静默跳过
+      // 已处理跳过；但日期规则下“首次扫描缺日期”的卡片挂着待补日期标，日期出现/变化后要允许重评
+      if (item.hasAttribute('data-filter-processed') && !item.hasAttribute('data-filter-pending-date')) {
+        return;
       }
 
       // 清除之前的过滤效果。
@@ -402,6 +495,14 @@ export class ContentFilterManager {
           this.filteredElements.set(item, rule);
           break; // 只应用第一个匹配的规则
         }
+      }
+
+      // 日期规则启用却读不到发行日期：记下待补日期，日期节点出现/变化后观察器会再送入重评
+      const hasActiveDateRule = enabledRules.some(rule => rule.releaseDateRange?.enabled);
+      if (hasActiveDateRule && !itemData['release-date']) {
+        item.setAttribute('data-filter-pending-date', 'true');
+      } else {
+        item.removeAttribute('data-filter-pending-date');
       }
 
       // 标记为已处理
@@ -451,7 +552,7 @@ export class ContentFilterManager {
   private clearDetailPageFilters(): void {
     try {
       // 查找所有可能被过滤的元素
-      const filteredElements = document.querySelectorAll('[data-filter-applied], .content-filter-highlighted, .content-filter-hidden, .content-filter-blurred, .content-filter-marked');
+      const filteredElements = document.querySelectorAll('[data-filter-applied], [data-filter-pending-date], .content-filter-highlighted, .content-filter-hidden, .content-filter-blurred, .content-filter-marked');
 
       filteredElements.forEach(element => {
         const htmlElement = element as HTMLElement;
@@ -464,6 +565,7 @@ export class ContentFilterManager {
         htmlElement.removeAttribute('data-filtered-by');
         htmlElement.removeAttribute('data-filter-type');
         htmlElement.removeAttribute('data-filter-processed');
+        htmlElement.removeAttribute('data-filter-pending-date');
 
         // 清理样式
         const stylesToClear = ['backgroundColor', 'border', 'borderRadius', 'boxShadow', 'transform', 'transition', 'filter', 'opacity', 'display'];
@@ -757,14 +859,9 @@ export class ContentFilterManager {
         }
         for (const dateElement of dateElements) {
           const dateText = dateElement.textContent?.trim() || '';
-          // 匹配日期格式：YYYY-MM-DD 或 YYYY/MM/DD
-          const dateMatch = dateText.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
-          if (dateMatch) {
-            // 标准化为 YYYY-MM-DD 格式
-            const year = dateMatch[1];
-            const month = dateMatch[2].padStart(2, '0');
-            const day = dateMatch[3].padStart(2, '0');
-            data['release-date'] = `${year}-${month}-${day}`;
+          const parsedDate = parseReleaseDateText(dateText);
+          if (parsedDate) {
+            data['release-date'] = parsedDate;
             break dateLoop;
           }
         }
@@ -826,6 +923,7 @@ export class ContentFilterManager {
     item.removeAttribute('data-filter-type');
     item.removeAttribute('data-hidden-by-filter');
     item.removeAttribute('data-filter-processed');
+    item.removeAttribute('data-filter-pending-date');
 
     // 移除过滤消息
     const filterMessage = item.querySelector('.filter-message');
@@ -892,64 +990,76 @@ export class ContentFilterManager {
   }
 
   /**
-   * 检查日期是否在指定范围内
+   * 检查日期是否在指定范围内（支持固定日期与相对今天；日期统一按 YYYY-MM-DD 比较）
    */
-  private checkDateRange(dateStr: string, dateRange: NonNullable<KeywordFilterRule['releaseDateRange']>): boolean {
+  private checkDateRange(
+    dateStr: string,
+    dateRange: NonNullable<KeywordFilterRule['releaseDateRange']>,
+    today: Date = new Date(),
+  ): boolean {
     try {
-      const date = new Date(dateStr);
-      
-      if (isNaN(date.getTime())) {
+      const date = parseReleaseDateText(dateStr);
+      if (!date) {
         return false;
       }
 
       const comparison = dateRange.comparison || 'between';
 
+      // 相对今天：before = 早于（今天往前推 N 单位）；after = 晚于该目标日期（即最近 N 单位内）
+      if (dateRange.relative && (comparison === 'before' || comparison === 'after')) {
+        const target = resolveRelativeDateYmd(dateRange.relative, today);
+        if (!target) {
+          return false;
+        }
+        return comparison === 'before' ? date < target : date > target;
+      }
+
+      const parseTarget = (raw?: string): string | null => (raw ? parseReleaseDateText(raw) : null);
+
       switch (comparison) {
-        case 'between':
-          // 在范围内（包含边界）
+        case 'between': {
+          // 在范围内（包含边界）；双端均空=无日期约束
           if (dateRange.startDate) {
-            const start = new Date(dateRange.startDate);
-            if (date < start) {
+            const start = parseTarget(dateRange.startDate);
+            if (!start || date < start) {
               return false;
             }
           }
           if (dateRange.endDate) {
-            const end = new Date(dateRange.endDate);
-            if (date > end) {
+            const end = parseTarget(dateRange.endDate);
+            if (!end || date > end) {
               return false;
             }
           }
           return true;
+        }
 
-        case 'before':
+        case 'before': {
           // 早于指定日期
-          if (dateRange.exactDate) {
-            const target = new Date(dateRange.exactDate);
-            return date < target;
-          } else if (dateRange.endDate) {
-            const target = new Date(dateRange.endDate);
-            return date < target;
+          const target = parseTarget(dateRange.exactDate || dateRange.endDate);
+          if (!target) {
+            return false;
           }
-          return false;
+          return date < target;
+        }
 
-        case 'after':
+        case 'after': {
           // 晚于指定日期
-          if (dateRange.exactDate) {
-            const target = new Date(dateRange.exactDate);
-            return date > target;
-          } else if (dateRange.startDate) {
-            const target = new Date(dateRange.startDate);
-            return date > target;
+          const target = parseTarget(dateRange.exactDate || dateRange.startDate);
+          if (!target) {
+            return false;
           }
-          return false;
+          return date > target;
+        }
 
-        case 'exact':
+        case 'exact': {
           // 精确匹配日期
-          if (dateRange.exactDate) {
-            const target = new Date(dateRange.exactDate);
-            return date.toDateString() === target.toDateString();
+          const target = parseTarget(dateRange.exactDate);
+          if (!target) {
+            return false;
           }
-          return false;
+          return date === target;
+        }
 
         default:
           return false;
@@ -1179,6 +1289,7 @@ export class ContentFilterManager {
       element.removeAttribute('data-filter-applied');
       element.removeAttribute('data-hidden-by-filter');
       element.removeAttribute('data-filter-processed');
+      element.removeAttribute('data-filter-pending-date');
 
       // 移除过滤消息
       const message = element.querySelector('.filter-message');
@@ -1256,7 +1367,29 @@ export class ContentFilterManager {
       countContentPerformanceEvent('observer.contentFilter.mutations', mutations.length);
       let hasNewVideoItems = false;
 
+      const queueCandidate = (item: HTMLElement): void => {
+        if (item.hasAttribute('data-filter-processed') && !item.hasAttribute('data-filter-pending-date')) return;
+        this.pendingItems.add(item);
+        hasNewVideoItems = true;
+      };
+
+      const queueDateMutationOwner = (node: Node): void => {
+        const element: Element | null = node.nodeType === Node.ELEMENT_NODE
+          ? node as Element
+          : node.parentElement;
+        if (!element) return;
+        if (!this.isDateRelatedElement(element)) return;
+        const card = element.closest<HTMLElement>('.item, .movie-item, .video-item, .grid-item');
+        if (!card || !this.isVideoItem(card)) return;
+        queueCandidate(card);
+      };
+
       for (const mutation of mutations) {
+        if (mutation.type === 'characterData') {
+          // 日期节点文本晚到/被改写（如 .meta 由加载中改为日期）：所属卡若待补日期就重评
+          queueDateMutationOwner(mutation.target);
+          continue;
+        }
         if (mutation.type !== 'childList') continue;
 
         for (const node of mutation.removedNodes) {
@@ -1265,13 +1398,16 @@ export class ContentFilterManager {
         }
 
         for (const node of mutation.addedNodes) {
-          if (node.nodeType !== Node.ELEMENT_NODE) continue;
-          const items = this.findVideoItems(node as HTMLElement);
-          for (const item of items) {
-            if (!item.hasAttribute('data-filter-processed')) {
-              this.pendingItems.add(item);
-              hasNewVideoItems = true;
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            const element = node as HTMLElement;
+            const items = this.findVideoItems(element);
+            for (const item of items) {
+              queueCandidate(item);
             }
+            // 往已有卡片里补/换日期节点（如插入 .meta）也属于日期晚到
+            queueDateMutationOwner(element);
+          } else if (node.nodeType === Node.TEXT_NODE) {
+            queueDateMutationOwner(node);
           }
         }
       }
@@ -1340,10 +1476,16 @@ export class ContentFilterManager {
     this.observer.observe(root, {
       childList: true,
       subtree: true,
-      // 不监听属性变化，减少触发频率
+      // 不监听属性变化，减少触发频率；监听文本变化只用于日期晚到后的待补日期卡重评
       attributes: false,
-      characterData: false,
+      characterData: true,
     });
+  }
+
+  /** 日期相关节点（含其内部文本/子元素）变化时才触发待补日期重评，避免被其它 DOM 改动带起重复扫描 */
+  private isDateRelatedElement(element: Element | null): boolean {
+    if (!element) return false;
+    return Boolean(element.closest('.meta, .date, .release-date, .video-date, .video-meta-panel, .photo-info'));
   }
 
   private removeDetachedItems(root: HTMLElement): void {

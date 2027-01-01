@@ -1255,6 +1255,29 @@ export function removeFilterRuleAt(
 /**
  * 动作文案
  */
+/** 过滤规则日期条件的中文摘要（相对今天会明确标出，固定日期沿用原文案） */
+export function getFilterDateRangeLabel(range: KeywordFilterRule['releaseDateRange']): string {
+  if (!range) return '';
+  const comparison = range.comparison || 'between';
+  if (range.relative && (comparison === 'before' || comparison === 'after')) {
+    const amount = Math.max(1, Math.floor(Number(range.relative.amount) || 1));
+    const unitLabel = range.relative.unit === 'day' ? '天' : range.relative.unit === 'month' ? '个月' : '年';
+    return `${comparison === 'before' ? '早于' : '晚于'} ${amount} ${unitLabel}前（相对今天）`;
+  }
+  switch (comparison) {
+    case 'between':
+      return `${range.startDate || '?'} 至 ${range.endDate || '?'}`;
+    case 'before':
+      return `早于 ${range.exactDate || '?'}`;
+    case 'after':
+      return `晚于 ${range.exactDate || '?'}`;
+    case 'exact':
+      return `精确匹配 ${range.exactDate || '?'}`;
+    default:
+      return '';
+  }
+}
+
 export function getFilterActionLabel(action: KeywordFilterRule['action']): string {
   switch (action) {
     case 'hide':

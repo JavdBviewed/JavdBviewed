@@ -568,6 +568,10 @@ function FilterRuleEditor({
   const hasReleaseDate = draft.fields.includes('release-date');
   const hasKeywordField = draft.fields.some((field) => field !== 'release-date');
   const comparison = draft.releaseDateRange?.comparison ?? 'between';
+  const relative = draft.releaseDateRange?.relative;
+  const usesRelative = Boolean(relative) && (comparison === 'before' || comparison === 'after');
+  const relativeAmount = relative?.amount ?? 1;
+  const relativeUnitLabel = relative?.unit === 'day' ? '天' : relative?.unit === 'month' ? '个月' : '年';
 
   const update = (patch: Partial<KeywordFilterRule>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -575,6 +579,30 @@ function FilterRuleEditor({
 
   const updateReleaseDate = (patch: NonNullable<KeywordFilterRule['releaseDateRange']>) => {
     update({ releaseDateRange: patch });
+  };
+
+  const updateDateComparison = (nextComparison: NonNullable<KeywordFilterRule['releaseDateRange']>['comparison']) => {
+    const base = draft.releaseDateRange ?? { enabled: true };
+    const next: NonNullable<KeywordFilterRule['releaseDateRange']> = {
+      ...base,
+      enabled: true,
+      comparison: nextComparison,
+    };
+    if (nextComparison !== 'before' && nextComparison !== 'after') {
+      next.relative = undefined;
+    }
+    updateReleaseDate(next);
+  };
+
+  const updateRelative = (patch: Partial<NonNullable<NonNullable<KeywordFilterRule['releaseDateRange']>['relative']>>) => {
+    const base = draft.releaseDateRange ?? { enabled: true, comparison };
+    const current = base.relative ?? { amount: 1, unit: 'year' as const };
+    updateReleaseDate({
+      ...base,
+      enabled: true,
+      comparison,
+      relative: { ...current, ...patch },
+    });
   };
 
   const save = () => {
@@ -592,11 +620,23 @@ function FilterRuleEditor({
     }
     // 10-05 根因 A：对比方式为 早于/晚于/精确匹配 且指定日期为空时，checkDateRange 恒不命中，
     // 规则静默失效（0 命中零提示）——阻止保存并要求补日期；between 双端均空=无日期约束，允许。
+    // 相对今天：早于/晚于改用「今天往前推 N 天/月/年」，不再要求指定日期，但要求正整数与合法单位。
     const range = draft.releaseDateRange;
-    const needsExactDate = range && (range.comparison ?? 'between') !== 'between' && !range.exactDate;
-    if (needsExactDate) {
-      void toast('请输入指定日期', 'warning');
-      return;
+    const relativeRange = range && (range.comparison === 'before' || range.comparison === 'after') ? range.relative : undefined;
+    if (relativeRange) {
+      const amount = Number(relativeRange.amount);
+      const unit = relativeRange.unit;
+      if (!Number.isFinite(amount) || amount < 1 || Math.floor(amount) !== amount
+        || (unit !== 'day' && unit !== 'month' && unit !== 'year')) {
+        void toast('请输入大于 0 的整数相对时间', 'warning');
+        return;
+      }
+    } else {
+      const needsExactDate = range && (range.comparison ?? 'between') !== 'between' && !range.exactDate;
+      if (needsExactDate) {
+        void toast('请输入指定日期', 'warning');
+        return;
+      }
     }
     onSave({ ...draft, name: draft.name.trim(), keyword: draft.keyword.trim() }, editor.index);
   };
@@ -664,15 +704,57 @@ function FilterRuleEditor({
                   <select
                     id="modalInlineRuleDateComparison"
                     value={comparison}
-                    onChange={(event) => updateReleaseDate({ ...(draft.releaseDateRange ?? { enabled: true }), enabled: true, comparison: event.target.value as NonNullable<KeywordFilterRule['releaseDateRange']>['comparison'] })}
+                    onChange={(event) => updateDateComparison(event.target.value as NonNullable<KeywordFilterRule['releaseDateRange']>['comparison'])}
                   >
                     <option value="between">在范围内</option><option value="before">早于</option><option value="after">晚于</option><option value="exact">精确匹配</option>
                   </select>
+                  {comparison === 'before' || comparison === 'after' ? (
+                    <label className="enhancement-filter-rule-modal__relative-toggle" htmlFor="modalInlineRuleRelativeDate">
+                      <input
+                        id="modalInlineRuleRelativeDate"
+                        type="checkbox"
+                        checked={usesRelative}
+                        onChange={(event) => {
+                          const base = draft.releaseDateRange ?? { enabled: true, comparison };
+                          updateReleaseDate({
+                            ...base,
+                            enabled: true,
+                            comparison,
+                            relative: event.target.checked ? (base.relative ?? { amount: 1, unit: 'year' }) : undefined,
+                          });
+                        }}
+                      />
+                      <span>相对今天（按当天日期动态计算）</span>
+                    </label>
+                  ) : null}
                   {comparison === 'between' ? (
                     <div className="enhancement-filter-rule-modal__date-inputs">
                       <label>开始日期<input id="modalInlineRuleStartDate" type="date" value={draft.releaseDateRange?.startDate ?? ''} onChange={(event) => updateReleaseDate({ ...(draft.releaseDateRange ?? { enabled: true }), enabled: true, comparison, startDate: event.target.value })} /></label>
                       <label>结束日期<input id="modalInlineRuleEndDate" type="date" value={draft.releaseDateRange?.endDate ?? ''} onChange={(event) => updateReleaseDate({ ...(draft.releaseDateRange ?? { enabled: true }), enabled: true, comparison, endDate: event.target.value })} /></label>
                     </div>
+                  ) : usesRelative ? (
+                    <>
+                      <div className="enhancement-filter-rule-modal__relative-inputs">
+                        <label>距今<input id="modalInlineRuleRelativeAmount" type="number" min={1} step={1} value={relativeAmount} onChange={(event) => {
+                          const raw = parseInt(event.target.value, 10);
+                          updateRelative({ amount: Number.isFinite(raw) && raw > 0 ? raw : 1 });
+                        }} /></label>
+                        <label>单位
+                          <select
+                            id="modalInlineRuleRelativeUnit"
+                            value={relative?.unit ?? 'year'}
+                            onChange={(event) => updateRelative({ unit: event.target.value as 'day' | 'month' | 'year' })}
+                          >
+                            <option value="day">天</option>
+                            <option value="month">个月</option>
+                            <option value="year">年</option>
+                          </select>
+                        </label>
+                      </div>
+                      <p className="enhancement-filter-rule-modal__relative-note">
+                        目标日期 = 今天往前推 {relativeAmount} {relativeUnitLabel}；选「早于」= 发布于该日期之前，选「晚于」= 发布于该日期之后，每天自动按当天日期计算。
+                      </p>
+                    </>
                   ) : (
                     <label>指定日期<input id="modalInlineRuleSingleDate" type="date" value={draft.releaseDateRange?.exactDate ?? ''} onChange={(event) => updateReleaseDate({ ...(draft.releaseDateRange ?? { enabled: true }), enabled: true, comparison, exactDate: event.target.value })} /></label>
                   )}

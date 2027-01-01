@@ -13,7 +13,7 @@ import { Checkbox } from '../../../../../ui/primitives/Checkbox/Checkbox';
 import type { KeywordFilterRule } from '../../../../../types';
 import { BUILTIN_CATEGORY_DICTIONARY, entryKey } from '@javdb/video-category-dict';
 import type { DimKey } from '@javdb/video-category-dict';
-import { toggleCategoryBlackKey, type EnhancementSettingsFormState } from './enhancementSettingsModel';
+import { toggleCategoryBlackKey, getFilterDateRangeLabel, type EnhancementSettingsFormState } from './enhancementSettingsModel';
 import {
   SettingSection,
   parseIntNum,
@@ -286,6 +286,7 @@ export function ListTab({
                               <div className="text-sm font-semibold">{rule.name}</div>
                               <div className="text-xs text-[var(--color-fg-muted)]">
                                 关键词：{rule.keyword || '—'} · 动作：{getFilterActionLabel(rule.action)}
+                                {rule.fields.includes('release-date') ? ` · 发行日期：${getFilterDateRangeLabel(rule.releaseDateRange) || '—'}` : ''}
                               </div>
                             </div>
                             <div className="flex items-center gap-2">

@@ -37,20 +37,28 @@ export function createFilterRuleElement(host: EnhancementFiltersHost, rule: Keyw
   if (rule.releaseDateRange && rule.fields.includes('release-date')) {
     const dateRange = rule.releaseDateRange;
     let dateText = '';
-
-    switch (dateRange.comparison) {
-      case 'between':
-        dateText = `${dateRange.startDate || '?'} 至 ${dateRange.endDate || '?'}`;
-        break;
-      case 'before':
-        dateText = `早于 ${dateRange.exactDate || '?'}`;
-        break;
-      case 'after':
-        dateText = `晚于 ${dateRange.exactDate || '?'}`;
-        break;
-      case 'exact':
-        dateText = `精确匹配 ${dateRange.exactDate || '?'}`;
-        break;
+    const relative = dateRange.relative && (dateRange.comparison === 'before' || dateRange.comparison === 'after')
+      ? dateRange.relative
+      : null;
+    if (relative) {
+      const unitLabel = relative.unit === 'day' ? '天' : relative.unit === 'month' ? '个月' : '年';
+      const amount = Math.max(1, Math.floor(Number(relative.amount) || 1));
+      dateText = `${dateRange.comparison === 'before' ? '早于' : '晚于'} ${amount} ${unitLabel}前（相对今天）`;
+    } else {
+      switch (dateRange.comparison) {
+        case 'between':
+          dateText = `${dateRange.startDate || '?'} 至 ${dateRange.endDate || '?'}`;
+          break;
+        case 'before':
+          dateText = `早于 ${dateRange.exactDate || '?'}`;
+          break;
+        case 'after':
+          dateText = `晚于 ${dateRange.exactDate || '?'}`;
+          break;
+        case 'exact':
+          dateText = `精确匹配 ${dateRange.exactDate || '?'}`;
+          break;
+      }
     }
 
     keywordDisplay += `<div class="rule-keywords"><strong>发行日期:</strong> ${dateText}</div>`;

@@ -185,4 +185,63 @@ describe('过滤规则编辑器：日期校验与字段说明（10-05-contentfil
     expect(hint).toBeDefined();
     expect(hint!.nextElementSibling).toBe(note);
   });
+
+  it('早于 + 相对今天（1 年）：无需指定日期即可保存，规则列表显示「早于 1 年前（相对今天）」', async () => {
+    vi.useFakeTimers();
+    persistEnhancementForm.mockResolvedValue({ ok: true });
+
+    await mountPageLoaded();
+    await openRuleEditor();
+
+    act(() => setInputValue(document.getElementById('modalInlineRuleName') as HTMLInputElement, '老片规则'));
+    act(() => setMultiSelectValue(document.getElementById('modalInlineRuleFields') as HTMLSelectElement, ['release-date']));
+    const cmp = document.getElementById('modalInlineRuleDateComparison') as HTMLSelectElement;
+    act(() => {
+      cmp.value = 'before';
+      cmp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const relativeToggle = document.getElementById('modalInlineRuleRelativeDate') as HTMLInputElement;
+    expect(relativeToggle).not.toBeNull();
+    expect(relativeToggle.checked).toBe(false);
+    await click(relativeToggle);
+
+    const amount = document.getElementById('modalInlineRuleRelativeAmount') as HTMLInputElement;
+    const unit = document.getElementById('modalInlineRuleRelativeUnit') as HTMLSelectElement;
+    expect(amount).not.toBeNull();
+    expect(amount.value).toBe('1');
+    expect(unit.value).toBe('year');
+    expect(document.getElementById('modalInlineRuleSingleDate')).toBeNull();
+    act(() => setInputValue(amount, '1'));
+
+    await click(document.getElementById('saveFilterRuleBtn') as HTMLElement);
+    expect(lastToastOfType('warning')).toBeNull();
+    const listText = document.getElementById('filterRulesList')!.textContent || '';
+    expect(listText).toContain('老片规则');
+    expect(listText).toContain('早于 1 年前（相对今天）');
+  });
+
+  it('相对今天只对早于/晚于开放：切到在范围内时隐藏相对选项并回到日期输入', async () => {
+    vi.useFakeTimers();
+    persistEnhancementForm.mockResolvedValue({ ok: true });
+    await mountPageLoaded();
+    await openRuleEditor();
+    act(() => setMultiSelectValue(document.getElementById('modalInlineRuleFields') as HTMLSelectElement, ['release-date']));
+    const cmp = document.getElementById('modalInlineRuleDateComparison') as HTMLSelectElement;
+    act(() => {
+      cmp.value = 'before';
+      cmp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const relativeToggle = document.getElementById('modalInlineRuleRelativeDate') as HTMLInputElement;
+    await click(relativeToggle);
+    expect(document.getElementById('modalInlineRuleRelativeAmount')).not.toBeNull();
+
+    act(() => {
+      cmp.value = 'between';
+      cmp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.getElementById('modalInlineRuleRelativeDate')).toBeNull();
+    expect(document.getElementById('modalInlineRuleStartDate')).not.toBeNull();
+    expect(document.getElementById('modalInlineRuleEndDate')).not.toBeNull();
+  });
 });
