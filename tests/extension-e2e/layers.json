@@ -164,6 +164,10 @@
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"
     },
+    "javbusListBatch2.spec.ts": {
+      "layer": "synthetic",
+      "why": "无外部前置门：JavBus 列表经 page.route 夹具合成，七功能在夹具内验证"
+    },
     "javbusPanelVisualAudit.spec.ts": {
       "layer": "synthetic",
       "why": "无外部前置门：站点/容器/Cloud 全由本机合成"

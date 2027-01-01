@@ -200,7 +200,7 @@ describe('JavBus 列表功能接线', () => {
     expect(row).not.toBeNull();
     expect(row!.parentElement).toBe(waterfall.parentElement);
     expect(row!.nextElementSibling).toBe(waterfall);
-    const buttons = Array.from(row!.querySelectorAll<HTMLElement>('.x-javbus-sort-btn'));
+    const buttons = Array.from(row!.querySelectorAll<HTMLElement>('.x-javbus-sort-btn')).filter(b => b.dataset.sortLabel !== undefined);
     expect(buttons.map(b => b.dataset.sortLabel)).toEqual(['日期', '评分', '热度']);
     expect(buttons[0].classList.contains('is-selected')).toBe(true);
 
@@ -225,7 +225,7 @@ describe('JavBus 列表功能接线', () => {
     const handle = createJavbusListFeatures(ctx, makeSettings());
     handle.update(pageOf(waterfall));
     const row = document.querySelector('.x-javbus-sort-row');
-    const buttons = Array.from(row!.querySelectorAll<HTMLElement>('.x-javbus-sort-btn'));
+    const buttons = Array.from(row!.querySelectorAll<HTMLElement>('.x-javbus-sort-btn')).filter(b => b.dataset.sortLabel !== undefined);
     buttons[1].click();
     await flush();
     const order = Array.from(waterfall.querySelectorAll<HTMLElement>('.item')).map(i => i.dataset.id);
