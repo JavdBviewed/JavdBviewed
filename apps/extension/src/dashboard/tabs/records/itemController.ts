@@ -9,6 +9,7 @@ import { labelOf, resolveMediaStateChip } from './recordsStatusDictionary';
 import { isUnifiedSiteRow, siteRowActionCapability } from './siteRecordsModel';
 import { createRecordsSearchIconsContainer } from './searchIconsController';
 import { resolveSiteLink, resolveStoredLinkForOpen } from '../../../features/routeManagement/siteLink';
+import { normalizeCoverUrl } from '../../../shared/coverCdn';
 
 export interface CreateRecordsItemElementOptions {
   record: VideoRecord;
@@ -77,20 +78,16 @@ function bindRecordsItemLinkResolution(row: HTMLLIElement, options: CreateRecord
   const link = row.querySelector('.video-id-link') as HTMLAnchorElement | null;
   const rawUrl = String(options.record.javdbUrl || '').trim();
   if (!link || !rawUrl || rawUrl === '#') return;
-  let linkReady = false;
   void resolveSiteLink(rawUrl).then((url) => {
-    if (url && url !== rawUrl) {
-      link.href = url;
-      linkReady = true;
-    }
+    if (url && url !== rawUrl) link.href = url;
   }).catch(() => { /* 解析失败保持原链接 */ });
   link.addEventListener('click', (event) => {
-    if (linkReady) return;
+    // 点击一律走「打开前解析」：它会先确认当前线路还能不能用，首选失效时换到同站可用线路。
+    // 渲染时换好的 href 只用于悬停/中键/右键，不能直接放行默认跳转——那会跳过可用性检查。
     event.preventDefault();
     void resolveStoredLinkForOpen({ url: rawUrl }).then((result) => {
       const target = result.url || rawUrl;
       link.href = target;
-      linkReady = true;
       if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
         chrome.tabs.create({ url: target });
       } else {
@@ -113,7 +110,8 @@ function bindRecordsItemIdTooltip(row: HTMLLIElement, options: CreateRecordsItem
   (options.bindImageTooltip || bindRecordsImageTooltip)({
     target: videoIdLink,
     tooltip: options.imageTooltipElement,
-    imageUrl: options.record.javdbImage,
+    // 历史封面可能是旧 CDN 主机名，归一后给 tooltip 用
+    imageUrl: normalizeCoverUrl(options.record.javdbImage),
     title: String(options.record.title || ''),
   });
 }
