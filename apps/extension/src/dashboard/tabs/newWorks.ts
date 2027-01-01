@@ -370,12 +370,16 @@ export class NewWorksTab {
         }
     }
 
-    /** 全部未读（持续模式用）：按发现时间倒序分页取全量，不限当前页 */
+    /**
+     * 全部未读（持续模式用）：按当前列表的排序方式分页取全量，不限当前页。
+     * 用户切了「按发现时间（最新 / 最早）」，排队与打开顺序就跟着切。
+     */
     private async listAllUnreadWorks(): Promise<NewWorkRecord[]> {
+        const sort = this.state.filters?.sort || 'discoveredAt_desc';
         const pageSize = 100;
         const out: NewWorkRecord[] = [];
         for (let page = 1; page <= 200; page += 1) {
-            const result = await newWorksManager.getNewWorks({ filter: 'unread', page, pageSize, includeStats: false });
+            const result = await newWorksManager.getNewWorks({ filter: 'unread', sort, page, pageSize, includeStats: false });
             const works = Array.isArray(result.works) ? result.works : [];
             out.push(...works.filter(work => work && !work.isRead));
             if (!result.hasMore || works.length === 0) break;
