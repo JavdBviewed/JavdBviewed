@@ -5,6 +5,7 @@
  */
 
 export * from './types';
+export * from './visibility';
 export * from './classifyFolderEntries';
 export * from './parseEntryMeta';
 export * from './rateLimit';

@@ -88,6 +88,10 @@ import {
 } from '../../../../features/mediaCleanup/mediaCleanupStorage';
 import { loadWatchEvidenceMap } from '../../../../features/media/mediaWatchEvidence';
 import {
+  selectEnabledDrive115LibraryState,
+  type Drive115LibraryIndexState,
+} from '../../../../features/drive115/mediaLibrary';
+import {
   readMediaClientPreviewHidden,
   writeMediaClientPreviewHidden,
 } from './mediaClientPreview';
@@ -387,23 +391,26 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
     catalogReloadInFlightRef.current = true;
     setLoadingIndex(true);
     try {
-      const [state, drive115State, evidence] = await Promise.all([
+      const [state, drive115State, evidence, settings] = await Promise.all([
         getValue<EmbyLibraryState>(STORAGE_KEYS.EMBY_LIBRARY_STATE, EMPTY_STATE),
-        getValue<{ entries?: unknown[]; updatedAt?: number }>(
+        getValue<Drive115LibraryIndexState | null>(
           STORAGE_KEYS.DRIVE115_LIBRARY_STATE,
-          { entries: [], updatedAt: 0 },
+          null,
         ),
         loadWatchEvidenceMap().catch(() => ({})),
+        getSettings().catch(() => null),
       ]);
+      // 115 片库的可见范围跟设置走：115 关闭或根目录未启用时，其旧索引不参与媒体库与总数。
+      const visibleDrive115State = selectEnabledDrive115LibraryState(drive115State, settings);
       // 适配器本身会返回空数组；不要先用 has* 再映射一次完整索引。
       const embyItems = mapLibraryStateToBrowseItems(state);
-      const drive115Items = mapDrive115LibraryStateToBrowseItems(drive115State as any);
+      const drive115Items = mapDrive115LibraryStateToBrowseItems(visibleDrive115State);
       const merged = mergeBrowseCatalogs(embyItems, drive115Items);
       if (merged.length > 0) {
         setCatalog(mergeLocalWatchEvidence(merged, evidence));
         setUsingPreview(false);
         setIndexUpdatedAt(
-          Math.max(Number(state.updatedAt) || 0, Number(drive115State?.updatedAt) || 0),
+          Math.max(Number(state.updatedAt) || 0, Number(visibleDrive115State?.updatedAt) || 0),
         );
       } else {
         setCatalog([]);
@@ -557,9 +564,10 @@ export function MediaLibraryPage({ isActive = true }: MediaLibraryPageProps) {
         }
       }
 
-      // 设置变化只需要更新来源摘要/筛选项，不应因索引快照变化反复读取设置。
+      // 设置变化既要更新来源摘要/筛选项，也要按启用根目录重算 115 索引的可见范围。
       if (settingsChanged) {
         void reloadSyncTargetsFromSettings();
+        scheduleCatalogReload(0);
       }
     };
     chrome.storage.onChanged.addListener(onChanged);

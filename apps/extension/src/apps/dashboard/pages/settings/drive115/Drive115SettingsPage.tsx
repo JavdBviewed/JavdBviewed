@@ -1038,6 +1038,11 @@ export function Drive115SettingsPage() {
     const next = { ...formRef.current, mediaLibraryRoots: nextRoots };
     setForm(next);
     await flush(next);
+    const target = nextRoots.find((r) => r.cid === cid);
+    await toast(
+      `${enabled ? '已启用' : '已停用'}片库目录：${target?.name || target?.path || cid}`,
+      'success',
+    );
   };
 
   
@@ -1816,46 +1821,72 @@ export function Drive115SettingsPage() {
                     尚未配置片库目录。请添加你已整理好的影片文件夹根目录。
                   </div>
                 ) : (
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {form.mediaLibraryRoots.map((root) => (
-                      <li
-                        key={root.cid}
-                        className="flex flex-wrap items-center gap-2 rounded-[var(--radius-2)] border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2"
-                      >
-                        <label className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--color-fg)]">
-                          <input
-                            type="checkbox"
-                            checked={root.enabled !== false}
-                            disabled={disabled}
-                            onChange={(e) =>
-                              void onToggleMediaLibraryRoot(root.cid, e.currentTarget.checked)
-                            }
-                          />
-                          启用
-                        </label>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--color-fg)]">
-                            {root.name || root.path || root.cid}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--color-fg-muted)]">
-                            {root.path && root.path !== root.name ? (
-                              <span className="truncate">{root.path}</span>
-                            ) : null}
-                            <code className="rounded bg-[var(--color-surface)] px-1.5 py-0.5">
-                              {root.cid}
-                            </code>
-                          </div>
-                        </div>
-                        <Drive115Btn
-                          variant="secondary"
-                          disabled={disabled}
-                          onClick={() => void onRemoveMediaLibraryRoot(root.cid)}
-                        >
-                          移除
-                        </Drive115Btn>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                      {form.mediaLibraryRoots.map((root) => {
+                        const rootEnabled = root.enabled !== false;
+                        const rootLabel = root.name || root.path || root.cid;
+                        return (
+                          <li
+                            key={root.cid}
+                            className={`flex flex-wrap items-center gap-2 rounded-[var(--radius-2)] border px-3 py-2 ${
+                              rootEnabled
+                                ? 'border-[var(--color-border)] bg-[var(--color-surface-2)]'
+                                : 'border-dashed border-[var(--color-border)] bg-[var(--color-surface)]'
+                            }`}
+                          >
+                            <label
+                              className={`inline-flex items-center gap-1.5 text-[12.5px] ${rootEnabled ? 'text-[var(--color-fg)]' : 'text-[var(--color-fg-muted)]'}`}
+                              title={rootEnabled
+                                ? '取消勾选后该目录不参与索引，也不会在媒体库显示'
+                                : '勾选后该目录参与索引，并在媒体库显示'}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={rootEnabled}
+                                disabled={disabled}
+                                aria-label={`启用片库目录：${rootLabel}`}
+                                onChange={(e) =>
+                                  void onToggleMediaLibraryRoot(root.cid, e.currentTarget.checked)
+                                }
+                              />
+                              启用
+                            </label>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <div className={`truncate text-[13px] font-medium ${rootEnabled ? 'text-[var(--color-fg)]' : 'text-[var(--color-fg-muted)]'}`}>
+                                  {rootLabel}
+                                </div>
+                                {rootEnabled ? null : (
+                                  <span className="shrink-0 rounded-full border border-[var(--color-border)] px-2 py-0.5 text-[11px] text-[var(--color-fg-muted)]">
+                                    已停用
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--color-fg-muted)]">
+                                {root.path && root.path !== root.name ? (
+                                  <span className="truncate">{root.path}</span>
+                                ) : null}
+                                <code className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5">
+                                  {root.cid}
+                                </code>
+                              </div>
+                            </div>
+                            <Drive115Btn
+                              variant="secondary"
+                              disabled={disabled}
+                              onClick={() => void onRemoveMediaLibraryRoot(root.cid)}
+                            >
+                              移除
+                            </Drive115Btn>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="m-0 text-[11.5px] leading-relaxed text-[var(--color-fg-muted)]">
+                      已启用 {(form.mediaLibraryRoots || []).filter((r) => r.enabled !== false).length} / {(form.mediaLibraryRoots || []).length} 个目录。未启用的目录不参与索引，已索引的影片也不会出现在媒体库；重新启用即可恢复。
+                    </p>
+                  </>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Drive115Btn

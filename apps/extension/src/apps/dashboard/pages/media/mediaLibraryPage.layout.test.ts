@@ -71,6 +71,13 @@ describe('MediaLibraryPage 实时刷新', () => {
     expect(source).toContain('STORAGE_KEYS.DRIVE115_LIBRARY_INDEX_PROGRESS');
   });
 
+  it('按启用的 115 片库根目录过滤媒体库目录与总数量，设置变化时重算', () => {
+    expect(source).toContain('selectEnabledDrive115LibraryState');
+    expect(source).toContain('getSettings().catch(() => null)');
+    expect(source).toContain('mapDrive115LibraryStateToBrowseItems(visibleDrive115State)');
+    expect(source).toContain('scheduleCatalogReload(0)');
+  });
+
   it('监听本地观看证据变化以刷新 115 续看和所有卡片进度', () => {
     expect(source).toContain('STORAGE_KEYS.MEDIA_WATCH_EVIDENCE');
     expect(source).toContain('reportDrive115Evidence');
@@ -98,7 +105,8 @@ describe('MediaLibraryPage 实时刷新', () => {
     expect(source).not.toContain('hasLibraryIndex(state) ? mapLibraryStateToBrowseItems(state)');
     expect(source).not.toContain('hasDrive115LibraryIndex(drive115State)');
     expect(source).toContain('const embyItems = mapLibraryStateToBrowseItems(state)');
-    expect(source).toContain('const drive115Items = mapDrive115LibraryStateToBrowseItems(drive115State');
+    expect(source).toContain('const visibleDrive115State = selectEnabledDrive115LibraryState(drive115State, settings)');
+    expect(source).toContain('const drive115Items = mapDrive115LibraryStateToBrowseItems(visibleDrive115State)');
   });
 
   it('defers watch-evidence catalog rebuilds while a player is open', () => {

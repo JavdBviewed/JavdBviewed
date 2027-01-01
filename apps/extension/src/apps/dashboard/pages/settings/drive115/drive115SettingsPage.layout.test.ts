@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file drive115SettingsPage.layout.test.ts
  * @description Drive115 settings page layout regression tests
  * @module apps/dashboard/pages/settings/drive115
@@ -34,6 +34,13 @@ describe('Drive115SettingsPage layout', () => {
     expect(pageSource).not.toContain('<Drive115Group title="媒体库"');
     expect(pageSource).toContain('<Badge tone="warning" className="shrink-0">');
     expect(pageSource).toContain('Beta</Badge>');
+  });
+
+  it('explains disabled library roots and shows stopped state', () => {
+    expect(pageSource).toContain('aria-label={`启用片库目录：${rootLabel}`}');
+    expect(pageSource).toContain('已停用');
+    expect(pageSource).toContain('未启用的目录不参与索引，已索引的影片也不会出现在媒体库；重新启用即可恢复。');
+    expect(pageSource).toContain('已启用 {(form.mediaLibraryRoots || []).filter((r) => r.enabled !== false).length} / {(form.mediaLibraryRoots || []).length} 个目录');
   });
 
   it('exposes media library scan depth and cancellation controls', () => {
