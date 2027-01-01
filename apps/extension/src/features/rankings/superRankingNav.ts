@@ -7,6 +7,7 @@ import { bgFetchJSON } from '../../platform/network/clientFetch';
 import { contentLog } from '../../platform/logging/verbosity';
 import { ReviewBreakerService } from '../reviewUnlock';
 import { hostMatchesSite } from '../siteSupport';
+import { getPrivacyStorage } from '../privacy';
 
 type JavdbTheme = 'dark' | 'light';
 
@@ -47,6 +48,9 @@ const DEFAULT_RANKING_HREF = '/rankings/movies?p=daily&t=censored';
 const PAGE_ROOT_ID = 'jdb-super-ranking-page';
 const API_BASE = 'https://jdforrepam.com/api';
 const TOP_AUTH_KEY = 'jb_appAuthorization';
+// Top250 移动端 token 的隐私存储键：经 PrivacyStorage 加密后落在 chrome.storage.local 的
+// privacy_config_top_auth_token，站点脚本不可见；旧站点键 jb_appAuthorization 仅用于读侧兼容搬迁。
+const TOP_AUTH_CONFIG_KEY = 'top_auth_token';
 const TOP250_MAX_PAGE = 5;
 const ACTIVE_ATTR = 'jdbSuperRankingActive';
 const ORIGINAL_LINK_HREF_ATTR = 'jdbSuperRankingOriginalHref';
@@ -293,6 +297,62 @@ async function loginTop250(username: string, password: string): Promise<string> 
   return String(token);
 }
 
+/**
+ * 读取 Top250 token：先读扩展隐私存储（chrome.storage.local，本地密钥加密）；
+ * 未命中时回读旧站点 localStorage 键并一次性搬迁（写入隐私存储后删除旧键）。
+ * 搬迁失败不阻断：保留旧键与本次 token，下次读取再搬迁。
+ */
+async function readTop250AuthToken(): Promise<string> {
+  const privacyToken = await getPrivacyStorage().loadSensitiveConfig<string>(TOP_AUTH_CONFIG_KEY);
+  if (typeof privacyToken === 'string' && privacyToken.length > 0) return privacyToken;
+
+  const legacyToken = localStorage.getItem(TOP_AUTH_KEY);
+  if (!legacyToken) return '';
+
+  try {
+    await getPrivacyStorage().saveSensitiveConfig(TOP_AUTH_CONFIG_KEY, legacyToken);
+    localStorage.removeItem(TOP_AUTH_KEY);
+  } catch {
+    // 搬迁失败不阻断本次使用，旧键保留供下次读取重试。
+  }
+  return legacyToken;
+}
+
+/**
+ * 写入 Top250 token：写入扩展隐私存储，成功后删除旧站点键避免明文残留。
+ * 隐私存储写入失败时退回旧键，保证登录不中断；下次读取会再尝试搬迁。
+ */
+async function saveTop250AuthToken(token: string): Promise<void> {
+  try {
+    await getPrivacyStorage().saveSensitiveConfig(TOP_AUTH_CONFIG_KEY, token);
+  } catch {
+    localStorage.setItem(TOP_AUTH_KEY, token);
+    return;
+  }
+  try {
+    localStorage.removeItem(TOP_AUTH_KEY);
+  } catch {
+    // 旧键删除失败不阻断：下次读取时隐私存储优先命中。
+  }
+}
+
+/**
+ * 清除 Top250 token（过期/失效）：与原先删除旧键同路径，不改变登录面板流程。
+ * 隐私存储条目写入 null（loadSensitiveConfig 读到即未命中），同时清理旧键。
+ */
+async function clearTop250AuthToken(): Promise<void> {
+  try {
+    await getPrivacyStorage().saveSensitiveConfig(TOP_AUTH_CONFIG_KEY, null);
+  } catch {
+    // 清理失败不阻断，重新登录会覆盖该条目。
+  }
+  try {
+    localStorage.removeItem(TOP_AUTH_KEY);
+  } catch {
+    // 旧键删除失败不阻断。
+  }
+}
+
 function renderPlaybackControls(root: HTMLElement, period: string): void {
   const periodNames: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜' };
   const links = ['daily', 'weekly', 'monthly'].map((key) => {
@@ -352,7 +412,7 @@ function renderTop250LoginPanel(root: HTMLElement, message = ''): void {
   root.innerHTML = `
     <div class="jdb-super-ranking-login">
       <h3>Top250 需要登录授权</h3>
-      <p>Top250 数据来自 JavDB 移动端接口。这里会用账号密码换取移动端访问凭证，并仅保存在当前站点。</p>
+      <p>Top250 数据来自 JavDB 移动端接口。这里会用账号密码换取移动端访问凭证，并仅保存在扩展隐私存储中。</p>
       ${message ? `<div class="jdb-super-ranking-login-error">${escapeHtml(message)}</div>` : ''}
       <input id="jdb-super-ranking-login-user" class="input" type="text" autocomplete="username" placeholder="用户名或邮箱">
       <input id="jdb-super-ranking-login-pass" class="input" type="password" autocomplete="current-password" placeholder="密码">
@@ -384,7 +444,7 @@ function renderTop250LoginPanel(root: HTMLElement, message = ''): void {
 
     try {
       const token = await loginTop250(username, password);
-      localStorage.setItem(TOP_AUTH_KEY, token);
+      await saveTop250AuthToken(token);
       await handleTop250Page();
     } catch (error) {
       if (msg) {
@@ -433,7 +493,7 @@ async function handleTop250Page(): Promise<boolean> {
   if (!container) return false;
 
   const root = createSpecialPageRoot(container, 'Top250');
-  const token = localStorage.getItem(TOP_AUTH_KEY) || '';
+  const token = await readTop250AuthToken();
   if (!token) {
     renderTop250LoginPanel(root);
     return true;
@@ -449,7 +509,7 @@ async function handleTop250Page(): Promise<boolean> {
     }
 
     if (response?.action === 'JWTVerificationError') {
-      localStorage.removeItem(TOP_AUTH_KEY);
+      await clearTop250AuthToken();
       renderTop250LoginPanel(root, response?.message || '登录已过期，请重新登录');
       return true;
     }
@@ -502,7 +562,7 @@ export async function appendSuperRankingTop250Page(page: number): Promise<SuperR
     return { handled: false, appended: 0, page: targetPage, maxPage: TOP250_MAX_PAGE, url };
   }
   const grid = root.querySelector<HTMLElement>('.jdb-super-ranking-grid');
-  const token = localStorage.getItem(TOP_AUTH_KEY) || '';
+  const token = await readTop250AuthToken();
 
   if (!token) {
     renderTop250LoginPanel(root);
@@ -511,7 +571,7 @@ export async function appendSuperRankingTop250Page(page: number): Promise<SuperR
 
   const response = await fetchTop250Movies(handleType, typeValue, targetPage, token);
   if (response?.action === 'JWTVerificationError') {
-    localStorage.removeItem(TOP_AUTH_KEY);
+    await clearTop250AuthToken();
     renderTop250LoginPanel(root, response?.message || '登录已过期，请重新登录');
     return { handled: true, appended: 0, page: targetPage, maxPage: TOP250_MAX_PAGE, url };
   }
