@@ -2,7 +2,7 @@
 // 新作品标签页实现
 
 import { newWorksManager } from '../../features/newWorks';
-import { resolveStoredLink, type StoredSiteLink } from '../../features/routeManagement/siteLink';
+import { resolveStoredLinkForOpen, type StoredSiteLink } from '../../features/routeManagement/siteLink';
 import { updateNewWorksCloudScanGuidance } from './newWorksCloudScanGuidanceRuntime';
 // 新站发现合并卡 12-06 从「来源资料」页搬到本页下方，12-07 那页整页删除。
 // 移除未使用的 actorManager 与 newWorksCollector 引用
@@ -259,8 +259,15 @@ export class NewWorksTab {
     }
 
     private async openNewWorkUrl(link: StoredSiteLink): Promise<void> {
-        // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点 + 站内路径换成当前线路。
-        const target = await resolveStoredLink(link);
+        // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点 + 站内路径换成当前线路；
+        // 首选线路本身打不开（停放页/过期）时就换本站另一条能用的线路再打开。
+        const resolved = await resolveStoredLinkForOpen(link);
+        const target = resolved.url || link.url || '';
+        if (resolved.switchedFrom && resolved.switchedTo) {
+            let toHost = resolved.switchedTo;
+            try { toHost = new URL(resolved.switchedTo).host; } catch { /* 地址不合法就原样显示 */ }
+            showMessage(`首选线路打不开，已换到 ${toHost}`, 'info');
+        }
         if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
             await new Promise<void>((resolve) => {
                 try { chrome.tabs.create({ url: target }, () => resolve()); } catch { resolve(); }

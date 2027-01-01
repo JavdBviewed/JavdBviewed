@@ -8,7 +8,7 @@ import type { MediaStateHit } from './mediaStateFilterModel';
 import { labelOf, resolveMediaStateChip } from './recordsStatusDictionary';
 import { isUnifiedSiteRow, siteRowActionCapability } from './siteRecordsModel';
 import { createRecordsSearchIconsContainer } from './searchIconsController';
-import { resolveSiteLink } from '../../../features/routeManagement/siteLink';
+import { resolveSiteLink, resolveStoredLinkForOpen } from '../../../features/routeManagement/siteLink';
 
 export interface CreateRecordsItemElementOptions {
   record: VideoRecord;
@@ -77,20 +77,20 @@ function bindRecordsItemLinkResolution(row: HTMLLIElement, options: CreateRecord
   const link = row.querySelector('.video-id-link') as HTMLAnchorElement | null;
   const rawUrl = String(options.record.javdbUrl || '').trim();
   if (!link || !rawUrl || rawUrl === '#') return;
-  let resolved = false;
+  let linkReady = false;
   void resolveSiteLink(rawUrl).then((url) => {
     if (url && url !== rawUrl) {
       link.href = url;
-      resolved = true;
+      linkReady = true;
     }
   }).catch(() => { /* 解析失败保持原链接 */ });
   link.addEventListener('click', (event) => {
-    if (resolved) return;
+    if (linkReady) return;
     event.preventDefault();
-    void resolveSiteLink(rawUrl).then((url) => {
-      const target = url || rawUrl;
+    void resolveStoredLinkForOpen({ url: rawUrl }).then((result) => {
+      const target = result.url || rawUrl;
       link.href = target;
-      resolved = true;
+      linkReady = true;
       if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
         chrome.tabs.create({ url: target });
       } else {

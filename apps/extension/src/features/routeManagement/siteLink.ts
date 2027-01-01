@@ -8,7 +8,8 @@
  * 这里把「判站点 → 取路径 → 拼当前线路」收成一个出口，打开前过一遍，域名不再固化。
  */
 import { resolveSiteIdByUrl, type SiteHostRoutes } from '../siteSupport/domain/siteHosts';
-import { SITE_LINE_TYPES, type SiteLineType } from '../../shared/siteLines';
+import { ensureUsableSiteOrigin } from './lineHealth';
+import { SITE_LINE_TYPES, originOf, type SiteLineType } from '../../shared/siteLines';
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { getRouteManager } from './index';
 
@@ -121,4 +122,48 @@ export async function resolveStoredLink(link: StoredSiteLink): Promise<string> {
     }
   }
   return url ? resolveSiteLink(url) : '';
+}
+
+/** 打开前解析出来的最终地址：带了「是否换过线路」的说明，界面可提示用户。 */
+export interface OpenSiteLinkResult {
+  url: string;
+  switchedFrom?: string;
+  switchedTo?: string;
+}
+
+/**
+ * 打开前的解析：先按站点 + 路径换到当前线路，再确认这条线路现在还能用。
+ * 首选打不开/成了停放页时，在同站其它已启用线路上找能用的那条并切换；全都不行就用原首选。
+ * 只给真正打开页面的入口用（打开动作可以多等一次探活），渲染/展示不要走这个。
+ */
+export async function resolveStoredLinkForOpen(link: StoredSiteLink): Promise<OpenSiteLinkResult> {
+  const url = typeof link?.url === 'string' ? link.url.trim() : '';
+  const rawSiteId = typeof link?.siteId === 'string' ? link.siteId.trim() : '';
+  const rawSitePath = typeof link?.sitePath === 'string' ? link.sitePath.trim() : '';
+
+  let lineSite: SiteLineType | null = null;
+  let sitePath = '';
+  if (rawSiteId && rawSitePath.startsWith('/') && isLineSite(rawSiteId)) {
+    lineSite = rawSiteId;
+    sitePath = rawSitePath;
+  } else if (url) {
+    const parts = splitSiteLink(url);
+    if (parts && isLineSite(parts.siteId)) {
+      lineSite = parts.siteId;
+      sitePath = parts.path;
+    }
+  }
+  if (!lineSite || !sitePath) {
+    return { url: url ? await resolveSiteLink(url) : '' };
+  }
+
+  const usable = await ensureUsableSiteOrigin(lineSite);
+  const origin = (originOf(usable.origin) || usable.origin).replace(/\/$/, '');
+  if (!origin) {
+    return { url: await resolveStoredLink(link) };
+  }
+  return {
+    url: `${origin}${sitePath}`,
+    ...(usable.switched ? { switchedFrom: usable.from, switchedTo: usable.to } : {}),
+  };
 }

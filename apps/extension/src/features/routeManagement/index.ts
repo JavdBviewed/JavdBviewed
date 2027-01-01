@@ -347,6 +347,34 @@ export class RouteManager {
     }
 
     /**
+     * 把这一站的首选线路换成给定地址（打开时发现首选打不开后的兜底切换）。
+     *
+     * 规矩与 appendDiscoveredLine 相同：只走本类串行写链；只接受这一站主线路或已启用备用线路里
+     * 出现过的地址（origin 比对），外部地址一律不写；不改主线路与备用线路列表。
+     *
+     * @returns 是否真的写了（false = 不在可用线路里 / 已经是这条 / 写入失败）
+     */
+    async setPreferredRoute(service: ServiceType, url: string): Promise<boolean> {
+        const origin = originOf(url);
+        if (!origin) return false;
+        let changed = false;
+        await this.mutateRoutes((currentRoutes) => {
+            const block = currentRouteBlock(currentRoutes, service);
+            const listed = [block.primary, ...block.alternatives
+                .filter((alt) => alt.enabled && typeof alt.url === 'string')
+                .map((alt) => alt.url as string)]
+                .find((candidate) => originOf(candidate) === origin);
+            if (!listed) return currentRoutes;
+            if (originOf(block.preferredUrl) === origin) return currentRoutes;
+            changed = true;
+            const nextBlock: RouteBlock = { ...block, preferredUrl: listed };
+            return { ...currentRoutes, [service]: nextBlock } as RouteSettings;
+        });
+        if (changed) this.clearCache(service);
+        return changed;
+    }
+
+    /**
      * 清除缓存
      */
     clearCache(service?: ServiceType): void {
