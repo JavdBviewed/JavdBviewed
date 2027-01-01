@@ -16,10 +16,12 @@ describe('onItemsAppended 新卡补齐接线（source lock）', () => {
   it('事件 items 走 listSorting + enhanceItem + processListItems（extract 过滤）', () => {
     const idx = SRC.indexOf('onItemsAppended:');
     expect(idx, 'manager 未接线 onItemsAppended').toBeGreaterThan(-1);
-    const seg = SRC.slice(idx, idx + 600);
+    const seg = SRC.slice(idx, idx + 1200);
     expect(seg).toContain('listSortingController.handleItemsAppended(event)');
     expect(seg).toContain('this.enhanceItem(');
     expect(seg).toContain('processListItems(');
     expect(seg).toContain('extractListItemVideoInfo');
+    // 追加卡片显式通知内容过滤引擎，不再只依赖 DOM 观察器根是否覆盖到追加容器
+    expect(seg).toContain('contentFilterManager.notifyItemsAppended(event.items)');
   });
 });

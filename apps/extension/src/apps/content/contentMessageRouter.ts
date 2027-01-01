@@ -161,6 +161,8 @@ export function installContentMessageRouter(): void {
                     setTimeout(() => {
                         const keywordRules = settings.contentFilter?.keywordRules || [];
                         contentFilterManager.updateKeywordRules(keywordRules);
+                        // 页面加载时内容过滤关闭、后来在设置里打开：单例可能从未 initialize，这里补一次（幂等）
+                        void contentFilterManager.initialize();
                         log('Content filter reapplied after settings update');
                     }, 100);
                 }
@@ -228,6 +230,7 @@ export function installContentMessageRouter(): void {
                 processVisibleItems({ force: true });
                 setTimeout(() => {
                     contentFilterManager.updateKeywordRules(message.keywordRules);
+                    void contentFilterManager.initialize();
                     log(`Content filter rules updated: ${message.keywordRules.length} rules`);
                 }, 100);
             }

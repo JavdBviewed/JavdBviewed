@@ -117,4 +117,24 @@ describe('内容过滤观察根对齐分页主列表', () => {
     expect(document.querySelector('[data-code="VD-NEW"]')?.style.display).not.toBe('none');
     manager.destroy();
   });
+
+  it('追加方显式通知 notifyItemsAppended：即使卡片落在未观察容器里也会被扫描隐藏', async () => {
+    mountPage();
+    STATE.settings = { contentFilter: { keywordRules: [dateHideRule()] }, records: {} } as any;
+    const manager = new ContentFilterManager({ enabled: true, showFilteredCount: false });
+    await manager.initialize();
+
+    // 放在观察根之外的容器：常规观察器收不到，模拟某些追加路径与观察根不一致
+    const outside = document.createElement('div');
+    outside.className = 'other-container';
+    const card = dateCard('HOOK-OLD', '2024-03-03');
+    outside.appendChild(card);
+    document.body.appendChild(outside);
+
+    manager.notifyItemsAppended([card]);
+    await waitFor(() => card.classList.contains('content-filter-hidden'));
+    expect(card.style.display).toBe('none');
+    expect(card.hasAttribute('data-filter-processed')).toBe(true);
+    manager.destroy();
+  });
 });

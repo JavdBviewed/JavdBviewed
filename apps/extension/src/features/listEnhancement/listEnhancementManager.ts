@@ -86,6 +86,7 @@ import { createActorPenetrationRuntime, resolveActorLinkMark, type DetailActor }
 import { createActorVisibilityGate } from './application/actorVisibilityGate';
 import { countContentPerformanceEvent } from '../../platform/tasks';
 import { isCategoryFilterExemptPage, recomputeListHiding, readListHidingEnablement } from '../list-hiding';
+import { contentFilterManager } from '../contentFilter';
 import { STATE as _STATE } from '../contentState';
 
 export type { ListEnhancementConfig } from './domain/config';
@@ -150,6 +151,12 @@ class ListEnhancementManager {
       if (event.items.length === 0) return;
       event.items.forEach(item => this.enhanceItem(item));
       processListItems(event.items.filter(item => Boolean(extractListItemVideoInfo(item))));
+      // 自动翻页/超排追加的卡片直接交给内容过滤引擎，不再只依赖 DOM 观察器根覆盖到追加容器
+      try {
+        contentFilterManager.notifyItemsAppended(event.items);
+      } catch (error) {
+        log('Failed to notify content filter about appended items:', error);
+      }
     },
     onActorIndexCleared: () => this.actorNameMarkPrep.invalidateActorNameMarkPrep(),
   });

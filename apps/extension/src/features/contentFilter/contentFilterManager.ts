@@ -295,6 +295,36 @@ export class ContentFilterManager {
   }
 
   /**
+   * 自动翻页/超排等动态追加方显式通知新卡片：不依赖 DOM 观察器根是否覆盖到追加容器，
+   * 已追加到页面的卡片直接并入扫描队列（已检卡由 queue 逻辑幂等跳过）。
+   */
+  notifyItemsAppended(items: readonly HTMLElement[]): void {
+    if (!this.isInitialized || !this.config.enabled) return;
+    let queued = false;
+    for (const root of items) {
+      if (!(root instanceof HTMLElement) || !root.isConnected) continue;
+      const cards = this.findVideoItems(root);
+      for (const card of cards) {
+        if (!card.isConnected) continue;
+        if (card.hasAttribute('data-filter-processed') && !card.hasAttribute('data-filter-pending-date')) continue;
+        this.pendingItems.add(card);
+        queued = true;
+      }
+    }
+    if (!queued) return;
+    log('[ContentFilter] appended items queued by paging hook');
+    this.scheduleDrain(0);
+  }
+
+  /** 当前全页被隐藏卡片数（与 showFilterStats 同一并集口径），用于判断增量轮是否产生新隐藏 */
+  private countHiddenForStats(): number {
+    const newSiteProfile = !!this.config.siteProfile;
+    return newSiteProfile
+      ? document.querySelectorAll('[data-hidden-by-filter="true"],[data-site-movie-filter-hidden]').length
+      : document.querySelectorAll('[data-hidden-by-filter="true"],[data-hidden-by-default="true"]').length;
+  }
+
+  /**
    * 登记/合并排空请求：已有更早（或相同）计划时直接并入，不重复计时；
    * 更急的请求（0ms）可抢占未到期的防抖计时器。
    */
@@ -366,6 +396,8 @@ export class ContentFilterManager {
     // 重置统计
     this.filterStats = { hidden: 0, highlighted: 0, blurred: 0, marked: 0 };
     this.dateMissingCount = 0;
+    // 增量轮（自动翻页追加 / 日期晚到重评）落地后若新增了隐藏/高亮等效果，右下角过滤统计 toast 要跟着提示
+    const hiddenBefore = this.countHiddenForStats();
 
     // 全量轮扫整页并并入排队卡片；增量轮只处理队列中的卡片（幂等：已检卡片在 applyFiltersToItem 内跳过）。
     let videoItems: HTMLElement[];
@@ -420,6 +452,13 @@ export class ContentFilterManager {
       log(`[ContentFilter] date rules: active=${activeDateRules} missing=${this.dateMissingCount}/${videoItems.length} items without extractable release date`);
     }
     recordContentPerformanceDuration('contentFilter.apply', performance.now() - applyStartedAt);
+    if (!fullScan && this.isInitialized) {
+      const actionCount = this.filterStats.hidden + this.filterStats.highlighted + this.filterStats.blurred + this.filterStats.marked;
+      const hiddenAfter = this.countHiddenForStats();
+      if (actionCount > 0 || hiddenAfter > hiddenBefore) {
+        this.showFilterStats();
+      }
+    }
     // 本轮扫描已把隐藏/恢复写进 DOM：通知装配层（JavBus 用它请求站点原生 masonry 重新量高）。
     // 回调异常不能影响引擎状态；没有注册方（JavDB 老链路等）时零开销。
     try {
@@ -1325,9 +1364,7 @@ export class ContentFilterManager {
     // data-site-movie-filter-hidden 标记，而不是 JavDB 老链路的 data-hide-src-*/data-hidden-by-default。
     const newSiteProfile = !!this.config.siteProfile;
     const filteredByCardFiltering = newSiteProfile ? document.querySelectorAll('[data-site-movie-filter-hidden]').length : 0;
-    const unionHidden = newSiteProfile
-      ? document.querySelectorAll('[data-hidden-by-filter="true"],[data-site-movie-filter-hidden]').length
-      : document.querySelectorAll('[data-hidden-by-filter="true"],[data-hidden-by-default="true"]').length;
+    const unionHidden = this.countHiddenForStats();
 
     const total = unionHidden + this.filterStats.highlighted +
                   this.filterStats.blurred + this.filterStats.marked;

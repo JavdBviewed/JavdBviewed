@@ -57,7 +57,7 @@ function makeFixtureSettings(): Record<string, unknown> {
       resourceTags: false,
       enableClickEnhancement: false,
     },
-    contentFilter: { enabled: true, showFilteredCount: false, keywordRules: [makeDateHideRule()] },
+    contentFilter: { enabled: true, showFilteredCount: true, keywordRules: [makeDateHideRule()] },
     telemetry: { enabled: false },
     cloudSync: { enabled: false, autoSync: false },
   };
@@ -182,7 +182,8 @@ test.describe('内容过滤 × 自动滚动翻页（推荐区在前）', () => {
         window.scrollTo(0, document.documentElement.scrollHeight);
         window.dispatchEvent(new Event('scroll'));
       });
-      await expect(page.locator('#main-list .item[data-code="P2-OLD1"]')).toBeVisible({ timeout: 25_000 });
+      // 追加后旧日期卡会被内容过滤立即隐藏：只断言已挂到主列表，不要求可见
+      await expect(page.locator('#main-list .item[data-code="P2-OLD1"]')).toBeAttached({ timeout: 25_000 });
       expect(await page.locator('#weekly-list .item[data-code="P2-OLD1"]').count()).toBe(0);
 
       // 追加到主列表的旧日期卡必须同样被内容过滤隐藏并打已检标；新日期卡保留
@@ -192,6 +193,8 @@ test.describe('内容过滤 × 自动滚动翻页（推荐区在前）', () => {
       await waitForProcessed(page, 'P2-OLD2');
       await waitForProcessed(page, 'P2-NEW1');
       await expect(page.locator('#main-list .item[data-code="P2-NEW1"]')).not.toHaveClass(/content-filter-hidden/);
+      // 增量扫描隐藏新卡后，右下角过滤统计 toast 也要弹出（首屏隐藏1，追加后累计隐藏3）
+      await expect(page.locator('#javdb-ext-toast-container')).toContainText('过滤: 隐藏3', { timeout: 25_000 });
 
       // 追加后过一段异步重算窗口再确认旧卡没有被列表隐藏重算显示回来
       await page.waitForTimeout(1500);

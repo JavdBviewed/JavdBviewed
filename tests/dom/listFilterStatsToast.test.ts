@@ -158,4 +158,22 @@ describe('列表页过滤 toast 两行（10-05-list-filter-toast）', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith('过滤: 隐藏1 高亮0 模糊0 标记0', 'info');
   });
+
+  it('增量扫描（自动翻页追加）隐藏新卡后也弹过滤统计 toast', async () => {
+    const list = makeList();
+    list.append(createMovieCard('CLEAN-002 title'));
+    STATE.settings = { contentFilter: { keywordRules: [HIDE_RULE] }, records: {} } as any;
+    const manager = new ContentFilterManager({ enabled: true });
+    await manager.initialize();
+    expect(showToast).not.toHaveBeenCalled();
+
+    // 自动翻页追加的新卡（命中 DUP 规则）：观察器增量扫描落地后应弹一次统计
+    list.append(createMovieCard('DUP-NEW title'));
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(showToast).toHaveBeenCalledWith(
+      '过滤: 隐藏1 高亮0 模糊0 标记0\n隐藏明细: 关键字1',
+      'info',
+    );
+    manager.destroy();
+  });
 });
