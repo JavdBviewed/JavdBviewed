@@ -21,3 +21,25 @@ export function buildViewedStatusMap(
     .filter((record) => Boolean(record?.id))
     .map((record) => [record.id, record.status]));
 }
+
+/** 新作品记录里由番号库状态推导出的字段 */
+export interface NewWorkViewedMapping {
+  isRead: boolean;
+  status: NonNullable<NewWorkRecord['status']>;
+}
+
+/**
+ * 番号库状态 → 新作品的已读/状态（全量对账与事件局部对账共用同一口径）。
+ * 番号库里查不到该作品（undefined）返回 null，调用方跳过不改动。
+ */
+export function mapViewedStatusToNewWork(
+  status: VideoRecord['status'] | undefined,
+): NewWorkViewedMapping | null {
+  switch (status) {
+    case 'viewed': return { isRead: true, status: 'viewed' };
+    case 'browsed': return { isRead: true, status: 'browsed' };
+    case 'want': return { isRead: false, status: 'want' };
+    // 其余状态（如 untracked）沿用旧口径：按未读的 new 处理
+    default: return status ? { isRead: false, status: 'new' } : null;
+  }
+}

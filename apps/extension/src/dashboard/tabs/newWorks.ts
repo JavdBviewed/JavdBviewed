@@ -90,6 +90,8 @@ import { readNewWorksDiagnosticMode } from './newWorksDiagnosticMode';
 import { renderNewWorksPage } from './newWorksRenderPlan';
 import { createNewWorksAutoSyncScheduler } from './newWorksAutoSyncScheduler';
 import { createNewWorksReturnSyncTrigger, type NewWorksReturnSyncTrigger } from './newWorksReturnSync';
+import { subscribeViewedChanges } from '../../platform/storage/viewedChangeEvents';
+import { createNewWorksViewedChangeSync, type NewWorksViewedChangeSync } from './newWorksViewedChangeSync';
 import { measureNewWorksInitializationPhase } from './newWorksInitializationDiagnostics';
 import { scheduleHomeChartRender } from '../home/homeRenderScheduler';
 import { enableNewWorksDiagnosticsFromQuery, recordNewWorksDiagnosticCounter, beginNewWorksDiagnosticSpan } from '../../features/newWorks/newWorksDiagnostics';
@@ -161,6 +163,9 @@ export class NewWorksTab {
     private lifecycleUnregister: (() => void) | null = null;
     private refreshEventHandler: (() => void) | null = null;
     private returnSyncTrigger: NewWorksReturnSyncTrigger | null = null;
+    /** 番号库变化事件订阅与局部对账（初始化完成后挂上，页面销毁时释放） */
+    private viewedChangeSync: NewWorksViewedChangeSync | null = null;
+    private viewedChangeUnsubscribe: (() => void) | null = null;
     private domReadyController: AbortController | null = null;
     private readonly initializeSingleFlight = createSingleFlightAsyncTask(() => this.initializeInternal());
     private readonly diagnosticMode = readNewWorksDiagnosticMode();
@@ -232,6 +237,8 @@ export class NewWorksTab {
             void updateNewWorksCloudScanGuidance();
 
             this.isInitialized = true;
+            // 番号库写成功后广播变化的作品 id：只对命中的新作品做局部对账（回页面/聚焦的全量对比仍兜底）
+            this.attachViewedChangeSubscription();
             // issue#52：刷新/重开后向 SW 查询扫描状态回填（fire-and-forget；查询失败 logError 静默跳过）
             void this.restoreManualScanState();
             // 自动同步状态不与首轮列表竞争；隐藏页会取消未启动的空闲任务。
@@ -500,6 +507,7 @@ export class NewWorksTab {
                 }
                 this.returnSyncTrigger?.dispose();
                 this.returnSyncTrigger = null;
+                this.detachViewedChangeSubscription();
                 this.lifecycleUnregister?.();
                 this.lifecycleUnregister = null;
             },
@@ -675,6 +683,36 @@ export class NewWorksTab {
     private syncStatusOnReturn(): void {
         if (!this.diagnosticMode.autoSync) return;
         void this.autoSyncStatus(true);
+    }
+
+    /**
+     * 订阅番号库变化事件：只对变化的作品做局部对账，不必等回到页面
+     * （页面未初始化/不在前台时事件被忽略，回到页面时的全量对比负责兜底）
+     */
+    private attachViewedChangeSubscription(): void {
+        if (this.viewedChangeUnsubscribe) return;
+        this.viewedChangeSync = createNewWorksViewedChangeSync({
+            canApply: () => this.isInitialized && this.active,
+            apply: ids => newWorksManager.applyViewedStatusChanges(ids),
+            // 防抖重绘：连续变化合并到下一次，render 内部还有 active/loading 保护
+            render: () => this.debounceRender(),
+            logInfo: message => console.log(message),
+            logError: (message, error) => console.error(message, error),
+        });
+        const sync = this.viewedChangeSync;
+        this.viewedChangeUnsubscribe = subscribeViewedChanges(payload => {
+            sync.handle(payload.ids);
+        });
+    }
+
+    /**
+     * 取消番号库变化事件订阅并丢弃未执行的合并任务
+     */
+    private detachViewedChangeSubscription(): void {
+        this.viewedChangeUnsubscribe?.();
+        this.viewedChangeUnsubscribe = null;
+        this.viewedChangeSync?.dispose();
+        this.viewedChangeSync = null;
     }
 
     /**

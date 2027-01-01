@@ -23,7 +23,7 @@ import { newWorksPut, newWorksBulkPut } from '../../platform/storage/indexedDb';
 import { dbViewedPage } from '../../dashboard/dbClient';
 import { recordNewWorksDiagnosticCounter, recordNewWorksDiagnosticError, recordNewWorksDiagnosticValue, beginNewWorksDiagnosticSpan } from './newWorksDiagnostics';
 import { createNewWorksAutoStatusSyncGate } from './autoStatusSyncGate';
-import { buildViewedStatusMap, collectNewWorkMatchIds } from './statusSyncSelection';
+import { buildViewedStatusMap, collectNewWorkMatchIds, getNewWorkMatchId, mapViewedStatusToNewWork } from './statusSyncSelection';
 import {
     enqueueSubscriptionChange,
     enqueueSubscriptionDeletion,
@@ -444,6 +444,95 @@ export class NewWorksManager {
         );
     }
 
+    /**
+     * 番号库变化事件的局部对账：只处理 matchIds 命中的新作品，其余作品不读也不写。
+     * 不走自动同步的 5 分钟节流（事件来了就处理）；与全量对账同一套映射，并发执行也幂等。
+     */
+    async applyViewedStatusChanges(matchIds: readonly string[]): Promise<NewWorksStatusSyncResult> {
+        await this.initialize();
+        const wanted = new Set(matchIds.map(id => id.trim()).filter(id => id.length > 0));
+        if (wanted.size === 0) return { updated: 0, details: [] };
+
+        // 作品列表优先读 IDB：SW / dashboard 各持独立实例，内存表可能是页面加载时的旧快照；
+        // 读失败退回内存表。一次读取后按 matchId 过滤，命中集合为空就不查番号库。
+        let works: NewWorkRecord[] = [];
+        try {
+            works = await dbNewWorksGetAll();
+        } catch {
+            works = Array.from(this.newWorks.values());
+        }
+
+        const hitWorks: NewWorkRecord[] = [];
+        const hitMatchIds = new Set<string>();
+        for (const work of works) {
+            const matchId = getNewWorkMatchId(work);
+            if (!wanted.has(matchId)) continue;
+            hitWorks.push(work);
+            hitMatchIds.add(matchId);
+        }
+        if (hitWorks.length === 0) return { updated: 0, details: [] };
+
+        let viewedStatusMap: Map<string, VideoRecord['status']>;
+        try {
+            recordNewWorksDiagnosticCounter('manager.dbViewedStatusGetMany.calls');
+            recordNewWorksDiagnosticValue('manager.dbViewedStatusGetMany.ids', hitMatchIds.size);
+            viewedStatusMap = buildViewedStatusMap(await dbViewedStatusGetMany([...hitMatchIds]));
+        } catch (error) {
+            // 局部对账失败不抛出：回到页面/聚焦时的强制全量对账会补齐
+            recordNewWorksDiagnosticError('manager.dbViewedStatusGetMany.error', error);
+            log.warn('[NewWorks] 局部对账读取番号状态失败，跳过本次更新', error);
+            return { updated: 0, details: [] };
+        }
+
+        return this.applyViewedStatusMap(hitWorks, viewedStatusMap);
+    }
+
+    /**
+     * 把番号库状态套用到给定新作品并写回（全量对账与事件局部对账共用同一口径）
+     */
+    private async applyViewedStatusMap(
+        works: readonly NewWorkRecord[],
+        viewedStatusMap: ReadonlyMap<string, VideoRecord['status']>,
+    ): Promise<NewWorksStatusSyncResult> {
+        let updatedCount = 0;
+        const updateDetails: NewWorksStatusSyncResult['details'] = [];
+        const toUpdate: NewWorkRecord[] = [];
+
+        for (const work of works) {
+            const matchId = getNewWorkMatchId(work);
+            if (matchId !== work.id) log.verbose(`[NewWorks] 从标题提取番号: ${matchId} (原ID: ${work.id})`);
+
+            const status = viewedStatusMap.get(matchId);
+            const mapped = mapViewedStatusToNewWork(status);
+            if (!mapped) {
+                log.verbose(`[NewWorks] 作品 ${work.id} (匹配ID: ${matchId}) 不在番号库中，跳过`);
+                continue;
+            }
+            log.verbose(`[NewWorks] 作品 ${work.id} (匹配ID: ${matchId}) 在番号库中，状态: ${status}`);
+            const oldStatus = work.isRead ? 'read' : 'unread';
+            if (work.isRead !== mapped.isRead || work.status !== mapped.status) {
+                log.verbose(`[NewWorks] 作品 ${work.id} 状态需要更新: ${oldStatus} -> ${mapped.isRead ? 'read' : 'unread'} (${mapped.status})`);
+                const updated = { ...work, isRead: mapped.isRead, status: mapped.status } as NewWorkRecord;
+                toUpdate.push(updated);
+                this.newWorks.set(work.id, updated);
+                this.dirtyWorkIds.add(work.id);
+                updatedCount++;
+                updateDetails.push({ id: work.id, oldStatus, newStatus: mapped.isRead ? `read (${mapped.status})` : `unread (${mapped.status})` });
+            } else {
+                log.verbose(`[NewWorks] 作品 ${work.id} 状态无需更新`);
+            }
+        }
+
+        log.info(`[NewWorks] 共需要更新 ${updatedCount} 个作品的状态`);
+
+        if (toUpdate.length > 0) {
+            try { await newWorksBulkPut(toUpdate); } catch (err) { log.error('[NewWorks] 批量写入 IndexedDB 失败:', err); }
+            await this.saveNewWorks();
+        }
+
+        return { updated: updatedCount, details: updateDetails };
+    }
+
     private async syncWithVideoRecordsInternal(): Promise<NewWorksStatusSyncResult> {
         // 先读取新作品，再只查询它们实际涉及的番号状态，避免复制整张番号库。
         let works: NewWorkRecord[] = [];
@@ -490,49 +579,7 @@ export class NewWorksManager {
 
         log.info(`[NewWorks] 新作品列表中共有 ${works.length} 个作品，按需读取 ${matchIds.length} 个番号状态`);
 
-        let updatedCount = 0;
-        const updateDetails: Array<{ id: string; oldStatus: string; newStatus: string }> = [];
-        const toUpdate: NewWorkRecord[] = [];
-
-        for (const work of works) {
-            const matchId = collectNewWorkMatchIds([work]).get(work.id) ?? work.id;
-            if (matchId !== work.id) log.verbose(`[NewWorks] 从标题提取番号: ${matchId} (原ID: ${work.id})`);
-            
-            const status = viewedStatusMap.get(matchId);
-            if (!status) {
-                log.verbose(`[NewWorks] 作品 ${work.id} (匹配ID: ${matchId}) 不在番号库中，跳过`);
-                continue;
-            }
-            log.verbose(`[NewWorks] 作品 ${work.id} (匹配ID: ${matchId}) 在番号库中，状态: ${status}`);
-            const oldStatus = work.isRead ? 'read' : 'unread';
-            let newIsRead = false;
-            let newStatus: NewWorkRecord['status'] = 'new';
-            switch (status) {
-                case 'viewed': newIsRead = true; newStatus = 'viewed'; break;
-                case 'browsed': newIsRead = true; newStatus = 'browsed'; break;
-                case 'want': newIsRead = false; newStatus = 'want'; break;
-            }
-            if (work.isRead !== newIsRead || work.status !== newStatus) {
-                log.verbose(`[NewWorks] 作品 ${work.id} 状态需要更新: ${oldStatus} -> ${newIsRead ? 'read' : 'unread'} (${newStatus})`);
-                const updated = { ...work, isRead: newIsRead, status: newStatus } as NewWorkRecord;
-                toUpdate.push(updated);
-                this.newWorks.set(work.id, updated);
-                this.dirtyWorkIds.add(work.id);
-                updatedCount++;
-                updateDetails.push({ id: work.id, oldStatus, newStatus: newIsRead ? `read (${newStatus})` : `unread (${newStatus})` });
-            } else {
-                log.verbose(`[NewWorks] 作品 ${work.id} 状态无需更新`);
-            }
-        }
-
-        log.info(`[NewWorks] 共需要更新 ${updatedCount} 个作品的状态`);
-
-        if (toUpdate.length > 0) {
-            try { await newWorksBulkPut(toUpdate); } catch (err) { log.error('[NewWorks] 批量写入 IndexedDB 失败:', err); }
-            await this.saveNewWorks();
-        }
-
-        return { updated: updatedCount, details: updateDetails };
+        return this.applyViewedStatusMap(works, viewedStatusMap);
     }
 
     /**
