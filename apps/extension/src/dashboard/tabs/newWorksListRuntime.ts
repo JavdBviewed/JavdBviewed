@@ -9,7 +9,8 @@ import {
   buildNewWorksEmptyHtml,
   buildNewWorksErrorHtml,
   buildNewWorksLoadingHtml,
-  buildNewWorksPaginationHtml,
+  buildNewWorksPaginationButtons,
+  type NewWorksPaginationButtonSpec,
 } from './newWorksListViewModel';
 import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
 
@@ -338,23 +339,129 @@ interface RenderNewWorksPaginationInput {
 }
 
 const paginationDeps = new WeakMap<HTMLElement, Pick<RenderNewWorksListRuntimeDeps, 'setPage' | 'render'>>();
+const PAGINATION_LEAVE_MS = 260;
+
+function applyPaginationButton(buttonEl: HTMLButtonElement, spec: NewWorksPaginationButtonSpec): void {
+  if (buttonEl.className !== spec.className) buttonEl.className = spec.className;
+  if (spec.dataPage === undefined) {
+    buttonEl.removeAttribute('data-page');
+  } else {
+    const dataPage = String(spec.dataPage);
+    if (buttonEl.getAttribute('data-page') !== dataPage) buttonEl.setAttribute('data-page', dataPage);
+  }
+  if (spec.title === undefined) {
+    buttonEl.removeAttribute('title');
+  } else if (buttonEl.getAttribute('title') !== spec.title) {
+    buttonEl.setAttribute('title', spec.title);
+  }
+  if (buttonEl.disabled !== spec.disabled) buttonEl.disabled = spec.disabled;
+  if (buttonEl.innerHTML !== spec.html) buttonEl.innerHTML = spec.html;
+}
+
+function createPaginationButton(spec: NewWorksPaginationButtonSpec, doc: Document): HTMLButtonElement {
+  const buttonEl = doc.createElement('button');
+  buttonEl.setAttribute('data-nwb-page-key', spec.key);
+  applyPaginationButton(buttonEl, spec);
+  buttonEl.classList.add('page-button--enter');
+  return buttonEl;
+}
+
+/** 分页按钮离场：先固定宽度，再把宽度 / 内边距 / 边框 / 透明度收到 0，过渡完移除节点 */
+function removePaginationButtonWithAnimation(buttonEl: HTMLButtonElement, doc: Document): void {
+  if (buttonEl.getAttribute('data-nwb-page-leaving') === '1') return;
+  buttonEl.setAttribute('data-nwb-page-leaving', '1');
+  buttonEl.setAttribute('aria-hidden', 'true');
+  buttonEl.disabled = true;
+  const view = doc.defaultView;
+  const timer = view?.setTimeout?.bind(view) ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  buttonEl.style.overflow = 'hidden';
+  buttonEl.style.pointerEvents = 'none';
+  buttonEl.style.width = `${buttonEl.offsetWidth}px`;
+  buttonEl.style.minWidth = '0px';
+  void buttonEl.offsetWidth;
+  buttonEl.classList.add('page-button--leave');
+  buttonEl.style.width = '0px';
+  buttonEl.style.paddingLeft = '0px';
+  buttonEl.style.paddingRight = '0px';
+  buttonEl.style.borderLeftWidth = '0px';
+  buttonEl.style.borderRightWidth = '0px';
+  buttonEl.style.opacity = '0';
+  let removed = false;
+  const remove = (): void => {
+    if (removed) return;
+    removed = true;
+    buttonEl.remove();
+  };
+  buttonEl.addEventListener('transitionend', remove, { once: true });
+  timer(remove, PAGINATION_LEAVE_MS);
+}
+
+/** 按稳定 key 对齐分页按钮：保留的同键原地更新，新增淡入，移除收起，顺序没变不挪动节点 */
+function updateNewWorksPaginationInPlace(
+  container: HTMLElement,
+  specs: NewWorksPaginationButtonSpec[],
+  doc: Document,
+): void {
+  const desiredKeys = new Set(specs.map(spec => spec.key));
+  const kept = new Map<string, HTMLButtonElement>();
+  Array.from(container.children).forEach(child => {
+    const el = child as HTMLElement;
+    if (el.tagName !== 'BUTTON') {
+      el.remove();
+      return;
+    }
+    const buttonEl = el as HTMLButtonElement;
+    if (buttonEl.getAttribute('data-nwb-page-leaving') === '1') {
+      buttonEl.remove();
+      return;
+    }
+    const key = buttonEl.getAttribute('data-nwb-page-key');
+    if (!key || !desiredKeys.has(key) || kept.has(key)) {
+      removePaginationButtonWithAnimation(buttonEl, doc);
+      return;
+    }
+    kept.set(key, buttonEl);
+  });
+
+  const nodes = new Map<string, HTMLButtonElement>();
+  specs.forEach(spec => {
+    const existingBtn = kept.get(spec.key);
+    let node: HTMLButtonElement;
+    if (existingBtn) {
+      applyPaginationButton(existingBtn, spec);
+      node = existingBtn;
+    } else {
+      node = createPaginationButton(spec, doc);
+    }
+    nodes.set(spec.key, node);
+  });
+
+  let anchor: HTMLElement | null = null;
+  for (let index = specs.length - 1; index >= 0; index -= 1) {
+    const node = nodes.get(specs[index].key);
+    if (!node) continue;
+    let nextEl = node.nextElementSibling as HTMLElement | null;
+    while (nextEl && nextEl.getAttribute('data-nwb-page-leaving') === '1') {
+      nextEl = nextEl.nextElementSibling as HTMLElement | null;
+    }
+    if (node.parentNode !== container || nextEl !== anchor) {
+      if (anchor) container.insertBefore(node, anchor);
+      else container.appendChild(node);
+    }
+    anchor = node;
+  }
+}
 
 function renderNewWorksPagination(input: RenderNewWorksPaginationInput): void {
   const { total, page, pageSize, deps, doc } = input;
   const container = doc.getElementById('newWorksPagination');
   if (!container) return;
 
-  const paginationHtml = buildNewWorksPaginationHtml({
+  const specs = buildNewWorksPaginationButtons({
     total,
     currentPage: page,
     pageSize,
   });
-
-  if (!paginationHtml) {
-    if (container.firstChild) container.replaceChildren();
-    container.removeAttribute('data-nwb-pagination-html');
-    return;
-  }
 
   // 点击走容器委托，按钮复用后不需要重新绑定；每次渲染更新闭包里的 deps，避免用到旧回调
   paginationDeps.set(container, deps);
@@ -370,35 +477,31 @@ function renderNewWorksPagination(input: RenderNewWorksPaginationInput): void {
     });
   }
 
-  // 分页按钮集合没变时不碰 DOM；变了也按位置复用已有按钮，只更新类名/属性/文字
-  if (container.getAttribute('data-nwb-pagination-html') === paginationHtml && container.firstElementChild) return;
-  Array.from(container.childNodes).forEach(node => {
-    if (node.nodeType !== 1) node.remove();
-  });
-  const desired = Array.from(parseFirstElementHtml(`<div>${paginationHtml}</div>`, doc)?.children ?? []) as HTMLElement[];
-  const existing = Array.from(container.children) as HTMLElement[];
-  desired.forEach((next, index) => {
-    const current = existing[index];
-    if (current && current.tagName === 'BUTTON') {
-      const currentBtn = current as HTMLButtonElement;
-      if (currentBtn.className !== next.className) currentBtn.className = next.className;
-      const dataPage = next.getAttribute('data-page');
-      if (dataPage === null) currentBtn.removeAttribute('data-page'); else currentBtn.setAttribute('data-page', dataPage);
-      const title = next.getAttribute('title');
-      if (title === null) currentBtn.removeAttribute('title'); else currentBtn.setAttribute('title', title);
-      const disabled = next.hasAttribute('disabled');
-      if (currentBtn.disabled !== disabled) currentBtn.disabled = disabled;
-      if (currentBtn.innerHTML !== next.innerHTML) currentBtn.innerHTML = next.innerHTML;
-    } else if (current) {
-      current.replaceWith(next);
-    } else {
-      container.appendChild(next);
+  if (specs.length === 0) {
+    container.removeAttribute('data-nwb-pagination-clear-token');
+    const liveButtons = Array.from(container.children).filter(child => (
+      child.tagName === 'BUTTON' && child.getAttribute('data-nwb-page-leaving') !== '1'
+    )) as HTMLButtonElement[];
+    if (liveButtons.length === 0) {
+      if (container.firstChild) container.replaceChildren();
+      return;
     }
-  });
-  for (let index = existing.length - 1; index >= desired.length; index -= 1) {
-    existing[index].remove();
+    // 分页条要隐藏：已有的按钮先收起，收完再清容器
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    container.setAttribute('data-nwb-pagination-clear-token', token);
+    liveButtons.forEach(buttonEl => removePaginationButtonWithAnimation(buttonEl, doc));
+    const view = doc.defaultView;
+    const timer = view?.setTimeout?.bind(view) ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+    timer(() => {
+      if (container.getAttribute('data-nwb-pagination-clear-token') !== token) return;
+      container.removeAttribute('data-nwb-pagination-clear-token');
+      container.replaceChildren();
+    }, PAGINATION_LEAVE_MS + 20);
+    return;
   }
-  container.setAttribute('data-nwb-pagination-html', paginationHtml);
+
+  container.removeAttribute('data-nwb-pagination-clear-token');
+  updateNewWorksPaginationInPlace(container, specs, doc);
 }
 
 // 11-02 G2/G3：搜索结果计数（仅搜索非空时显示）+ 分页旁总数（恒显，空态含 0）

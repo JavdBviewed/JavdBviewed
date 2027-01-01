@@ -3710,3 +3710,17 @@ input:checked + .toggle-slider:before {
 .new-works-empty--enter {
     animation: nwb-empty-in 0.2s ease-out;
 }
+
+/* 分页按钮：新增淡入上移、移除时由 JS 把宽度/透明度收到 0，走 .page-button 的 transition */
+@keyframes nwb-page-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.page-button--enter {
+    animation: nwb-page-in 0.18s ease-out;
+}
+
+.page-button--leave {
+    pointer-events: none;
+}

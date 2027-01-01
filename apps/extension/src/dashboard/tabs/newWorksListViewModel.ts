@@ -82,28 +82,73 @@ export function buildNewWorkMetaHtml(work: NewWorkRecord): string {
                     </div>`;
 }
 
-// 11-02 G4：页码窗口改 records 同形（复用 buildRecordsPaginationModel 纯函数）：
-// 首末页恒显 + 当前页±2 窗口 + 空隙省略号；data-page/disabled 字符串契约不变
-export function buildNewWorksPaginationHtml(input: BuildNewWorksPaginationHtmlInput): string {
+export interface NewWorksPaginationButtonSpec {
+  /** 按钮在分页条里的稳定标识：nav:first / page:3 / ellipsis:3-10；集合变化时按它复用节点 */
+  key: string;
+  className: string;
+  dataPage?: number;
+  title?: string;
+  disabled: boolean;
+  html: string;
+}
+
+/** 分页按钮描述（带稳定 key），供列表运行时按 key 增量更新分页条 */
+export function buildNewWorksPaginationButtons(input: BuildNewWorksPaginationHtmlInput): NewWorksPaginationButtonSpec[] {
   const model = buildRecordsPaginationModel({
     totalCount: input.total,
     recordsPerPage: input.pageSize,
     currentPage: input.currentPage,
   });
-  if (!model.visible) return '';
+  if (!model.visible) return [];
 
-  let paginationHtml = '';
+  const buttons: NewWorksPaginationButtonSpec[] = [];
+  let lastPage: number | null = null;
   for (const item of model.items) {
     if (item.kind === 'ellipsis') {
-      paginationHtml += '<button class="page-button ellipsis" disabled>...</button>';
-    } else if (item.kind === 'page') {
-      paginationHtml += `<button class="page-button${item.active ? ' active' : ''}" data-page="${item.page}">${item.page}</button>`;
-    } else {
-      const targetPage = Math.min(Math.max(item.page, 1), model.pageCount);
-      paginationHtml += `<button class="page-button" data-page="${targetPage}" title="${item.title}"${item.disabled ? ' disabled' : ''}>${item.html}</button>`;
+      // 省略号用左邻页码做 key：总页数变化只改右侧边界时，省略号仍能复用不重建
+      buttons.push({
+        key: `ellipsis:${lastPage ?? 0}`,
+        className: 'page-button ellipsis',
+        disabled: true,
+        html: '...',
+      });
+      continue;
     }
+    if (item.kind === 'page') {
+      buttons.push({
+        key: `page:${item.page}`,
+        className: `page-button${item.active ? ' active' : ''}`,
+        dataPage: item.page,
+        disabled: false,
+        html: item.html,
+      });
+      lastPage = item.page;
+      continue;
+    }
+    const targetPage = Math.min(Math.max(item.page, 1), model.pageCount);
+    buttons.push({
+      key: `nav:${item.kind}`,
+      className: 'page-button',
+      dataPage: targetPage,
+      title: item.title,
+      disabled: item.disabled,
+      html: item.html,
+    });
   }
-  return paginationHtml;
+  return buttons;
+}
+
+// 11-02 G4：页码窗口改 records 同形（复用 buildRecordsPaginationModel 纯函数）：
+// 首末页恒显 + 当前页±2 窗口 + 空隙省略号；data-page/disabled 字符串契约不变
+export function buildNewWorksPaginationHtml(input: BuildNewWorksPaginationHtmlInput): string {
+  return buildNewWorksPaginationButtons(input)
+    .map(button => {
+      const dataPage = button.dataPage === undefined ? '' : ` data-page="${button.dataPage}"`;
+      const title = button.title === undefined ? '' : ` title="${button.title}"`;
+      const disabled = button.disabled ? ' disabled' : '';
+      return `<button class="${button.className}"${dataPage}${title}${disabled}>${button.html}</button>`;
+    })
+    .join('');
 }
 
 export function buildNewWorkCoverHtml(work: NewWorkRecord): string {

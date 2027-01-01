@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderNewWorksListRuntime } from '../../apps/extension/src/dashboard/tabs/newWorksListRuntime';
+import { buildNewWorksPaginationButtons } from '../../apps/extension/src/dashboard/tabs/newWorksListViewModel';
 import type { NewWorkRecord } from '../../apps/extension/src/types';
 
 function work(id: string, overrides: Partial<NewWorkRecord> = {}): NewWorkRecord {
@@ -259,5 +260,111 @@ describe('新作品列表刷新不闪加载占位', () => {
     page3Btn.click();
     expect(deps3.setPage).toHaveBeenCalledWith(3);
     expect(deps3.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('分页按钮集合缩小：同键按钮原地保留，消失的页码/省略号收起后移除', async () => {
+    const works = Array.from({ length: 10 }, (_, i) => work(`w${i}`));
+    const run = async (total: number) => {
+      const deps = makeDeps(async () => ({ works, total }));
+      await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps });
+    };
+    await run(100);
+    const page2 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:2"]')!;
+    const page10 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:10"]')!;
+    const ellipsis = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="ellipsis:3"]')!;
+    const navLast = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="nav:last"]')!;
+
+    await run(30);
+    expect(document.querySelector('[data-nwb-page-key="page:2"]')).toBe(page2);
+    expect(document.querySelector('[data-nwb-page-key="page:1"]')).not.toBeNull();
+    expect(document.querySelector('[data-nwb-page-key="page:3"]')).not.toBeNull();
+    // 消失的按钮先带离场标记，不立刻消失
+    expect(page10.getAttribute('data-nwb-page-leaving')).toBe('1');
+    expect(page10.classList.contains('page-button--leave')).toBe(true);
+    expect(ellipsis.getAttribute('data-nwb-page-leaving')).toBe('1');
+    // 末页按钮复用，data-page 从 10 更新为 3
+    expect(document.querySelector('[data-nwb-page-key="nav:last"]')).toBe(navLast);
+    expect(navLast.getAttribute('data-page')).toBe('3');
+
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    expect(document.querySelector('[data-nwb-page-key="page:10"]')).toBeNull();
+    expect(document.querySelector('[data-nwb-page-key="ellipsis:3"]')).toBeNull();
+    expect(document.querySelector('[data-nwb-page-key="page:2"]')).toBe(page2);
+    expect(document.querySelectorAll('#newWorksPagination .page-button')).toHaveLength(7);
+  });
+
+  it('分页按钮集合增大：已有按钮保留，新页码/省略号带淡入类并按顺序插入', async () => {
+    const works = Array.from({ length: 10 }, (_, i) => work(`w${i}`));
+    const run = async (total: number) => {
+      const deps = makeDeps(async () => ({ works, total }));
+      await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps });
+    };
+    await run(30);
+    const page2 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:2"]')!;
+
+    await run(100);
+    expect(document.querySelector('[data-nwb-page-key="page:2"]')).toBe(page2);
+    const page10 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:10"]');
+    const ellipsis = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="ellipsis:3"]');
+    expect(page10?.classList.contains('page-button--enter')).toBe(true);
+    expect(ellipsis?.classList.contains('page-button--enter')).toBe(true);
+    const keys = [...document.querySelectorAll('#newWorksPagination .page-button')].map(el => el.getAttribute('data-nwb-page-key'));
+    expect(keys).toEqual([
+      'nav:first', 'nav:previous', 'page:1', 'page:2', 'page:3',
+      'ellipsis:3', 'page:10', 'nav:next', 'nav:last',
+    ]);
+  });
+
+  it('分页条隐藏：已有按钮收起后清空；期间重新显示则取消清空并换回按钮', async () => {
+    const works = Array.from({ length: 10 }, (_, i) => work(`w${i}`));
+    const run = async (inputWorks: NewWorkRecord[], total: number) => {
+      const deps = makeDeps(async () => ({ works: inputWorks, total }));
+      await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps });
+    };
+    await run(works, 30);
+    expect(document.querySelectorAll('#newWorksPagination .page-button').length).toBeGreaterThan(0);
+
+    await run([], 0);
+    const leaving = document.querySelectorAll('#newWorksPagination .page-button[data-nwb-page-leaving="1"]');
+    expect(leaving.length).toBeGreaterThan(0);
+    expect(document.getElementById('newWorksPagination')?.innerHTML).not.toBe('');
+
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    expect(document.getElementById('newWorksPagination')?.innerHTML).toBe('');
+
+    // 再显示分页条，随后在清空过渡中重新拿到数据
+    await run(works, 30);
+    await run([], 0);
+    await run(works, 30);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    expect(document.querySelectorAll('#newWorksPagination .page-button').length).toBeGreaterThan(0);
+    expect(document.querySelector('#newWorksPagination .page-button[data-nwb-page-leaving="1"]')).toBeNull();
+  });
+
+  it('分页按钮描述带稳定 key，供集合变化时复用', () => {
+    const keys = buildNewWorksPaginationButtons({ total: 100, currentPage: 6, pageSize: 10 }).map(spec => spec.key);
+    expect(keys).toEqual([
+      'nav:first', 'nav:previous', 'page:1', 'ellipsis:1', 'page:4', 'page:5', 'page:6', 'page:7', 'page:8',
+      'ellipsis:8', 'page:10', 'nav:next', 'nav:last',
+    ]);
+    expect(buildNewWorksPaginationButtons({ total: 10, currentPage: 1, pageSize: 10 })).toEqual([]);
+  });
+
+  it('省略号用左邻页码做 key：总页数 10 → 20 时省略号复用，只换右侧页码按钮', async () => {
+    const works = Array.from({ length: 10 }, (_, i) => work(`w${i}`));
+    const run = async (total: number) => {
+      const deps = makeDeps(async () => ({ works, total }));
+      await renderNewWorksListRuntime({ filters: FILTERS, page: 1, pageSize: 10, selectedWorks: new Set(), deps });
+    };
+    await run(100);
+    const ellipsis = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="ellipsis:3"]')!;
+    const page10 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:10"]')!;
+
+    await run(200);
+    expect(document.querySelector('[data-nwb-page-key="ellipsis:3"]')).toBe(ellipsis);
+    expect(ellipsis.classList.contains('page-button--enter')).toBe(false);
+    expect(page10.getAttribute('data-nwb-page-leaving')).toBe('1');
+    const page20 = document.querySelector<HTMLButtonElement>('[data-nwb-page-key="page:20"]');
+    expect(page20?.classList.contains('page-button--enter')).toBe(true);
   });
 });
