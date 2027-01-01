@@ -6,6 +6,7 @@
 import { extractVideoIdFromPage } from '../../platform/browser';
 import { siteDisplayName } from '../../shared/siteIdentity';
 import { defaultHttpClient } from '../../platform/network/httpClient';
+import { classifyPreviewFetchError } from '../../platform/network/errorClassifier';
 import { getOrFetchSessionResult } from '../../platform/storage/sessionResultCache';
 import { dedupeById, ensureDetailEnhancementPanel, removeAllById } from '../detailEnhancementPanel';
 import { log } from '../contentState';
@@ -724,7 +725,9 @@ function isDirectDetailPageMatch(site: OnlineAvailabilitySite, doc: Document, vi
 }
 
 function isSoftMissingPage(text: string): boolean {
-  return /not\s*found|404|no\s+videos?\s+found|access\s+denied|forbidden|captcha|cloudflare|error/i.test(text || '');
+  // 统一分类：验证页/盾、无结果、服务端错误、结构异常都按软缺失处理
+  const kind = classifyPreviewFetchError({ text });
+  return kind === 'challenge' || kind === 'notfound' || kind === 'server' || kind === 'structure';
 }
 
 function hasFanzaDetailSignal(doc: Document, expectedCid: string, normalizedVideoId: string): boolean {

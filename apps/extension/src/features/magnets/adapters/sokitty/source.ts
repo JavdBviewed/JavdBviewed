@@ -5,6 +5,7 @@
  */
 import type { MagnetResult } from '../../domain/types';
 import { detectMagnetQuality, detectMagnetSubtitle, parseSizeToBytes } from '../../application/resultMetadata';
+import { classifyPreviewFetchError } from '../../../../platform/network/errorClassifier';
 
 export const SOKITTY_BASE_URL = 'https://w1.sokitty.me';
 export const SOKITTY_REFERER = `${SOKITTY_BASE_URL}/`;
@@ -26,7 +27,8 @@ export function isSokittyResponseUsable(html: string): boolean {
   if (doc.querySelector('.panel.search-panel')) return true;
 
   const text = cleanText(doc.body?.textContent || html);
-  if (/just a moment|attention required|access denied|cf-browser-verification|人机验证|验证码|captcha/i.test(text)) {
+  // 验证页判定统一走共享分类器，不再自行内联标记
+  if (classifyPreviewFetchError({ text }) === 'challenge') {
     return false;
   }
   return /没有找到|找不到|暂无|无结果|未找到|no results?|nothing found/i.test(text);

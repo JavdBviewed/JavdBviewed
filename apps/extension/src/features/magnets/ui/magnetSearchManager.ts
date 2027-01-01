@@ -11,6 +11,7 @@ import { showToast } from '../../../platform/browser/toast';
 import { extractVideoIdFromPage } from '../../../platform/browser';
 import { siteDisplayName } from '../../../shared/siteIdentity';
 import { defaultHttpClient } from '../../../platform/network/httpClient';
+import { classifyPreviewFetchError } from '../../../platform/network/errorClassifier';
 import { handlePushToDrive115 } from '../../drive115/content';
 import { performanceOptimizer } from '../../../platform/tasks';
 import { dbMagnetsQuery, dbMagnetsUpsert } from '../../../platform/storage/dbRuntimeClient';
@@ -693,7 +694,13 @@ export class MagnetSearchManager {
         referrer: U9A9_REFERER,
       });
       if (!isU9a9ResponseUsable(html)) {
-        throw new Error('U9A9 返回异常页（反爬/验证页），已跳过');
+        // 分类决定文案：验证页保留原口径，其余异常页不再声称反爬
+        const kind = classifyPreviewFetchError({ text: html });
+        throw new Error(
+          kind === 'challenge'
+            ? 'U9A9 返回异常页（反爬/验证页），已跳过'
+            : 'U9A9 返回异常页，已跳过',
+        );
       }
       const results = parseU9a9MagnetRows(html, videoId);
       log(`[U9A9] parsed ${results.length} results for ${videoId}`);
@@ -719,7 +726,13 @@ export class MagnetSearchManager {
         referrer: SOKITTY_REFERER,
       });
       if (!isSokittyResponseUsable(html)) {
-        throw new Error('SoKitty 返回异常页（反爬/验证页），已跳过');
+        // 分类决定文案：验证页保留原口径，其余异常页不再声称反爬
+        const kind = classifyPreviewFetchError({ text: html });
+        throw new Error(
+          kind === 'challenge'
+            ? 'SoKitty 返回异常页（反爬/验证页），已跳过'
+            : 'SoKitty 返回异常页，已跳过',
+        );
       }
       const results = parseSokittyMagnetRows(html, videoId);
       log(`[SoKitty] parsed ${results.length} results for ${videoId}`);

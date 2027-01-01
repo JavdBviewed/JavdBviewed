@@ -9,6 +9,7 @@
 import { log, STATE } from '../contentState';
 import { getJavdbTheme, type JavdbTheme } from '../../platform/browser/domUtils';
 import { bgFetchJSON } from '../../platform/network/clientFetch';
+import { classifyPreviewFetchError, describePreviewFetchErrorKind } from '../../platform/network/errorClassifier';
 import { ReviewBreakerService } from '../reviewUnlock';
 import { dbViewedPut } from '../../platform/storage/dbRuntimeClient';
 import { getSessionResult, setSessionResult } from '../../platform/storage/sessionResultCache';
@@ -177,7 +178,9 @@ export class FC2BreakerService {
     });
 
     if (!success || !data) {
-      throw new Error(error || `HTTP ${status}`);
+      // 失败分类：错误文本缺失时按分类补标签，存在时保留原文（行为不变）
+      const kind = classifyPreviewFetchError({ status, message: error });
+      throw new Error(error || (kind === 'unknown' ? `HTTP ${status}` : describePreviewFetchErrorKind(kind)));
     }
 
     const apiResponse = data as any;

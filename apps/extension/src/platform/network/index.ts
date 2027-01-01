@@ -53,6 +53,12 @@ export {
 } from './cloudflareAutoVerify';
 export { retryOnCloudflareChallenge, type CloudflareAttempt, type CloudflareGuardOutcome } from './cloudflareGuard';
 export { bgFetchJSON, bgFetchText } from './clientFetch';
+export {
+  classifyPreviewFetchError,
+  describePreviewFetchErrorKind,
+  type PreviewFetchErrorInput,
+  type PreviewFetchErrorKind,
+} from './errorClassifier';
 export { lookupIpOrDomain } from './ipLookup';
 export { NetworkError } from './types';
 export type { BgFetchJSONResult, BgFetchTextResult } from './clientFetch';

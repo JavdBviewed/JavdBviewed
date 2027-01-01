@@ -6,6 +6,7 @@
 import type { MagnetResult } from '../../domain/types';
 import { detectMagnetQuality, detectMagnetSubtitle, parseSizeToBytes } from '../../application/resultMetadata';
 import { matchesMagnetTitleCode } from '../titleMatch';
+import { classifyPreviewFetchError } from '../../../../platform/network/errorClassifier';
 
 export const U9A9_BASE_URL = 'https://u9a9.com';
 export const U9A9_REFERER = `${U9A9_BASE_URL}/`;
@@ -24,7 +25,8 @@ export function getU9a9RequestHeaders(): Record<string, string> {
 
 /**
  * 响应是否可用：存在结果表格视为正常；否则仅当页面明确是「无结果」时视为正常。
- * 反爬/验证页或无结构异常页返回 false，交给管理器抛错进入退避。
+ * 反爬/验证页或无结构异常页返回 false，交给管理器抛错进入退避；
+ * 验证页判定统一走共享分类器，不再自行内联标记。
  */
 export function isU9a9ResponseUsable(html: string): boolean {
   if (!html || !html.trim()) return false;
@@ -32,7 +34,7 @@ export function isU9a9ResponseUsable(html: string): boolean {
   if (doc.querySelector('table.torrent-list')) return true;
 
   const text = cleanText(doc.body?.textContent || html);
-  if (/just a moment|attention required|access denied|cf-browser-verification|人机验证|验证码|captcha/i.test(text)) {
+  if (classifyPreviewFetchError({ text }) === 'challenge') {
     return false;
   }
   return /没有找到|找不到|暂无|无结果|未找到|no results?|nothing found/i.test(text);
