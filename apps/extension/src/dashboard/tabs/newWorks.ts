@@ -89,6 +89,7 @@ import { waitForDomReady } from './domReadyPoller';
 import { readNewWorksDiagnosticMode } from './newWorksDiagnosticMode';
 import { renderNewWorksPage } from './newWorksRenderPlan';
 import { createNewWorksAutoSyncScheduler } from './newWorksAutoSyncScheduler';
+import { createNewWorksReturnSyncTrigger, type NewWorksReturnSyncTrigger } from './newWorksReturnSync';
 import { measureNewWorksInitializationPhase } from './newWorksInitializationDiagnostics';
 import { scheduleHomeChartRender } from '../home/homeRenderScheduler';
 import { enableNewWorksDiagnosticsFromQuery, recordNewWorksDiagnosticCounter, beginNewWorksDiagnosticSpan } from '../../features/newWorks/newWorksDiagnostics';
@@ -159,6 +160,7 @@ export class NewWorksTab {
     private renderGeneration = 0;
     private lifecycleUnregister: (() => void) | null = null;
     private refreshEventHandler: (() => void) | null = null;
+    private returnSyncTrigger: NewWorksReturnSyncTrigger | null = null;
     private domReadyController: AbortController | null = null;
     private readonly initializeSingleFlight = createSingleFlightAsyncTask(() => this.initializeInternal());
     private readonly diagnosticMode = readNewWorksDiagnosticMode();
@@ -213,6 +215,13 @@ export class NewWorksTab {
                 void updateNewWorksCloudScanGuidance();
             };
             window.addEventListener('newworks-refresh', this.refreshEventHandler);
+
+            // 去看完作品切回本页/把窗口切回来时：立刻和番号库对比一次，未读列表自动更新
+            // （不靠手动刷新；也不吃 5 分钟自动同步的节流）
+            this.returnSyncTrigger = createNewWorksReturnSyncTrigger({
+                canSync: () => this.isInitialized && this.active,
+                sync: () => this.syncStatusOnReturn(),
+            });
 
             // 渲染页面
             await measureNewWorksInitializationPhase(
@@ -472,7 +481,7 @@ export class NewWorksTab {
                     void updateNewWorksCloudScanGuidance();
                     this.updateBatchOpenUnreadButton();
                     // 从作品页切回来时再对一次番号库：已看的作品由番号库状态决定是否离开未读。
-                    if (this.diagnosticMode.autoSync) this.autoSyncScheduler.request();
+                    this.syncStatusOnReturn();
                 } else {
                     // 初始化可能在隐藏时被取消，恢复后允许重新建立一次初始化流程。
                     void this.initialize().then(() => {
@@ -489,6 +498,8 @@ export class NewWorksTab {
                     window.removeEventListener('newworks-refresh', this.refreshEventHandler);
                     this.refreshEventHandler = null;
                 }
+                this.returnSyncTrigger?.dispose();
+                this.returnSyncTrigger = null;
                 this.lifecycleUnregister?.();
                 this.lifecycleUnregister = null;
             },
@@ -659,15 +670,24 @@ export class NewWorksTab {
     }
 
     /**
-     * 初始化时自动同步状态（静默执行）
+     * 回到新作品页时按番号库重新对比一次（带 force，避免被自动同步的 5 分钟节流跳过）
      */
-    private async autoSyncStatus(): Promise<void> {
+    private syncStatusOnReturn(): void {
+        if (!this.diagnosticMode.autoSync) return;
+        void this.autoSyncStatus(true);
+    }
+
+    /**
+     * 自动同步状态（静默执行）
+     * @param force 跳过自动同步的节流间隔（回到页面时用）
+     */
+    private async autoSyncStatus(force = false): Promise<void> {
         await runNewWorksAutoStatusSyncWorkflow({
             deps: {
                 syncWithVideoRecords: async () => {
                     recordNewWorksDiagnosticCounter('page.autoSync.calls');
                     const end = beginNewWorksDiagnosticSpan('page.autoSync.duration');
-                    try { return await newWorksManager.syncWithVideoRecords({ force: false }); } finally { end(); }
+                    try { return await newWorksManager.syncWithVideoRecords({ force }); } finally { end(); }
                 },
                 render: () => this.render(),
                 logInfo: message => console.log(message),
