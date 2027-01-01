@@ -19,6 +19,8 @@ import { ensureCoverHost } from '../../../utils/coverHost';
 import { clearLibraryStatusBadges, ensureListTagContainer, renderLibraryStatusBadges } from '../../embyLibrary/content/statusBadges';
 import { normalizeVideoCode } from '../../embyLibrary/domain/libraryIndex';
 import { log } from '../../contentState';
+import { isListEnhancementEnabled } from '../../../shared/utils/listEnhancementGates';
+import { createTitleTranslateButton } from '../titleBatchTranslate';
 import { createBulkMagnetExtractMount } from '../bulkMagnetExtract';
 import { createBulkStatusModeMount } from '../bulkStatusMode';
 import { createTagRowHighlightMount } from '../tagRowHighlight';
@@ -369,6 +371,8 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
     function updateSortButtons(): void {
         if (!sortRow) return;
         sortRow.querySelectorAll<HTMLElement>(`.${profile.sortBtnClass}`).forEach(button => {
+            // 「译」入口与排序按钮同类名，但文案由批量翻译入口自管（空闲「译」/在途「…」），跳过覆写。
+            if (button.dataset.translateTitle !== undefined) return;
             const mode = button.dataset.sortMode as SortMode | undefined;
             const active = mode === sortMode;
             button.classList.toggle('is-selected', active);
@@ -450,6 +454,18 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
                 void applySortMode();
             });
             row.appendChild(button);
+        }
+        // 批量标题翻译入口（P1-c）：追加在排序按钮之后，与排序按钮同构、不新增面板；
+        // 门控走列表增强主开关单一入口（isListEnhancementEnabled），点击时再查一次以跟随设置代际。
+        if (isListEnhancementEnabled(settings)) {
+            row.appendChild(createTitleTranslateButton({
+                sortBtnClass: profile.sortBtnClass,
+                isMasterEnabled: () => isListEnhancementEnabled(settings),
+                getCards: () => (listRoot ? Array.from(listRoot.querySelectorAll<HTMLElement>(profile.cardSelector)) : []),
+                readCode,
+                titleSelectors: profile.titleSelectors,
+                provider: () => (settings.translation?.provider === 'ai' ? 'ai' : 'traditional'),
+            }));
         }
         root.parentElement?.insertBefore(row, root);
         sortRow = row;
