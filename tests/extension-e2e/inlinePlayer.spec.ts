@@ -202,11 +202,9 @@ test('开关开：入口出现，点开弹层挂载播放器，且按番号去�
     // 按番号解析：请求打的是镜像源站番号页，不是这行磁链
     expect(harness.requests.some((url) => url === 'https://missav123.com/cn/ssis-001/')).toBe(true);
     expect(harness.requests.some((url) => url.toLowerCase().includes('magnet'))).toBe(false);
-    // 详情入口「3 个源可播」徽标为横向胶囊（不被源列表 22px 徽标规则压成竖向）
-    const badgeBox = await harness.page.locator('.jdb-ip-detail-actions .jdb-ip-entry-badge').boundingBox();
-    expect(badgeBox).toBeTruthy();
-    expect(badgeBox!.width).toBeGreaterThan(badgeBox!.height);
-    expect(badgeBox!.width).toBeGreaterThan(60);
+    // 详情入口不注入「N 个源可播」数量徽标：没点播前不探测源，也不该出现编出来的数字
+    await expect(harness.page.locator('.jdb-ip-detail-actions .jdb-ip-entry-badge')).toHaveCount(0);
+    await expect(harness.page.locator('.jdb-ip-detail-actions')).not.toContainText('源可播');
 
     // 详情入口在右侧信息栏：紧随下載按鈕块之后、想看/看过统计之前
     const position = await harness.page.evaluate(() => {

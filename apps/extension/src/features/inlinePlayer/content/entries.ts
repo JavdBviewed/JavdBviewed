@@ -1,9 +1,10 @@
 /**
  * @file entries.ts
  * @description 页内播放入口注入与生命周期（javbuddy 融合定稿 · 页内播放）：
- *              - 列表卡：封面左下「播放」胶囊 + 右上角「3 源」角标；
- *              - 详情页：标题行下方操作条（播放 / 用 PotPlayer 打开 / 3 个源可播）；
+ *              - 列表卡：封面左下「播放」胶囊；
+ *              - 详情页：标题行下方操作条（播放 / 用 PotPlayer 打开）；
  *              - 由 veEnableInlinePlayer 开关控制，关掉立即撤掉入口并关闭播放器。
+ *              - 不注入「N 个源可播」这类数量角标：未点播前不做源探测，那数字只能编。
  * @module features/inlinePlayer
  */
 import { extractVideoId, extractVideoIdFromPage } from '../../../platform/browser';
@@ -111,13 +112,6 @@ function createCapsule(kind: 'list' | 'detail', snapshot: EntrySnapshot): HTMLBu
   return button;
 }
 
-function createSourceCountBadge(text: string, className: string): HTMLSpanElement {
-  const badge = document.createElement('span');
-  badge.className = className;
-  badge.textContent = text;
-  return badge;
-}
-
 async function launchPotPlayerFor(snapshot: EntrySnapshot): Promise<void> {
   if (!snapshot.code) return;
   const [{ resolveInlinePlay }, { launchPotPlayer }, { showToast }] = await Promise.all([
@@ -195,8 +189,7 @@ function scanDetail(): void {
     event.stopPropagation();
     void launchPotPlayerFor(snapshot);
   });
-  const badge = createSourceCountBadge('3 个源可播', 'jdb-ip-entry-badge');
-  row.append(play, pot, badge);
+  row.append(play, pot);
 
   // 详情页右侧信息栏：放在「下載 / 釘住（訂正）」按钮块下方、想看/看过统计上方。
   if (panel) {
@@ -260,9 +253,6 @@ function scanList(): void {
     const titleText = (item.querySelector('div.video-title')?.textContent?.trim() || item.querySelector('.photo-frame img')?.getAttribute('title')?.trim() || item.querySelector('img.poster')?.getAttribute('alt')?.trim() || item.querySelector('.movie-name span')?.textContent?.trim() || item.querySelector('.title')?.textContent?.trim() || '').slice(0, 140);
     const snapshot: EntrySnapshot = { code, title: titleText, kind: 'list' };
     cover.appendChild(createCapsule('list', snapshot));
-    if (!cover.querySelector('.jdb-ip-source-count')) {
-      cover.appendChild(createSourceCountBadge('3 源', 'jdb-ip-source-count'));
-    }
   });
 }
 
@@ -339,7 +329,7 @@ class InlinePlayerEntryController {
     }
     this.installed = false;
     document.querySelectorAll(`[${ENTRY_ATTR}]`).forEach((el) => el.remove());
-    document.querySelectorAll('.jdb-ip-detail-actions, .jdb-ip-source-count, .jdb-ip-entry-badge').forEach((el) => el.remove());
+    document.querySelectorAll('.jdb-ip-detail-actions').forEach((el) => el.remove());
     document.querySelectorAll('.jdb-ip-hovering').forEach((el) => el.classList.remove('jdb-ip-hovering'));
     if (hasRegisteredOverlay()) {
       closeRegisteredOverlay();

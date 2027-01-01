@@ -36,22 +36,6 @@ export const INLINE_PLAYER_CSS = `
 .jdb-ip-hovering .preview-overlay,
 .jdb-ip-hovering .x-preview-overlay { opacity: 0 !important; pointer-events: none !important; }
 
-.jdb-ip-source-count {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #0277bd;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.5;
-  pointer-events: none;
-}
 .jdb-ip-detail-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .jdb-ip-pot-btn {
   height: 32px;
@@ -67,22 +51,6 @@ export const INLINE_PLAYER_CSS = `
 }
 .jdb-ip-pot-btn:hover { background: #f0f9ff; }
 .jdb-ip-pot-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.jdb-ip-entry-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #dcfce7;
-  color: #166534;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-  flex-shrink: 0;
-  width: auto;
-  height: auto;
-}
 
 .jdb-ip-overlay {
   position: fixed;
