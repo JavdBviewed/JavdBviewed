@@ -27,13 +27,17 @@ export interface NewWorksBatchOpenResult {
   hasMore?: boolean;
 }
 
+export type NewWorksBatchOpenConfirmResult = boolean | { confirmed: boolean; continuous?: boolean };
+
 export interface UnreadBatchOpenWorkflowDeps {
   getCooldownRemaining(): number;
   getCooldownSeconds(): number;
   updateButton(options?: { loading?: boolean }): void;
   getNewWorks(query: NewWorksQueryFilters): Promise<NewWorksBatchOpenResult>;
-  confirm(options: NewWorksConfirmOptions): Promise<boolean>;
+  confirm(options: NewWorksConfirmOptions): Promise<NewWorksBatchOpenConfirmResult>;
   openWorkUrl(link: StoredSiteLink): Promise<void>;
+  /** 勾了「持续模式」且调用方接管（后台续批）时调用；不传则忽略勾选、照常分批发完 */
+  startContinuous?(): Promise<void> | void;
   /** 批次之间的等待（默认由调用方注入 setTimeout 包装，测试可替换） */
   wait?(ms: number): Promise<void>;
   startCooldown(): void;
@@ -74,7 +78,7 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
     }
 
     const batchCount = Math.ceil(targets.length / UNREAD_BATCH_OPEN_SIZE);
-    const confirmed = await deps.confirm({
+    const confirmResult = await deps.confirm({
       title: '批量打开未读',
       message: targets.length > UNREAD_BATCH_OPEN_SIZE
         ? buildBatchOpenConfirmMessage(
@@ -86,7 +90,14 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
       type: 'warning',
       isHtml: true,
     });
+    const confirmed = typeof confirmResult === 'boolean' ? confirmResult : confirmResult.confirmed;
+    const continuous = typeof confirmResult === 'object' && confirmResult !== null && confirmResult.continuous === true;
     if (!confirmed) return;
+    if (continuous && deps.startContinuous) {
+      // 持续模式：按全部未读取队列、后台开标签、盯存活标签数续批，由调用方接管（弹窗保持打开）
+      await deps.startContinuous();
+      return;
+    }
 
     const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     for (let start = 0; start < targets.length; start += UNREAD_BATCH_OPEN_SIZE) {

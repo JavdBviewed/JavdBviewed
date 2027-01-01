@@ -3549,3 +3549,140 @@ input:checked + .toggle-slider:before {
     border-radius: 12px;
     transition: outline-color 0.4s ease;
 }
+
+/* ===== 批量打开未读 · 持续模式弹窗 ===== */
+.nwb-continuous-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    background: #F8FAFC;
+    cursor: pointer;
+}
+
+.nwb-continuous-option input[type="checkbox"] {
+    margin: 2px 0 0;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+    accent-color: var(--primary, #3b82f6);
+    cursor: pointer;
+}
+
+.nwb-continuous-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.nwb-continuous-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary, #0f172a);
+}
+
+.nwb-continuous-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary, #64748b);
+}
+
+.nwb-run-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid #BFDBFE;
+    background: #EFF6FF;
+    color: #2563EB;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.nwb-run-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #3B82F6;
+}
+
+.nwb-run-pill.is-done {
+    border-color: #A7F3D0;
+    background: #ECFDF5;
+    color: #059669;
+}
+
+.nwb-run-pill.is-done .nwb-run-pill-dot {
+    background: #10B981;
+}
+
+.nwb-run-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.nwb-run-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary, #0f172a);
+}
+
+.nwb-run-spinner {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    border: 2px solid #E2E8F0;
+    border-top-color: #3B82F6;
+    animation: nwb-spin 0.9s linear infinite;
+}
+
+@keyframes nwb-spin {
+    to { transform: rotate(360deg); }
+}
+
+.nwb-run-stats {
+    font-size: 14px;
+    color: var(--text-primary, #0f172a);
+}
+
+.nwb-run-track {
+    height: 6px;
+    margin-top: 8px;
+    border-radius: 3px;
+    background: #E2E8F0;
+    overflow: hidden;
+}
+
+.nwb-run-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: #3B82F6;
+    transition: width 0.2s ease;
+}
+
+.nwb-run-line {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary, #64748b);
+}
+
+.nwb-run-done {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--text-secondary, #64748b);
+}

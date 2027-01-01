@@ -10,12 +10,16 @@ import { actorSelector } from '../components/actorSelector';
 import { showMessage } from '../ui/toast';
 import { showConfirm, showDanger } from '../components/confirmModal';
 import {
+    UNREAD_BATCH_OPEN_INTERVAL_MS,
     UNREAD_BATCH_OPEN_INTERVAL_SECONDS,
     UNREAD_BATCH_OPEN_SIZE,
     NEW_WORKS_PAGE_SIZE_DEFAULT,
     getNewWorksPageSize,
 } from './newWorksBatchOpenPolicy';
 import { runUnreadBatchOpenWorkflow } from './newWorksBatchOpenWorkflow';
+import { showBatchOpenConfirmDialog, showBatchOpenProgressModal, type BatchOpenProgressController } from './newWorksBatchOpenModal';
+import { createContinuousBatchOpen, type ContinuousBatchOpenController } from './newWorksBatchOpenContinuous';
+import type { NewWorkRecord } from '../../types';
 import {
     attachNewWorksFilterControls,
     attachNewWorksPageSizeControl,
@@ -163,6 +167,8 @@ export class NewWorksTab {
     private lifecycleUnregister: (() => void) | null = null;
     private refreshEventHandler: (() => void) | null = null;
     private returnSyncTrigger: NewWorksReturnSyncTrigger | null = null;
+    private continuousBatchOpen: ContinuousBatchOpenController | null = null;
+    private continuousProgressModal: BatchOpenProgressController | null = null;
     /** 番号库变化事件订阅与局部对账（初始化完成后挂上，页面销毁时释放） */
     private viewedChangeSync: NewWorksViewedChangeSync | null = null;
     private viewedChangeUnsubscribe: (() => void) | null = null;
@@ -262,8 +268,9 @@ export class NewWorksTab {
                 getCooldownSeconds: () => this.getUnreadBatchOpenCooldownSeconds(),
                 updateButton: options => this.updateBatchOpenUnreadButton(options),
                 getNewWorks: query => newWorksManager.getNewWorks(query as any),
-                confirm: options => showConfirm(options),
+                confirm: options => showBatchOpenConfirmDialog({ messageHtml: options.message }),
                 openWorkUrl: link => this.openNewWorkUrl(link),
+                startContinuous: () => this.startContinuousBatchOpen(),
                 wait: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
                 startCooldown: () => this.startUnreadBatchOpenCooldown(),
                 render: () => this.render(),
@@ -275,22 +282,85 @@ export class NewWorksTab {
     }
 
     private async openNewWorkUrl(link: StoredSiteLink): Promise<void> {
+        await this.openNewWorkTab(link, false);
+    }
+
+    /**
+     * 打开一条新作品：返回新标签页的 tabId（拿不到为 null）。
+     * @param background true = 后台标签页（不切走当前标签、不抢焦点），持续模式用
+     */
+    private async openNewWorkTab(link: StoredSiteLink, background: boolean): Promise<number | null> {
         // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点 + 站内路径换成当前线路；
         // 首选线路本身打不开（停放页/过期）时就换本站另一条能用的线路再打开。
         const resolved = await resolveStoredLinkForOpen(link);
         const target = resolved.url || link.url || '';
-        if (resolved.switchedFrom && resolved.switchedTo) {
+        if (!background && resolved.switchedFrom && resolved.switchedTo) {
             let toHost = resolved.switchedTo;
             try { toHost = new URL(resolved.switchedTo).host; } catch { /* 地址不合法就原样显示 */ }
             showMessage(`首选线路打不开，已换到 ${toHost}`, 'info');
         }
         if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
-            await new Promise<void>((resolve) => {
-                try { chrome.tabs.create({ url: target }, () => resolve()); } catch { resolve(); }
+            return await new Promise<number | null>((resolve) => {
+                try {
+                    chrome.tabs.create({ url: target, active: !background }, (tab) => {
+                        resolve(typeof tab?.id === 'number' ? tab.id : null);
+                    });
+                } catch { resolve(null); }
             });
-        } else {
-            window.open(target, '_blank');
         }
+        window.open(target, '_blank');
+        return null;
+    }
+
+    /** 持续模式：按全部未读排队，后台打开，盯本次打开的存活标签数续批 */
+    private async startContinuousBatchOpen(): Promise<void> {
+        if (this.continuousBatchOpen) return;
+        const modal = showBatchOpenProgressModal({
+            onStop: () => this.stopContinuousBatchOpen(),
+            onClosed: () => { this.continuousProgressModal = null; },
+            batchSize: UNREAD_BATCH_OPEN_SIZE,
+        });
+        this.continuousProgressModal = modal;
+        const controller = createContinuousBatchOpen({
+            batchSize: UNREAD_BATCH_OPEN_SIZE,
+            intervalMs: UNREAD_BATCH_OPEN_INTERVAL_MS,
+            listUnread: () => this.listAllUnreadWorks(),
+            openWork: work => this.openNewWorkTab({ url: work.javdbUrl, siteId: work.siteId, sitePath: work.sitePath }, true),
+            tabs: {
+                onRemoved: listener => { try { chrome.tabs?.onRemoved?.addListener(listener); } catch { /* 无 tabs API 时只开首批 */ } },
+                offRemoved: listener => { try { chrome.tabs?.onRemoved?.removeListener(listener); } catch { /* 同上 */ } },
+            },
+            onProgress: progress => modal.update(progress),
+            onComplete: summary => {
+                modal.complete(summary);
+                this.continuousBatchOpen = null;
+                this.startUnreadBatchOpenCooldown();
+            },
+        });
+        this.continuousBatchOpen = controller;
+        await controller.start();
+    }
+
+    private stopContinuousBatchOpen(): void {
+        if (!this.continuousBatchOpen && !this.continuousProgressModal) return;
+        this.continuousBatchOpen?.stop();
+        this.continuousBatchOpen = null;
+        this.continuousProgressModal?.close();
+        this.continuousProgressModal = null;
+        this.startUnreadBatchOpenCooldown();
+    }
+
+    /** 全部未读（持续模式用）：按发现时间倒序分页取全量，不限当前页 */
+    private async listAllUnreadWorks(): Promise<NewWorkRecord[]> {
+        const pageSize = 100;
+        const out: NewWorkRecord[] = [];
+        for (let page = 1; page <= 200; page += 1) {
+            const result = await newWorksManager.getNewWorks({ filter: 'unread', page, pageSize, includeStats: false });
+            const works = Array.isArray(result.works) ? result.works : [];
+            out.push(...works.filter(work => work && !work.isRead));
+            if (!result.hasMore || works.length === 0) break;
+        }
+        return out;
     }
 
     private getCurrentPageSize(): number {
@@ -515,6 +585,7 @@ export class NewWorksTab {
     }
 
     private suspendForHiddenTab(): void {
+        this.stopContinuousBatchOpen();
         this.allResultsSelection.invalidate();
         this.allResultsSelection.setAvailable(undefined);
         this.active = false;
