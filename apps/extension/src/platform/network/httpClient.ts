@@ -134,6 +134,7 @@ export class HttpClient {
       referrer,
       maxBodyBytes,
       firstByteTimeoutMs,
+      cloudflareAutoVerify,
     } = config;
 
     const requestHeaders = {
@@ -159,6 +160,7 @@ export class HttpClient {
             referrer,
             ...(typeof maxBodyBytes === 'number' && maxBodyBytes > 0 ? { maxBodyBytes } : {}),
             ...(typeof firstByteTimeoutMs === 'number' && firstByteTimeoutMs > 0 ? { firstByteTimeoutMs } : {}),
+            ...(cloudflareAutoVerify === false ? { cloudflareAutoVerify: false } : {}),
           });
         }
 
@@ -178,7 +180,7 @@ export class HttpClient {
         // 12-11 CF 泛化：挑战页（403/429/503 或 200 的 HTML 挑战页）先静默过验再重发一次；
         // 过验不成时走原有分支，抛什么错、重试几次都与改造前一致
         if (!response.ok) {
-          if (cfDepth === 0 && isCloudflareChallengeStatus(response.status)
+          if (cfDepth === 0 && cloudflareAutoVerify !== false && isCloudflareChallengeStatus(response.status)
             && await this.passCloudflareChallenge(response, url)) {
             return await this.executeRequest<T>(url, config, 1);
           }
@@ -189,7 +191,7 @@ export class HttpClient {
           );
         }
 
-        if (cfDepth === 0 && responseType !== 'json' && responseType !== 'blob'
+        if (cfDepth === 0 && cloudflareAutoVerify !== false && responseType !== 'json' && responseType !== 'blob'
           && await this.passCloudflareChallenge(response, url)) {
           return await this.executeRequest<T>(url, config, 1);
         }

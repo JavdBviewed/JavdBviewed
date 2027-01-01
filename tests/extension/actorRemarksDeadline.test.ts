@@ -32,6 +32,7 @@ describe('actor remarks deadline', () => {
       expect(getDocument).toHaveBeenNthCalledWith(1, 'https://ja.wikipedia.org/wiki/Alice', expect.objectContaining({
         timeout: 1000,
         retries: 0,
+        cloudflareAutoVerify: false,
       }));
       // 剩余预算耗尽 → 不再发起 xslist 请求
       expect(getDocument).toHaveBeenCalledTimes(1);
@@ -68,6 +69,7 @@ describe('actor remarks deadline', () => {
       expect(getDocument).toHaveBeenNthCalledWith(2, 'https://xslist.org/search?query=Alice&lg=zh', expect.objectContaining({
         timeout: 5000,
         retries: 0,
+        cloudflareAutoVerify: false,
       }));
     } finally {
       vi.doUnmock('../../apps/extension/src/platform/network/httpClient');

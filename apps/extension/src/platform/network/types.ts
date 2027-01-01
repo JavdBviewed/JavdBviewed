@@ -15,6 +15,8 @@ export interface FetchOptions {
   maxBodyBytes?: number;                            // 只读取正文前 N 字节（轻量探测），仅对 text/document 生效
   firstByteTimeoutMs?: number;                      // 首字节快速失败（S1 B2 cycle-14）：N ms 内拿不到响应头即 abort，
                                                     // 仅 background 代理路径（fetch-external-data）生效，供轻量探测快速判败
+  cloudflareAutoVerify?: boolean;                   // 命中 Cloudflare 挑战时是否后台开验证标签页，默认 true；
+                                                    // 后台数据补全/探测类请求应显式传 false，避免莫名弹 tab
 }
 
 /** 网络请求错误，携带 URL 和状态码信息 */

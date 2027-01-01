@@ -121,7 +121,13 @@ async function fetchWikipedia(name: string, opts: { timeoutMs: number } = { time
     const url = `https://ja.wikipedia.org/wiki/${encodeURIComponent(name)}`;
     console.log(`[actorRemarks] 开始请求 Wikipedia: ${name}`);
     // retries:0 —— 避免默认 3 次重试+指数退放把任务整体预算吃光（挂起场景下 4 次 6.5s 尝试 ≈ 33s）
-    const doc = await defaultHttpClient.getDocument(url, { responseType: 'document', timeout: Math.max(200, opts.timeoutMs), retries: 0 });
+    const doc = await defaultHttpClient.getDocument(url, {
+      responseType: 'document',
+      timeout: Math.max(200, opts.timeoutMs),
+      retries: 0,
+      // 后台数据补全不允许为过 CF 挑战自动开标签页
+      cloudflareAutoVerify: false,
+    });
     const info = (doc.querySelector('.infobox') || doc.querySelector('table.infobox')) as HTMLElement | null;
     if (!info) return { data: null };
 
@@ -224,6 +230,8 @@ async function fetchXslist(name: string, opts: { searchTimeoutMs: number; detail
       timeout: Math.max(200, opts.searchTimeoutMs),
       retries: 0,
       referrer: 'https://xslist.org/',
+      // 后台数据补全不自动开 xslist 验证标签页：403 挑战按普通失败返回诊断
+      cloudflareAutoVerify: false,
     });
     const links = Array.from(searchDoc.querySelectorAll('a[href]')) as HTMLAnchorElement[];
     let targetUrl = '';
@@ -264,6 +272,7 @@ async function fetchXslist(name: string, opts: { searchTimeoutMs: number; detail
       timeout: Math.max(200, opts.detailTimeoutMs),
       retries: 0,
       referrer: 'https://xslist.org/',
+      cloudflareAutoVerify: false,
     });
     // 取首段或第二段（避开“别名”）
     let p = doc.querySelector('p');

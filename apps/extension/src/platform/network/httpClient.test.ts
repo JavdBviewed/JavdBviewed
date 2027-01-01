@@ -111,6 +111,19 @@ describe('HttpClient S1 B2 (cycle-14)', () => {
     expect(msg.options.maxBodyBytes).toBe(32768);
   });
 
+  it('cloudflareAutoVerify=false 透传到 background 代理请求', async () => {
+    const sendMessage = vi.fn((_msg: any, cb: (r: any) => void) => {
+      cb({ success: true, data: '<html></html>', status: 200 });
+    });
+    vi.stubGlobal('chrome', makeChromeStub(sendMessage));
+    const client = new HttpClient();
+
+    await client.get('https://probe.example.com/page', { timeout: 8000, retries: 0, responseType: 'text', cloudflareAutoVerify: false });
+    const msg = sendMessage.mock.calls[0][0] as any;
+    expect(msg.type).toBe('fetch-external-data');
+    expect(msg.options.cloudflareAutoVerify).toBe(false);
+  });
+
   it('未设 firstByteTimeoutMs 时不透传该字段', async () => {
     const sendMessage = vi.fn((_msg: any, cb: (r: any) => void) => {
       cb({ success: true, data: '<html></html>', status: 200 });
@@ -199,6 +212,24 @@ describe('HttpClient 挑战过验（12-11 CF 泛化）', () => {
     expect(error).toBeInstanceOf(NetworkError);
     expect((error as NetworkError).statusCode).toBe(403);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('调用方传 cloudflareAutoVerify=false：直连命中挑战也不自动过验、只发一次', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(htmlResponse(CHALLENGE_HTML, 403));
+    vi.stubGlobal('fetch', fetchMock);
+    const sendMessage = stubChromeWithCf(true);
+
+    const client = new HttpClient();
+    const error = await client.get('https://same-origin.example.com/v/abc', {
+      retries: 0,
+      responseType: 'text',
+      cloudflareAutoVerify: false,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).statusCode).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it('正常页面不触发过验', async () => {

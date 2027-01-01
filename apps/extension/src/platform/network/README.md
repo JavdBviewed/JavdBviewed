@@ -29,3 +29,6 @@ Business-specific parsers belong in feature adapters.
 
 边界：需要真人点击的 turnstile 不会被自动点，超时后进入 host 冷却，原有的人工验证流程
 （records 链路的验证弹窗）不受影响。
+
+关闭：后台数据补全/探测类请求可传 `FetchOptions.cloudflareAutoVerify: false` 跳过自动过验
+（不开验证标签页，挑战响应按普通失败返回）；演员备注的 Wikipedia/xslist 请求已显式关闭。
