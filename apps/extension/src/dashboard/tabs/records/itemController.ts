@@ -8,6 +8,7 @@ import type { MediaStateHit } from './mediaStateFilterModel';
 import { labelOf, resolveMediaStateChip } from './recordsStatusDictionary';
 import { isUnifiedSiteRow, siteRowActionCapability } from './siteRecordsModel';
 import { createRecordsSearchIconsContainer } from './searchIconsController';
+import { resolveSiteLink } from '../../../features/routeManagement/siteLink';
 
 export interface CreateRecordsItemElementOptions {
   record: VideoRecord;
@@ -64,6 +65,43 @@ function bindRecordsItemFilterTags(row: HTMLLIElement, options: CreateRecordsIte
       event.stopPropagation();
       const listId = listElement.getAttribute('data-list-id');
       if (listId) options.onToggleListFilter(listId);
+    });
+  });
+}
+
+/**
+ * 番号链接里的域名换到当前线路：记录里存的是当时的绝对地址，源站换域后旧域名可能已经失效。
+ * 渲染后先把 href 换好；点击时若还没换完（解析还没回来），先解析再打开。
+ */
+function bindRecordsItemLinkResolution(row: HTMLLIElement, options: CreateRecordsItemElementOptions): void {
+  const link = row.querySelector('.video-id-link') as HTMLAnchorElement | null;
+  const rawUrl = String(options.record.javdbUrl || '').trim();
+  if (!link || !rawUrl || rawUrl === '#') return;
+  let resolved = false;
+  void resolveSiteLink(rawUrl).then((url) => {
+    if (url && url !== rawUrl) {
+      link.href = url;
+      resolved = true;
+    }
+  }).catch(() => { /* 解析失败保持原链接 */ });
+  link.addEventListener('click', (event) => {
+    if (resolved) return;
+    event.preventDefault();
+    void resolveSiteLink(rawUrl).then((url) => {
+      const target = url || rawUrl;
+      link.href = target;
+      resolved = true;
+      if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
+        chrome.tabs.create({ url: target });
+      } else {
+        window.open(target, '_blank', 'noopener');
+      }
+    }).catch(() => {
+      if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
+        chrome.tabs.create({ url: rawUrl });
+      } else {
+        window.open(rawUrl, '_blank', 'noopener');
+      }
     });
   });
 }
@@ -145,6 +183,7 @@ export function createRecordsItemElement(options: CreateRecordsItemElementOption
   }
 
   bindRecordsItemIdTooltip(row, options);
+  bindRecordsItemLinkResolution(row, options);
   bindRecordsItemRowSelection(row, options);
   bindRecordsItemFilterTags(row, options);
 

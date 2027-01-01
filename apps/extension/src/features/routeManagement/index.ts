@@ -10,6 +10,7 @@ import { buildServerApiUrl, verifyJsonChecksum } from '../../platform/network/se
 import { createDefaultRouteSettings } from './defaultRoutes';
 import { reconcileBackgroundJavdbRoute } from '../../shared/javdbRouteSync';
 import { SITE_LINE_TYPES, SITE_LINE_TYPE_META, originOf, type SiteLineType, type SiteRouteBlock } from '../../shared/siteLines';
+import { resolveSiteIdByUrl } from '../siteSupport/domain/siteHosts';
 import type { RouteSettings } from './defaultRoutes';
 
 /** 线路服务类型 = 站点类型（shared/siteLines 单一事实源，可扩展） */
@@ -748,31 +749,21 @@ export async function buildJavBusUrl(path: string): Promise<string> {
 }
 
 /**
- * 替换 URL 中的 javdb.com 域名为当前选择的线路
- * 用于显示时动态替换存储的 URL
- * @param url 原始 URL（包含 javdb.com）
- * @returns 替换后的 URL（使用当前线路）
+ * 把地址里的域名换成这一站当前可用线路（按站点域名族认站，不再只认 javdb.com）。
+ * 判不出站点、站点不走线路表、或站点还没登记线路时原样返回。
+ * @param url 原始 URL（可以是 javdb.com，也可以是 javdb575.com 这类编号镜像）
+ * @returns 换到当前线路后的 URL
  */
 export async function replaceJavDBDomain(url: string): Promise<string> {
     if (!url) return url;
-
     try {
+        const siteId = resolveSiteIdByUrl(url);
+        if (!siteId || !(SITE_LINE_TYPES as readonly string[]).includes(siteId)) return url;
+        const currentRouteObj = new URL(await getRouteManager().getCurrentRoute(siteId as ServiceType));
         const urlObj = new URL(url);
-
-        // 只替换 javdb.com 域名
-        if (urlObj.hostname === 'javdb.com' || urlObj.hostname.endsWith('.javdb.com')) {
-            const currentRoute = await getJavDBRoute();
-            const currentRouteObj = new URL(currentRoute);
-
-            urlObj.protocol = currentRouteObj.protocol;
-            urlObj.hostname = currentRouteObj.hostname;
-            urlObj.port = currentRouteObj.port;
-
-            return urlObj.toString();
-        }
-
-        // 不是 javdb.com 域名，直接返回
-        return url;
+        urlObj.protocol = currentRouteObj.protocol;
+        urlObj.host = currentRouteObj.host;
+        return urlObj.toString();
     } catch (error) {
         console.error('[RouteManager] 替换域名失败:', error);
         return url;
@@ -780,32 +771,10 @@ export async function replaceJavDBDomain(url: string): Promise<string> {
 }
 
 /**
- * 批量替换 URL 中的 javdb.com 域名
+ * 批量把地址里的域名换成当前可用线路（口径同 `replaceJavDBDomain`）。
  * @param urls URL 数组
  * @returns 替换后的 URL 数组
  */
 export async function replaceJavDBDomains(urls: string[]): Promise<string[]> {
-    const currentRoute = await getJavDBRoute();
-    const currentRouteObj = new URL(currentRoute);
-
-    return urls.map(url => {
-        if (!url) return url;
-
-        try {
-            const urlObj = new URL(url);
-
-            // 只替换 javdb.com 域名
-            if (urlObj.hostname === 'javdb.com' || urlObj.hostname.endsWith('.javdb.com')) {
-                urlObj.protocol = currentRouteObj.protocol;
-                urlObj.hostname = currentRouteObj.hostname;
-                urlObj.port = currentRouteObj.port;
-
-                return urlObj.toString();
-            }
-
-            return url;
-        } catch (error) {
-            return url;
-        }
-    });
+    return Promise.all(urls.map((url) => replaceJavDBDomain(url)));
 }
