@@ -11,6 +11,8 @@ export { missavAdapter, classifyMissavRoute } from './adapters/missav';
 export { javbusAdapter, classifyJavbusRoute } from './adapters/javbus';
 export { avmooAdapter, classifyAvmooRoute } from './adapters/avmoo';
 export { javlibraryAdapter, classifyJavlibraryRoute } from './adapters/javlibrary';
+// 123av 轻量内容站点：不进名册/线路表，仅内容装配面使用（origins 与站点字面量由适配器自带）。
+export { av123Adapter, classify123avRoute, AV123_SITE_ID, AV123_BUILTIN_ORIGINS } from './adapters/av123';
 export {
   STRIPCHAT_SITE_ID,
   STRIPCHAT_CANONICAL_ORIGIN,

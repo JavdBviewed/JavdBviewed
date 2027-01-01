@@ -86,7 +86,8 @@
         "*://*.avmoo.com/*",
         "*://avmoo.cyou/*",
         "*://javlibrary.com/*",
-        "*://*.javlibrary.com/*"
+        "*://*.javlibrary.com/*",
+        "https://123av.com/*"
       ],
       "js": [
         "content/index.ts"

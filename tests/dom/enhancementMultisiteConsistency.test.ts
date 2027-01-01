@@ -12,7 +12,7 @@ import { ENHANCEMENT_FEATURE_META } from '../../apps/extension/src/apps/dashboar
 import { ENHANCEMENT_INSTALLERS } from '../../apps/extension/src/apps/content/installers';
 
 const SRC = join(__dirname, '../../apps/extension/src');
-const META_SITE_TOKENS: Record<string, string> = { JavDB: 'javdb', JavBus: 'javbus', MissAV: 'missav', AVMOO: 'avmoo', JAVLibrary: 'javlibrary' };
+const META_SITE_TOKENS: Record<string, string> = { JavDB: 'javdb', JavBus: 'javbus', MissAV: 'missav', AVMOO: 'avmoo', JAVLibrary: 'javlibrary', '123AV': '123av' };
 
 /** META sites 文案 → 站点集；括号说明剥离，未注册 token 直接失败（新增写法必须显式登记）。 */
 function parseMetaSites(sites: string): Set<string> | null {
@@ -161,16 +161,16 @@ describe('适用站点声明 ≡ 实现（双向机判）', () => {
     it('三站已对齐口径逐字锁定（行为锁，改动需同步 installer 声明）', () => {
         expect(ENHANCEMENT_FEATURE_META['内容过滤'].sites).toBe('JavDB + JavBus + MissAV');
         expect(ENHANCEMENT_FEATURE_META['快捷操作'].sites).toBe('JavDB + JavBus + MissAV');
-        expect(ENHANCEMENT_FEATURE_META['外部入口面板'].sites).toBe('JavDB + JavBus + MissAV');
+        expect(ENHANCEMENT_FEATURE_META['外部入口面板'].sites).toBe('JavDB + JavBus + MissAV + 123AV');
         expect(ENHANCEMENT_FEATURE_META['磁力资源搜索'].sites).toBe('JavDB + JavBus（详情页原生磁链工具）');
         expect(ENHANCEMENT_FEATURE_META['去除原站广告'].sites).toBe('JavDB + JavBus + MissAV');
         const movieCards = ENHANCEMENT_INSTALLERS.find(i => i.id === 'movieCards')!;
         expect(movieCards.features.map(f => f.feature)).toEqual(['快捷操作', '内容过滤']);
         for (const f of movieCards.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
-        // WP-B：外部入口面板 installer 声明面与 META 对齐（JavDB 半边由遗留链路口径承担）
+        // WP-B：外部入口面板 installer 声明面与 META 对齐（JavDB 半边由遗留链路口径承担；123AV 番号页 FC2 入口 P1-d）
         const detailEntryPanel = ENHANCEMENT_INSTALLERS.find(i => i.id === 'detailEntryPanel')!;
         expect(detailEntryPanel.features.map(f => f.feature)).toEqual(['外部入口面板']);
-        for (const f of detailEntryPanel.features) expect([...f.sites].sort()).toEqual(['javbus', 'missav']);
+        for (const f of detailEntryPanel.features) expect([...f.sites].sort()).toEqual(['123av', 'javbus', 'missav']);
         // WP-B2：密码显示助手三站对齐（JavBus/MissAV 半边由 passwordHelper-standalone 全站注入覆盖，零缺口声明）
         expect(ENHANCEMENT_FEATURE_META['密码显示助手'].sites).toBe('JavDB + JavBus + MissAV');
         // WP-B2：锚点优化 installer 声明面与 META 对齐（JavDB 半边由遗留 anchorOptimizationManager 链路承担）

@@ -2,14 +2,16 @@
  * @file index.ts
  * @description 详情页外部入口面板 runtime（WP-B）：JavBus/MissAV 详情按番号语义挂载
  *              「在线可看」探测入口（复用 OnlineAvailabilityManager 探测/缓存/双版本链，
- *              mountForVideo 注入锚点走适配器 bindings，G1 点击触发零首帧请求）与
- *              外部搜索/字幕搜索入口（复用 renderDetailSearchLinks）。
+ *              mountForVideo 注入锚点走适配器 bindings，G1 点击触发零首帧请求）、
+ *              外部搜索/字幕搜索入口（复用 renderDetailSearchLinks）；
+ *              123AV 番号页（P1-d）另按 enableFC2Breaker 子闸挂「FC2 弹窗」入口，
+ *              点击以提取番号调用 fc2Breaker 的打开入口 showFC2Dialog。
  *              JavDB 老链路（onlineAvailability 自动初始化 + pageHandler.renderDetailSearchLinks）
  *              不经本模块，行为逐字不变；锚点只取 bindings（R1），不新造样式体系（仅本容器布局）。
  * @module features/detailEntryPanel
  */
 import type { ExtensionSettings } from '../../types';
-import type { SitePage } from '../siteSupport';
+import { AV123_SITE_ID, type SitePage } from '../siteSupport';
 import { renderDetailSearchLinks } from '../externalSearch';
 import type { DetailSearchInsertionTarget } from '../externalSearch';
 import {
@@ -23,6 +25,8 @@ const MOUNT_HOST_ID = 'jdb-detail-entry-panel';
 const MOUNT_HOST_CLASS = 'jdb-detail-entry-panel';
 const MOUNT_STYLES_ID = 'jdb-detail-entry-panel-styles';
 const ONLINE_PANEL_ID = 'jdb-online-availability-panel';
+/** 123AV「FC2 弹窗」入口容器 id（P1-d）；面板均挂在本容器内，撤除按 id 防御清理。 */
+const FC2_ENTRY_ID = 'jdb-fc2-entry-panel';
 
 export interface DetailEntryPanelController {
     update(page: SitePage): void;
@@ -41,6 +45,7 @@ export function createDetailEntryPanelController(initialSettings: ExtensionSetti
         // 面板均挂载在本容器内；防御性再按 id 清一次（同 tab 内本 runtime 是唯一宿主）。
         document.getElementById('jdb-external-search-panel')?.remove();
         document.getElementById('jdb-subtitle-search-panel')?.remove();
+        document.getElementById(FC2_ENTRY_ID)?.remove();
         onlineAvailabilityManager.setInjectionTargetProvider(null);
         onlineAvailabilityManager.destroy();
     };
@@ -69,6 +74,28 @@ export function createDetailEntryPanelController(initialSettings: ExtensionSetti
             timeoutMs: Number(videoEnhancement.onlineAvailabilityTimeoutMs || 8000),
             sites: applyOnlineAvailabilitySitePreferences(DEFAULT_ONLINE_AVAILABILITY_SITES, videoEnhancement.onlineAvailabilitySites),
         });
+    };
+
+    /** 「FC2 弹窗」入口（123AV 番号页）：按钮样式族沿用面板既有 Bulma 类，
+     *  新站点无宿主样式表时降级为普通按钮（与容器降级策略一致，不设颜色）。 */
+    const renderFc2Entry = (mount: HTMLElement, videoId: string, url: string): void => {
+        document.getElementById(FC2_ENTRY_ID)?.remove(); // 设置变更重挂时先撤旧节点
+        const panel = document.createElement('div');
+        panel.id = FC2_ENTRY_ID;
+        panel.className = 'panel-block jdb-fc2-entry';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'button is-light is-small jdb-fc2-entry-open';
+        button.textContent = 'FC2 弹窗';
+        button.addEventListener('click', () => { void openFc2Dialog(videoId, url); });
+        panel.appendChild(button);
+        mount.appendChild(panel);
+    };
+
+    /** 打开 FC2 弹窗：movieId/carNum 同取归一番号（JavDB API 按番号取数），url 为来源页地址。 */
+    const openFc2Dialog = async (videoId: string, url: string): Promise<void> => {
+        const { fc2BreakerService } = await import('../fc2Breaker');
+        await fc2BreakerService.showFC2Dialog(videoId, videoId, url);
     };
 
     return {
@@ -106,6 +133,18 @@ export function createDetailEntryPanelController(initialSettings: ExtensionSetti
             } else {
                 onlineAvailabilityManager.setInjectionTargetProvider(null);
                 onlineAvailabilityManager.destroy();
+            }
+
+            // 123AV 番号页专属入口：番号取自适配器快照（URL 段归一优先、标题回退），
+            // 非番号页（搜索/首页，快照非 detail 或番号缺失）不出入口；子闸关闭即撤除。
+            // 宿主容器跨设置代际复用，故闸关时显式移除旧入口节点。
+            const fc2EntryOn = page.snapshot.context.siteId === AV123_SITE_ID
+                && videoId !== '' && movie.code?.normalized !== undefined
+                && isVideoEnhancementSubOn(settings, 'enableFC2Breaker');
+            if (fc2EntryOn) {
+                renderFc2Entry(mount, videoId, movie.url);
+            } else {
+                document.getElementById(FC2_ENTRY_ID)?.remove();
             }
 
             renderDetailSearchLinks(videoId, settings.searchEngines ?? [], {

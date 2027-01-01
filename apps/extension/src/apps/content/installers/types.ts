@@ -21,6 +21,18 @@ const CONTENT_SITE_IDS_LITERAL = ['javdb', 'javbus', 'missav', 'avmoo', 'javlibr
 export type ContentSiteId = typeof CONTENT_SITE_IDS_LITERAL[number];
 
 /**
+ * 轻量内容站点字面量：123av 不进站点名册与线路表（无镜像线路语义、无影片数据种类），
+ * 但详情增强面板要在它的番号页装配。名册一致性机判（siteIdentitySingleSource.test.ts）
+ * 钉的是「带影片数据」站点集合，123av 不在其中，故装配面与功能声明面单独允许这个字面量。
+ */
+export const LIGHTWEIGHT_CONTENT_SITE_IDS = ['123av'] as const;
+
+export type LightweightContentSiteId = typeof LIGHTWEIGHT_CONTENT_SITE_IDS[number];
+
+/** 装配面/声明面允许的站点字面量：名册五站 + 轻量内容站点。 */
+export type AssembleOnSiteId = ContentSiteId | LightweightContentSiteId;
+
+/**
  * 运行期站点名单：从站点名册派生（有影片数据的站点），类型收口只在这一处断言。
  * 上面那份字面量与本数组的一致性有用例锁死，两者漂移即红。
  */
@@ -56,7 +68,7 @@ export interface EnhancementHandle {
 /** 能力声明：feature 为 enhancement-settings META 表的功能卡标题，sites 为该实现在注册表口径下生效的站点集。 */
 export interface InstallerFeatureDeclaration {
     readonly feature: string;
-    readonly sites: ContentSiteId[];
+    readonly sites: AssembleOnSiteId[];
     /** 说明用：例如「经由列表卡过滤引擎」「受总开关约束」等，不参与机判。 */
     readonly note?: string;
 }
@@ -67,8 +79,8 @@ export interface EnhancementInstaller {
     readonly features: readonly InstallerFeatureDeclaration[];
     /** 默认 true：update/refresh 受 stateControls 门控；来源采集等只读装配设 false。 */
     readonly gatedByStateControls?: boolean;
-    /** 缺省=全部站点装配；siteAdRemoval 现声明仅 javbus。 */
-    readonly assembleOn?: readonly ContentSiteId[];
+    /** 缺省=全部站点装配；siteAdRemoval 现声明仅 javbus；detailEntryPanel 另含 123av（轻量内容站点）。 */
+    readonly assembleOn?: readonly AssembleOnSiteId[];
     /** 详情页增强总闸（R6 草案）：true 时未来可受「详情页增强」主开关约束；WP-0 仅声明位，不参与装配判定。 */
     readonly gatedByDetailMaster?: boolean;
     create(ctx: InstallerContext, settings: ExtensionSettings): EnhancementHandle;
