@@ -212,23 +212,9 @@
   font-size: 12px;
 }
 
-.enhancement-settings-react #enhancement-settings .enhancement-risk-notice {
-  display: flex;
-  gap: 8px;
+/* 11-20-warning-note 收尾：卡级调用限制提示迁到共享 AlertBox，只保留卡片左右 16px 内缩。 */
+.enhancement-settings-react #enhancement-settings .enhancement-feature-card__risk-notice {
   margin: 0 16px 12px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
-  border-left: 4px solid var(--color-warning);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface));
-  color: var(--color-fg);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.enhancement-settings-react #enhancement-settings .enhancement-risk-notice strong {
-  flex: none;
-  color: var(--color-warning);
 }
 
 /* 卡片详情已经由 React 卡片本身控制收拢，内部配置不再依赖 id 命名。 */

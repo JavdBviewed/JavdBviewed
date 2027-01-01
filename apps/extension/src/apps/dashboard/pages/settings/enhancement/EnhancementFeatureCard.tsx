@@ -6,6 +6,7 @@
 import { Children, createContext, useContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import { VIDEO_SITE_IDS } from '../../../../../features/siteSupport/domain/dataKinds';
 import type { CardPriorityInfo } from './listCardPriority';
+import { AlertBox } from '../shared/AlertBox';
 
 export type EnhancementFeatureMeta = {
   icon: string;
@@ -213,10 +214,9 @@ export function EnhancementFeatureCard({
         </p>
       ) : null}
       {meta.riskNotice ? (
-        <div className="enhancement-risk-notice" role="note">
-          <strong>调用限制提示</strong>
-          <span>{meta.riskNotice}</span>
-        </div>
+        <AlertBox type="warn" title="调用限制提示" className="enhancement-feature-card__risk-notice">
+          {meta.riskNotice}
+        </AlertBox>
       ) : null}
       {details.length > 0 ? (
         <div

@@ -275,7 +275,9 @@ describe('EnhancementSettingsPage layout', () => {
     expect(pageSource).toContain('EnhancementFeatureCard');
 
     expect(cardSource).toContain('enhancement-feature-status');
-    expect(cardSource).toContain('enhancement-risk-notice');
+    expect(cardSource).toContain("from '../shared/AlertBox'");
+    expect(cardSource).toContain('title="调用限制提示"');
+    expect(cardSource).not.toContain('enhancement-risk-notice');
     expect(pageStyleSource).toContain('.enhancement-feature-card__master');
     expect(pageStyleSource).toContain('.enhancement-feature-card__details');
   });
@@ -311,8 +313,10 @@ describe('EnhancementSettingsPage layout', () => {
   });
 
   it('keeps the loaded-content limit warning on list sorting', () => {
-    expect(pageSource).toContain('list-sorting-warning');
-    expect(pageSource).toContain('只包含当前页面已显示的影片');
+    const otherTabSource = readFileSync(join(here, 'OtherTab.tsx'), 'utf8');
+    expect(otherTabSource).not.toContain('list-sorting-warning');
+    expect(otherTabSource).toContain('<AlertBox type="warn">');
+    expect(otherTabSource).toContain('只包含当前页面已显示的影片');
   });
 
   it('places local media-library matching in other enhancements with its 115 guidance', () => {

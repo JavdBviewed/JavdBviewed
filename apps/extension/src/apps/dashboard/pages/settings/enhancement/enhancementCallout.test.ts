@@ -24,6 +24,8 @@ const tabSources = [
 ].map((name) => [name, readFileSync(join(here, name), 'utf8')] as const);
 
 const listTabSource = tabSources.find(([name]) => name === 'ListTab.tsx')![1];
+const otherTabSource = readFileSync(join(here, 'OtherTab.tsx'), 'utf8');
+const featureCardSource = readFileSync(join(here, 'EnhancementFeatureCard.tsx'), 'utf8');
 const alertBoxSource = readFileSync(join(here, '..', 'shared', 'AlertBox.tsx'), 'utf8');
 const alertCssSource = readFileSync(
   join(here, '..', '..', '..', '..', '..', 'dashboard', 'styles', '04-components', 'alert.css'),
@@ -63,6 +65,15 @@ describe('增强页高亮框防漂移（11-20-generic-callout）', () => {
     expect(listTabSource).toContain('⚠️ 演员穿透未启用，当前影片类别过滤（已选');
     expect(listTabSource).toContain('开启「演员穿透」后自动生效（已选类别保留）。');
     expect(listTabSource).toContain('⚠️ 类别随「演员穿透」的详情页请求解析（同一请求，不另起），此功能会增加性能开销与源站的请求量。');
+  });
+
+  it('卡片风险提示与排序范围提示也走 AlertBox，旧类名不得回潮', () => {
+    expect(featureCardSource).not.toContain('enhancement-risk-notice');
+    expect(featureCardSource).toContain('title="调用限制提示"');
+    expect(featureCardSource).toContain('{meta.riskNotice}');
+    expect(otherTabSource).not.toContain('list-sorting-warning');
+    expect(otherTabSource).toContain('<AlertBox type="warn">');
+    expect(otherTabSource).toContain('这项能力只包含当前页面已显示的影片，不会抓取全部分页。');
   });
 
   it('AlertBox 必须消费共享 .c-alert 体系且不自带样式文件', () => {

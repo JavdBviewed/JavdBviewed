@@ -104,10 +104,9 @@ export function OtherTab({ form, setToggle, patchForm }: TabProps) {
         />
         {form.enableListSorting ? (
           <div id="listSortingConfig" className="flex flex-col gap-2">
-            <p className="list-sorting-warning">
-              <i className="fas fa-info-circle" aria-hidden="true" />
+            <AlertBox type="warn">
               这项能力只包含当前页面已显示的影片，不会抓取全部分页。
-            </p>
+            </AlertBox>
             <SettingField id="listSortingAppendStrategy" label="追加新结果时">
               <SettingSelect
                 id="listSortingAppendStrategy"

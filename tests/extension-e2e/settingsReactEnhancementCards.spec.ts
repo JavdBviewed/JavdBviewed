@@ -286,7 +286,7 @@ test.describe('settings React pages in Chromium · 增强设置（enhancement ta
       const libraryCard = page.locator('[data-enhancement-feature="本地媒体库匹配"]');
       await selectEnhancementCard(page, 'library-match');
       await expect(libraryCard.locator('.enhancement-feature-name')).toContainText('🗂️');
-      await expect(libraryCard.locator('.enhancement-risk-notice')).toContainText('调用限制提示');
+      await expect(libraryCard.locator('.enhancement-feature-card__risk-notice')).toContainText('调用限制提示');
       const usageHelp = libraryCard.locator('details.enhancement-usage-help');
       await expect(usageHelp.locator('summary')).toHaveAttribute('aria-label', '使用帮助');
       await expect(usageHelp.locator('summary')).toHaveAttribute('title', '使用帮助');
