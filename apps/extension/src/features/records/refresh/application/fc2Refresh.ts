@@ -7,6 +7,7 @@ import { viewedPut as idbViewedPut } from '../../../../platform/storage/indexedD
 import type { VideoRecord } from '../../../../types';
 import { STORAGE_KEYS } from '../../../../utils/config';
 import { md5Hex } from '../../../../shared/utils/md5';
+import { normalizeLegacyCoverUrl } from '../../../../shared/coverCdn';
 import { getValue, setValue } from '../../../../utils/storage';
 import { fetchHtml } from './cloudflareVerification';
 import { parseSearchResults } from './javdbParsers';
@@ -77,7 +78,6 @@ export async function refreshFC2RecordById(videoId: string): Promise<VideoRecord
 
   const movie = apiData.data.movie;
   const now = Date.now();
-  const updateImgServer = (url: string) => url.replace(/https:\/\/.*?\/rhe951l4q/g, 'https://c0.jdbstatic.com');
 
   const updatedRecord: VideoRecord = {
     id: videoId,
@@ -88,7 +88,7 @@ export async function refreshFC2RecordById(videoId: string): Promise<VideoRecord
     updatedAt: now,
     releaseDate: movie.release_date || '',
     javdbUrl: `https://javdb.com/v/${movieId}`,
-    javdbImage: movie.cover_url ? updateImgServer(movie.cover_url) : undefined,
+    javdbImage: movie.cover_url ? normalizeLegacyCoverUrl(movie.cover_url) : undefined,
   };
 
   allRecords[videoId] = updatedRecord;

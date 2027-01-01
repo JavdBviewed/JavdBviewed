@@ -14,6 +14,7 @@ import { ReviewBreakerService } from '../reviewUnlock';
 import { dbViewedPut } from '../../platform/storage/dbRuntimeClient';
 import { getSessionResult, setSessionResult } from '../../platform/storage/sessionResultCache';
 import type { VideoRecord } from '../../types';
+import { normalizeLegacyCoverUrl } from '../../shared/coverCdn';
 import {
   appendMagnetResults,
   buildMagnetSourceTagView,
@@ -79,10 +80,10 @@ export class FC2BreakerService {
   private static readonly API_BASE = 'https://jdforrepam.com/api';
 
   /**
-   * 更新图片服务器URL（与JAV-JHS保持一致）
+   * 更新图片服务器URL（与JAV-JHS保持一致）：统一走共享 CDN 模块
    */
   private static updateImgServer(originalUrl: string): string {
-    return originalUrl.replace(/https:\/\/.*?\/rhe951l4q/g, 'https://c0.jdbstatic.com');
+    return normalizeLegacyCoverUrl(originalUrl);
   }
 
   /**

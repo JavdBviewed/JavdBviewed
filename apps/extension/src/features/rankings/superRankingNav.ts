@@ -8,6 +8,7 @@ import { contentLog } from '../../platform/logging/verbosity';
 import { ReviewBreakerService } from '../reviewUnlock';
 import { hostMatchesSite } from '../siteSupport';
 import { getPrivacyStorage } from '../privacy';
+import { normalizeLegacyCoverUrl } from '../../shared/coverCdn';
 
 type JavdbTheme = 'dark' | 'light';
 
@@ -108,7 +109,8 @@ function escapeHtml(value: unknown): string {
 }
 
 function normalizeImageUrl(value: unknown): string {
-  return String(value || '').replace(/https:\/\/.*?\/rhe951l4q/g, 'https://c0.jdbstatic.com');
+  // 老接口地址写法与 jdbstatic 主机归一都走共享 CDN 模块
+  return normalizeLegacyCoverUrl(String(value || ''));
 }
 
 function parsePositiveInteger(value: unknown, fallback: number): number {

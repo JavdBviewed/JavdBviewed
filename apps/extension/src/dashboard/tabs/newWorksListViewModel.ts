@@ -1,6 +1,7 @@
 import type { NewWorkRecord } from '../../types';
 import { buildRecordsPaginationModel } from './records/paginationModel';
 import { DASH_REMOTE_SRC_ATTR, isDashboardImagesEnabled } from '../../apps/dashboard/imageDisplay';
+import { normalizeCoverUrl } from '../../shared/coverCdn';
 
 export interface BuildNewWorkItemHtmlOptions {
   selected?: boolean;
@@ -107,8 +108,10 @@ function buildNewWorkCoverHtml(work: NewWorkRecord): string {
 
   // L-3（cycle-5 S1-A）：hover 放大预览图改为进入视口交互时懒实例化（newWorksListRuntime.attachNewWorkItemListeners），
   // 初始 HTML 只保留 80×60 小封面，避免每个列表项都预建 560~820px 宽的大图层。
+  // 历史记录里可能是旧 CDN 主机名，渲染前归一到当前 CDN（非 jdbstatic 地址原样保留）
+  const coverImage = normalizeCoverUrl(work.coverImage);
   // 图片显示闸关：小封面只标 marker 不写 src（零请求），重开时 bindImageDisplayDom 补挂。
-  const marker = `${DASH_REMOTE_SRC_ATTR}="${work.coverImage}"`;
+  const marker = `${DASH_REMOTE_SRC_ATTR}="${coverImage}"`;
   if (!isDashboardImagesEnabled()) {
     return `
                 <div class="new-work-cover-wrap">
@@ -118,7 +121,7 @@ function buildNewWorkCoverHtml(work: NewWorkRecord): string {
   }
   return `
                 <div class="new-work-cover-wrap">
-                    <img src="${work.coverImage}" ${marker} alt="${work.title}" class="new-work-cover">
+                    <img src="${coverImage}" ${marker} alt="${work.title}" class="new-work-cover">
                 </div>
                 `;
 }

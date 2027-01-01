@@ -4,6 +4,7 @@
  * @module features/records
  */
 import type { JavdbDetailMetadata, JavdbSearchResult } from '../domain/types';
+import { normalizeCoverUrl } from '../../../../shared/coverCdn';
 
 const log = (...args: any[]) => console.log('[Sync]', ...args);
 
@@ -113,18 +114,18 @@ export function parseDetailPage(html: string): JavdbDetailMetadata {
 
   const coverImageMatch = html.match(/(?:data-fancybox="gallery"\s+href|<img[^>]*src)="(https:\/\/[^"]*\.jdbstatic\.com\/covers\/[^"]+)"/);
   if (coverImageMatch) {
-    javdbImage = coverImageMatch[1];
+    javdbImage = normalizeCoverUrl(coverImageMatch[1]);
     log(`[parseDetailPage] Found cover image: ${javdbImage}`);
   } else {
     log('[parseDetailPage] No cover image found, trying alternative patterns');
     const altCoverMatch = html.match(/<img[^>]*class="video-cover"[^>]*src="([^"]+)"/);
     if (altCoverMatch) {
-      javdbImage = altCoverMatch[1];
+      javdbImage = normalizeCoverUrl(altCoverMatch[1]);
       log(`[parseDetailPage] Found cover image (alternative pattern): ${javdbImage}`);
     } else {
       const fancyboxMatch = html.match(/<a[^>]*data-fancybox="gallery"[^>]*href="([^"]+)"/);
       if (fancyboxMatch) {
-        javdbImage = fancyboxMatch[1];
+        javdbImage = normalizeCoverUrl(fancyboxMatch[1]);
         log(`[parseDetailPage] Found cover image (fancybox pattern): ${javdbImage}`);
       }
     }

@@ -16,6 +16,7 @@ import { actorManager } from './actorManager';
 import { getSettings } from '../../utils/storage';
 import { isCloudflareChallenge } from '../../dashboard/dataSync/cloudflareVerification';
 import { isJavdbSourcedActor, mergeActorIdentities, resolveActorSource } from './actorIdentity';
+import { COVER_CDN_DOMAIN, normalizeJdbstaticAssetUrl } from '../../shared/coverCdn';
 
 /**
  * 将 JavDB 同步拿到的演员合并到本地既有记录（纯函数，供 saveActorsToDatabase 与单测共用）。
@@ -280,7 +281,7 @@ export class ActorSyncService {
                     aliases: aliases,
                     gender: 'unknown',
                     category: 'unknown',
-                    avatarUrl: this.isValidAvatarUrl(avatarUrl) ? avatarUrl : undefined,
+                    avatarUrl: this.isValidAvatarUrl(avatarUrl) ? normalizeJdbstaticAssetUrl(avatarUrl ?? '') : undefined,
                     profileUrl: `https://javdb.com/actors/${actorId}`,
                     createdAt: now,
                     updatedAt: now,
@@ -711,7 +712,7 @@ export class ActorSyncService {
 
             // 如果没有明确的图片扩展名，但URL看起来像图片服务，也认为有效
             const imageServicePatterns = [
-                'jdbstatic.com/avatars/',
+                `${COVER_CDN_DOMAIN}/avatars/`,
                 'images.javdb.com/',
                 'cdn.javdb.com/',
                 '/avatars/',
