@@ -27,6 +27,7 @@ import {
   shouldUseDefaultDirectoryForManualPush,
 } from '../drive115/ui/manualPushDirectory';
 import { enhanceReviewCodeRecognition as enhanceReviewCodeRecognitionInRoot } from './ui/reviewCodeRecognition';
+import { enhanceReviewLinkShortcuts } from '../reviewUnlock/linkShortcuts';
 import {
   activatePreviewVideoPreload,
   releasePreviewVideoMedia,
@@ -3072,12 +3073,29 @@ export class VideoDetailEnhancer {
     }
 
     this.enhanceReviewCodeRecognition(reviewRoot);
+    this.injectLinkShortcutsIntoReviews(reviewRoot);
   }
 
   private enhanceReviewCodeRecognition(reviewRoot: ParentNode): void {
     enhanceReviewCodeRecognitionInRoot(reviewRoot, {
       searchEngines: STATE.settings?.searchEngines,
       libraryState: STATE.embyLibraryState,
+    });
+  }
+
+  /**
+   * 评论区链接快捷按钮门控与注入：
+   * - 「115」按钮跟随评论区既有「磁链推送 115」子开关（enableReviewPush115，同受增强主开关节门控）；
+   * - 「openlist」按钮：OpenList 无独立启停开关（见 features/openlist/openlistSettingsModel.ts），
+   *   故跟随评论区增强主开关，并要求已配置 baseUrl 与 token（与磁力区 openlist 推送的门控一致）。
+   */
+  private injectLinkShortcutsIntoReviews(reviewRoot: ParentNode): void {
+    const openlistSettings: { baseUrl?: string; token?: string } | null = STATE.settings?.openlist ?? null;
+    const openlistConfigured = Boolean(openlistSettings?.baseUrl && openlistSettings?.token);
+    enhanceReviewLinkShortcuts(reviewRoot, {
+      videoId: this.videoId || extractVideoIdFromPage() || 'unknown',
+      enable115: this.options.enableReviewEnhancement === true && this.options.enableReviewPush115 === true,
+      enableOpenlist: this.options.enableReviewEnhancement === true && openlistConfigured,
     });
   }
 
