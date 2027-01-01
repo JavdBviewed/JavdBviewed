@@ -33,6 +33,7 @@ import { actorEnhancementManager, actorQuickActionsManager } from '../../feature
 import { categoryQuickActionsManager } from '../../features/categoryQuickActions';
 import { collectionQuickActionsManager, installSiteFavoritesSync } from '../../features/collectionQuick';
 import { isActorEnhancementEnabled } from '../../features/actorEnhancement/actorEnhancementGate';
+import { actorManager, syncActorFavoriteOnPage } from '../../features/actors';
 import { normalizeActorDefaultTags } from '../../features/actorEnhancement/defaultTagsSelection';
 import { isVideoEnhancementSubOn } from '../../features/videoDetail/videoEnhancementGate';
 import { exposePreviewVolumeDebug, installPreviewVolumeControl } from '../../features/previews';
@@ -438,6 +439,24 @@ async function initialize(settings: ExtensionSettings): Promise<void> {
             }
         }
     } catch {}
+
+    // 演员收藏进页同步（单向补齐）：锚点=JavDB 演员页（classifyJavdbRoute kind=actor）；
+    // 页级幂等标记在 favoriteSync 内部（document dataset），同页重复调用不重复触发；
+    // 门控与演员操作按钮同源（全局演员页增强门 ∧ enableActionButtons，见上方 actorEnhancement:actionButtons 注册）。
+    if (isActorPage && isActorEnhancementEnabled(settings)
+        && (settings.actorEnhancement as { enableActionButtons?: boolean } | undefined)?.enableActionButtons !== false) {
+        void syncActorFavoriteOnPage({
+            siteId: 'javdb',
+            href: window.location.href,
+            isEnabled: () => STATE.settings !== null
+                && isActorEnhancementEnabled(STATE.settings)
+                && (STATE.settings.actorEnhancement as { enableActionButtons?: boolean } | undefined)?.enableActionButtons !== false,
+            getFavoriteMark: async (markKey) => {
+                const record = await actorManager.getActorById(markKey);
+                return record !== null && record.favorited !== false;
+            },
+        });
+    }
 
     // 初始化用户体验优化功能（通过编排器注册到合适阶段）
     // 优化：添加微延迟，分批注册任务，减少瞬时压力，优先级8（高）

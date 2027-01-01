@@ -8,6 +8,13 @@
 
 export { ActorManager, actorManager } from './actorManager';
 export { ActorSyncService, actorSyncService } from './actorSync';
+export { syncActorFavoriteOnPage } from './favoriteSync';
+export type {
+  ActorFavoriteSyncDeps,
+  ActorFavoriteSyncOutcome,
+  ActorFavoriteSyncSiteId,
+  ActorFavoriteSyncVia,
+} from './favoriteSync';
 export {
   actorSiteHasVideos,
   actorSourceLabel,

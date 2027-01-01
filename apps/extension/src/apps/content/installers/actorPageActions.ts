@@ -6,7 +6,7 @@
  *   ∧ 子开关 enableActionButtons（缺省开，站点位放行后与 JavDB 侧语义一致）。
  * @module apps/content/installers
  */
-import { actorManager } from '../../../features/actors';
+import { actorManager, syncActorFavoriteOnPage } from '../../../features/actors';
 import { newWorksManager } from '../../../features/newWorks';
 import { isActorEnhancementEnabledForSite } from '../../../features/actorEnhancement/actorEnhancementGate';
 import { createActorPageActions } from '../../../features/actorEnhancement/actorPageActions';
@@ -41,7 +41,23 @@ export const actorPageActionsInstaller: EnhancementInstaller = {
             notify: (message, kind) => { showToast(message, kind); },
         });
         return {
-            update: (page: SitePage) => controller.update(page),
+            update: (page: SitePage) => {
+                controller.update(page);
+                // 演员收藏进页同步（单向补齐）：锚点=JavBus 演员页（snapshot kind=actor）；
+                // 页级幂等标记在 favoriteSync 内部（document dataset），同页重复 update 不重复触发；
+                // 门控与动作按钮同源：isActorPageActionsEnabled（全局门 ∧ sites.javbus ∧ enableActionButtons）。
+                if (page.snapshot.kind === 'actor') {
+                    void syncActorFavoriteOnPage({
+                        siteId: 'javbus',
+                        href: page.snapshot.context.url,
+                        isEnabled: () => isActorPageActionsEnabled(current, ctx.siteId),
+                        getFavoriteMark: async (markKey) => {
+                            const record = await actorManager.getActorById(markKey);
+                            return record !== null && record.favorited !== false;
+                        },
+                    });
+                }
+            },
             reconfigure: (next: ExtensionSettings) => { current = next; },
             dispose: () => controller.dispose(),
         };
