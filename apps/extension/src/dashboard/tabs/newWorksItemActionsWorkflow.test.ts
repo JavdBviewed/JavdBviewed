@@ -59,7 +59,7 @@ describe('new works item actions workflow', () => {
     });
 
     expect(runtimeDeps.getNewWorks).toHaveBeenCalledWith({ search: 'B' });
-    expect(runtimeDeps.openUrl).toHaveBeenCalledWith('https://javdb.com/v/B');
+    expect(runtimeDeps.openUrl).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://javdb.com/v/B' }));
   });
 
   it('skips opening when visited work is not found', async () => {

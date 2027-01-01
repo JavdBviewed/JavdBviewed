@@ -15,6 +15,7 @@ import type { VideoRecord } from '../../types';
 import type { KeywordFilterRule } from '../../types';
 import { viewedGetAll, newWorksGet } from '../../platform/storage/indexedDb';
 import { buildJavDBUrl } from '../routeManagement';
+import { siteLinkFieldsOfUrl } from '../routeManagement/siteLink';
 import { getSettings } from '../../utils/storage';
 import { matchARSeries } from './arSeries';
 import {
@@ -299,6 +300,7 @@ export class NewWorksCollector {
                     title: work.title,
                     releaseDate: work.releaseDate,
                     javdbUrl: work.url,
+                    ...siteLinkFieldsOfUrl(work.url),
                     coverImage: work.coverImage,
                     tags: work.tags || [],
                     discoveredAt: now,
@@ -664,6 +666,7 @@ export class NewWorksCollector {
                     title: work.title,
                     releaseDate: work.releaseDate,
                     javdbUrl: work.url,
+                    ...siteLinkFieldsOfUrl(work.url),
                     coverImage: work.coverImage,
                     tags: work.tags || [],
                     discoveredAt: now,

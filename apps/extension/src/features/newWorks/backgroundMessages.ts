@@ -479,6 +479,8 @@ function handleManualCommit(message: any, sendResponse: SendResponse): void {
         };
         if (typeof item?.releaseDate === 'string' && item.releaseDate.trim()) record.releaseDate = item.releaseDate.trim();
         if (typeof item?.coverImage === 'string' && item.coverImage.trim()) record.coverImage = item.coverImage.trim();
+        if (typeof item?.siteId === 'string' && item.siteId.trim()) record.siteId = item.siteId.trim();
+        if (typeof item?.sitePath === 'string' && item.sitePath.trim()) record.sitePath = item.sitePath.trim();
         seen.add(id);
         works.push(record);
       }

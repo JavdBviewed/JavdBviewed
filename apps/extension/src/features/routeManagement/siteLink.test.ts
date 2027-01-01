@@ -4,7 +4,7 @@
  * @module features/routeManagement
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveSiteLink, resolveSiteLinks, splitSiteLink } from './siteLink';
+import { resolveSiteLink, resolveSiteLinks, resolveStoredLink, siteLinkFieldsOfUrl, splitSiteLink } from './siteLink';
 
 type StorageCb = (result: Record<string, unknown> | undefined) => void;
 
@@ -90,5 +90,27 @@ describe('站点链接解析', () => {
       'https://javdb570.com/v/AbC123',
       'https://example.com/v/AbC123',
     ]);
+  });
+
+  it('写记录时从地址里取出站点与站内路径，认不出站点就不写', () => {
+    expect(siteLinkFieldsOfUrl('https://javdb.com/v/AbC123?x=1')).toEqual({
+      siteId: 'javdb',
+      sitePath: '/v/AbC123?x=1',
+    });
+    expect(siteLinkFieldsOfUrl('https://example.com/v/AbC123')).toEqual({});
+    expect(siteLinkFieldsOfUrl('')).toEqual({});
+  });
+
+  it('有站点 + 站内路径时直接按当前线路拼，旧域名认不出来也能打开', async () => {
+    await expect(resolveStoredLink({
+      url: 'https://dead-mirror.invalid/v/AbC123',
+      siteId: 'javdb',
+      sitePath: '/v/AbC123',
+    })).resolves.toBe('https://javdb570.com/v/AbC123');
+  });
+
+  it('没有新字段时回落到旧地址认站换域，空链接返回空串', async () => {
+    await expect(resolveStoredLink({ url: 'https://javdb575.com/v/AbC123' })).resolves.toBe('https://javdb570.com/v/AbC123');
+    await expect(resolveStoredLink({})).resolves.toBe('');
   });
 });

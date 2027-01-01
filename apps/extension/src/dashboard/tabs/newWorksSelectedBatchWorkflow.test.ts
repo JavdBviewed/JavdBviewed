@@ -54,8 +54,8 @@ describe('new works selected batch open workflow', () => {
 
     expect(runtimeDeps.getCurrentPageWork).toHaveBeenCalledWith('dom-1');
     expect(runtimeDeps.findWorkById).toHaveBeenCalledWith('remote-1');
-    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, 'https://javdb.com/v/dom-1');
-    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, 'https://javdb.com/v/remote-1');
+    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, expect.objectContaining({ url: 'https://javdb.com/v/dom-1' }));
+    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, expect.objectContaining({ url: 'https://javdb.com/v/remote-1' }));
     expect(runtimeDeps.removeSelection).toHaveBeenCalledWith(['dom-1', 'remote-1']);
     expect(runtimeDeps.render).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个已选作品', 'success');

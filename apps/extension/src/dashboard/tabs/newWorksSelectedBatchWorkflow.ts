@@ -2,6 +2,7 @@ import {
   MAX_NEW_WORKS_BATCH_OPEN_COUNT,
   NEW_WORKS_BATCH_OPEN_PERFORMANCE_NOTICE,
 } from './newWorksBatchOpenPolicy';
+import type { StoredSiteLink } from '../../features/routeManagement/siteLink';
 
 type MessageType = 'success' | 'error' | 'info' | 'warn' | 'warning';
 type ConfirmType = 'danger' | 'warning' | 'info';
@@ -18,6 +19,8 @@ export interface NewWorksSelectedConfirmOptions {
 export interface ResolvedSelectedWork {
   id: string;
   url: string;
+  siteId?: string;
+  sitePath?: string;
   isRead: boolean;
 }
 
@@ -25,6 +28,8 @@ export interface SelectedBatchRemoteQueryResult {
   works: Array<{
     id: string;
     javdbUrl?: string;
+    siteId?: string;
+    sitePath?: string;
     isRead?: boolean;
   }>;
 }
@@ -36,7 +41,7 @@ export interface SelectedBatchOpenWorkflowDeps {
   setLoading(loading: boolean): void;
   getCurrentPageWork(workId: string): ResolvedSelectedWork | undefined;
   findWorkById(workId: string): Promise<ResolvedSelectedWork | undefined>;
-  openWorkUrl(url: string): Promise<void>;
+  openWorkUrl(link: StoredSiteLink): Promise<void>;
   removeSelection(workIds: string[]): void;
   render(): Promise<void>;
   showMessage(message: string, type: MessageType): void;
@@ -80,7 +85,7 @@ export async function runSelectedBatchOpenWorkflow(input: RunSelectedBatchOpenWo
 
     for (const work of worksToOpen) {
       try {
-        await deps.openWorkUrl(work.url);
+        await deps.openWorkUrl({ url: work.url, siteId: work.siteId, sitePath: work.sitePath });
       } catch (error) {
         deps.logWarn('打开标签页失败:', error);
       }
@@ -141,6 +146,8 @@ export async function findSelectedBatchWorkById(
     return {
       id,
       url: work.javdbUrl,
+      siteId: work.siteId,
+      sitePath: work.sitePath,
       isRead: !!work.isRead,
     };
   } catch {

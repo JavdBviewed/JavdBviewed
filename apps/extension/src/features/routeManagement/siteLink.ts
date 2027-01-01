@@ -89,3 +89,36 @@ export async function resolveSiteLink(url: string): Promise<string> {
 export async function resolveSiteLinks(urls: readonly string[]): Promise<string[]> {
   return Promise.all(urls.map((url) => resolveSiteLink(url)));
 }
+
+/** 记录里存下来的链接：旧记录只有绝对地址；新记录带「站点 + 站内路径」，优先按它拼。 */
+export interface StoredSiteLink {
+  url?: string | null;
+  siteId?: string | null;
+  sitePath?: string | null;
+}
+
+/** 写记录时从地址里取出「站点 + 站内路径」；认不出站点就返回空对象，不写这两个字段。 */
+export function siteLinkFieldsOfUrl(url: string): { siteId?: string; sitePath?: string } {
+  const parts = splitSiteLink(String(url ?? '').trim());
+  if (!parts) return {};
+  return { siteId: parts.siteId, sitePath: parts.path };
+}
+
+/**
+ * 存下来的链接 → 当前线路下的地址。
+ * 有站点 + 站内路径就直接按它们拼（不依赖旧 host 还能被认出来）；没有就回落到旧地址认站换域。
+ */
+export async function resolveStoredLink(link: StoredSiteLink): Promise<string> {
+  const url = typeof link?.url === 'string' ? link.url.trim() : '';
+  const siteId = typeof link?.siteId === 'string' ? link.siteId.trim() : '';
+  const sitePath = typeof link?.sitePath === 'string' ? link.sitePath.trim() : '';
+  if (siteId && sitePath && sitePath.startsWith('/') && isLineSite(siteId)) {
+    try {
+      const origin = new URL(await getRouteManager().getCurrentRoute(siteId)).origin;
+      if (origin) return `${origin}${sitePath}`;
+    } catch {
+      // 线路读不到：回落到旧地址的处理
+    }
+  }
+  return url ? resolveSiteLink(url) : '';
+}

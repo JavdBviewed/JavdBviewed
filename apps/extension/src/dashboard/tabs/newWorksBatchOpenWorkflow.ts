@@ -1,4 +1,5 @@
 import type { NewWorkRecord } from '../../types';
+import type { StoredSiteLink } from '../../features/routeManagement/siteLink';
 import type { NewWorksQueryFilters } from './newWorksFilterTypes';
 import {
   NEW_WORKS_BATCH_OPEN_PERFORMANCE_NOTICE,
@@ -32,7 +33,7 @@ export interface UnreadBatchOpenWorkflowDeps {
   updateButton(options?: { loading?: boolean }): void;
   getNewWorks(query: NewWorksQueryFilters): Promise<NewWorksBatchOpenResult>;
   confirm(options: NewWorksConfirmOptions): Promise<boolean>;
-  openWorkUrl(url: string): Promise<void>;
+  openWorkUrl(link: StoredSiteLink): Promise<void>;
   /** 批次之间的等待（默认由调用方注入 setTimeout 包装，测试可替换） */
   wait?(ms: number): Promise<void>;
   startCooldown(): void;
@@ -92,7 +93,7 @@ export async function runUnreadBatchOpenWorkflow(input: RunUnreadBatchOpenWorkfl
       const batch = targets.slice(start, start + UNREAD_BATCH_OPEN_SIZE);
       for (const work of batch) {
         try {
-          await deps.openWorkUrl(work.javdbUrl);
+          await deps.openWorkUrl({ url: work.javdbUrl, siteId: work.siteId, sitePath: work.sitePath });
         } catch (error) {
           deps.logWarn('打开标签页失败:', error);
         }

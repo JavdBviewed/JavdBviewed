@@ -41,7 +41,7 @@ export function buildNewWorkItemHtml(work: NewWorkRecord, options: BuildNewWorkI
   const tagsHtml = buildNewWorkTagsHtml(work.tags || []);
 
   return `
-            <li class="new-work-item ${readClass} ${selectedClass}" data-work-id="${work.id}" data-javdb-url="${work.javdbUrl}">
+            <li class="new-work-item ${readClass} ${selectedClass}" data-work-id="${work.id}" data-javdb-url="${work.javdbUrl}" data-site-id="${work.siteId || ''}" data-site-path="${String(work.sitePath || '').replace(/"/g, '&quot;')}">
                 <div class="new-work-checkbox">
                     <input type="checkbox" ${options.selected ? 'checked' : ''}>
                 </div>

@@ -107,8 +107,8 @@ describe('new works unread batch open workflow', () => {
       page: 2,
       pageSize: 10,
     });
-    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, 'https://javdb.com/v/1');
-    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, 'https://javdb.com/v/2');
+    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(1, expect.objectContaining({ url: 'https://javdb.com/v/1' }));
+    expect(runtimeDeps.openWorkUrl).toHaveBeenNthCalledWith(2, expect.objectContaining({ url: 'https://javdb.com/v/2' }));
     expect(runtimeDeps.startCooldown).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.render).toHaveBeenCalledTimes(1);
     expect(runtimeDeps.showMessage).toHaveBeenCalledWith('已打开 2 个未读作品', 'success');

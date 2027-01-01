@@ -2,7 +2,7 @@
 // 新作品标签页实现
 
 import { newWorksManager } from '../../features/newWorks';
-import { resolveSiteLink } from '../../features/routeManagement/siteLink';
+import { resolveStoredLink, type StoredSiteLink } from '../../features/routeManagement/siteLink';
 import { updateNewWorksCloudScanGuidance } from './newWorksCloudScanGuidanceRuntime';
 // 新站发现合并卡 12-06 从「来源资料」页搬到本页下方，12-07 那页整页删除。
 // 移除未使用的 actorManager 与 newWorksCollector 引用
@@ -247,7 +247,7 @@ export class NewWorksTab {
                 updateButton: options => this.updateBatchOpenUnreadButton(options),
                 getNewWorks: query => newWorksManager.getNewWorks(query as any),
                 confirm: options => showConfirm(options),
-                openWorkUrl: url => this.openNewWorkUrl(url),
+                openWorkUrl: link => this.openNewWorkUrl(link),
                 wait: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
                 startCooldown: () => this.startUnreadBatchOpenCooldown(),
                 render: () => this.render(),
@@ -258,9 +258,9 @@ export class NewWorksTab {
         });
     }
 
-    private async openNewWorkUrl(url: string): Promise<void> {
-        // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点+站内路径换成当前线路。
-        const target = await resolveSiteLink(url);
+    private async openNewWorkUrl(link: StoredSiteLink): Promise<void> {
+        // 记录里存的是扫描当时的绝对地址，域名可能已换/已注销：打开前按站点 + 站内路径换成当前线路。
+        const target = await resolveStoredLink(link);
         if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.create === 'function') {
             await new Promise<void>((resolve) => {
                 try { chrome.tabs.create({ url: target }, () => resolve()); } catch { resolve(); }
@@ -605,7 +605,7 @@ export class NewWorksTab {
             workId,
             deps: {
                 getNewWorks: query => newWorksManager.getNewWorks(query),
-                openUrl: url => this.openNewWorkUrl(url),
+                openUrl: link => this.openNewWorkUrl(link),
                 logError: (message, error) => console.error(message, error),
             },
         });
@@ -741,7 +741,7 @@ export class NewWorksTab {
                 setLoading: loading => this.setBatchOpenSelectedLoading(loading),
                 getCurrentPageWork: id => getSelectedBatchCurrentPageWork(id),
                 findWorkById: id => findSelectedBatchWorkById(id, query => newWorksManager.getNewWorks(query)),
-                openWorkUrl: url => this.openNewWorkUrl(url),
+                openWorkUrl: link => this.openNewWorkUrl(link),
                 removeSelection: workIds => {
                     workIds.forEach(workId => this.state.selectedWorks.delete(workId));
                     this.allResultsSelection.onSelectionChanged();

@@ -448,6 +448,10 @@ export interface NewWorkRecord {
   title: string;
   releaseDate?: string;
   javdbUrl: string;
+  /** 规范化链接：站点 id（如 javdb）。新写入的记录与云端扫描都会带，旧记录只有 javdbUrl */
+  siteId?: string;
+  /** 规范化链接：站内路径（含查询串，如 /v/AbC123）。与 siteId 配套，换线路时按当前线路重拼 */
+  sitePath?: string;
   coverImage?: string;
   tags: string[];
   discoveredAt: number;                               // 发现时间戳

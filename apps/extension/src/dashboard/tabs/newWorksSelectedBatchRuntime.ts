@@ -34,6 +34,8 @@ export function getSelectedBatchCurrentPageWork(
   return {
     id,
     url,
+    siteId: item.getAttribute('data-site-id') || undefined,
+    sitePath: item.getAttribute('data-site-path') || undefined,
     isRead: item.classList.contains('read'),
   };
 }
