@@ -41,10 +41,15 @@ test.describe('JavBus 列表第二批功能 · Chromium 冒烟', () => {
 
       const mockHtml = await fs.readFile(MOCK_FILE, 'utf8');
       const page = await context.newPage();
-      await page.route('https://www.javbus.com/**', (route) =>
+      // 谓词喂入：裸路径与跳页后的子路径（search?page=N）都要命中夹具。
+      await page.route((url) => url.hostname === 'www.javbus.com', (route) =>
         route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: mockHtml }),
       );
       await page.goto(MOCK_URL, { waitUntil: 'domcontentloaded' });
+
+      // 挂载信号：选择模式入口出现后再做交互断言（内容脚本挂载早于 domcontentloaded 完成）。
+      const toggle = page.locator('.jdb-bulk-mode-toggle');
+      await expect(toggle).toHaveCount(1, { timeout: 15_000 });
 
       // F2 标签选中：点击卡内小标签加选中类，不触发导航。
       const tag = page.locator('#waterfall .item').first().locator('button.item-tag', { hasText: '高清' }).first();
@@ -59,9 +64,7 @@ test.describe('JavBus 列表第二批功能 · Chromium 冒烟', () => {
       await page.locator('#waterfall .item').first().hover();
       await expect(page.locator('.x-javbus-comment-pop').first()).toBeVisible({ timeout: 15_000 });
 
-      // F4 选择模式：入口在排序行；进入后勾选两卡计数同步，动作条就位。
-      const toggle = page.locator('.jdb-bulk-mode-toggle');
-      await expect(toggle).toHaveCount(1);
+      // F4 选择模式：进入后勾选两卡计数同步，动作条就位。
       await toggle.click();
       await expect(page.locator('#waterfall.jdb-bulk-mode')).toHaveCount(1);
       const cards = page.locator('#waterfall .item');

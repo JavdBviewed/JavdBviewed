@@ -111,9 +111,28 @@ function ensureStyle(doc: Document): void {
 }
 
 /** 标签行：优先真站类别小标签行 .item-tag，回落 .tags 形态。 */
+/** 标签样节点：带 item-tag/btn 类，或裸 button/a（真站与夹具形态不一）。 */
+function isTagLike(node: Element): boolean {
+    return node.classList.contains('item-tag')
+        || node.classList.contains('btn')
+        || node.tagName === 'BUTTON'
+        || node.tagName === 'A';
+}
+
 function resolveRow(card: HTMLElement): HTMLElement | null {
-    return card.querySelector<HTMLElement>('.photo-info .item-tag')
+    const chip = card.querySelector<HTMLElement>('.photo-info .item-tag')
         ?? card.querySelector<HTMLElement>('.photo-info .tags');
+    if (!chip) return null;
+    // 真站标签挂无类 span 容器、或直挂 .photo-info：首匹配可能是单个标签而非行容器。
+    // 容器判定：匹配元素自身有标签子节点，或其父节点子元素全为标签样/多标签行 → 用容器/父节点。
+    if (chip.querySelector('.item-tag, .btn')) return chip;
+    const parent = chip.parentElement;
+    const tagCount = card.querySelectorAll('.item-tag, .btn').length;
+    if (parent && parent !== card && parent.children.length > 1
+        && (Array.from(parent.children).every(isTagLike) || tagCount > 1)) {
+        return parent;
+    }
+    return chip;
 }
 
 /** 行内小标签：排除功能自身注入的触发器。 */
@@ -276,9 +295,16 @@ export function createTagRowHighlightMount(options: TagRowHighlightMountOptions)
         for (const child of Array.from(row.children)) {
             if (!(child instanceof HTMLElement)) continue;
             if (child.classList.contains(MORE_CLASS)) continue;
+            // 行容器可能含非标签子节点（番号/日期 span）：只给标签样节点加类与绑定。
+            if (!child.classList.contains(TAG_CLASS) && !isTagLike(child)) continue;
             child.classList.add(TAG_CLASS);
             if (FRESH_TEXT_PATTERN.test(chipText(child))) child.classList.add(FRESH_CLASS);
             bindChip(child);
+        }
+        // 单标签行（row 即标签本身）：自绑。
+        if (!row.querySelector(`.${TAG_CLASS}`)) {
+            row.classList.add(TAG_CLASS);
+            bindChip(row);
         }
         syncSelected(doc);
         collapseRow(row);
