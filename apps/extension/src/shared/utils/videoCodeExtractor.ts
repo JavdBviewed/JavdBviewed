@@ -119,7 +119,8 @@ function addNumericDashCandidates(text: string, candidates: Candidate[]): void {
 }
 
 function addStandardCandidates(text: string, candidates: Candidate[]): void {
-  const pattern = /(?<![A-Z0-9])([A-Z]{2,8})[-_]?(\d{2,6})([A-Z]{0,3})(?![-_A-Z0-9])/gi;
+  // 尾缀可紧贴数字（SSIS-123C），也可用连字符/下划线单独成段（START-637-V 特典版）。
+  const pattern = /(?<![A-Z0-9])([A-Z]{2,8})[-_]?(\d{2,6})((?:[-_][A-Z]{1,3})|[A-Z]{0,3})(?![-_A-Z0-9])/gi;
   for (const match of text.matchAll(pattern)) {
     const raw = match[0];
     const prefix = match[1];
@@ -139,7 +140,7 @@ function addStandardCandidates(text: string, candidates: Candidate[]): void {
     });
   }
 
-  const mixedPrefixPattern = /(?<![A-Z0-9])([A-Z0-9]{2,10})[-_](\d{2,6})([A-Z]{0,3})(?![-_A-Z0-9])/gi;
+  const mixedPrefixPattern = /(?<![A-Z0-9])([A-Z0-9]{2,10})[-_](\d{2,6})((?:[-_][A-Z]{1,3})|[A-Z]{0,3})(?![-_A-Z0-9])/gi;
   for (const match of text.matchAll(mixedPrefixPattern)) {
     const raw = match[0];
     const prefix = match[1];

@@ -109,6 +109,36 @@ describe('videoCodeExtractor western-dot（欧美点分号）', () => {
   });
 });
 
+describe('videoCodeExtractor 连字符尾缀（START-637-V 特典版写法）', () => {
+  it('标准前缀番号接受连字符尾缀并保留原样', () => {
+    const result = extractVideoCodesFromText('START-637-V', { allowStandaloneFc2Number: false });
+
+    expect(result).toEqual([{ raw: 'START-637-V', normalized: 'START-637-V', display: 'START-637-V', kind: 'jav', index: 0 }]);
+    expect(normalizeVideoCodeCandidate('START-637-V', { allowStandaloneFc2Number: false })).toBe('START-637-V');
+    expect(normalizeVideoCodeCandidate('start-637-v', { allowStandaloneFc2Number: false })).toBe('START-637-V');
+  });
+
+  it('混合前缀番号同样接受连字符尾缀', () => {
+    const result = extractVideoCodesFromText('390JNT-076-V');
+
+    expect(values(result, 'normalized')).toEqual(['390JNT-076-V']);
+    expect(result[0]).toMatchObject({ kind: 'jav' });
+  });
+
+  it('尾缀无字母、尾缀后继续接分段等不完整形态不误判', () => {
+    for (const input of ['START-637-', 'START-637-V-C', 'START-637-V2', 'START-637--V']) {
+      expect(extractVideoCodesFromText(input, { allowStandaloneFc2Number: false }), `input=${input}`).toEqual([]);
+    }
+  });
+
+  it('无尾缀、紧贴尾缀与既有数字/无码格式保持原样', () => {
+    expect(normalizeVideoCodeCandidate('START-637', { allowStandaloneFc2Number: false })).toBe('START-637');
+    expect(normalizeVideoCodeCandidate('SSIS-123C', { allowStandaloneFc2Number: false })).toBe('SSIS-123C');
+    expect(normalizeVideoCodeCandidate('011015-780', { allowStandaloneFc2Number: false })).toBe('011015-780');
+    expect(normalizeVideoCodeCandidate('072625_01', { allowStandaloneFc2Number: false })).toBe('072625_01');
+  });
+});
+
 describe('videoCodeExtractor standalone-fc2 小写边界（10-31-ext-javdb-internal-id R1）', () => {
   it('JavDB 内置 ID 不再产出 FC2 碎片候选', () => {
     const result = extractVideoCodesFromText('yrnknkjdvaj-00743a', { allowStandaloneFc2Number: true });

@@ -36,6 +36,7 @@ import { getSettings, getValue, saveSettings } from '../../utils/storage';
 import { STORAGE_KEYS } from '../../utils/config';
 import { saveSettingsSectionDelta } from '../../utils/settingsDelta';
 import { contentFilterManager } from '../contentFilter';
+import { getFirstVideoCodeFromText } from '../../shared/utils/videoCodeExtractor';
 import type { SitePage } from '../siteSupport';
 
 /** 四状态键：屏蔽写 settings 规则，其余三维写番号库记录字段。 */
@@ -395,8 +396,7 @@ function extractPageVideoId(): string | null {
     if (urlMatch?.[1]) return urlMatch[1];
     const strong = document.querySelector<HTMLElement>('h2.title.is-4 strong:first-child, .container > h3, .video_title, h1');
     const text = strong?.textContent?.trim() || '';
-    const codeMatch = text.match(/[A-Z]{2,6}-\d{2,5}/i);
-    return codeMatch?.[0] || null;
+    return getFirstVideoCodeFromText(text)?.display ?? null;
 }
 
 /** 样式单次注入（与 statusQuickActions 同模式）：胶囊圆角、开/关两态。 */

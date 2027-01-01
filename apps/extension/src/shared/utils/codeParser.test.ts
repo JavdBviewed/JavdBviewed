@@ -65,6 +65,14 @@ describe('CodeParser', () => {
       expect(result.suffix).toBe('C');
     });
 
+    it('应该处理连字符分隔的尾缀代码', () => {
+      const result = parseCode('START-637-V');
+
+      expect(result.prefix).toBe('START');
+      expect(result.number).toBe('637');
+      expect(result.suffix).toBe('-V');
+    });
+
     it('应该正确解析数字-数字格式的番号', () => {
       const result = parseCode('011015-780');
 
@@ -85,6 +93,7 @@ describe('CodeParser', () => {
       expect(normalizeCode('ssis123')).toBe('SSIS-123');
       expect(normalizeCode('SSIS-123')).toBe('SSIS-123');
       expect(normalizeCode('SSIS123C')).toBe('SSIS-123C');
+      expect(normalizeCode('start-637-v')).toBe('START-637-V');
     });
 
     it('应该标准化数字-数字格式番号', () => {
@@ -129,6 +138,10 @@ describe('CodeParser', () => {
       expect(codes).toContain('SSIS-123');
       expect(codes).toContain('IPX-456');
       expect(codes).toContain('FC2-PPV-1234567');
+    });
+
+    it('应该提取带连字符尾缀的代码', () => {
+      expect(extractCodes('START-637-V')).toContain('START-637-V');
     });
 
     it('应该去重提取的代码', () => {

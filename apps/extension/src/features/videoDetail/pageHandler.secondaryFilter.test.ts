@@ -24,6 +24,9 @@ describe('isJavFormVideoId (10-22 二次过滤门禁)', () => {
     it('uncensored 形态 → true', () => {
         expect(isJavFormVideoId('072625_01')).toBe(true);
     });
+    it('连字符尾缀形态（START-637-V）→ true', () => {
+        expect(isJavFormVideoId('START-637-V')).toBe(true);
+    });
     it('western-dot（欧美）→ false（跳过二次过滤）', () => {
         expect(isJavFormVideoId('MILFY.2026.09.30')).toBe(false);
     });

@@ -34,6 +34,13 @@ describe('videoId JavDB 内置 ID 兜底（R2）', () => {
     expect(extractVideoIdFromPage()).toBe('FTHTD-243');
   });
 
+  it('连字符尾缀番号（START-637-V）由标题严格路径采纳，不落 URL 内部 ID', () => {
+    setPath('/v/Xez0w4');
+    setTitle('START-637-V');
+
+    expect(extractVideoIdFromPage()).toBe('START-637-V');
+  });
+
   it('多词垃圾标题仍落方法3（10-22 防回归）', () => {
     setPath('/v/0eaQAa');
     setTitle('常に乳頭つままれる 刺激を欲しがる マゾ');
