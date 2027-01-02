@@ -317,7 +317,10 @@ export function createCoverGalleryMount(options: CoverGalleryMountOptions = {}):
         const badge = doc.createElement('span');
         badge.className = 'x-cover-gallery-badge';
         badge.style.display = 'none';
-        cover.appendChild(badge);
+        // F9 操作组存在时徽标挂入组内同排（CSS 覆盖为 static）；否则仍直挂封面。
+        const actionsHost = cover.querySelector<HTMLElement>('.x-jdb-cover-actions');
+        if (actionsHost) actionsHost.appendChild(badge);
+        else cover.appendChild(badge);
 
         let hovered = false;
         const onMouseEnter = (): void => {

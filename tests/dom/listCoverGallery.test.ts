@@ -147,6 +147,23 @@ describe('徽标出现条件与 n 值', () => {
     expect(badgeOf(card)?.style.display).not.toBe('none');
     expect(fetchCalls).toHaveLength(1);
   });
+
+  it('F9 操作组存在时徽标挂入组内（同排，不直挂封面）', async () => {
+    document.body.innerHTML = `<div id="waterfall"><div class="item"><a class="movie-box" href="${ORIGIN}/SSIS-001">`
+      + `<div class="photo-frame"><img src="${ORIGIN}/pics/thumb/SSIS-001.jpg"><div class="x-jdb-cover-actions"></div></div>`
+      + `</a></div></div>`;
+    const [card] = [...document.querySelectorAll<HTMLElement>('#waterfall .item')];
+    if (!card) throw new Error('列表卡缺失');
+    const group = card.querySelector<HTMLElement>('.x-jdb-cover-actions');
+    if (!group) throw new Error('操作组缺失');
+    mount.decorateCard(card);
+    fetchMap.set(DETAIL_URL, detailHtml(MAIN_IMAGE, [SAMPLE_1, SAMPLE_2]));
+    hoverCover(card);
+    await settle();
+    const badge = badgeOf(card);
+    expect(badge).not.toBeNull();
+    expect(badge?.parentElement).toBe(group);
+  });
 });
 
 describe('打开画廊：主图与计数', () => {

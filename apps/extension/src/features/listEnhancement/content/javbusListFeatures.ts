@@ -27,12 +27,14 @@ import { createBulkStatusModeMount } from '../bulkStatusMode';
 import { createTagRowHighlightMount } from '../tagRowHighlight';
 import { createShortCommentPopupMount } from '../shortCommentPopup';
 import { createCoverGalleryMount } from '../coverGallery';
+import { createCoverActionsMount } from '../coverActions';
 import { createPageJumpControlMount } from '../pageJumpControl';
 import type { BulkMagnetExtractMount } from '../bulkMagnetExtract';
 import type { BulkStatusModeMount } from '../bulkStatusMode';
 import type { TagRowHighlightMount } from '../tagRowHighlight';
 import type { ShortCommentPopupMount } from '../shortCommentPopup';
 import type { CoverGalleryMount } from '../coverGallery';
+import type { CoverActionsMount } from '../coverActions';
 import type { PageJumpMount } from '../pageJumpControl';
 
 type SortMode = 'date' | 'rating' | 'hot';
@@ -248,6 +250,7 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
     let bulkMagnet: BulkMagnetExtractMount | null = null;
     let pageJump: PageJumpMount | null = null;
     let gallery: CoverGalleryMount | null = null;
+    let coverActions: CoverActionsMount | null = null;
     let tagRowMount: TagRowHighlightMount | null = null;
     let popMount: ShortCommentPopupMount | null = null;
 
@@ -483,6 +486,8 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
             applyLibraryPills(item);
             applyPopularity(item);
             applyWatermark(item);
+            // F9 操作组先于 F7 徽标装配：徽标挂入操作组同排（coverActions 也会迁移已挂徽标）。
+            coverActions?.decorateCard(item);
             gallery?.decorateCard(item);
         }
     }
@@ -508,6 +513,10 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
         pageJump = createPageJumpControlMount({ listRoot: root });
         pageJump.mount();
         gallery = createCoverGalleryMount({ isEnabled: masterEnabled });
+        coverActions = createCoverActionsMount({
+            isEnabled: masterEnabled,
+            getSearchEngines: () => (settings as { searchEngines?: unknown }).searchEngines,
+        });
         tagRowMount = createTagRowHighlightMount({ isEnabled: masterEnabled });
         popMount = createShortCommentPopupMount({ isEnabled: masterEnabled });
     }
@@ -531,6 +540,8 @@ function createListFeatures(ctx: InstallerContext, initialSettings: ExtensionSet
         pageJump = null;
         gallery?.dispose();
         gallery = null;
+        coverActions?.dispose();
+        coverActions = null;
         tagRowMount?.dispose();
         tagRowMount = null;
         popMount?.dispose();

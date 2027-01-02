@@ -18,7 +18,7 @@ import { normalizeVideoCode } from '../embyLibrary/domain/libraryIndex';
 /** 功能样式元素 id（幂等注入/撤除用）。 */
 const STYLE_ID = 'x-javbus-comment-pop-style';
 /** 弹窗类名。 */
-const POP_CLASS = 'x-javbus-comment-pop';
+export const POP_CLASS = 'x-javbus-comment-pop';
 /** 解锁横幅类名（弹窗顶部）。 */
 const BANNER_CLASS = 'x-javbus-comment-banner';
 /** 解锁按钮类名。 */
