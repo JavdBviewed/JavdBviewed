@@ -38,13 +38,19 @@ describe('Drive115SettingsPage · 115 账号请求闸门（G-12/N-02）', () => 
     expect(pageSource).toContain('aria-live="polite"');
     expect(pageSource).toContain('aria-atomic="true"');
     expect(pageSource).toContain('data-drive115-gate-cooldown={gateCooldown.coolingDown ? \'1\' : \'0\'}');
-    expect(pageSource).toContain('{gateCooldown.summary}');
+    expect(pageSource).toContain('className="drive115-gate-cooldown"');
+    expect(pageSource).toContain('{gateCooldown.title}');
+    expect(pageSource).toContain('{gateCooldown.reasonBadge}');
     expect(pageSource).toContain('{gateCooldown.detail}');
-    expect(pageSource).toContain('期间不会自动重试 115 请求');
-    expect(pageSource).toContain('索引断点和已有数据会保留');
-    expect(modelSource).toContain('115 账号冷却已到期，等待下一次请求确认恢复');
+    expect(pageSource).toContain('{gateCooldown.inlineHint}');
+    expect(pageSource).toContain('{gateCooldown.countdownLabel}');
+    expect(pageSource).toContain('{gateCooldown.countdownValue}');
+    expect(pageSource).toContain('{gateCooldown.countdownSub}');
+    expect(modelSource).toContain('冷却已到期，等待一次请求确认恢复');
     expect(modelSource).toContain("'770004 访问上限'");
-    expect(modelSource).toContain('115 账号请求冷却中，至 ${untilText}（${reasonText}）');
+    expect(modelSource).toContain('115 账号请求冷却中');
+    expect(modelSource).toContain('该账号的全部 115 请求已暂停，期间不会自动重试');
+    expect(modelSource).toContain('索引断点与已有数据保留');
     // 不把访问上限写成 provider-unavailable / 自动重试
     expect(pageSource).not.toContain('provider-unavailable');
     expect(modelSource).not.toContain('provider-unavailable');

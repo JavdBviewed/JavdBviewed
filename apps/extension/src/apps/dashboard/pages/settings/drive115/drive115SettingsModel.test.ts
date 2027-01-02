@@ -482,9 +482,13 @@ describe('drive115SettingsModel · 115 账号请求闸门冷却视图（G-12/N�
     const cooldown = describeDrive115GateCooldown(view, baseNow);
     expect(cooldown?.coolingDown).toBe(false);
     expect(cooldown?.halfOpen).toBe(true);
-    expect(cooldown?.summary).toContain('冷却已到期');
-    expect(cooldown?.summary).toContain('确认恢复');
-    expect(cooldown?.detail).toBe('');
+    expect(cooldown?.title).toBe('冷却已到期，等待一次请求确认恢复');
+    expect(cooldown?.reasonBadge).toBe('770004 · 半开探测');
+    expect(cooldown?.countdownLabel).toBe('探测机会');
+    expect(cooldown?.countdownValue).toBe('1 次');
+    expect(cooldown?.countdownSub).toBe('成功后恢复');
+    expect(cooldown?.inlineHint).toBe('冷却已到期，可发起一次请求确认恢复');
+    expect(cooldown?.detail).toContain('确认恢复前请避免批量操作');
   });
 
   it('冷却中文案：原因显示 770004 访问上限，剩余时间每秒递减，到期后自动解除禁用的展示态', () => {
@@ -506,13 +510,20 @@ describe('drive115SettingsModel · 115 账号请求闸门冷却视图（G-12/N�
     expect(first?.coolingDown).toBe(true);
     expect(first?.reasonText).toBe('770004 访问上限');
     expect(first?.untilText).toBe('13:00');
-    expect(first?.summary).toBe('115 账号请求冷却中，至 13:00（770004 访问上限）');
+    expect(first?.title).toBe('115 账号请求冷却中');
+    expect(first?.reasonBadge).toBe('770004 访问上限');
     expect(first?.remainingText).toBe('1小时0分钟0秒');
-    expect(first?.detail).toBe('剩余 1小时0分钟0秒');
+    expect(first?.countdownLabel).toBe('剩余');
+    expect(first?.countdownValue).toBe('1:00:00');
+    expect(first?.countdownSub).toBe('至 13:00 恢复');
+    expect(first?.inlineHint).toBe('115 账号冷却中，至 13:00 恢复');
+    expect(first?.detail).toContain('期间不会自动重试');
+    expect(first?.detail).toContain('索引断点与已有数据保留');
 
     const later = describeDrive115GateCooldown(view, baseNow + 61_000);
     expect(later?.coolingDown).toBe(true);
     expect(later?.remainingText).toBe('58分钟59秒');
+    expect(later?.countdownValue).toBe('58:59');
 
     const expired = describeDrive115GateCooldown(view, baseNow + 3_600_000);
     expect(expired?.coolingDown).toBe(false);

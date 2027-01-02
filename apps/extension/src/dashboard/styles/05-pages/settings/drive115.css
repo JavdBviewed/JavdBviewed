@@ -194,6 +194,118 @@
     filter: grayscale(1);
     pointer-events: none;
 }
+
+/* 115 账号级请求冷却/半开探测状态条（页面顶部） */
+#drive115-settings .drive115-gate-cooldown {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 0 0 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--border-primary);
+    border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+    border-radius: 8px;
+    background: var(--surface-primary);
+    color: var(--text-primary);
+    box-sizing: border-box;
+}
+
+#drive115-settings .drive115-gate-cooldown-accent {
+    align-self: stretch;
+    width: 4px;
+    min-height: 48px;
+    flex-shrink: 0;
+    border-radius: 2px;
+    background: var(--warning);
+}
+
+#drive115-settings .drive115-gate-cooldown-main {
+    min-width: 0;
+    flex: 1;
+}
+
+#drive115-settings .drive115-gate-cooldown-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 12px;
+}
+
+#drive115-settings .drive115-gate-cooldown-title {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-primary);
+}
+
+#drive115-settings .drive115-gate-cooldown-reason {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--warning);
+}
+
+#drive115-settings .drive115-gate-cooldown-detail {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+#drive115-settings .drive115-gate-cooldown-count {
+    flex-shrink: 0;
+    min-width: 120px;
+    padding-left: 16px;
+    border-left: 1px solid var(--border-primary);
+    text-align: right;
+}
+
+#drive115-settings .drive115-gate-cooldown-count-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+#drive115-settings .drive115-gate-cooldown-count-label {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+
+#drive115-settings .drive115-gate-cooldown-count-value {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--warning);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+#drive115-settings .drive115-gate-cooldown-count-sub {
+    margin-top: 6px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+
+@media (max-width: 860px) {
+    #drive115-settings .drive115-gate-cooldown {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+
+    #drive115-settings .drive115-gate-cooldown-count {
+        width: 100%;
+        padding-left: 0;
+        border-left: 0;
+        text-align: left;
+    }
+
+    #drive115-settings .drive115-gate-cooldown-count-row {
+        justify-content: flex-start;
+    }
+}
+
 /* 醒目的注意提示样式 */
 #drive115-settings .drive115-alert {
     display: flex;

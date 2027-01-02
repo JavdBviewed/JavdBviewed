@@ -77,7 +77,7 @@ test('独立运行 770004：设置页显示冷却并禁用触发入口，后续�
     expect(cooldownText).toContain('115 账号请求冷却中');
     expect(cooldownText).toContain('770004 访问上限');
     expect(cooldownText).toContain('剩余');
-    expect(cooldownText).toContain('期间不会自动重试 115 请求');
+    expect(cooldownText).toContain('期间不会自动重试');
 
     // 冷却期间触发 115 请求的入口全部禁用（验证/手动刷新/立即索引/选择目录/添加片库）
     await expect(page.locator('#drive115V2ValidateToken')).toBeDisabled();
@@ -164,7 +164,7 @@ test('独立运行半开探测：冷却到期后成功探测一次即清除冷�
     const cooldownBar = page.locator('#drive115AccountGateCooldown');
     await expect(cooldownBar).toBeVisible({ timeout: 25_000 });
     await expect(cooldownBar).toHaveAttribute('data-drive115-gate-cooldown', '0');
-    await expect(cooldownBar).toContainText('等待下一次请求确认恢复');
+    await expect(cooldownBar).toContainText('等待一次请求确认恢复');
     // 冷却到期后允许手动发起一次探测：入口恢复可用
     await expect(page.locator('#drive115V2ValidateToken')).toBeEnabled();
 

@@ -1307,6 +1307,32 @@ export function Drive115SettingsPage() {
       ) : (
         <DriveSettingsTabs
           drive115={<div className="drive115-settings-container">
+          {gateCooldown && (gateCooldown.coolingDown || gateCooldown.halfOpen) ? (
+            <div
+              id="drive115AccountGateCooldown"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              data-drive115-gate-cooldown={gateCooldown.coolingDown ? '1' : '0'}
+              className="drive115-gate-cooldown"
+            >
+              <span className="drive115-gate-cooldown-accent" aria-hidden="true" />
+              <div className="drive115-gate-cooldown-main">
+                <div className="drive115-gate-cooldown-head">
+                  <span className="drive115-gate-cooldown-title">{gateCooldown.title}</span>
+                  <span className="drive115-gate-cooldown-reason">{gateCooldown.reasonBadge}</span>
+                </div>
+                <p className="drive115-gate-cooldown-detail">{gateCooldown.detail}</p>
+              </div>
+              <div className="drive115-gate-cooldown-count">
+                <div className="drive115-gate-cooldown-count-row">
+                  <span className="drive115-gate-cooldown-count-label">{gateCooldown.countdownLabel}</span>
+                  <span className="drive115-gate-cooldown-count-value">{gateCooldown.countdownValue}</span>
+                </div>
+                <div className="drive115-gate-cooldown-count-sub">{gateCooldown.countdownSub}</div>
+              </div>
+            </div>
+          ) : null}
           {saveError ? (
             <p className="m-0 rounded-[var(--radius-2)] border border-[var(--color-danger,#c0392b)]/40 bg-[var(--color-surface-2)] px-3 py-2 text-[12.5px] text-[var(--color-danger,#c0392b)]">
               保存失败：{saveError}
@@ -2038,7 +2064,12 @@ export function Drive115SettingsPage() {
                     取消索引
                   </Drive115Btn>
                 ) : null}
-                <span className="text-[11.5px]">
+                {gateCooldown && (gateCooldown.coolingDown || gateCooldown.halfOpen) ? (
+                  <span className="text-[12px] font-medium text-[var(--color-warning,#d68910)]">
+                    {gateCooldown.inlineHint}
+                  </span>
+                ) : null}
+                <span className="basis-full text-[11.5px]">
                   串行限频：先按页发现目录（115 单页最多 1150 项），再逐个扫描。遇到访问上限会保存目录清单和当前位置，冷却后从未完成位置继续。
                   产品观察到近 15 分钟约 200 次调用后可能出现访问频繁（非 115 官方公开限额）；连续受限时冷却时间递增，恢复成功后逐步回落。
                   同一 115 账号的所有请求（浏览目录、索引、播放、刷新 token）共用这份额度与冷却。
@@ -2058,29 +2089,6 @@ export function Drive115SettingsPage() {
                   本次重新扫描目录结构
                 </label>
               </div>
-
-              {gateCooldown && (gateCooldown.coolingDown || gateCooldown.halfOpen) ? (
-                <div
-                  id="drive115AccountGateCooldown"
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  data-drive115-gate-cooldown={gateCooldown.coolingDown ? '1' : '0'}
-                  className="space-y-1 rounded-[var(--radius-2)] border border-[var(--color-warning,#d68910)]/40 bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-warning,#d68910)]"
-                >
-                  <div>{gateCooldown.summary}</div>
-                  {gateCooldown.coolingDown ? (
-                    <div className="text-[11.5px] text-[var(--color-fg-muted)]">
-                      {gateCooldown.detail}。期间不会自动重试 115 请求；索引断点和已有数据会保留，冷却结束后可继续。
-                      同一 115 账号的所有请求（浏览目录、索引、播放、刷新 token）共用这份额度与冷却。
-                    </div>
-                  ) : (
-                    <div className="text-[11.5px] text-[var(--color-fg-muted)]">
-                      现在可以手动发起一次请求；确认恢复前请避免批量操作。
-                    </div>
-                  )}
-                </div>
-              ) : null}
 
               <div
                 id="drive115IndexStatusPanel"

@@ -93,8 +93,22 @@ export type Drive115GateCooldownView = {
   remainingText: string;
   untilText: string;
   reasonText: string;
-  summary: string;
+  /** 顶部状态条标题 */
+  title: string;
+  /** 标题旁的原因徽标（冷却：770004 访问上限；半开：770004 · 半开探测） */
+  reasonBadge: string;
+  /** 状态说明正文 */
   detail: string;
+  /** 右侧倒计时/探测机会标签 */
+  countdownLabel: string;
+  /** 右侧倒计时/探测机会数值（如 29:59 或 1 次） */
+  countdownValue: string;
+  /** 右侧辅助说明（至 18:18 恢复 / 成功后恢复） */
+  countdownSub: string;
+  /** 资料库按钮旁的一行紧凑提示 */
+  inlineHint: string;
+  /** 旧字段兼容：与 title 相同 */
+  summary: string;
 };
 
 /** 770004（达到当前访问上限）的展示文案（产品口吻，不暴露内部错误码） */
@@ -194,6 +208,16 @@ function formatGateClock(tsMs: number, nowMs: number): string {
   return sameDay ? `${hh}:${mm}` : `${target.getMonth() + 1}/${target.getDate()} ${hh}:${mm}`;
 }
 
+function formatGateCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`;
+}
+
 /**
  * 按当前时间计算冷却文案（页面每秒 tick 调用）；冷却结束自动变为未冷却/半开等待探测。
  * 返回 null 表示没有闸门状态（空态不渲染冷却条）。
@@ -208,14 +232,23 @@ export function describeDrive115GateCooldown(
   const halfOpen = !coolingDown
     && (view.halfOpen || (view.cooldownUntil > 0 && view.cooldownUntil <= nowMs));
   const reasonText = describeDrive115GateReason(view.cooldownReason);
-  const remainingText = coolingDown ? formatDrive115Remain(Math.ceil(remainingMs / 1000)) : '';
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const remainingText = coolingDown ? formatDrive115Remain(totalSeconds) : '';
   const untilText = coolingDown ? formatGateClock(view.cooldownUntil, nowMs) : '';
-  const summary = coolingDown
-    ? `115 账号请求冷却中，至 ${untilText}（${reasonText}）`
+  const rawReason = typeof view.cooldownReason === 'string' ? view.cooldownReason.trim() : '';
+  const reasonCode = !rawReason || rawReason === DRIVE115_GATE_ACCOUNT_LIMIT_CODE
+    ? DRIVE115_GATE_ACCOUNT_LIMIT_CODE
+    : rawReason;
+  const title = coolingDown
+    ? '115 账号请求冷却中'
     : halfOpen
-      ? '115 账号冷却已到期，等待下一次请求确认恢复'
+      ? '冷却已到期，等待一次请求确认恢复'
       : '';
-  const detail = coolingDown ? `剩余 ${remainingText}` : '';
+  const detail = coolingDown
+    ? '该账号的全部 115 请求已暂停，期间不会自动重试；索引断点与已有数据保留，到期后先探测一次再恢复。'
+    : halfOpen
+      ? '现在可以手动发起一次请求；确认恢复前请避免批量操作，探测成功即清除冷却。'
+      : '';
   return {
     coolingDown,
     halfOpen,
@@ -223,8 +256,18 @@ export function describeDrive115GateCooldown(
     remainingText,
     untilText,
     reasonText,
-    summary,
+    title,
+    reasonBadge: coolingDown ? reasonText : halfOpen ? `${reasonCode} · 半开探测` : '',
     detail,
+    countdownLabel: coolingDown ? '剩余' : halfOpen ? '探测机会' : '',
+    countdownValue: coolingDown ? formatGateCountdown(totalSeconds) : halfOpen ? '1 次' : '',
+    countdownSub: coolingDown ? `至 ${untilText} 恢复` : halfOpen ? '成功后恢复' : '',
+    inlineHint: coolingDown
+      ? `115 账号冷却中，至 ${untilText} 恢复`
+      : halfOpen
+        ? '冷却已到期，可发起一次请求确认恢复'
+        : '',
+    summary: title,
   };
 }
 
