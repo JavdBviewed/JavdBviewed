@@ -147,3 +147,6 @@ tests/extension-e2e/_tmp*
 
 # 编辑器/工具生成的备份副本，不入库
 *.backup
+
+# Local AI planning artifacts
+.artifacts/
