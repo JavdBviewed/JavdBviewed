@@ -9,10 +9,14 @@ import { registerEmbyDynamicScripts } from './embyDynamicContentScripts';
 // 站点线路类型与「配置线路」取数口径都取自 shared/siteLines：注入面跟着站点表走，
 // 新站点登记进表就自动覆盖，不需要再往这里加一段 if。
 import { SITE_LINE_TYPES, adaptedConfiguredOrigins, type SiteRouteBlock } from '../../shared/siteLines';
+import { publishLocalMessage } from '../../features/messageCenter/application/localMessages';
 
 let routesTabListener: ((tabId: number, changeInfo: any, tab: chrome.tabs.Tab) => void) | null = null;
 
-export async function registerDynamicContentScripts(showNotification: boolean = false): Promise<void> {
+/**
+ * @param announceRouteUpdate 线路配置变更后为 true：把「线路已更新」写入消息中心本机消息（不弹浏览器系统通知）
+ */
+export async function registerDynamicContentScripts(announceRouteUpdate: boolean = false): Promise<void> {
   try {
     const settings = await getSettings();
     const routes = settings?.routes;
@@ -79,17 +83,19 @@ export async function registerDynamicContentScripts(showNotification: boolean = 
 
     chrome.tabs.onUpdated.addListener(routesTabListener);
     console.info('[Background] 线路 tab 监听器已设置，前缀:', urlPrefixes);
-
-    if (showNotification && urlPrefixes.length > 0) {
+    // 线路变更写入消息中心（本机消息），不再向用户弹浏览器系统通知。
+    if (announceRouteUpdate && urlPrefixes.length > 0) {
       try {
-        await chrome.notifications.create({
-          type: 'basic',
-          iconUrl: 'assets/favicons/light/favicon-128x128.png',
-          title: 'Jav 助手 - 线路已更新',
-          message: `已为 ${urlPrefixes.length} 个域名启用扩展功能，请刷新页面使用`,
-          priority: 1,
+        await publishLocalMessage({
+          id: `route-updated-${Date.now()}`,
+          title: '线路已更新',
+          body: `已为 ${urlPrefixes.length} 个域名启用扩展功能，请刷新页面使用`,
+          severity: 'notice',
+          publishedAt: Date.now(),
         });
-      } catch {}
+      } catch {
+        /* 消息中心写入失败不影响线路监听注册 */
+      }
     }
   } catch (e: any) {
     console.warn('[Background] Error in registerDynamicContentScripts:', e?.message || e);

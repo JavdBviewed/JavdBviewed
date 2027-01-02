@@ -14,7 +14,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDynamicContentScripts } from '../../apps/extension/src/apps/background/dynamicContentScripts';
 import { SITE_LINE_TYPES } from '../../apps/extension/src/shared/siteLines';
 import { DEFAULT_SETTINGS } from '../../apps/extension/src/utils/config';
-import { setChromeStorage } from '../setup/chrome';
+import { MESSAGE_CENTER_LOCAL_KEY } from '../../apps/extension/src/features/messageCenter/application/messageCenterStorage';
+import { getChromeStorageSnapshot, setChromeStorage } from '../setup/chrome';
 
 /** 给每一站配一条主线路 + 一条启用备用 + 一条停用备用，形状各不相同。 */
 function routesWithOneLinePerSite(): Record<string, unknown> {
@@ -33,7 +34,7 @@ function routesWithOneLinePerSite(): Record<string, unknown> {
 
 /** 装上注入监听后取回那个 tab 监听器（与生产入口一样只注册一个）。 */
 async function installAndTakeListener(): Promise<(tabId: number, changeInfo: unknown, tab: unknown) => void> {
-  await registerDynamicContentScripts(false);
+  await registerDynamicContentScripts();
   const calls = vi.mocked(chrome.tabs.onUpdated.addListener).mock.calls;
   const listener = calls[calls.length - 1]?.[0];
   expect(listener, '线路 tab 监听器应已注册').toBeTypeOf('function');
@@ -92,17 +93,33 @@ describe('registerDynamicContentScripts · 注入面跟着站点线路表走', (
 
   it('线路段缺失或形状不对时不炸，也不注册监听', async () => {
     setChromeStorage({ settings: { ...DEFAULT_SETTINGS, routes: {} } });
-    await expect(registerDynamicContentScripts(false)).resolves.toBeUndefined();
+    await expect(registerDynamicContentScripts()).resolves.toBeUndefined();
 
     setChromeStorage({ settings: { ...DEFAULT_SETTINGS, routes: { javdb: { alternatives: '坏了' } } } });
-    await expect(registerDynamicContentScripts(false)).resolves.toBeUndefined();
+    await expect(registerDynamicContentScripts()).resolves.toBeUndefined();
+  });
+
+  it('线路重注册刷新注入监听；变更通知写入消息中心本机消息，不弹浏览器系统通知', async () => {
+    setChromeStorage({ settings: { ...DEFAULT_SETTINGS, routes: routesWithOneLinePerSite() } });
+    vi.mocked(chrome.notifications.create).mockClear();
+
+    // 启动路径（false）不产生通知；配置变更路径（true）写入消息中心
+    await registerDynamicContentScripts(false);
+    expect(getChromeStorageSnapshot()[MESSAGE_CENTER_LOCAL_KEY]).toBeUndefined();
+
+    await registerDynamicContentScripts(true);
+
+    expect(chrome.notifications.create).not.toHaveBeenCalled();
+    const local = getChromeStorageSnapshot()[MESSAGE_CENTER_LOCAL_KEY] as Array<{ title: string; body: string; severity: string }>;
+    expect(Array.isArray(local)).toBe(true);
+    expect(local.some((m) => m.title === '线路已更新' && m.body.includes('个域名启用扩展功能'))).toBe(true);
   });
 
   it('一条线路都没有时不注册 tab 监听', async () => {
     setChromeStorage({ settings: { ...DEFAULT_SETTINGS, routes: {} } });
     vi.mocked(chrome.tabs.onUpdated.addListener).mockClear();
 
-    await registerDynamicContentScripts(false);
+    await registerDynamicContentScripts();
 
     expect(chrome.tabs.onUpdated.addListener).not.toHaveBeenCalled();
   });

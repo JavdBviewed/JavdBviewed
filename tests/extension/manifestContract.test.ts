@@ -3,6 +3,9 @@
  * @description extension manifest contract 测试
  * @module tests/extension
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import manifest from '../../apps/extension/src/manifest.json';
 
@@ -27,11 +30,34 @@ describe('extension manifest contract', () => {
         'tabs',
         'alarms',
         'scripting',
-        'notifications',
         'unlimitedStorage',
         'cookies',
       ]),
     );
+  });
+
+  it('不再申请浏览器系统通知权限（扩展不向用户弹系统通知）', () => {
+    expect(manifest.permissions).not.toContain('notifications');
+  });
+
+  it('扩展源码不再调用 chrome.notifications 浏览器通知 API', () => {
+    const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../apps/extension/src');
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') walk(full);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue;
+        if (/chrome\.notifications/.test(fs.readFileSync(full, 'utf8'))) {
+          offenders.push(path.relative(srcRoot, full));
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(offenders).toEqual([]);
   });
 
   it('loads the expected content scripts on JavDB, JavBus, MissAV, 115, and all-frame helpers', () => {
