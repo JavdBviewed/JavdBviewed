@@ -10,6 +10,8 @@ import type { MagnetResult } from '../magnets';
 import { magnetSearchManager } from '../magnets';
 import type { BulkExtraAction } from './bulkStatusMode';
 import { copyTextToClipboard } from './bulkStatusMode';
+import { handlePushToDrive115 } from '../drive115/content';
+import { isDrive115Enabled } from '../drive115/router';
 import { showToast } from '../../platform/browser/toast';
 import { log } from '../contentState';
 
@@ -26,6 +28,10 @@ export interface BulkMagnetExtractMountOptions {
   fetchMagnets?: (videoId: string, force: boolean) => Promise<MagnetResult[]>;
   /** 复制文本；缺省 navigator.clipboard（execCommand 兜底）。 */
   copyText?: (text: string) => Promise<boolean>;
+  /** 115 推送器：缺省 handlePushToDrive115（按钮反馈通道）；注入便于测试与特殊宿主。 */
+  push115?: (button: HTMLButtonElement, videoId: string, magnet: string, name: string) => Promise<void>;
+  /** 115 可用性门控：缺省 isDrive115Enabled；注入便于测试。 */
+  is115Enabled?: () => Promise<boolean>;
   /** 提示；缺省 showToast。 */
   notify?: (message: string, type?: BulkMagnetNotifyType) => void;
 }
@@ -112,6 +118,8 @@ function ensureBulkMagnetStyle(): void {
 export function createBulkMagnetExtractMount(options: BulkMagnetExtractMountOptions = {}): BulkMagnetExtractMount {
   const notify = options.notify ?? ((message: string, type: BulkMagnetNotifyType = 'info') => showToast(message, type));
   const copyText = options.copyText ?? copyTextToClipboard;
+  const push115 = options.push115 ?? ((button: HTMLButtonElement, videoId: string, magnet: string, name: string) => handlePushToDrive115(button, videoId, magnet, name, {}));
+  const is115Enabled = options.is115Enabled ?? isDrive115Enabled;
 
   let drawer: HTMLElement | null = null;
   let bodyElement: HTMLElement | null = null;
@@ -314,6 +322,44 @@ export function createBulkMagnetExtractMount(options: BulkMagnetExtractMountOpti
     notify(copied ? `已复制 ${magnets.length} 条磁链` : '复制失败', copied ? 'success' : 'error');
   }
 
+  let pushing115 = false;
+
+  /** 批量推送 115：每番号取首条成功磁链（多源聚合的最优序）依次推送，完成汇总 toast；门控关闭时仅提示不推送。 */
+  async function pushAll115(): Promise<void> {
+    if (pushing115) return;
+    const entries: Array<{ code: string; magnet: string; name: string }> = [];
+    for (const [code, group] of groups.entries()) {
+      const best = group.results.find((result) => result.magnet);
+      if (best?.magnet) entries.push({ code, magnet: best.magnet, name: best.name || code });
+    }
+    if (entries.length === 0) {
+      notify('暂无已提取磁力', 'info');
+      return;
+    }
+    if (!(await is115Enabled())) {
+      notify('115 网盘推送未启用，请检查 115 设置', 'warning');
+      return;
+    }
+    pushing115 = true;
+    notify(`准备推送 ${entries.length} 个番号到 115…`, 'info');
+    // 推送反馈走 handlePushToDrive115 的按钮通道；批量场景用隐藏按钮承接单项态变化，结果以汇总 toast 传达。
+    const feedbackButton = document.createElement('button');
+    let ok = 0;
+    for (const entry of entries) {
+      try {
+        await push115(feedbackButton, entry.code, entry.magnet, entry.name);
+        ok += 1;
+      } catch (error) {
+        log('[BulkMagnet] 115 push failed:', entry.code, error);
+      }
+    }
+    pushing115 = false;
+    notify(
+      ok === entries.length ? `115 推送完成：${ok} 条成功` : `115 推送完成：成功 ${ok} / ${entries.length}`,
+      ok === entries.length ? 'success' : 'warning',
+    );
+  }
+
   function buildExtraActions(): BulkExtraAction[] {
     return [
       {
@@ -328,6 +374,12 @@ export function createBulkMagnetExtractMount(options: BulkMagnetExtractMountOpti
         label: '复制磁链',
         order: 60,
         onClick: () => { void copyAll(); },
+      },
+      {
+        id: 'jdb-bulk-push-115',
+        label: '推送115',
+        order: 70,
+        onClick: () => { void pushAll115(); },
       },
     ];
   }

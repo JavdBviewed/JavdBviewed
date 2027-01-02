@@ -103,11 +103,11 @@ describe('批量磁力提取（F6）', () => {
     mount.dispose();
   });
 
-  it('buildExtraActions：提取磁力 n（红底白字）与复制磁链', async () => {
+  it('buildExtraActions：提取磁力 n（红底白字）、复制磁链与推送115', async () => {
     const fetchSpy = vi.fn(async () => [magnet('X', 'Sukebei', 'e'.repeat(40))]);
     const mount = createBulkMagnetExtractMount({ fetchMagnets: fetchSpy });
     const actions = mount.buildExtraActions();
-    expect(actions.map(action => action.id)).toEqual(['jdb-bulk-extract-magnets', 'jdb-bulk-copy-magnets']);
+    expect(actions.map(action => action.id)).toEqual(['jdb-bulk-extract-magnets', 'jdb-bulk-copy-magnets', 'jdb-bulk-push-115']);
     expect(actions[0].className).toBe('is-primary');
     expect(typeof actions[0].label === 'function' ? actions[0].label(['A', 'B']) : '').toBe('提取磁力 2');
 
@@ -141,6 +141,64 @@ describe('批量磁力提取（F6）', () => {
     expect(managerSpy).toHaveBeenCalledTimes(2);
     expect(managerSpy.mock.calls[1]).toEqual(['SSIS-001', { manual: true }]);
     mount.dispose();
+  });
+
+  it('批量推送115：每番号一条（首条成功磁链），完成汇总 toast', async () => {
+    const notes: Array<[string, string]> = [];
+    const pushSpy = vi.fn(async () => undefined);
+    const fetchSpy = vi.fn(async (code: string) => {
+      if (code === 'SSIS-002') return [];
+      return [magnet(`${code} 1080P`, 'btdig', code === 'SSIS-001' ? 'a'.repeat(40) : 'b'.repeat(40))];
+    });
+    const mount = createBulkMagnetExtractMount({
+      fetchMagnets: fetchSpy,
+      is115Enabled: async () => true,
+      push115: pushSpy,
+      notify: (message: string, type?: string) => { notes.push([message, type ?? 'info']); },
+    });
+    await mount.extract(['SSIS-001', 'SSIS-002', 'FC2-001']);
+    const pushAction = mount.buildExtraActions().find((action) => action.id === 'jdb-bulk-push-115');
+    expect(pushAction?.label).toBe('推送115');
+    await pushAction?.onClick({ codes: ['SSIS-001', 'SSIS-002', 'FC2-001'], cards: [] });
+    await vi.waitFor(() => { expect(pushSpy).toHaveBeenCalledTimes(2); });
+    expect(pushSpy.mock.calls[0][1]).toBe('SSIS-001');
+    expect(pushSpy.mock.calls[0][2]).toBe(`magnet:?xt=urn:btih:${'a'.repeat(40)}`);
+    expect(pushSpy.mock.calls[1][1]).toBe('FC2-001');
+    expect(notes.some(([message, type]) => message === '115 推送完成：2 条成功' && type === 'success')).toBe(true);
+    mount.dispose();
+  });
+
+  it('批量推送115：门控关闭仅提示不推送；无已提取磁力先给空态提示', async () => {
+    const notes: string[] = [];
+    const pushSpy = vi.fn(async () => undefined);
+    // 门控例：先有一条成功磁链，entries 非空才会走到门控分支。
+    const mount = createBulkMagnetExtractMount({
+      fetchMagnets: async () => [magnet('SSIS-001 1080P', 'btdig', 'a'.repeat(40))],
+      is115Enabled: async () => false,
+      push115: pushSpy,
+      notify: (message: string) => { notes.push(message); },
+    });
+    await mount.extract(['SSIS-001']);
+    const pushAction = mount.buildExtraActions().find((action) => action.id === 'jdb-bulk-push-115');
+    await pushAction?.onClick({ codes: ['SSIS-001'], cards: [] });
+    await vi.waitFor(() => { expect(notes).toContain('115 网盘推送未启用，请检查 115 设置'); });
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    notes.length = 0;
+    const mount2 = createBulkMagnetExtractMount({
+      fetchMagnets: async () => [],
+      is115Enabled: async () => true,
+      push115: pushSpy,
+      notify: (message: string) => { notes.push(message); },
+    });
+    await mount2.extract(['SSIS-001']);
+    // 动作闭包绑定各自挂载的 groups：空态例必须用 mount2 自己的动作。
+    const pushAction2 = mount2.buildExtraActions().find((action) => action.id === 'jdb-bulk-push-115');
+    await pushAction2?.onClick({ codes: ['SSIS-001'], cards: [] });
+    await vi.waitFor(() => { expect(notes).toContain('暂无已提取磁力'); });
+    expect(pushSpy).not.toHaveBeenCalled();
+    mount.dispose();
+    mount2.dispose();
   });
 
   it('未勾选番号时提取给出提示，不渲染抽屉', async () => {
