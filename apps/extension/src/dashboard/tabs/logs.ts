@@ -1,4 +1,4 @@
-﻿﻿﻿import { STATE } from '../state';
+import { STATE } from '../state';
 import { parseLogCenterHash, type LogCenterLinkTarget } from '../utils/logCenterLink';
 import { showMessage } from '../ui/toast';
 import { log } from '../../utils/logController';
@@ -17,6 +17,7 @@ import {
     resolveLogCategory,
     resolveLogSource,
 } from '../../platform/storage/indexedDbLogFields';
+import { MAGNET_BACKOFF_STORAGE_KEY } from '../../features/magnets/application/sourceBackoff';
 
 /**
  * 日志条目接口：在全局 LogEntry 基础上扩展可选来源字段
@@ -587,6 +588,7 @@ export class LogsTab {
         if (!this.active) return;
         if (!this.logBody) return;
         const generation = this.renderGeneration;
+        this.renderMagnetQueue();
 
         // 视图切换下的可见性
         this.updateViewVisibility();
@@ -727,6 +729,99 @@ export class LogsTab {
     /**
      * 渲染分页控件
      */
+    /** 磁力源键显示名（缺回落键名）。 */
+    private static readonly MAGNET_SOURCE_NAMES: Record<string, string> = {
+        sukebei: 'Sukebei',
+        btdig: 'btdig',
+        btsow: 'BTSOW',
+        torrentz2: 'Torrentz2',
+        javbus: 'JAVBUS',
+        u9a9: 'U9A9',
+        sokitty: 'Sokitty',
+        btsearch: 'BTSearch',
+    };
+
+    /**
+     * 磁力源队列卡（设计稿 F-Q1/Q2/Q3）：读 storage.local 退避快照渲染源行。
+     * 读取失败给告警条+重试；空快照给空态；连续失败≥3 红点，退避中橙点+剩余时间，否则绿点。
+     * 行 hover 以 title 显示 lastError 全文。
+     */
+    private renderMagnetQueue(): void {
+        const body = document.getElementById('magnet-queue-body');
+        if (!body) return;
+        const generation = this.renderGeneration;
+        const apply = (snapshot: Record<string, unknown> | null, failed: boolean): void => {
+            if (!this.active || generation !== this.renderGeneration) return;
+            body.textContent = '';
+            if (failed) {
+                const alert = document.createElement('div');
+                alert.className = 'magnet-queue-alert';
+                const text = document.createElement('span');
+                text.textContent = '读取队列状态失败';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = '重试';
+                retry.addEventListener('click', () => this.renderMagnetQueue());
+                alert.appendChild(text);
+                alert.appendChild(retry);
+                body.appendChild(alert);
+                return;
+            }
+            const entries = Object.entries(snapshot || {}) as Array<[string, { retryAt?: number; count?: number; error?: string }]>;
+            if (entries.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'magnet-queue-empty';
+                empty.textContent = '暂无失败记录';
+                body.appendChild(empty);
+                return;
+            }
+            const now = Date.now();
+            for (const [key, entry] of entries.sort((a, b) => a[0].localeCompare(b[0]))) {
+                const row = document.createElement('div');
+                row.className = 'magnet-queue-row';
+                if (entry.error) row.title = entry.error;
+                const dot = document.createElement('span');
+                dot.className = 'magnet-queue-dot';
+                const inBackoff = (entry.retryAt ?? 0) > now;
+                const failing = (entry.count ?? 0) >= 3;
+                dot.style.background = failing ? '#CC0000' : (inBackoff ? '#F5A623' : '#2E7D32');
+                const name = document.createElement('span');
+                name.className = 'magnet-queue-name';
+                name.textContent = LogsTab.MAGNET_SOURCE_NAMES[key] || key;
+                const status = document.createElement('span');
+                status.className = 'magnet-queue-status';
+                status.textContent = failing ? '连续失败' : (inBackoff ? '退避中' : '正常');
+                const meta = document.createElement('span');
+                meta.className = 'magnet-queue-meta';
+                if (inBackoff) {
+                    const leftMs = Math.max(0, (entry.retryAt ?? now) - now);
+                    const mins = Math.floor(leftMs / 60000);
+                    const secs = Math.floor((leftMs % 60000) / 1000);
+                    meta.textContent = mins > 0 ? `剩 ${mins}m ${secs}s` : `剩 ${secs}s`;
+                } else if ((entry.count ?? 0) > 1) {
+                    meta.textContent = `失败 ${entry.count}`;
+                }
+                row.appendChild(dot);
+                row.appendChild(name);
+                row.appendChild(status);
+                row.appendChild(meta);
+                body.appendChild(row);
+            }
+        };
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage?.local?.get) {
+                chrome.storage.local.get([MAGNET_BACKOFF_STORAGE_KEY], (res) => {
+                    const raw = (res as Record<string, unknown> | undefined)?.[MAGNET_BACKOFF_STORAGE_KEY];
+                    apply(raw && typeof raw === 'object' ? raw as Record<string, unknown> : null, false);
+                });
+            } else {
+                apply(null, true);
+            }
+        } catch {
+            apply(null, true);
+        }
+    }
+
     private renderPagination(currentPage: number, totalPages: number): void {
         if (!this.logsPaginationEl) return;
         if (totalPages <= 1) {

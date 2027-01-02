@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  MAGNET_BACKOFF_STORAGE_KEY,
   MAGNET_SOURCE_BACKOFF_MS,
   describeMagnetSourceBackoff,
   filterMagnetSourcesByBackoff,
@@ -16,10 +17,33 @@ describe('sourceBackoff', () => {
   it('records failures with a 15 minute retry window and normalized errors', () => {
     const state: MagnetSourceBackoffState = {};
     const entry = recordMagnetSourceFailure(state, 'sukebei', new Error('boom'), NOW);
-    expect(entry).toEqual({ failedAt: NOW, retryAt: NOW + MAGNET_SOURCE_BACKOFF_MS, error: 'boom' });
+    expect(entry).toEqual({ failedAt: NOW, retryAt: NOW + MAGNET_SOURCE_BACKOFF_MS, error: 'boom', count: 1 });
     expect(shouldSkipMagnetSource(state, 'sukebei', NOW + 1)).toBe(true);
     expect(shouldSkipMagnetSource(state, 'sukebei', NOW + MAGNET_SOURCE_BACKOFF_MS)).toBe(false);
     expect(shouldSkipMagnetSource(state, 'btdig', NOW)).toBe(false);
+  });
+
+  it('persists the snapshot to chrome.storage.local on failure and success', () => {
+    const set = vi.fn();
+    const prev = (globalThis as { chrome?: unknown }).chrome;
+    Object.defineProperty(globalThis, 'chrome', {
+      value: { storage: { local: { set } } },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const state: MagnetSourceBackoffState = {};
+      recordMagnetSourceFailure(state, 'sukebei', new Error('boom'), NOW);
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set.mock.calls[0][0][MAGNET_BACKOFF_STORAGE_KEY]).toEqual({
+        sukebei: { failedAt: NOW, retryAt: NOW + MAGNET_SOURCE_BACKOFF_MS, error: 'boom', count: 1 },
+      });
+      recordMagnetSourceSuccess(state, 'sukebei');
+      expect(set).toHaveBeenCalledTimes(2);
+      expect(set.mock.calls[1][0][MAGNET_BACKOFF_STORAGE_KEY]).toEqual({});
+    } finally {
+      Object.defineProperty(globalThis, 'chrome', { value: prev, configurable: true, writable: true });
+    }
   });
 
   it('records string errors as-is and drops undefined errors', () => {

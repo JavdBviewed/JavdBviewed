@@ -7,10 +7,15 @@ import type { MagnetSourceKey } from '../domain/types';
 
 export const MAGNET_SOURCE_BACKOFF_MS = 15 * 60 * 1000;
 
+/** 退避快照存储键：管理面板「磁力源队列」卡直读。 */
+export const MAGNET_BACKOFF_STORAGE_KEY = 'x-javbus-magnet-backoff';
+
 export interface MagnetSourceBackoffEntry {
   failedAt: number;
   retryAt: number;
   error?: string;
+  /** 连续失败次数：成功或清退避即归零（删除条目）。 */
+  count?: number;
 }
 
 export type MagnetSourceBackoffState = Partial<Record<MagnetSourceKey, MagnetSourceBackoffEntry>>;
@@ -35,8 +40,10 @@ export function recordMagnetSourceFailure(
     failedAt: now,
     retryAt: now + backoffMs,
     error: normalizeBackoffError(error),
+    count: (state[sourceKey]?.count ?? 0) + 1,
   };
   state[sourceKey] = entry;
+  void persistMagnetSourceBackoff(state);
   return entry;
 }
 
@@ -45,6 +52,7 @@ export function recordMagnetSourceSuccess(
   sourceKey: MagnetSourceKey,
 ): void {
   delete state[sourceKey];
+  void persistMagnetSourceBackoff(state);
 }
 
 export function clearMagnetSourceBackoff(
@@ -52,6 +60,27 @@ export function clearMagnetSourceBackoff(
   sourceKey: MagnetSourceKey,
 ): void {
   delete state[sourceKey];
+  void persistMagnetSourceBackoff(state);
+}
+
+/**
+ * 退避快照写 chrome.storage.local（键 x-javbus-magnet-backoff）：管理面板「磁力源队列」卡直读。
+ * storage 不可用（单测桩/非扩展页）时静默跳过，不阻断退避主链路。
+ */
+export function persistMagnetSourceBackoff(state: MagnetSourceBackoffState): Promise<void> {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local?.set) {
+      const snapshot: MagnetSourceBackoffState = {};
+      for (const key of Object.keys(state) as MagnetSourceKey[]) {
+        const entry = state[key];
+        if (entry) snapshot[key] = { ...entry };
+      }
+      chrome.storage.local.set({ [MAGNET_BACKOFF_STORAGE_KEY]: snapshot });
+    }
+  } catch {
+    /* 存储异常不阻断退避 */
+  }
+  return Promise.resolve();
 }
 
 export function getMagnetSourceBackoff(

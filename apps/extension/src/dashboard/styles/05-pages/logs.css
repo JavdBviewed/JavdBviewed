@@ -1063,3 +1063,19 @@ html[data-theme="dark"] #tab-logs .log-view-switch .switch-btn.active {
         white-space: normal;
     }
 }
+
+/* 磁力源队列卡（设计稿 F-Q1/Q2/Q3） */
+#tab-logs .magnet-queue-card { margin-top: 16px; }
+#tab-logs .magnet-queue-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+#tab-logs .magnet-queue-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: #20242A; }
+#tab-logs .magnet-queue-row:hover { background: rgba(15, 23, 42, 0.04); }
+#tab-logs .magnet-queue-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+#tab-logs .magnet-queue-name { min-width: 72px; }
+#tab-logs .magnet-queue-status { color: #6B7280; }
+#tab-logs .magnet-queue-meta { margin-left: auto; color: #6B7280; }
+#tab-logs .magnet-queue-empty { padding: 6px 8px; font-size: 12px; color: #6B7280; }
+#tab-logs .magnet-queue-alert { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: #FEF2F2; color: #CC0000; font-size: 12px; }
+#tab-logs .magnet-queue-alert button { border: none; background: transparent; color: #CC0000; cursor: pointer; font-size: 12px; padding: 0 4px; }
+[data-theme="dark"] #tab-logs .magnet-queue-row { color: #E5E7EB; }
+[data-theme="dark"] #tab-logs .magnet-queue-row:hover { background: rgba(255, 255, 255, 0.06); }
+[data-theme="dark"] #tab-logs .magnet-queue-alert { background: rgba(204, 0, 0, 0.12); }
