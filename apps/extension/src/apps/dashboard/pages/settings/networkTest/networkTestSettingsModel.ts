@@ -40,11 +40,7 @@ export type ServiceRoutesConfig = {
   updatedAt?: number;
 };
 
-export type RoutesConfig = {
-  javdb: ServiceRoutesConfig;
-  javbus: ServiceRoutesConfig;
-  missav: ServiceRoutesConfig;
-};
+export type RoutesConfig = Record<SiteLineType, ServiceRoutesConfig>;
 
 /** 线路展示行（主线路 + 备用） */
 export type RouteListItem = {
@@ -177,6 +173,8 @@ export function mapSettingsToNetworkTestForm(
       javdb: normalizeServiceRoutes(routesRaw?.javdb, DEFAULT_ROUTES.javdb),
       javbus: normalizeServiceRoutes(routesRaw?.javbus, DEFAULT_ROUTES.javbus),
       missav: normalizeServiceRoutes(routesRaw?.missav, DEFAULT_ROUTES.missav),
+      avmoo: normalizeServiceRoutes(routesRaw?.avmoo, DEFAULT_ROUTES.avmoo),
+      javlibrary: normalizeServiceRoutes(routesRaw?.javlibrary, DEFAULT_ROUTES.javlibrary),
     },
   };
 }

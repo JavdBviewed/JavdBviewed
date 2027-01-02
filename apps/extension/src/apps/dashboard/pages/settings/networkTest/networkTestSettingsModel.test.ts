@@ -326,9 +326,17 @@ describe('networkTestSettingsModel', () => {
         primary: 'https://missav.ws',
         alternatives: [],
       },
+      avmoo: {
+        primary: 'https://avmoo.shop',
+        alternatives: [],
+      },
+      javlibrary: {
+        primary: 'https://www.javlibrary.com',
+        alternatives: [],
+      },
     };
     const form = mapSettingsToNetworkTestForm({ routes: stored } as any);
-    // 逐字节不变：三站段的规范序列化与存储里的一模一样，
+    // 逐字节不变：五站段的规范序列化与存储里的一模一样，
     // 出厂默认一条都没混进来（JavDB 只有一条 570 且适配被关，用户自己删掉的那些没被补回来）
     for (const siteType of SITE_LINE_TYPES) {
       expect(canonical(form.routes[siteType]), siteType).toBe(canonical(stored[siteType]));

@@ -36,11 +36,11 @@
   text-shadow: 0 2px 4px rgb(0 0 0 / 10%);
 }
 
+/* 标题图标用系统 emoji（与其它 React 设置页的标题标记一致）。
+   此前引用的是旧版图标字体的私有区字形，公共基线把字重落到 400 后该字体没有对应字形，会渲染成豆腐块。 */
 .network-test-settings-react [data-ui-pattern='page-header'] h2::before {
-  content: '\f0ac';
-  font-family: 'Font Awesome 5 Free';
-  font-size: 0.9em;
-  font-weight: 900;
+  content: '🌐';
+  font-family: inherit;
 }
 
 .network-test-settings-react [data-ui-pattern='page-header'] h2 .fas {

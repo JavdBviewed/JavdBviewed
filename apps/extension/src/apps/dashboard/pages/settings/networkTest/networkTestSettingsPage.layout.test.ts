@@ -21,6 +21,12 @@ describe('NetworkTestSettingsPage layout fidelity', () => {
     expect(styleSource).toContain('border-bottom: 2px solid');
   });
 
+  it('标题图标使用系统 emoji，不再引用缺失的旧版图标字体私有区字形', () => {
+    expect(styleSource).toContain("content: '🌐'");
+    expect(styleSource).not.toContain("font-family: 'Font Awesome 5 Free'");
+    expect(styleSource).not.toContain("content: '\\f0ac'");
+  });
+
   it('keeps legacy card, control, and icon-with-input dimensions', () => {
     expect(pageSource).toContain('className="network-test-section"');
     expect(pageSource).toContain('network-test-input-with-icon');
