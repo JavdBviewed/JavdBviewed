@@ -4,8 +4,8 @@
  * @module features/messageCenter
  */
 
-/** 消息来源：官方 Server 或用户自建 Cloud */
-export type MessageSource = 'official' | 'cloud';
+/** 消息来源：官方 Server、用户自建 Cloud，或本机扩展事件（线路更新/新作品/月报/Cloud 登录状态） */
+export type MessageSource = 'official' | 'cloud' | 'local';
 
 /** 消息类型（与三端契约同构） */
 export type RemoteMessageKind = 'announcement' | 'system' | 'cloud';
@@ -141,7 +141,8 @@ export interface MessageUnreadCounts {
   total: number;
   official: number;
   cloud: number;
+  local: number;
 }
 
 /** 分类 chip */
-export type MessageFilterChip = 'all' | 'unread' | 'official' | 'cloud';
+export type MessageFilterChip = 'all' | 'unread' | 'official' | 'cloud' | 'local';

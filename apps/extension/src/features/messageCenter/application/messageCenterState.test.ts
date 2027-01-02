@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file messageCenterState.test.ts
  * @description 消息中心编排测试：双来源独立失败、缓存回退、已读/未读/删除与撤回清理
  * @module features/messageCenter
@@ -137,8 +137,8 @@ describe('refreshMessageCenter', () => {
     expect(snapshot.messages.map(item => item.key)).toEqual(
       expect.arrayContaining(['official:a1', 'cloud:c1']),
     );
-    expect(snapshot.unread).toEqual({ total: 2, official: 1, cloud: 1 });
-    expect(snapshot.sourceStatus).toEqual({ official: 'ok', cloud: 'ok' });
+    expect(snapshot.unread).toEqual({ total: 2, official: 1, cloud: 1, local: 0 });
+    expect(snapshot.sourceStatus).toEqual({ official: 'ok', cloud: 'ok', local: 'ok' });
     expect(snapshot.staleSources).toEqual([]);
     expect(requested.some(url => url.includes('/v1/messages?since=0'))).toBe(true);
     expect(requested.some(url => url === 'http://cloud.test/v1/messages?since=0')).toBe(true);
@@ -242,7 +242,7 @@ describe('本地已读 / 未读 / 删除', () => {
 
   it('全部已读清零', async () => {
     const snapshot = await markAllMessagesRead(NOW);
-    expect(snapshot.unread).toEqual({ total: 0, official: 0, cloud: 0 });
+    expect(snapshot.unread).toEqual({ total: 0, official: 0, cloud: 0, local: 0 });
   });
 
   it('删除本地：条目从列表消失并重算未读', async () => {
@@ -281,7 +281,7 @@ describe('本地已读 / 未读 / 删除', () => {
     const snapshot = await loadMessageCenterSnapshot(NOW);
     expect(snapshot.messages).toHaveLength(2);
     expect(snapshot.unread.total).toBe(1);
-    expect(snapshot.sourceStatus).toEqual({ official: 'unknown', cloud: 'unknown' });
+    expect(snapshot.sourceStatus).toEqual({ official: 'unknown', cloud: 'unknown', local: 'ok' });
   });
 });
 
@@ -335,3 +335,4 @@ describe('refreshMessageCenter（增量拉取与全量对账）', () => {
     expect(cursors.official.incrementalCount).toBe(0);
   });
 });
+

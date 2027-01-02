@@ -71,7 +71,7 @@ describe('Cloud auth recovery', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('recovered: 凭已存凭据重登，写会话、清退避并发送恢复通知', async () => {
+  it('recovered: 凭已存凭据重登，写会话、清退避并记录恢复状态（不弹系统通知）', async () => {
     const { recoverCloudAuthSession } = await import(RECOVERY_MODULE);
     const fetchImpl = mockHttp(200, {
       accessToken: 'new-at',
@@ -110,10 +110,7 @@ describe('Cloud auth recovery', () => {
     expect(body.identifier).toBe('admin');
     expect(body.device).toMatchObject({ id: 'device-1', clientType: 'extension' });
 
-    expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
-    const opts = (chrome.notifications.create as ReturnType<typeof vi.fn>).mock
-      .calls[0][1] as { title: string; message: string };
-    expect(opts.title).toBe('Cloud 登录已恢复');
+    expect(chrome.notifications.create).not.toHaveBeenCalled();
   });
 
   it('默认 fetch 路径: 未注入 fetchImpl 时以全局对象接收者安全调用（防 Illegal invocation）', async () => {
@@ -152,7 +149,7 @@ describe('Cloud auth recovery', () => {
     }
   });
 
-  it('credentials-invalid: 401 时 30 分钟退避、不写会话、发送失效引导通知', async () => {
+  it('credentials-invalid: 401 时 30 分钟退避、不写会话、记录失效状态（不弹系统通知）', async () => {
     const { recoverCloudAuthSession, CREDENTIALS_INVALID_MESSAGE } = await import(
       RECOVERY_MODULE
     );
@@ -172,11 +169,7 @@ describe('Cloud auth recovery', () => {
     expect(backoff.until).toBeGreaterThan(Date.now() + 29 * 60 * 1000);
     expect(snap[RECOVERY_NOTICE_KEY].kind).toBe('credentials-invalid');
 
-    expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
-    const opts = (chrome.notifications.create as ReturnType<typeof vi.fn>).mock
-      .calls[0][1] as { title: string; message: string };
-    expect(opts.title).toBe('Cloud 登录已失效');
-    expect(opts.message).toContain('更新账号密码');
+    expect(chrome.notifications.create).not.toHaveBeenCalled();
   });
 
   it('suppressed: 退避期内不请求服务端', async () => {

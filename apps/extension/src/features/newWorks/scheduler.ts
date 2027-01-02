@@ -8,8 +8,8 @@
 import type { NewWorksManager } from './manager';
 import type { NewWorksCollector } from './collector';
 import { log } from '../../utils/logController';
-import { toTabSlug } from '../../shared/utils/tabUrlSlugs';
 import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
+import { publishLocalMessage } from '../messageCenter/application/localMessages';
 
 /** 新作品周期检查 alarm 名称 */
 export const NEW_WORKS_CHECK_ALARM = 'newWorks.periodic_check';
@@ -180,7 +180,18 @@ export class NewWorksScheduler {
       }
 
       if (results.discovered > 0) {
-        await this.sendNotification(results.discovered);
+        // 发现新作品写入消息中心（本机消息），不再向用户弹浏览器系统通知。
+        log.verbose(`NewWorksScheduler: 发现 ${results.discovered} 个新作品`);
+        try {
+          await publishLocalMessage({
+            id: `new-works-${Date.now()}`,
+            title: '发现新作品',
+            body: `发现 ${results.discovered} 个新作品，可在「新作品」页面查看`,
+            severity: 'notice',
+          });
+        } catch (error) {
+          log.error('NewWorksScheduler: 写入消息中心失败:', error);
+        }
       }
 
       if (results.errors.length > 0) {
@@ -190,45 +201,6 @@ export class NewWorksScheduler {
     } catch (error) {
       console.error('NewWorksScheduler: 处理采集结果失败:', error);
       recordLogCenter('ERROR', '[NEWWORKS] 处理新作品采集结果失败', { error: describeLogError(error) });
-    }
-  }
-
-  /**
-   * 发送通知
-   */
-  private async sendNotification(count: number): Promise<void> {
-    try {
-      const notificationId = `new-works-${Date.now()}`;
-
-      await chrome.notifications.create(notificationId, {
-        type: 'basic',
-        iconUrl: chrome.runtime.getURL('assets/favicons/light/favicon-48x48.png'),
-        title: 'Jav 助手 - 新作品提醒',
-        message: `发现 ${count} 个新作品，点击查看详情`,
-        priority: 1,
-        requireInteraction: false,
-      });
-
-      const onClicked = (clickedNotificationId: string) => {
-        if (clickedNotificationId === notificationId) {
-          chrome.tabs.create({
-            url: chrome.runtime.getURL(`dashboard/dashboard.html#${toTabSlug('tab-new-works')}`),
-          });
-          chrome.notifications.clear(notificationId);
-          chrome.notifications.onClicked.removeListener(onClicked);
-        }
-      };
-
-      chrome.notifications.onClicked.addListener(onClicked);
-
-      setTimeout(() => {
-        chrome.notifications.clear(notificationId);
-        chrome.notifications.onClicked.removeListener(onClicked);
-      }, 10000);
-
-      log.verbose(`NewWorksScheduler: 通知已发送，发现 ${count} 个新作品`);
-    } catch (error) {
-      log.error('NewWorksScheduler: 发送通知失败:', error);
     }
   }
 

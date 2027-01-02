@@ -73,6 +73,7 @@ const CHIPS: ReadonlyArray<{ chip: MessageFilterChip; label: string }> = [
   { chip: 'unread', label: '未读' },
   { chip: 'official', label: '官方' },
   { chip: 'cloud', label: '我的云' },
+  { chip: 'local', label: '本机' },
 ];
 
 export function createMessageCenterAllView(

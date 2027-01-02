@@ -36,7 +36,7 @@ export function isMessageVisible(message: ClientMessage, hiddenKeys: MessageKeyS
 
 /** 未读按来源分别计，角标取 total */
 export function countUnread(messages: ClientMessage[], context: MessageQueryContext): MessageUnreadCounts {
-  const counts: MessageUnreadCounts = { total: 0, official: 0, cloud: 0 };
+  const counts: MessageUnreadCounts = { total: 0, official: 0, cloud: 0, local: 0 };
   for (const message of messages) {
     if (!isMessageUnread(message, context)) continue;
     counts.total += 1;
@@ -53,6 +53,7 @@ export function filterMessages(messages: ClientMessage[], context: MessageQueryC
     if (context.chip === 'unread' && !isMessageUnread(message, context)) return false;
     if (context.chip === 'official' && message.source !== 'official') return false;
     if (context.chip === 'cloud' && message.source !== 'cloud') return false;
+    if (context.chip === 'local' && message.source !== 'local') return false;
     if (!needle) return true;
     return message.title.toLowerCase().includes(needle) || message.body.toLowerCase().includes(needle);
   });
@@ -69,6 +70,7 @@ export function countForChip(
     if (!isMessageVisible(message, context.hiddenKeys)) return false;
     if (chip === 'official') return message.source === 'official';
     if (chip === 'cloud') return message.source === 'cloud';
+    if (chip === 'local') return message.source === 'local';
     return true;
   }).length;
 }
@@ -152,7 +154,9 @@ export function formatBadgeText(unread: number): string {
 
 /** 来源标签（不写死在各处） */
 export function getSourceLabel(source: MessageSource): string {
-  return source === 'official' ? '官方' : '我的云';
+  if (source === 'official') return '官方';
+  if (source === 'local') return '本机';
+  return '我的云';
 }
 
 /** 列表摘要：正文压成两行以内的纯文本 */

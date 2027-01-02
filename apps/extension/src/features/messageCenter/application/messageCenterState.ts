@@ -42,7 +42,7 @@ export async function refreshMessageCenter(
   const nextCursors: SourceCursorMap = { ...storage.cursors };
   let cursorChanged = false;
   const version = resolveClientVersion();
-  const statuses: Record<MessageSource, SourceViewStatus> = { official: 'unknown', cloud: 'unknown' };
+  const statuses: Record<MessageSource, SourceViewStatus> = { official: 'unknown', cloud: 'unknown', local: 'ok' };
   const errors: Partial<Record<MessageSource, string>> = {};
   let cacheChanged = false;
 
@@ -91,7 +91,7 @@ export async function loadMessageCenterSnapshot(now = Date.now()): Promise<Messa
   const storage = await readMessageCenterStorage();
   const { snapshot, purgeKeys } = buildSnapshot({
     storage,
-    statuses: { official: 'unknown', cloud: 'unknown' },
+    statuses: { official: 'unknown', cloud: 'unknown', local: 'ok' },
     errors: {},
     now,
   });
@@ -106,7 +106,7 @@ export async function markMessageRead(key: string, now = Date.now()): Promise<Me
   await saveReadKeys(readKeys);
   return buildSnapshot({
     storage: { ...storage, readKeys },
-    statuses: { official: 'unknown', cloud: 'unknown' },
+    statuses: { official: 'unknown', cloud: 'unknown', local: 'ok' },
     errors: {},
     now,
   }).snapshot;
@@ -120,7 +120,7 @@ export async function markMessageUnread(key: string, now = Date.now()): Promise<
   await saveReadKeys(readKeys);
   return buildSnapshot({
     storage: { ...storage, readKeys },
-    statuses: { official: 'unknown', cloud: 'unknown' },
+    statuses: { official: 'unknown', cloud: 'unknown', local: 'ok' },
     errors: {},
     now,
   }).snapshot;
@@ -131,7 +131,7 @@ export async function markAllMessagesRead(now = Date.now()): Promise<MessageCent
   const storage = await readMessageCenterStorage();
   const base = buildSnapshot({
     storage,
-    statuses: { official: 'unknown', cloud: 'unknown' },
+    statuses: { official: 'unknown', cloud: 'unknown', local: 'ok' },
     errors: {},
     now,
   }).snapshot;
@@ -161,7 +161,7 @@ export async function deleteMessageLocally(key: string, now = Date.now()): Promi
   await saveReadKeys(readKeys);
   return buildSnapshot({
     storage: { ...storage, hiddenKeys, readKeys },
-    statuses: { official: 'unknown', cloud: 'unknown' },
+    statuses: { official: 'unknown', cloud: 'unknown', local: 'ok' },
     errors: {},
     now,
   }).snapshot;
@@ -182,10 +182,12 @@ interface BuiltSnapshot {
 function buildSnapshot(input: BuildSnapshotInput): BuiltSnapshot {
   const official = input.storage.cache.official;
   const cloud = input.storage.cache.cloud;
+  const localMessages = input.storage.localMessages;
 
   const merged = mergeMessages({
     official: official ? official.messages : [],
     cloud: cloud ? cloud.messages : [],
+    local: localMessages,
     now: input.now,
   });
 
@@ -228,7 +230,7 @@ function buildSnapshot(input: BuildSnapshotInput): BuiltSnapshot {
       staleSources,
       missingSources,
       fetchedAt,
-      hasCache: Boolean(official || cloud),
+      hasCache: Boolean(official || cloud || localMessages.length),
     },
     purgeKeys,
   };
@@ -312,3 +314,4 @@ async function purgeKeysFromStorage(storage: MessageCenterStorageState, keys: st
   if (readChanged) await saveReadKeys(readKeys);
   if (hiddenChanged) await saveHiddenKeys(hiddenKeys);
 }
+

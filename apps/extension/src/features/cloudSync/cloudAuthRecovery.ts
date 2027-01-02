@@ -20,6 +20,7 @@ import { createChromeTokenStore, loadCloudSession } from './chromeTokenStore';
 import { loadCloudSettings, normalizeCloudBaseUrl } from './cloudSettingsStorage';
 import { isCurrentCloudVaultIdentity, type CloudVaultIdentity } from './cloudSessionIdentity';
 import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
+import { publishLocalMessage } from '../messageCenter/application/localMessages';
 
 export type CloudAuthRecoveryOutcome =
   /** 会话仍在，无需恢复 */
@@ -145,51 +146,36 @@ async function loginWithSavedCredentials(args: {
 }
 
 /**
- * 恢复通知：按状态变化去重（recovered / credentials-invalid 交替时才发），
- * requireInteraction 保持到用户处理；点击直达 Cloud 设置页。
+ * 恢复状态记录：按状态变化去重（recovered / credentials-invalid 交替时才算变化）。
+ * 只写本地状态与日志中心，不再向用户弹浏览器系统通知。
  */
 async function notifyRecovery(kind: 'recovered' | 'credentials-invalid'): Promise<void> {
   try {
     const prev = (await getValue<NoticeRecord | null>(NOTICE_STORAGE_KEY, null)) ?? null;
     if (prev && prev.kind === kind) return;
     await setValue(NOTICE_STORAGE_KEY, { kind, at: Date.now() });
-    const title = kind === 'recovered' ? 'Cloud 登录已恢复' : 'Cloud 登录已失效';
-    const message =
-      kind === 'recovered'
-        ? '已用已保存的账号密码自动重新登录，同步已恢复'
-        : CREDENTIALS_INVALID_MESSAGE;
-    const notificationId = `cloud-auth-recovery-${Date.now()}`;
-    await chrome.notifications.create(notificationId, {
-      type: 'basic',
-      iconUrl: chrome.runtime.getURL('assets/favicons/light/favicon-48x48.png'),
-      title,
-      message,
-      priority: 2,
-      requireInteraction: true,
-    });
-    const onClicked = (clicked: string) => {
-      if (clicked !== notificationId) return;
-      void chrome.tabs.create({
-        url: chrome.runtime.getURL('dashboard/dashboard.html#tab-settings/cloud-settings'),
+    if (kind === 'recovered') {
+      recordLogCenter('INFO', '[SYNC] Cloud 登录已恢复', { kind });
+      await publishLocalMessage({
+        id: `cloud-auth-recovered-${Date.now()}`,
+        title: 'Cloud 登录已恢复',
+        body: '已用已保存的账号密码自动重新登录，同步已恢复',
+        severity: 'normal',
       });
-      try {
-        chrome.notifications.clear(notificationId);
-      } catch {
-        // ignore
-      }
-      try {
-        chrome.notifications.onClicked.removeListener(onClicked);
-      } catch {
-        // ignore
-      }
-    };
-    try {
-      chrome.notifications.onClicked?.addListener?.(onClicked);
-    } catch {
-      // ignore
+    } else {
+      recordLogCenter('WARN', '[SYNC] Cloud 登录已失效', {
+        kind,
+        detail: CREDENTIALS_INVALID_MESSAGE,
+      });
+      await publishLocalMessage({
+        id: `cloud-auth-invalid-${Date.now()}`,
+        title: 'Cloud 登录已失效',
+        body: CREDENTIALS_INVALID_MESSAGE,
+        severity: 'important',
+      });
     }
   } catch (e) {
-    recordLogCenter('WARN', '[SYNC] 恢复通知发送失败', { error: describeLogError(e) });
+    recordLogCenter('WARN', '[SYNC] 恢复状态写入失败', { error: describeLogError(e) });
   }
 }
 

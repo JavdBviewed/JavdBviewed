@@ -7,6 +7,7 @@ import { insViewsRange, insReportsGet, insReportsPut } from '../../platform/stor
 import { aggregateMonthly, buildInsightsVisualFields, generateReportHTML } from '../../features/insights';
 import { getSettings } from '../../utils/storage';
 import { triggerWebDAVAutoUpload } from '../../features/webdavSync/background/controller';
+import { publishLocalMessage } from '../../features/messageCenter/application/localMessages';
 
 export const INSIGHTS_ALARM = "insights-monthly";    // 月度洞察月报的 chrome.alarms 名称
 export const WEBDAV_SYNC_ALARM = 'webdav-auto-sync';  // WebDAV 自动同步闹钟名称
@@ -180,11 +181,18 @@ async function ensureReportForMonth(month: string): Promise<boolean> {
   const html = await generateReportHTML({ templateHTML: tpl, stats, baseFields: fields });
   const now = Date.now();
   await insReportsPut({ month, period: { start, end }, stats, html, createdAt: now, finalizedAt: now, status: 'final', origin: 'auto', version: '0.0.1' });
+  // 月报写入报告库，同时把「月报已生成」写入消息中心（本机消息），不弹浏览器系统通知。
   try {
-    const iconUrl = chrome.runtime.getURL('assets/favicons/light/favicon-48x48.png');
-    const id = `insights-${month}-${now}`;
-    chrome.notifications?.create?.(id, { type: 'basic', iconUrl, title: '月报已生成', message: `${month} 的观影标签月报已生成` } as any);
-  } catch {}
+    await publishLocalMessage({
+      id: `monthly-report-${month}`,
+      title: '月报已生成',
+      body: `${month} 的观影标签月报已生成`,
+      severity: 'normal',
+      publishedAt: now,
+    });
+  } catch {
+    /* 消息中心写入失败不影响月报生成 */
+  }
   return true;
 }
 

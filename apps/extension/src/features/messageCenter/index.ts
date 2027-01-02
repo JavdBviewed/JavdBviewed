@@ -57,9 +57,15 @@ export {
 } from './application/messageSources';
 export {
   hasMessageCenterStorageChange,
+  MESSAGE_CENTER_LOCAL_KEY,
   MESSAGE_CENTER_RELEVANT_KEYS,
   subscribeMessageCenterStorage,
 } from './application/messageCenterStorage';
+export {
+  MAX_LOCAL_MESSAGES,
+  publishLocalMessage,
+  type LocalMessageInput,
+} from './application/localMessages';
 export {
   MESSAGE_CENTER_BELL_ID,
   mountMessageCenterBell,

@@ -13,6 +13,8 @@ import type {
 export interface MergeMessagesInput {
   official?: RemoteMessage[];
   cloud?: RemoteMessage[];
+  /** 本机扩展事件（线路更新 / 新作品 / 月报 / Cloud 登录状态），不走远端撤回 */
+  local?: RemoteMessage[];
   /** 当前时间（Unix 毫秒），注入以便测试 */
   now: number;
 }
@@ -43,7 +45,8 @@ export function buildMessageKey(source: MessageSource, id: string): string {
 export function mergeMessages(input: MergeMessagesInput): MergeMessagesResult {
   const official = dedupeSource(input.official ?? [], 'official');
   const cloud = dedupeSource(input.cloud ?? [], 'cloud');
-  const combined: SourcedMessage[] = [...official, ...cloud];
+  const local = dedupeSource(input.local ?? [], 'local');
+  const combined: SourcedMessage[] = [...official, ...cloud, ...local];
 
   const messages: ClientMessage[] = [];
   const purgeReadKeys: string[] = [];

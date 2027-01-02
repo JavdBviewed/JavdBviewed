@@ -53,13 +53,14 @@ describe('countUnread', () => {
       total: 3,
       official: 2,
       cloud: 1,
+      local: 0,
     });
   });
 
   it('已读的不计', () => {
     const messages = [client({ id: 'a' }), client({ id: 'b' })];
     const context = { readKeys: { 'official:a': NOW }, hiddenKeys: {} };
-    expect(countUnread(messages, context)).toEqual({ total: 1, official: 1, cloud: 0 });
+    expect(countUnread(messages, context)).toEqual({ total: 1, official: 1, cloud: 0, local: 0 });
   });
 
   it('作废与已过期都不计未读', () => {

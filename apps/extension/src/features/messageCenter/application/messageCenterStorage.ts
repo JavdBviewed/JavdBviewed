@@ -20,12 +20,15 @@ export const MESSAGE_CENTER_HIDDEN_KEY = 'message_center_hidden_v1';
 export const MESSAGE_CENTER_CACHE_KEY = 'message_center_cache_v1';
 /** 按来源的增量拉取游标（official / cloud 各一份） */
 export const MESSAGE_CENTER_CURSOR_KEY = 'message_center_cursor_v1';
+/** 本机扩展事件（线路更新 / 新作品 / 月报 / Cloud 登录状态）：不进远端撤回，只在本机消息中心展示 */
+export const MESSAGE_CENTER_LOCAL_KEY = 'message_center_local_v1';
 
 export interface MessageCenterStorageState {
   readKeys: MessageKeyStampMap;
   hiddenKeys: MessageKeyStampMap;
   cache: Partial<Record<MessageSource, SourceCacheRecord>>;
   cursors: SourceCursorMap;
+  localMessages: RemoteMessage[];
 }
 
 /**
@@ -73,13 +76,25 @@ export async function readMessageCenterStorage(): Promise<MessageCenterStorageSt
     MESSAGE_CENTER_HIDDEN_KEY,
     MESSAGE_CENTER_CACHE_KEY,
     MESSAGE_CENTER_CURSOR_KEY,
+    MESSAGE_CENTER_LOCAL_KEY,
   ]);
   return {
     readKeys: normalizeStampMap(result?.[MESSAGE_CENTER_READ_KEY]),
     hiddenKeys: normalizeStampMap(result?.[MESSAGE_CENTER_HIDDEN_KEY]),
     cache: normalizeCache(result?.[MESSAGE_CENTER_CACHE_KEY]),
     cursors: normalizeCursors(result?.[MESSAGE_CENTER_CURSOR_KEY]),
+    localMessages: normalizeLocalMessages(result?.[MESSAGE_CENTER_LOCAL_KEY]),
   };
+}
+
+/** 写入本机事件消息（整份覆盖；调用方先读出再追加） */
+export async function saveLocalMessages(localMessages: RemoteMessage[]): Promise<void> {
+  await writeLocal({ [MESSAGE_CENTER_LOCAL_KEY]: localMessages });
+}
+
+function normalizeLocalMessages(value: unknown): RemoteMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isPlainMessage);
 }
 
 export async function saveReadKeys(readKeys: MessageKeyStampMap): Promise<void> {
@@ -176,6 +191,7 @@ export const MESSAGE_CENTER_RELEVANT_KEYS: readonly string[] = [
   MESSAGE_CENTER_HIDDEN_KEY,
   MESSAGE_CENTER_CACHE_KEY,
   MESSAGE_CENTER_CURSOR_KEY,
+  MESSAGE_CENTER_LOCAL_KEY,
 ];
 
 /** 本次 storage 变更是否命中消息中心自己的键 */
