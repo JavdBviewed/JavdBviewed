@@ -70,6 +70,164 @@ export type Drive115IndexProgressView = {
   updatedAt: number;
 };
 
+/** 115 账号请求闸门的设置页视图（来自后台 STATUS 消息；不含持久化设置字段） */
+export type Drive115AccountGateView = {
+  accountKey: string;
+  /** 本地时钟域的冷却到期时间（接收时按服务器剩余时间换算；0 表示无冷却） */
+  cooldownUntil: number;
+  /** 接收时的剩余冷却时间（毫秒） */
+  cooldownRemainingMs: number;
+  cooldownReason: string;
+  cooldownStreak: number;
+  coolingDown: boolean;
+  /** 冷却到期但尚未通过探测确认恢复 */
+  halfOpen: boolean;
+  updatedAt: number;
+};
+
+/** 冷却文案视图（随每秒 tick 重新计算剩余时间） */
+export type Drive115GateCooldownView = {
+  coolingDown: boolean;
+  halfOpen: boolean;
+  remainingMs: number;
+  remainingText: string;
+  untilText: string;
+  reasonText: string;
+  summary: string;
+  detail: string;
+};
+
+/** 770004（达到当前访问上限）的展示文案（产品口吻，不暴露内部错误码） */
+export const DRIVE115_GATE_ACCOUNT_LIMIT_REASON_TEXT = '770004 访问上限';
+
+const DRIVE115_GATE_ACCOUNT_LIMIT_CODE = '770004';
+
+function gateViewNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function gateViewRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/**
+ * 把后台 STATUS 返回的 Drive115GateStatusView（或 {status} 包裹）转成设置页视图。
+ * 冷却剩余时间用状态里的 now / cooldownRemainingMs 计算后再换到本地时钟域，
+ * 避免本地时钟偏差把剩余时间算短或提前解除冷却；错误/空数据结构返回 null 不抛错。
+ */
+export function mapDrive115GateStatus(
+  raw: unknown,
+  localNowMs: number = Date.now(),
+): Drive115AccountGateView | null {
+  const root = gateViewRecord(raw);
+  if (!root) return null;
+  const nested = gateViewRecord(root.status);
+  const source = nested ?? root;
+  if (
+    !('cooldownUntil' in source)
+    && !('cooldownRemainingMs' in source)
+    && source.isCoolingDown !== true
+    && source.isHalfOpen !== true
+  ) {
+    return null;
+  }
+  const cooldownUntilRaw = gateViewNumber(source.cooldownUntil) ?? 0;
+  const cooldownRemainingRaw = gateViewNumber(source.cooldownRemainingMs);
+  const nowRaw = gateViewNumber(source.now);
+  const isCoolingFlag = source.isCoolingDown === true;
+  const isHalfOpenFlag = source.isHalfOpen === true;
+
+  let remainingMs = 0;
+  if (typeof cooldownRemainingRaw === 'number' && cooldownRemainingRaw > 0) {
+    remainingMs = cooldownRemainingRaw;
+  } else if (cooldownUntilRaw > 0) {
+    const referenceNow = nowRaw !== null ? nowRaw : localNowMs;
+    remainingMs = Math.max(0, cooldownUntilRaw - referenceNow);
+  }
+  if (!isCoolingFlag && cooldownRemainingRaw === null && cooldownUntilRaw <= 0) {
+    remainingMs = 0;
+  }
+
+  const roundedRemaining = remainingMs > 0 ? Math.round(remainingMs) : 0;
+  const cooldownUntilLocal = roundedRemaining > 0 ? localNowMs + roundedRemaining : 0;
+  const referenceForHalfOpen = nowRaw !== null ? nowRaw : localNowMs;
+  const halfOpen = roundedRemaining === 0
+    && (isHalfOpenFlag || (cooldownUntilRaw > 0 && cooldownUntilRaw <= referenceForHalfOpen));
+  const cooldownReason = typeof source.cooldownReason === 'string'
+    ? source.cooldownReason.trim()
+    : '';
+  const cooldownStreak = gateViewNumber(source.cooldownStreak) ?? 0;
+  const updatedAt = gateViewNumber(source.updatedAt) ?? 0;
+  const accountKey = typeof source.accountKey === 'string' ? source.accountKey : '';
+
+  return {
+    accountKey,
+    cooldownUntil: cooldownUntilLocal,
+    cooldownRemainingMs: roundedRemaining,
+    cooldownReason,
+    cooldownStreak,
+    coolingDown: roundedRemaining > 0,
+    halfOpen,
+    updatedAt,
+  };
+}
+
+/** 冷却原因的人话文案：770004 统一显示为访问上限，其它原因原样展示 */
+export function describeDrive115GateReason(reason: string): string {
+  const trimmed = typeof reason === 'string' ? reason.trim() : '';
+  if (!trimmed || trimmed === DRIVE115_GATE_ACCOUNT_LIMIT_CODE) {
+    return DRIVE115_GATE_ACCOUNT_LIMIT_REASON_TEXT;
+  }
+  return trimmed;
+}
+
+function formatGateClock(tsMs: number, nowMs: number): string {
+  if (!tsMs || !Number.isFinite(tsMs)) return '-';
+  const target = new Date(tsMs);
+  const current = new Date(nowMs);
+  const hh = String(target.getHours()).padStart(2, '0');
+  const mm = String(target.getMinutes()).padStart(2, '0');
+  const sameDay = target.getFullYear() === current.getFullYear()
+    && target.getMonth() === current.getMonth()
+    && target.getDate() === current.getDate();
+  return sameDay ? `${hh}:${mm}` : `${target.getMonth() + 1}/${target.getDate()} ${hh}:${mm}`;
+}
+
+/**
+ * 按当前时间计算冷却文案（页面每秒 tick 调用）；冷却结束自动变为未冷却/半开等待探测。
+ * 返回 null 表示没有闸门状态（空态不渲染冷却条）。
+ */
+export function describeDrive115GateCooldown(
+  view: Drive115AccountGateView | null | undefined,
+  nowMs: number = Date.now(),
+): Drive115GateCooldownView | null {
+  if (!view) return null;
+  const remainingMs = view.cooldownUntil > 0 ? Math.max(0, view.cooldownUntil - nowMs) : 0;
+  const coolingDown = remainingMs > 0;
+  const halfOpen = !coolingDown
+    && (view.halfOpen || (view.cooldownUntil > 0 && view.cooldownUntil <= nowMs));
+  const reasonText = describeDrive115GateReason(view.cooldownReason);
+  const remainingText = coolingDown ? formatDrive115Remain(Math.ceil(remainingMs / 1000)) : '';
+  const untilText = coolingDown ? formatGateClock(view.cooldownUntil, nowMs) : '';
+  const summary = coolingDown
+    ? `115 账号请求冷却中，至 ${untilText}（${reasonText}）`
+    : halfOpen
+      ? '115 账号冷却已到期，等待下一次请求确认恢复'
+      : '';
+  const detail = coolingDown ? `剩余 ${remainingText}` : '';
+  return {
+    coolingDown,
+    halfOpen,
+    remainingMs,
+    remainingText,
+    untilText,
+    reasonText,
+    summary,
+    detail,
+  };
+}
+
 export function mapDrive115IndexProgressSnapshot(
   raw: unknown,
 ): Drive115IndexProgressView | null {

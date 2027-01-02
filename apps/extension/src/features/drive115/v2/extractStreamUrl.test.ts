@@ -3,8 +3,17 @@
  * @description 115 播放响应解析单测
  * @module features/drive115
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDrive115AllowAllGateClientForTests, setDrive115V2GateClientForTests } from './backgroundProxy';
 import { extractStreamUrlFromPlayResponse, getDrive115V2Service, inferDrive115StreamType, maskDrive115StreamUrlForLog } from './index';
+
+// 本文件只验证取流响应解析与端点回退形状：注入放行型假闸门，避免账号级桶间隔/退避影响原断言
+beforeEach(() => {
+  setDrive115V2GateClientForTests(createDrive115AllowAllGateClientForTests());
+});
+afterEach(() => {
+  setDrive115V2GateClientForTests(null);
+});
 
 describe('extractStreamUrlFromPlayResponse', () => {
   it('reads nested video_url map', () => {

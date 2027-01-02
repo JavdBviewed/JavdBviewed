@@ -1,9 +1,10 @@
-﻿/**
+/**
  * @file types.ts
  * @description 115 媒体库轻量索引类型
  * @module features/drive115/mediaLibrary
  */
 import type { ParsedNfoSummary } from './parseEntryMeta';
+import { DEFAULT_DRIVE115_GATE_BUCKET_CONFIGS } from '../gate/gateProtocol';
 
 /** 片库根目录（与设置 mediaLibraryRoots 对齐） */
 export type Drive115MediaLibraryRoot = {
@@ -173,6 +174,12 @@ export type Drive115IndexResult = {
   checkpoint?: Drive115IndexCheckpoint;
   /** 本轮已暂停且可继续，而非永久失败。 */
   resumable?: boolean;
+  /** 本轮是否因账号闸门拒绝（冷却/日预算/间距/桶退避）停止；停止时未发出 115 请求。 */
+  gateBlocked?: boolean;
+  /** 闸门拒绝原因（如 770004-cooldown / daily-budget / request-spacing / bucket-backoff）。 */
+  gateReason?: string;
+  /** 闸门/断点给出的下一次可继续时间（Unix 毫秒）。 */
+  retryAt?: number;
   message?: string;
 };
 
@@ -259,12 +266,19 @@ export const DEFAULT_DRIVE115_LIBRARY_STATE: Drive115LibraryIndexState = {
   stats: { ...DEFAULT_DRIVE115_LIBRARY_STATS },
 };
 
-/** MVP 限频与保护参数 */
+/**
+ * 扫描限频与保护参数。
+ * 根目录/子目录的请求节拍统一取自账号闸门 media-scan 桶配置（standalone 默认 5000ms / 2000 次/天），
+ * 不再使用 250/400ms 的裸节奏；实际请求仍由闸门 reserve 把关，不能靠本地参数绕过。
+ */
+const MEDIA_SCAN_BUCKET_CONFIG = DEFAULT_DRIVE115_GATE_BUCKET_CONFIGS['media-scan'];
 export const DRIVE115_INDEX_LIMITS = {
-  /** 根目录之间最小间隔 ms */
-  rootIntervalMs: 400,
-  /** 子目录 list 最小间隔 ms */
-  folderIntervalMs: 250,
+  /** 根目录之间最小间隔 ms（media-scan 桶 minIntervalMs） */
+  rootIntervalMs: MEDIA_SCAN_BUCKET_CONFIG.minIntervalMs,
+  /** 子目录 list 最小间隔 ms（与根目录共用同一账号级 media-scan 桶） */
+  folderIntervalMs: MEDIA_SCAN_BUCKET_CONFIG.minIntervalMs,
+  /** media-scan 桶每日请求预算（由闸门记账，本地不重复计数） */
+  mediaScanDayBudget: MEDIA_SCAN_BUCKET_CONFIG.dayBudget,
   /** 连续限流错误达到此数则熔断 */
   circuitBreakerThreshold: 3,
   /** listFiles 每页 limit */

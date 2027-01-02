@@ -5,7 +5,8 @@
  * node 环境无 chrome 全局 → SW 前置分支自然跳过，走直连端点循环。
  * @module features/drive115
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDrive115AllowAllGateClientForTests, setDrive115V2GateClientForTests } from './backgroundProxy';
 import { getDrive115V2Service } from './index';
 
 const BASE = 'https://proapi.115.com';
@@ -23,7 +24,12 @@ function jsonResp(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
+// 本文件只验证端点回退与 bizMsg 语义：注入放行型假闸门，避免账号级桶间隔/退避影响原断言
+beforeEach(() => {
+  setDrive115V2GateClientForTests(createDrive115AllowAllGateClientForTests());
+});
 afterEach(() => {
+  setDrive115V2GateClientForTests(null);
   vi.unstubAllGlobals();
 });
 

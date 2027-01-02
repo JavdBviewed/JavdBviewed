@@ -29,6 +29,7 @@ vi.mock('../../utils/storage', () => ({
 
 import { getSettings } from '../../utils/storage';
 import { handleMediaCleanupDeleteCopy } from './mediaCleanupBackground';
+import { resetDrive115GateServiceForTests } from '../drive115/gate/backgroundGateService';
 
 const NOW = 1757102235179;
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -96,6 +97,7 @@ describe('handleMediaCleanupDeleteCopy: 115 真实链路（mock settings/fetch�
     storageMock.setValue.mockClear();
     (getSettings as unknown as ReturnType<typeof vi.fn>).mockReset();
     globalThis.fetch = ORIGINAL_FETCH;
+    resetDrive115GateServiceForTests();
   });
 
   it('token 过期且 refresh_token 已标记 invalid → 刷新被拒绝，失败原因透传', async () => {

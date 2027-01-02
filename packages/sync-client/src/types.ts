@@ -24,6 +24,7 @@ import type {
   VaultListResponse,
   VaultPutRequest,
 } from '@javdb/sync-protocol';
+import type { Drive115GateApi } from './drive115Gate';
 
 export type { SyncCursorMap, SyncEntity, ProtocolVersion };
 
@@ -140,7 +141,7 @@ export interface IndexReportApi {
   retireIndexSource?(body: IndexReportSource, options?: IndexReportRequestOptions): Promise<{ retired: boolean }>;
 }
 
-export interface CloudApi extends IndexReportApi {
+export interface CloudApi extends IndexReportApi, Drive115GateApi {
   /**
    * 带鉴权的 GET：与其它 Cloud API 共用同一条 401 刷新与重试路径
    * （刷新锁、token 落盘、刷新失败后的 onAuthFailure 都在这一层）。

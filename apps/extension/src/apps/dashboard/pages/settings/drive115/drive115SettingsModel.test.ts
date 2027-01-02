@@ -10,6 +10,8 @@ import {
   countRefreshIn2h,
   decodeOpenlistScanClientId,
   DEFAULT_DRIVE115_SETTINGS_FORM,
+  describeDrive115GateCooldown,
+  describeDrive115GateReason,
   extractUserInfoDisplay,
   formToDrive115Patch,
   formatDrive115DateTime,
@@ -19,6 +21,7 @@ import {
   getAccessTokenExpiryLabel,
   getAccessTokenStatusLabel,
   getRefreshTokenStatusLabel,
+  mapDrive115GateStatus,
   mapDrive115IndexProgressSnapshot,
   mapSettingsToDrive115Form,
   takeRecentDrive115Logs,
@@ -387,5 +390,139 @@ describe('drive115 logs view helpers', () => {
       2,
     );
     expect(list.map((x) => x.message)).toEqual(['new', 'mid']);
+  });
+});
+
+describe('drive115SettingsModel · 115 账号请求闸门冷却视图（G-12/N）', () => {
+  const baseNow = new Date(2027, 0, 2, 12, 0, 0).getTime();
+
+  it('空态/错误响应返回 null 不抛错（G-12 错误/空态不崩）', () => {
+    expect(mapDrive115GateStatus(null)).toBeNull();
+    expect(mapDrive115GateStatus(undefined)).toBeNull();
+    expect(mapDrive115GateStatus('oops')).toBeNull();
+    expect(mapDrive115GateStatus({})).toBeNull();
+    expect(mapDrive115GateStatus({ success: false, error: '后台不可用' })).toBeNull();
+    expect(describeDrive115GateCooldown(null, baseNow)).toBeNull();
+    expect(describeDrive115GateCooldown(undefined, baseNow)).toBeNull();
+  });
+
+  it('读取 STATUS 消息形状：冷却剩余时间按状态里的 now 换算到本地时钟域（不被本地时钟偏差缩短）', () => {
+    const serverNow = baseNow;
+    const localNow = baseNow + 2_000_000; // 本地时钟比服务器快 2000 秒
+    const view = mapDrive115GateStatus(
+      {
+        accountKey: 'appA:42',
+        cooldownUntil: serverNow + 3_600_000,
+        cooldownStreak: 1,
+        cooldownReason: '770004',
+        cooldownRemainingMs: 3_600_000,
+        isCoolingDown: true,
+        isHalfOpen: false,
+        probeInFlightUntil: 0,
+        probeInFlightRemainingMs: 0,
+        updatedAt: serverNow,
+        now: serverNow,
+        buckets: {},
+      },
+      localNow,
+    );
+
+    expect(view).not.toBeNull();
+    expect(view?.coolingDown).toBe(true);
+    expect(view?.halfOpen).toBe(false);
+    expect(view?.cooldownReason).toBe('770004');
+    expect(view?.cooldownStreak).toBe(1);
+    // 本地时钟域：localNow + 服务器剩余 60 分钟（而不是 server 绝对时间）
+    expect(view?.cooldownUntil).toBe(localNow + 3_600_000);
+    expect(view?.cooldownRemainingMs).toBe(3_600_000);
+  });
+
+  it('没有 cooldownRemainingMs 时用 cooldownUntil - now 计算；支持 {status} 包裹', () => {
+    const view = mapDrive115GateStatus(
+      {
+        status: {
+          accountKey: 'appA:42',
+          cooldownUntil: baseNow + 600_000,
+          now: baseNow,
+          cooldownStreak: 2,
+          cooldownReason: '770004',
+          isCoolingDown: true,
+          isHalfOpen: false,
+          buckets: {},
+        },
+      },
+      baseNow,
+    );
+
+    expect(view?.cooldownUntil).toBe(baseNow + 600_000);
+    expect(view?.cooldownRemainingMs).toBe(600_000);
+    expect(view?.cooldownStreak).toBe(2);
+  });
+
+  it('冷却到期但未确认恢复（半开）：不再显示倒计时，提示等待下一次请求确认', () => {
+    const view = mapDrive115GateStatus(
+      {
+        accountKey: 'appA:42',
+        cooldownUntil: baseNow - 1000,
+        cooldownRemainingMs: 0,
+        now: baseNow,
+        cooldownStreak: 1,
+        cooldownReason: '770004',
+        isCoolingDown: false,
+        isHalfOpen: true,
+        buckets: {},
+      },
+      baseNow,
+    );
+
+    expect(view?.coolingDown).toBe(false);
+    expect(view?.halfOpen).toBe(true);
+    expect(view?.cooldownUntil).toBe(0);
+
+    const cooldown = describeDrive115GateCooldown(view, baseNow);
+    expect(cooldown?.coolingDown).toBe(false);
+    expect(cooldown?.halfOpen).toBe(true);
+    expect(cooldown?.summary).toContain('冷却已到期');
+    expect(cooldown?.summary).toContain('确认恢复');
+    expect(cooldown?.detail).toBe('');
+  });
+
+  it('冷却中文案：原因显示 770004 访问上限，剩余时间每秒递减，到期后自动解除禁用的展示态', () => {
+    const view = mapDrive115GateStatus(
+      {
+        accountKey: 'appA:42',
+        cooldownUntil: baseNow + 3_600_000,
+        cooldownRemainingMs: 3_600_000,
+        cooldownStreak: 1,
+        cooldownReason: '770004',
+        isCoolingDown: true,
+        isHalfOpen: false,
+        buckets: {},
+      },
+      baseNow,
+    );
+
+    const first = describeDrive115GateCooldown(view, baseNow);
+    expect(first?.coolingDown).toBe(true);
+    expect(first?.reasonText).toBe('770004 访问上限');
+    expect(first?.untilText).toBe('13:00');
+    expect(first?.summary).toBe('115 账号请求冷却中，至 13:00（770004 访问上限）');
+    expect(first?.remainingText).toBe('1小时0分钟0秒');
+    expect(first?.detail).toBe('剩余 1小时0分钟0秒');
+
+    const later = describeDrive115GateCooldown(view, baseNow + 61_000);
+    expect(later?.coolingDown).toBe(true);
+    expect(later?.remainingText).toBe('58分钟59秒');
+
+    const expired = describeDrive115GateCooldown(view, baseNow + 3_600_000);
+    expect(expired?.coolingDown).toBe(false);
+    expect(expired?.halfOpen).toBe(true);
+    expect(expired?.remainingMs).toBe(0);
+  });
+
+  it('原因文案：空/770004 统一为访问上限，其它原因原样展示', () => {
+    expect(describeDrive115GateReason('')).toBe('770004 访问上限');
+    expect(describeDrive115GateReason('770004')).toBe('770004 访问上限');
+    expect(describeDrive115GateReason('rate-limited')).toBe('rate-limited');
   });
 });

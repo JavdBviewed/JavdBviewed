@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDrive115AllowAllGateClientForTests, setDrive115V2GateClientForTests } from './backgroundProxy';
 import { getDrive115V2Service } from './index';
 
 /**
@@ -33,10 +34,13 @@ describe('Drive115V2Service.deleteFiles: Service Worker 兜底 fetch', () => {
   const originalChrome = (globalThis as any).chrome;
 
   beforeEach(() => {
+    // 本文件只验证删除端点回退与兜底 fetch 绑定：注入放行型假闸门，保留多端点原断言
+    setDrive115V2GateClientForTests(createDrive115AllowAllGateClientForTests());
     (globalThis as any).chrome = CHROME_STUB;
   });
 
   afterEach(() => {
+    setDrive115V2GateClientForTests(null);
     globalThis.fetch = originalFetch;
     (globalThis as any).chrome = originalChrome;
   });

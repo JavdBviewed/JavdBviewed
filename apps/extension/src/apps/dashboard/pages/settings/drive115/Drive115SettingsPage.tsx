@@ -27,6 +27,7 @@ import {
   isDrive115IndexDirManifestUsable,
   loadDrive115IndexDirManifest,
 } from '../../../../../features/drive115/mediaLibrary/store';
+import { createDrive115GateMessageClient } from '../../../../../features/drive115/gate/gateMessageClient';
 import {
   getSettings,
   useDebouncedSettingsSave,
@@ -52,15 +53,18 @@ import {
   countRefreshIn2h,
   DEFAULT_DRIVE115_SETTINGS_FORM,
   DRIVE115_AUTH_MODE_OPTIONS,
+  describeDrive115GateCooldown,
   extractUserInfoDisplay,
   formatDrive115DateTime,
   formatDrive115Remain,
   getAccessTokenExpiryLabel,
   getAccessTokenStatusLabel,
   getRefreshTokenStatusLabel,
+  mapDrive115GateStatus,
   mapDrive115IndexProgressSnapshot,
   mapSettingsToDrive115Form,
   OPENLIST_MANUAL_URL,
+  type Drive115AccountGateView,
   type Drive115AuthMode,
   type Drive115IndexProgressView,
   type Drive115SettingsFormState,
@@ -452,6 +456,8 @@ type Drive115BtnProps = {
   /** 语义变体：对齐 src/ui/primitives/Button（非页级私房色） */
   variant?: 'primary' | 'secondary' | 'danger' | 'outline' | 'ghost';
   disabled?: boolean;
+  /** 原生 title 提示（冷却禁用时说明原因） */
+  title?: string;
   onClick?: () => void;
   children: ReactNode;
   className?: string;
@@ -465,6 +471,7 @@ function Drive115Btn({
   id,
   variant = 'secondary',
   disabled,
+  title,
   onClick,
   children,
   className,
@@ -482,6 +489,7 @@ function Drive115Btn({
       size="sm"
       variant={mapped}
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={className}
     >
@@ -542,12 +550,15 @@ export function Drive115SettingsPage() {
   const [logsBusy, setLogsBusy] = useState(false);
   const [authDeviceMeta, setAuthDeviceMeta] = useState('');
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [gateStatusView, setGateStatusView] = useState<Drive115AccountGateView | null>(null);
+  const [gateNowMs, setGateNowMs] = useState(() => Date.now());
 
   const formRef = useRef(form);
   formRef.current = form;
   const authSessionRef = useRef<AuthSession | null>(null);
   const authPollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaveToastAt = useRef(0);
+  const lastGateExpiryRefreshRef = useRef(0);
 
   const applyIndexProgressSnapshot = useCallback((raw: unknown) => {
     const snap = mapDrive115IndexProgressSnapshot(raw);
@@ -562,6 +573,45 @@ export function Drive115SettingsPage() {
   }, []);
 
   const indexRunActive = indexingMediaLibrary || indexProgress?.running === true;
+
+  // 115 账号请求闸门状态：经后台 STATUS 消息读取（本地 + Cloud 合并后的严格状态）
+  const refreshGateStatus = useCallback(async () => {
+    try {
+      const response = await createDrive115GateMessageClient().status();
+      if (response && response.success === true) {
+        const localNow = Date.now();
+        setGateStatusView(mapDrive115GateStatus(response.status, localNow));
+        setGateNowMs(localNow);
+        return;
+      }
+    } catch {
+      // 后台不可用/消息通道失败：按无冷却展示，不阻塞设置页
+    }
+    setGateStatusView(null);
+  }, []);
+
+  const gateCooldown = useMemo(
+    () => describeDrive115GateCooldown(gateStatusView, gateNowMs),
+    [gateStatusView, gateNowMs],
+  );
+  const gateCoolingDown = gateCooldown?.coolingDown === true;
+
+  useEffect(() => {
+    if (!gateStatusView || gateStatusView.cooldownUntil <= 0) return;
+    const timer = window.setInterval(() => {
+      const nextNow = Date.now();
+      setGateNowMs(nextNow);
+      if (
+        gateStatusView.cooldownUntil <= nextNow
+        && lastGateExpiryRefreshRef.current !== gateStatusView.cooldownUntil
+      ) {
+        // 冷却到期：向后台确认一次（半开探测/是否已被清除），之后由下一次状态变化驱动
+        lastGateExpiryRefreshRef.current = gateStatusView.cooldownUntil;
+        void refreshGateStatus();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [gateStatusView, refreshGateStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -637,6 +687,11 @@ export function Drive115SettingsPage() {
       if (changes[manifestKey]) {
         void loadDrive115IndexDirManifest().then((next) => setDirManifest(next));
       }
+      const gateKey = STORAGE_KEYS.DRIVE115_ACCOUNT_GATE;
+      if (changes[gateKey]) {
+        // 其它上下文/后台命中 770004 或冷却结束时刷新闸门状态
+        void refreshGateStatus();
+      }
     };
     try {
       chrome.storage?.onChanged?.addListener(onChanged);
@@ -651,7 +706,7 @@ export function Drive115SettingsPage() {
         /* ignore */
       }
     };
-  }, [applyIndexProgressSnapshot]);
+  }, [applyIndexProgressSnapshot, refreshGateStatus]);
 
   useEffect(() => {
     if (!indexResumeAt) return;
@@ -759,6 +814,7 @@ export function Drive115SettingsPage() {
             kind: 'info',
           });
         }
+        void refreshGateStatus();
       } catch (err) {
         console.error('[Drive115SettingsPage] load failed', err);
       } finally {
@@ -772,7 +828,7 @@ export function Drive115SettingsPage() {
       cancelled = true;
       clearAuthPolling();
     };
-  }, [clearAuthPolling, refreshLogs]);
+  }, [clearAuthPolling, refreshGateStatus, refreshLogs]);
 
   // access_token 到期倒计时
   useEffect(() => {
@@ -812,6 +868,8 @@ export function Drive115SettingsPage() {
       const next = { ...prev, ...mapped };
       formRef.current = next;
       setForm(next);
+      // 115 账号/token 变化后闸门对应的 accountKey 可能变化，刷新冷却状态
+      void refreshGateStatus();
     };
     chrome.storage.onChanged.addListener(handler);
     return () => {
@@ -821,7 +879,7 @@ export function Drive115SettingsPage() {
         /* ignore */
       }
     };
-  }, []);
+  }, [refreshGateStatus]);
 
   const disabled = !form.enabled;
   const hasManualPushDefaultDirectory = form.downloadDir.trim() !== '' && form.downloadDir.trim() !== '0';
@@ -943,6 +1001,10 @@ export function Drive115SettingsPage() {
 
   const onValidateToken = async () => {
     if (validating) return;
+    if (gateCoolingDown) {
+      await toast('115 账号请求冷却中，暂不能验证账号信息', 'error');
+      return;
+    }
     setValidating(true);
     setUserInfoStatus({ message: '获取用户信息中…', kind: 'info' });
     try {
@@ -959,11 +1021,16 @@ export function Drive115SettingsPage() {
       }
     } finally {
       setValidating(false);
+      void refreshGateStatus();
     }
   };
 
   const onManualRefresh = async () => {
     if (refreshing) return;
+    if (gateCoolingDown) {
+      await toast('115 账号请求冷却中，暂不能刷新 token', 'error');
+      return;
+    }
     setRefreshing(true);
     setUserInfoStatus({ message: '刷新中…', kind: 'info' });
     try {
@@ -980,10 +1047,15 @@ export function Drive115SettingsPage() {
       }
     } finally {
       setRefreshing(false);
+      void refreshGateStatus();
     }
   };
 
   const onChooseDir = async () => {
+    if (gateCoolingDown) {
+      await toast('115 账号请求冷却中，暂不能浏览 115 目录', 'error');
+      return;
+    }
     const selection = await chooseDownloadDir(formRef.current.downloadDir);
     if (!selection) return;
     const next = {
@@ -1002,6 +1074,10 @@ export function Drive115SettingsPage() {
   };
 
   const onAddMediaLibraryRoot = async () => {
+    if (gateCoolingDown) {
+      await toast('115 账号请求冷却中，暂不能浏览 115 目录', 'error');
+      return;
+    }
     const selection = await chooseDownloadDir('');
     if (!selection?.cid) return;
     const cid = selection.cid.trim();
@@ -1048,6 +1124,11 @@ export function Drive115SettingsPage() {
   
   const onIndexMediaLibrary = async () => {
     if (indexingMediaLibrary || indexProgress?.running) return;
+    if (gateCoolingDown) {
+      const remain = gateCooldown?.remainingText ? `（剩余 ${gateCooldown.remainingText}）` : '';
+      await toast(`115 账号请求冷却中${remain}，暂不能发起索引`, 'error');
+      return;
+    }
     const roots = (formRef.current.mediaLibraryRoots || []).filter((r) => r.enabled !== false);
     if (!roots.length) {
       await toast('请先添加并启用至少一个片库根目录', 'error');
@@ -1104,6 +1185,7 @@ export function Drive115SettingsPage() {
       await toast(msg, 'error');
     } finally {
       setIndexingMediaLibrary(false);
+      void refreshGateStatus();
     }
   };
   
@@ -1525,7 +1607,8 @@ export function Drive115SettingsPage() {
                   <Drive115Btn
                     id="drive115V2ValidateToken"
                     variant="primary"
-                    disabled={disabled || validating}
+                    disabled={disabled || validating || gateCoolingDown}
+                    title={gateCoolingDown ? '115 账号请求冷却中，暂不可发起新的 115 请求' : undefined}
                     onClick={() => void onValidateToken()}
                   >
                     {validating ? '验证中…' : '验证有效性'}
@@ -1533,7 +1616,8 @@ export function Drive115SettingsPage() {
                   <Drive115Btn
                     id="drive115V2ManualRefresh"
                     variant="secondary"
-                    disabled={disabled || refreshing}
+                    disabled={disabled || refreshing || gateCoolingDown}
+                    title={gateCoolingDown ? '115 账号请求冷却中，暂不可发起新的 115 请求' : undefined}
                     onClick={() => void onManualRefresh()}
                   >
                     {refreshing ? '刷新中…' : '手动刷新 access_token'}
@@ -1731,7 +1815,7 @@ export function Drive115SettingsPage() {
                 <Drive115Btn
                   id="drive115ChooseDownloadDir"
                   variant="secondary"
-                  disabled={disabled}
+                  disabled={disabled || gateCoolingDown}
                   onClick={() => void onChooseDir()}
                 >
                   选择文件夹
@@ -1892,7 +1976,7 @@ export function Drive115SettingsPage() {
                   <Drive115Btn
                     id="drive115AddMediaLibraryRoot"
                     variant="secondary"
-                    disabled={disabled}
+                    disabled={disabled || gateCoolingDown}
                     onClick={() => void onAddMediaLibraryRoot()}
                   >
                     添加片库目录
@@ -1935,9 +2019,11 @@ export function Drive115SettingsPage() {
                   variant="primary"
                   disabled={
                     disabled ||
+                    gateCoolingDown ||
                     (indexingMediaLibrary || indexProgress?.running) ||
                     (form.mediaLibraryRoots || []).filter((r) => r.enabled !== false).length === 0
                   }
+                  title={gateCoolingDown ? '115 账号请求冷却中，暂不可发起新的 115 请求' : undefined}
                   onClick={() => void onIndexMediaLibrary()}
                 >
                   {indexingMediaLibrary || indexProgress?.running ? '索引中…' : '立即索引'}
@@ -1955,6 +2041,7 @@ export function Drive115SettingsPage() {
                 <span className="text-[11.5px]">
                   串行限频：先按页发现目录（115 单页最多 1150 项），再逐个扫描。遇到访问上限会保存目录清单和当前位置，冷却后从未完成位置继续。
                   产品观察到近 15 分钟约 200 次调用后可能出现访问频繁（非 115 官方公开限额）；连续受限时冷却时间递增，恢复成功后逐步回落。
+                  同一 115 账号的所有请求（浏览目录、索引、播放、刷新 token）共用这份额度与冷却。
                 </span>
                 <label
                   className="flex cursor-pointer select-none items-center gap-1.5 text-[11.5px]"
@@ -1971,6 +2058,29 @@ export function Drive115SettingsPage() {
                   本次重新扫描目录结构
                 </label>
               </div>
+
+              {gateCooldown && (gateCooldown.coolingDown || gateCooldown.halfOpen) ? (
+                <div
+                  id="drive115AccountGateCooldown"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  data-drive115-gate-cooldown={gateCooldown.coolingDown ? '1' : '0'}
+                  className="space-y-1 rounded-[var(--radius-2)] border border-[var(--color-warning,#d68910)]/40 bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-warning,#d68910)]"
+                >
+                  <div>{gateCooldown.summary}</div>
+                  {gateCooldown.coolingDown ? (
+                    <div className="text-[11.5px] text-[var(--color-fg-muted)]">
+                      {gateCooldown.detail}。期间不会自动重试 115 请求；索引断点和已有数据会保留，冷却结束后可继续。
+                      同一 115 账号的所有请求（浏览目录、索引、播放、刷新 token）共用这份额度与冷却。
+                    </div>
+                  ) : (
+                    <div className="text-[11.5px] text-[var(--color-fg-muted)]">
+                      现在可以手动发起一次请求；确认恢复前请避免批量操作。
+                    </div>
+                  )}
+                </div>
+              ) : null}
 
               <div
                 id="drive115IndexStatusPanel"

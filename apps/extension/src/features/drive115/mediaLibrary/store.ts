@@ -195,13 +195,17 @@ function normalizeCheckpoint(raw: unknown): Drive115IndexCheckpoint | null {
   const report = value.report && typeof value.report === 'object'
     ? value.report as Drive115IndexCheckpoint['report']
     : null;
-  if (!rootCids.length || !pendingQueue.length || !report) return null;
+  // 根目录第一页就被限流/账号冷却暂停时，已发现队列为空但分页游标尚未完成；
+  // 这类「根目录发现未完成」的断点同样要保留（恢复后从未完成页继续）。
+  const rootListingComplete = value.rootListingComplete !== false;
+  if (!rootCids.length || !report) return null;
+  if (!pendingQueue.length && rootListingComplete) return null;
   return {
     version: 1,
     rootCids,
     scanDepth: Math.max(1, Math.floor(Number(value.scanDepth) || 1)),
     nextRootIndex: Math.max(0, Math.floor(Number(value.nextRootIndex) || 0)),
-    rootListingComplete: value.rootListingComplete !== false,
+    rootListingComplete,
     nextRootOffset: Math.max(0, Math.floor(Number(value.nextRootOffset) || 0)),
     pendingQueue,
     stats: normalizeStats(value.stats),

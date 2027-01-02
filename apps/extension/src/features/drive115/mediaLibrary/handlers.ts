@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file handlers.ts
  * @description 115 媒体库索引 background / 消息处理
  * @module features/drive115/mediaLibrary
@@ -8,8 +8,19 @@ import { getSettings, getValue, saveSettings, setValue } from '../../../utils/st
 import { mediaLog } from '../../embyLibrary/mediaLibraryLogger';
 import { getDrive115V2Service, type Drive115V2FileListResponse } from '../v2';
 import { is115TokenInvalidCode } from '../v2/errorCodes';
+import { getDrive115GateService } from '../gate/backgroundGateService';
+import {
+  DRIVE115_GATE_REASONS,
+  resolveDrive115AccountKeyFromSettings,
+  type Drive115GateStatusView,
+} from '../gate/gateProtocol';
 import type { ExtensionSettings } from '../../../types';
-import { indexDrive115Roots } from './indexer';
+import { clampScanDepth, indexDrive115Roots } from './indexer';
+import {
+  createDrive115GateBlockInfo,
+  readDrive115GateBlockResult,
+  type Drive115GateBlockInfo,
+} from './rateLimit';
 import { queueDrive115SourceReports, reconcileDrive115IndexSources } from './cloudIndexReports';
 import { NFO_SUMMARY_SCHEMA_VERSION, parseNfoSummary } from './parseEntryMeta';
 import {
@@ -23,14 +34,15 @@ import {
   saveDrive115LibraryState,
 } from './store';
 import { createLatestValueWriter, type LatestValueWriter } from './latestValueWriter';
-import type {
-  Drive115IndexCheckpoint,
-  Drive115IndexDirManifest,
-  Drive115IndexReport,
-  Drive115IndexProgressSnapshot,
-  Drive115IndexResult,
-  Drive115LibraryIndexState,
-  Drive115MediaLibraryRoot,
+import {
+  DEFAULT_DRIVE115_LIBRARY_STATS,
+  type Drive115IndexCheckpoint,
+  type Drive115IndexDirManifest,
+  type Drive115IndexReport,
+  type Drive115IndexProgressSnapshot,
+  type Drive115IndexResult,
+  type Drive115LibraryIndexState,
+  type Drive115MediaLibraryRoot,
 } from './types';
 
 type SendResponse = (response: unknown) => void;
@@ -64,6 +76,103 @@ function getErrorMessage(error: unknown): string {
 function readRawCode(raw: Drive115V2FileListResponse | undefined): number | undefined {
   const code = Number(raw?.code);
   return Number.isFinite(code) && code > 0 ? code : undefined;
+}
+
+/** 下一个 UTC 日 00:00 的 Unix 毫秒（日预算耗尽后的重试时间） */
+function nextUtcDayStart(ms: number): number {
+  return (Math.floor(ms / 86_400_000) + 1) * 86_400_000;
+}
+
+/**
+ * 把闸门 status 快照折算成「当前是否被闸门拒绝」。
+ * 只看账号冷却/探测租约/桶退避/（可选）桶间距/日预算，与 gate reserve 的判定口径一致。
+ */
+function readGateBlockFromStatus(
+  status: Drive115GateStatusView,
+  bucket: 'media-scan' | 'auth-refresh',
+  includeSpacing: boolean,
+): Drive115GateBlockInfo | null {
+  const nowMs = typeof status.now === 'number' && Number.isFinite(status.now) ? status.now : Date.now();
+  if (status.isCoolingDown) {
+    return createDrive115GateBlockInfo(DRIVE115_GATE_REASONS.COOLDOWN_770004, {
+      retryAt: status.cooldownUntil,
+      cooldownUntil: status.cooldownUntil,
+      cooldownStreak: status.cooldownStreak,
+    });
+  }
+  if (status.probeInFlightUntil > nowMs) {
+    return createDrive115GateBlockInfo(DRIVE115_GATE_REASONS.PROBE_IN_FLIGHT, {
+      retryAt: status.probeInFlightUntil,
+    });
+  }
+  const bucketStatus = status.buckets?.[bucket];
+  if (!bucketStatus) return null;
+  if (bucketStatus.retryAt > nowMs) {
+    return createDrive115GateBlockInfo(DRIVE115_GATE_REASONS.BUCKET_BACKOFF, {
+      retryAt: bucketStatus.retryAt,
+    });
+  }
+  if (includeSpacing && bucketStatus.nextAllowedAt > nowMs) {
+    return createDrive115GateBlockInfo(DRIVE115_GATE_REASONS.REQUEST_SPACING, {
+      retryAt: bucketStatus.nextAllowedAt,
+    });
+  }
+  if (bucketStatus.dayRemaining <= 0) {
+    return createDrive115GateBlockInfo(DRIVE115_GATE_REASONS.DAILY_BUDGET, {
+      retryAt: nextUtcDayStart(nowMs),
+    });
+  }
+  return null;
+}
+
+/** 读取后台闸门单例的当前状态；读取失败不阻断（真正发请求时由闸门 fail-closed 兜底）。 */
+async function readGateBlockFromService(
+  accountKey: string,
+  bucket: 'media-scan' | 'auth-refresh',
+  includeSpacing: boolean,
+): Promise<Drive115GateBlockInfo | null> {
+  try {
+    const response = await getDrive115GateService().status({ accountKey });
+    if (!response.success) return null;
+    return readGateBlockFromStatus(response.status, bucket, includeSpacing);
+  } catch {
+    return null;
+  }
+}
+
+/** listFiles 结果的闸门拒绝形状（indexer 据此立即停止、保留断点，不记普通 list_failed）。 */
+function toGateBlockedListResult(block: Drive115GateBlockInfo) {
+  return {
+    success: false,
+    message: block.message,
+    gateBlocked: true,
+    reason: block.reason,
+    code: block.code,
+    retryAt: block.retryAt,
+    ...(typeof block.cooldownUntil === 'number' && block.cooldownUntil > 0
+      ? { cooldownUntil: block.cooldownUntil }
+      : {}),
+    ...(typeof block.cooldownStreak === 'number' && block.cooldownStreak > 0
+      ? { cooldownStreak: block.cooldownStreak }
+      : {}),
+    ...(block.probe ? { probe: true } : {}),
+  };
+}
+
+/** 下载/解析类接口的闸门拒绝响应字段（与 listFiles 同口径，调用方不重试）。 */
+function gateBlockedResponseFields(block: Drive115GateBlockInfo): Record<string, unknown> {
+  return {
+    gateBlocked: true,
+    reason: block.reason,
+    code: block.code,
+    retryAt: block.retryAt,
+    ...(typeof block.cooldownUntil === 'number' && block.cooldownUntil > 0
+      ? { cooldownUntil: block.cooldownUntil }
+      : {}),
+    ...(typeof block.cooldownStreak === 'number' && block.cooldownStreak > 0
+      ? { cooldownStreak: block.cooldownStreak }
+      : {}),
+  };
 }
 
 let indexingPromise: Promise<Drive115IndexResult> | null = null;
@@ -167,7 +276,7 @@ function matchesIndexCheckpoint(
   roots: Drive115MediaLibraryRoot[],
   scanDepth: number | undefined,
 ): checkpoint is Drive115IndexCheckpoint {
-  if (!checkpoint || checkpoint.scanDepth !== scanDepth) return false;
+  if (!checkpoint || checkpoint.scanDepth !== clampScanDepth(scanDepth)) return false;
   const configured = roots.map((root) => root.cid).sort();
   const saved = [...checkpoint.rootCids].sort();
   return configured.length === saved.length && configured.every((cid, index) => cid === saved[index]);
@@ -272,6 +381,7 @@ export async function runDrive115MediaLibraryIndex(
     const previous = await loadDrive115LibraryState();
     try {
       const settings = await getSettings();
+      const accountKey = resolveDrive115AccountKeyFromSettings(settings).accountKey;
       const roots = readRootsFromSettings(settings);
       try {
         await reconcileDrive115IndexSources(settings, roots);
@@ -341,9 +451,84 @@ export async function runDrive115MediaLibraryIndex(
         }
       }
 
+      /**
+       * 闸门拒绝（账号冷却/日预算/间距/桶退避）时结束本轮：保存/保留断点并按闸门 retryAt 安排续扫，
+       * 不发 115 请求、不重试；已有断点或本轮尚无断点时都能在冷却后恢复。
+       */
+      const respondGateBlocked = async (
+        block: Drive115GateBlockInfo,
+        currentCheckpoint: Drive115IndexCheckpoint | null,
+      ): Promise<Drive115IndexResult> => {
+        const blockedAt = Date.now();
+        const resumeAt = block.retryAt > 0 ? block.retryAt : blockedAt + 60_000;
+        let nextCheckpoint: Drive115IndexCheckpoint;
+        if (currentCheckpoint) {
+          nextCheckpoint = { ...currentCheckpoint, resumeAt, updatedAt: blockedAt };
+        } else {
+          nextCheckpoint = {
+            version: 1,
+            rootCids: enabled.map((root) => String(root.cid).trim()),
+            scanDepth: clampScanDepth(scanDepth),
+            nextRootIndex: 0,
+            rootListingComplete: false,
+            nextRootOffset: 0,
+            pendingQueue: [],
+            stats: { ...DEFAULT_DRIVE115_LIBRARY_STATS, roots: enabled.length },
+            containerFoldersSeen: 0,
+            report: {
+              indexed: [],
+              skipped: [],
+              indexedTotal: 0,
+              skippedTotal: 0,
+              skipReasonCounts: {},
+              truncatedList: false,
+              rootsTotal: enabled.length,
+              rootsDone: 0,
+              apiCalls: 0,
+              truncatedFolders: 0,
+              startedAt: blockedAt,
+              finishedAt: 0,
+            },
+            resumeAt,
+            createdAt: blockedAt,
+            updatedAt: blockedAt,
+          };
+        }
+        const message = `索引已暂停：${block.message}`;
+        await saveDrive115IndexCheckpoint(nextCheckpoint);
+        scheduleIndexResume(nextCheckpoint);
+        const result: Drive115IndexResult = {
+          success: false,
+          keptPrevious: previous.entries.length > 0,
+          state: { ...previous, lastError: message },
+          message,
+          checkpoint: nextCheckpoint,
+          resumable: true,
+          gateBlocked: true,
+          gateReason: block.reason,
+          retryAt: resumeAt,
+        };
+        await patchDrive115IndexMeta({ mediaLibraryLastIndexError: message });
+        enqueueIndexProgress({
+          phase: 'error',
+          message,
+          running: false,
+          updatedAt: blockedAt,
+        }, { force: true });
+        await flushIndexProgress();
+        return result;
+      };
+
+      // 发起任何 115 请求（含 token 刷新）之前先看账号闸门状态：冷却/桶退避/日预算下零请求。
+      const preflightGateBlock = await readGateBlockFromService(accountKey, 'media-scan', false);
+      if (preflightGateBlock) return respondGateBlocked(preflightGateBlock, checkpoint);
+
       const svc = getDrive115V2Service();
       const tokenRet = await svc.getValidAccessToken({ forceAutoRefresh: true });
       if (!tokenRet.success) {
+        // token 刷新被闸门拒绝（账号冷却/桶间距/日预算）时同样停止本轮并保留断点
+        const tokenGateBlock = await readGateBlockFromService(accountKey, 'auth-refresh', true);
+        if (tokenGateBlock) return respondGateBlocked(tokenGateBlock, checkpoint);
         const msg = tokenRet.message || '无法获取 115 授权';
         const result: Drive115IndexResult = {
           success: false,
@@ -436,6 +621,8 @@ export async function runDrive115MediaLibraryIndex(
         roots: enabled,
         previous: selectedPrevious,
         scanDepth,
+        // 断点续扫：把匹配当前配置的 checkpoint（队列/根目录分页游标）真正交给索引器
+        checkpoint,
         manifest,
         shouldCancel: () => cancelIndexRequested || !!indexAbortController?.signal.aborted,
         signal: indexAbortController.signal,
@@ -446,23 +633,33 @@ export async function runDrive115MediaLibraryIndex(
           enqueueReport(rep);
         },
         listFiles: async ({ cid, limit, offset, signal }) => {
-          const now = Date.now();
-          if (now - lastAccessTokenCheckAt >= INDEX_TOKEN_RECHECK_INTERVAL_MS) {
+          // 取消不打断在途请求：AbortError 会被请求闸门当作 transient，令 media-scan 桶无谓退避。
+          // 这里只在发起新请求前检查取消信号，由 indexer 在两次 listFiles 之间停止。
+          if (signal?.aborted) return { success: false, message: '索引已取消' };
+          const checkedAt = Date.now();
+          if (checkedAt - lastAccessTokenCheckAt >= INDEX_TOKEN_RECHECK_INTERVAL_MS) {
             let refreshedByExpiry = await svc.getValidAccessToken({ forceAutoRefresh: true });
             if (!refreshedByExpiry.success) {
-              // 旧 token 恰好在最小刷新间隔内过期时，允许仅此处强制续期一次。
+              // 刷新被闸门拒绝：停止本轮等待冷却/桶间距，不绕过闸门继续请求
+              const gateBlock = await readGateBlockFromService(accountKey, 'auth-refresh', true);
+              if (gateBlock) return toGateBlockedListResult(gateBlock);
+              // 旧 token 恰好在最小刷新间隔内过期时，允许仅此处强制续期一次（仍走 auth-refresh 闸门）。
               refreshedByExpiry = await svc.getValidAccessToken({
                 forceAutoRefresh: true,
                 forceRefresh: true,
               });
             }
-            lastAccessTokenCheckAt = now;
+            lastAccessTokenCheckAt = checkedAt;
             if (!refreshedByExpiry.success) {
+              const gateBlock = await readGateBlockFromService(accountKey, 'auth-refresh', true);
+              if (gateBlock) return toGateBlockedListResult(gateBlock);
               return { success: false, message: refreshedByExpiry.message, code: 40140125 };
             }
             accessToken = refreshedByExpiry.accessToken;
           }
 
+          // token 检查/刷新期间用户取消：不再发起新的 115 请求
+          if (signal?.aborted) return { success: false, message: '索引已取消' };
           let ret = await svc.listFiles({
             accessToken,
             cid,
@@ -471,9 +668,12 @@ export async function runDrive115MediaLibraryIndex(
             show_dir: 1,
             stdir: 1,
             cur: 1,
-            signal,
+            // 媒体扫描显式使用 media-scan 桶；后台上下文直接复用同一后台 gate 单例（不重复 reserve）。
             skipBackgroundProxy: true,
+            gateBucket: 'media-scan',
           });
+          let gateBlock = readDrive115GateBlockResult(ret);
+          if (gateBlock) return toGateBlockedListResult(gateBlock);
           const responseCode = readRawCode(ret.raw) ?? ret.statusCode;
           if (!ret.success && is115TokenInvalidCode(responseCode) && !tokenRecoveryFailed) {
             const refreshedAfter401 = await svc.getValidAccessToken({
@@ -481,11 +681,15 @@ export async function runDrive115MediaLibraryIndex(
               forceRefresh: true,
             });
             if (!refreshedAfter401.success) {
+              // 刷新被闸门拒绝：不得跳过冷却/桶间距立即重试 listFiles
+              const tokenGateBlock = await readGateBlockFromService(accountKey, 'auth-refresh', true);
+              if (tokenGateBlock) return toGateBlockedListResult(tokenGateBlock);
               tokenRecoveryFailed = true;
               return { success: false, message: refreshedAfter401.message, code: responseCode };
             }
             accessToken = refreshedAfter401.accessToken;
             lastAccessTokenCheckAt = Date.now();
+            if (signal?.aborted) return { success: false, message: '索引已取消' };
             ret = await svc.listFiles({
               accessToken,
               cid,
@@ -494,9 +698,11 @@ export async function runDrive115MediaLibraryIndex(
               show_dir: 1,
               stdir: 1,
               cur: 1,
-              signal,
               skipBackgroundProxy: true,
+              gateBucket: 'media-scan',
             });
+            gateBlock = readDrive115GateBlockResult(ret);
+            if (gateBlock) return toGateBlockedListResult(gateBlock);
           }
           const finalResponseCode = readRawCode(ret.raw) ?? ret.statusCode;
           if (ret.success) tokenRecoveryFailed = false;
@@ -653,6 +859,10 @@ export function handleDrive115MediaLibraryIndex(
         partialMerged: result.partialMerged,
         partialIndexed: result.partialIndexed,
         cancelled: result.cancelled,
+        resumable: result.resumable,
+        gateBlocked: result.gateBlocked,
+        gateReason: result.gateReason,
+        retryAt: result.retryAt ?? result.checkpoint?.resumeAt,
         message: result.message,
         state: result.state,
         stats: result.state.stats,
@@ -737,6 +947,11 @@ export function handleDrive115MediaLibraryResolveCoverUrl(
       }
       const urlRet = await svc.getFileDownloadUrl({ accessToken: tokenRet.accessToken, pickCode });
       if (!urlRet.success || !urlRet.url) {
+        const gateBlock = readDrive115GateBlockResult(urlRet);
+        if (gateBlock) {
+          sendResponse({ success: false, message: gateBlock.message, ...gateBlockedResponseFields(gateBlock) });
+          return;
+        }
         sendResponse({ success: false, message: urlRet.message || '获取封面地址失败' });
         return;
       }
@@ -848,6 +1063,7 @@ export function handleDrive115MediaLibraryResolveNfo(
       let summary: NonNullable<ReturnType<typeof parseNfoSummary>> | undefined;
       let bestScore = -1;
       let lastFailure = '';
+      let gateBlockedCandidate: Drive115GateBlockInfo | null = null;
       for (const candidate of nfoCandidates) {
         try {
           const urlRet = await svc.getFileDownloadUrl({
@@ -855,6 +1071,13 @@ export function handleDrive115MediaLibraryResolveNfo(
             pickCode: candidate.pickCode,
           });
           if (!urlRet.success || !urlRet.url) {
+            // 闸门拒绝（冷却/间距/日预算）：停止后续候选，不再请求下载地址（零 115 请求）
+            const candidateGateBlock = readDrive115GateBlockResult(urlRet);
+            if (candidateGateBlock) {
+              gateBlockedCandidate = candidateGateBlock;
+              lastFailure = candidateGateBlock.message;
+              break;
+            }
             lastFailure = urlRet.message || `获取 ${candidate.fileName} 下载地址失败`;
             continue;
           }
@@ -879,6 +1102,14 @@ export function handleDrive115MediaLibraryResolveNfo(
         }
       }
       if (!summary) {
+        if (gateBlockedCandidate) {
+          sendResponse({
+            success: false,
+            message: gateBlockedCandidate.message,
+            ...gateBlockedResponseFields(gateBlockedCandidate),
+          });
+          return;
+        }
         sendResponse({ success: false, message: lastFailure || '所有 NFO 均无可解析信息' });
         return;
       }

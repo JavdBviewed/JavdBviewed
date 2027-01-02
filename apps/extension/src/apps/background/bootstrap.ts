@@ -17,6 +17,7 @@ import { installDrive115V2Proxy } from '../../features/drive115/v2/backgroundPro
 import { installOpenListProxy } from '../../features/openlist/backgroundProxy';
 import { ensureMigrationsStart } from '../../platform/storage/migrations';
 import { registerMiscRouter } from './miscMessageRouter';
+import { ensureDrive115GateCloudPort } from '../../features/drive115/gate/cloudGateSync';
 import { registerWebDAVRouter } from '../../features/webdavSync/background/controller';
 import { globalTaskCenter } from '../../background/globalTaskCenter';
 import { registerNetProxyRouter } from '../../platform/network/backgroundFetchRouter';
@@ -143,6 +144,8 @@ if (shouldRunBootstrapStep('site-data-sync')) {
   void warmSiteDataRuntime('sw-start').catch(() => {});
 }
 if (shouldRunBootstrapStep('misc-router')) registerMiscRouter();
+// 115 账号级请求闸门：按当前 Cloud 连接注入闸门端口（未登录/未连接则保持纯本地闸门）
+void ensureDrive115GateCloudPort();
 if (shouldRunBootstrapStep('net-proxy-router')) registerNetProxyRouter();
 // 页内播放防盗链：按解析出的 m3u8 域名动态安装 Referer/CORS 规则（规则段 22000+）
 if (shouldRunBootstrapStep('net-proxy-router')) registerInlinePlayerDnrRouter();

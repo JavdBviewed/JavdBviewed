@@ -25,6 +25,15 @@ import {
 } from '@javdb/sync-protocol';
 import { SyncHttpError, createFetchTransport } from './fetchTransport';
 import type {
+  Drive115GateMergeRequest,
+  Drive115GateReportAck,
+  Drive115GateReportRequest,
+  Drive115GateReserveRequest,
+  Drive115GateReserveResult,
+  Drive115GateStatusReadback,
+  GateRequestOptions,
+} from './drive115Gate';
+import type {
   CloudApi,
   CloudScanConfigReadback,
   HttpTransport,
@@ -234,6 +243,62 @@ export function createApiClient(config: SyncClientConfig): ApiClient {
     getScanConfig() {
       return withAuthRetry((token) =>
         transport.request<CloudScanConfigReadback>({ method: 'GET', path: '/v1/scan/config', token }),
+      );
+    },
+
+    // -----------------------------------------------------------------------
+    // 115 账号级请求闸门（design.md 4.3）：与其它 Cloud API 共用 token/刷新通道
+    // -----------------------------------------------------------------------
+
+    drive115GateReserve(body: Drive115GateReserveRequest, options?: GateRequestOptions) {
+      return withAuthRetry((token) =>
+        transport.request<Drive115GateReserveResult>({
+          method: 'POST',
+          path: '/v1/drive115/gate/reserve',
+          body,
+          token,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        }),
+        options,
+      );
+    },
+
+    drive115GateReport(body: Drive115GateReportRequest, options?: GateRequestOptions) {
+      return withAuthRetry((token) =>
+        transport.request<Drive115GateReportAck>({
+          method: 'POST',
+          path: '/v1/drive115/gate/report',
+          body,
+          token,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        }),
+        options,
+      );
+    },
+
+    drive115GateStatus(accountKey: string, options?: GateRequestOptions) {
+      const path = `/v1/drive115/gate/status?accountKey=${encodeURIComponent(accountKey)}`;
+      return withAuthRetry((token) =>
+        transport.request<Drive115GateStatusReadback>({
+          method: 'GET',
+          path,
+          token,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        }),
+        options,
+      );
+    },
+
+    drive115GateMerge(body: Drive115GateMergeRequest, options?: GateRequestOptions) {
+      return withAuthRetry((token) =>
+        transport.request<Drive115GateStatusReadback>({
+          method: 'POST',
+          path: '/v1/drive115/gate/merge',
+          body,
+          token,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        }),
+        options,
       );
     },
 

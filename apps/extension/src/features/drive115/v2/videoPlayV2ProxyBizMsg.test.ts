@@ -6,7 +6,11 @@
  * @module features/drive115
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installDrive115V2Proxy } from './backgroundProxy';
+import {
+  createDrive115AllowAllGateClientForTests,
+  installDrive115V2Proxy,
+  setDrive115V2GateClientForTests,
+} from './backgroundProxy';
 
 const BASE = 'https://proapi.115.com';
 const CODE = 'pc-123';
@@ -39,6 +43,8 @@ function callHandler(): Promise<any> {
 
 beforeEach(() => {
   listener = undefined;
+  // 本文件只验证 SW 侧端点回退与 bizMsg 语义：注入放行型假闸门，保留多端点原断言
+  setDrive115V2GateClientForTests(createDrive115AllowAllGateClientForTests());
   vi.stubGlobal('chrome', {
     runtime: { onMessage: { addListener: (fn: any) => { listener = fn; } } },
   });
@@ -46,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setDrive115V2GateClientForTests(null);
   delete (globalThis as any).__drive115_v2_proxy_flag;
   vi.unstubAllGlobals();
 });

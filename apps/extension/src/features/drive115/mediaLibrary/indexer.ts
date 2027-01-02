@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file indexer.ts
  * @description 115 media library rate-limited indexer
  * @module features/drive115/mediaLibrary
@@ -11,7 +11,13 @@ import {
   rankNfoCandidates,
 } from './classifyFolderEntries';
 import { resolveEntryCode, resolveEntryTitle } from './parseEntryMeta';
-import { createRateLimitController, isLikelyRateLimitError } from './rateLimit';
+import {
+  createRateLimitController,
+  isDrive115AccountLimitError,
+  isLikelyRateLimitError,
+  readDrive115GateBlockResult,
+} from './rateLimit';
+import type { Drive115GateConfigInput } from '../gate/gateProtocol';
 import { is115TokenInvalidCode } from '../v2/errorCodes';
 import {
   DEFAULT_DRIVE115_LIBRARY_STATS,
@@ -41,7 +47,15 @@ export type ListFilesFn = (params: {
   success: boolean;
   message?: string;
   data?: Array<Record<string, unknown>>;
-  code?: number;
+  code?: number | string;
+  /** 账号闸门拒绝字段（E2 代理/直连返回；gate 拒绝时不得重试或记普通 list_failed） */
+  gateBlocked?: boolean;
+  reason?: string;
+  gateReason?: string;
+  retryAt?: number;
+  cooldownUntil?: number;
+  cooldownStreak?: number;
+  probe?: boolean;
 }>;
 
 export type IndexDrive115RootsDeps = {
@@ -73,10 +87,12 @@ export type IndexDrive115RootsDeps = {
   maxListRetries?: number;
   /** 限流重试基础等待毫秒数，按 1x/2x 指数退避（默认 1200ms）。 */
   retryBaseMs?: number;
-  /** Test-only rate limit overrides. */
+  /** Test-only rate limit overrides（不传时按 gate media-scan 桶配置节拍）。 */
   rootIntervalMs?: number;
   folderIntervalMs?: number;
   circuitBreakerThreshold?: number;
+  /** 闸门配置（桶间隔/预算）；缺省使用 gate 默认配置（media-scan 5000ms / 2000 次/天）。 */
+  gateConfig?: Drive115GateConfigInput | null;
   /** 上一轮被限流暂停后恢复的扫描位置。 */
   checkpoint?: Drive115IndexCheckpoint | null;
   /** 24 小时目录清单缓存：无检查点时复用已发现目录结构（已完成目录零请求）；与 checkpoint 互斥。 */
@@ -103,7 +119,17 @@ export function drive115ResumeBackoffMs(step?: number): number {
   return DRIVE115_INDEX_RESUME_BACKOFF_STEPS_MS[Math.min(n - 1, DRIVE115_INDEX_RESUME_BACKOFF_STEPS_MS.length - 1)];
 }
 
-function isTransientDirectoryListError(message: string | null | undefined, code?: number): boolean {
+function readNumericCode(code: number | string | undefined): number | undefined {
+  if (typeof code === 'number' && Number.isFinite(code)) return code;
+  if (typeof code === 'string' && /^\d+$/.test(code.trim())) return Number(code.trim());
+  return undefined;
+}
+
+function isTransientDirectoryListError(
+  message: string | null | undefined,
+  rawCode?: number | string,
+): boolean {
+  const code = readNumericCode(rawCode);
   if (typeof code === 'number' && (code === 408 || code === 425 || code === 429 || code >= 500 || is115TokenInvalidCode(code))) {
     return true;
   }
@@ -302,6 +328,7 @@ export async function indexDrive115Roots(
     rootIntervalMs: deps.rootIntervalMs,
     folderIntervalMs: deps.folderIntervalMs,
     circuitBreakerThreshold: deps.circuitBreakerThreshold,
+    gateConfig: deps.gateConfig,
     sleep: deps.sleep,
     now,
   });
@@ -326,6 +353,10 @@ export async function indexDrive115Roots(
   let checkpointRootIndex = checkpoint?.nextRootIndex || 0;
   let checkpointRootListingComplete = checkpoint?.rootListingComplete ?? Boolean(checkpointQueue.length);
   let checkpointRootOffset = checkpoint?.nextRootOffset || 0;
+  // 账号闸门拒绝（770004 冷却/日预算/间距/桶退避）：立即停止本轮，保留断点，不重试。
+  let gateBlocked = false;
+  let gateReason = '';
+  let gateRetryAt = 0;
 
   // 结果明细报告：入库/跳过明细 + 分原因计数（明细列表有上限，总数不受截断影响）
   const REPORT_LIST_CAP = 500;
@@ -416,6 +447,9 @@ export async function indexDrive115Roots(
   const buildCheckpoint = (): Drive115IndexCheckpoint => {
     // 连续受限递增冷却：计数随检查点携带，恢复成功后检查点清除、计数归零。
     const consecutiveBackoffs = (checkpoint?.consecutiveBackoffs ?? 0) + 1;
+    // 闸门拒绝时以闸门给的 retryAt 为恢复时间（冷却到期后再续扫）；无 retryAt 才退回递增冷却。
+    const backoffResumeAt = now() + drive115ResumeBackoffMs(consecutiveBackoffs);
+    const resumeAt = gateBlocked && gateRetryAt > 0 ? gateRetryAt : backoffResumeAt;
     return {
       version: 1,
       rootCids: enabledRoots.map((root) => String(root.cid).trim()),
@@ -428,7 +462,7 @@ export async function indexDrive115Roots(
       containerFoldersSeen,
       report: snapshotReport(false),
       consecutiveBackoffs,
-      resumeAt: now() + drive115ResumeBackoffMs(consecutiveBackoffs),
+      resumeAt,
       createdAt: checkpoint?.createdAt || now(),
       updatedAt: now(),
     };
@@ -511,6 +545,14 @@ export async function indexDrive115Roots(
         });
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
+        // 770004 账号访问上限：由闸门账号冷却处理，不进入普通临时错误重试/熔断
+        if (isDrive115AccountLimitError(msg)) {
+          gateBlocked = true;
+          gateReason = gateReason || '770004-cooldown';
+          resumable = true;
+          hardError = `索引已暂停：${msg}`;
+          return null;
+        }
         const limited = isLikelyRateLimitError(msg);
         const retryable = limited || isTransientDirectoryListError(msg);
         if (rate.markFailure(msg, limited)) {
@@ -532,6 +574,18 @@ export async function indexDrive115Roots(
       }
 
       if (requestCancel()) return null;
+
+      // 闸门拒绝（770004 冷却/日预算/间距/桶退避）：立即停止，不重试、不记 list_failed、不计入熔断。
+      const gateBlock = readDrive115GateBlockResult(result);
+      if (gateBlock) {
+        gateBlocked = true;
+        gateReason = gateBlock.reason;
+        gateRetryAt = gateBlock.retryAt;
+        resumable = true;
+        hardError = `索引已暂停：${gateBlock.message}`;
+        return null;
+      }
+
       if (result.success) {
         rate.markSuccess();
         return result;
@@ -573,7 +627,7 @@ export async function indexDrive115Roots(
     if (!rootList || hardError) return null;
     if (!rootList.success) {
       stats.skipped += 1;
-      recordSkip(cid, cid, 'list_failed', rootList.message, rootList.code);
+      recordSkip(cid, cid, 'list_failed', rootList.message, readNumericCode(rootList.code));
       return null;
     }
     return (rootList.data || []) as Array<Record<string, unknown>>;
@@ -589,7 +643,7 @@ export async function indexDrive115Roots(
     if (!fileList || hardError) return null;
     if (!fileList.success) {
       stats.skipped += 1;
-      recordSkip(name, cid, 'list_failed', fileList.message, fileList.code);
+      recordSkip(name, cid, 'list_failed', fileList.message, readNumericCode(fileList.code));
       return null;
     }
     return {
@@ -809,6 +863,13 @@ export async function indexDrive115Roots(
       });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (isDrive115AccountLimitError(msg)) {
+        gateBlocked = true;
+        gateReason = gateReason || '770004-cooldown';
+        resumable = true;
+        hardError = `索引已暂停：${msg}`;
+        break outer;
+      }
       if (rate.isTripped() || isLikelyRateLimitError(msg)) {
         resumable = true;
         hardError = rate.getTripReason() || msg;
@@ -845,6 +906,9 @@ export async function indexDrive115Roots(
       skipped: stats.skipped,
       apiCalls: stats.apiCalls,
     });
+    const savedCheckpoint = resumable && !cancelled && (checkpointQueue.length > 0 || !checkpointRootListingComplete)
+      ? buildCheckpoint()
+      : undefined;
     return {
       success: false,
       keptPrevious,
@@ -854,10 +918,11 @@ export async function indexDrive115Roots(
       state,
       report: finalizeReport(),
       sourceReports: sourceReports(),
-      checkpoint: resumable && !cancelled && (checkpointQueue.length > 0 || !checkpointRootListingComplete)
-        ? buildCheckpoint()
-        : undefined,
+      checkpoint: savedCheckpoint,
       resumable: resumable && !cancelled,
+      gateBlocked: gateBlocked ? true : undefined,
+      gateReason: gateBlocked ? gateReason : undefined,
+      retryAt: savedCheckpoint?.resumeAt,
       manifest: manifestItems.size > 0 ? buildManifest() : undefined,
       manifestReused: reuseManifest ? true : undefined,
       message: detail,

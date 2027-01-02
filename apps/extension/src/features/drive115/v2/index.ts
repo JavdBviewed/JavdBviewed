@@ -21,6 +21,16 @@ import {
 } from './streamResponse';
 import { emitDrive115TokenRefreshEvent } from './tokenRefreshEvents';
 import { normalizeDrive115TokenExpiry } from './tokenExpiry';
+import { isDrive115GateBucketId, type Drive115GateBucketId } from '../gate/gateProtocol';
+import {
+  drive115GateBlockedFields,
+  executeDrive115GatedRequest,
+  isDrive115GateBlockedResponse,
+  resolveDrive115V2GateClient,
+  type Drive115GateBlock,
+  type Drive115GatedRequestResult,
+} from './backgroundProxy';
+export { setDrive115V2GateClientForTests } from './backgroundProxy';
 export { normalizeDrive115TokenExpiry } from './tokenExpiry';
 
 /**
@@ -230,6 +240,53 @@ function nativeFetch(input: any, init?: any): any {
 }
 
 /**
+ * 闸门拒绝/770004 冷却时统一返回形状。
+ * 调用方据 gateBlocked/code 识别为闸门拒绝，不再回退直连或立即重试。
+ */
+function drive115GateFailureResult(block: Drive115GateBlock): any {
+  return { success: false, message: block.message, ...drive115GateBlockedFields(block) };
+}
+
+/**
+ * 把代理返回的 gate 拒绝字段透传给调用方（保留 reason/retryAt/code 等，便于上层停止回退）。
+ * 只复制白名单字段，不把代理原始响应整包外泄。
+ */
+function drive115ProxyGateFailureResult(bgResp: any): any {
+  const result: Record<string, unknown> = {
+    success: false,
+    message: bgResp?.message || '115 请求被闸门拒绝',
+    gateBlocked: true,
+  };
+  for (const key of ['reason', 'retryAt', 'code', 'gateReason', 'gateRetryAt', 'cooldownUntil', 'cooldownStreak', 'probe', 'raw', 'endpoint']) {
+    if (bgResp && bgResp[key] !== undefined) result[key] = bgResp[key];
+  }
+  return result;
+}
+
+/**
+ * 直连 115 请求的唯一出口：每个物理请求各自 reserve → fetch → report。
+ * - 页面上下文经 runtime 消息向后台单例领取许可；后台内部（skipBackgroundProxy/Service Worker）直连单例；
+ * - 代理路径的请求由 backgroundProxy 自己 reserve/report，调用方不得再调用本函数，避免重复计数；
+ * - 代理失败回退到本函数时，本函数会按新的物理请求重新 reserve（遵守 spacing/预算）。
+ */
+function gatedDrive115Fetch(input: {
+  url: string;
+  init?: RequestInit;
+  bucket: Drive115GateBucketId;
+  client: string;
+  skipBackgroundProxy?: boolean;
+}): Promise<Drive115GatedRequestResult> {
+  return executeDrive115GatedRequest({
+    url: input.url,
+    init: input.init,
+    bucket: input.bucket,
+    client: input.client,
+    fetchImpl: nativeFetch,
+    gate: resolveDrive115V2GateClient({ backgroundInternal: input.skipBackgroundProxy === true }),
+  });
+}
+
+/**
  * 将底层平台错误（Illegal invocation / TypeError 等）翻译成可读文案，
  * 避免把 "Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation"
  * 这类底层细节直接透传给用户。
@@ -300,7 +357,10 @@ class Drive115V2Service {
           const bgResp: any = await new Promise((resolve) => {
             try {
               chrome.runtime.sendMessage(
-                { type: 'drive115.get_quota_info_v2', payload: { accessToken: token, baseUrl: base } },
+                {
+                  type: 'drive115.get_quota_info_v2',
+                  payload: { accessToken: token, baseUrl: base, gateBucket: 'download-playback' },
+                },
                 (resp) => {
                   const err = chrome.runtime?.lastError;
                   resolve(err ? undefined : resp);
@@ -309,11 +369,18 @@ class Drive115V2Service {
             } catch { resolve(undefined); }
           });
           if (bgResp && typeof bgResp.success === 'boolean') {
-            if (!bgResp.success) {
-              await addLogV2({ timestamp: Date.now(), level: 'warn', message: `后台配额请求失败：${bgResp.message || '未知'}` });
-              // 不中断，回退前端 fetch
-            } else {
+            if (bgResp.success) {
               json = (bgResp.raw || {}) as Drive115V2QuotaResponse;
+            } else if (isDrive115GateBlockedResponse(bgResp)) {
+              // 代理被闸门拒绝/已进入账号冷却：停止回退直连
+              return drive115ProxyGateFailureResult(bgResp);
+            } else if (bgResp.raw !== undefined) {
+              // 115 已给出业务响应（非闸门拒绝）：直接回传，不再回退制造第二个请求
+              await addLogV2({ timestamp: Date.now(), level: 'warn', message: `后台配额请求失败：${bgResp.message || '未知'}` });
+              return { success: false, message: bgResp.message || '后台配额请求失败', raw: bgResp.raw } as any;
+            } else {
+              await addLogV2({ timestamp: Date.now(), level: 'warn', message: `后台配额请求失败：${bgResp.message || '未知'}` });
+              // 代理未拿到任何 115 响应（非闸门拒绝）：回退前端直连，由直连按新物理请求重新 reserve
             }
           }
         }
@@ -321,20 +388,33 @@ class Drive115V2Service {
 
       // 回退：直接在前端发起 fetch
       if (!json) {
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Accept': 'application/json'
-          }
+        const gated = await gatedDrive115Fetch({
+          url,
+          init: {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Accept': 'application/json'
+            }
+          },
+          bucket: 'download-playback',
+          client: 'v2.getQuotaInfo',
         });
+        if (gated.blocked) return drive115GateFailureResult(gated.block);
+        if ('networkError' in gated) throw gated.networkError;
 
-        if (!res.ok) {
-          const msg = `获取离线配额网络错误: ${res.status} ${res.statusText}`;
+        if (!gated.ok) {
+          const msg = `获取离线配额网络错误: ${gated.status} ${gated.statusText}`;
           await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
           return { success: false, message: msg } as any;
         }
-        json = await res.json().catch(() => ({} as any));
+        if (!gated.classification.ok) {
+          const raw: any = gated.body;
+          const msg = describe115Error(raw) || raw?.message || '获取配额失败';
+          await addLogV2({ timestamp: Date.now(), level: 'warn', message: `获取离线配额失败：${msg}` });
+          return { success: false, message: msg, raw } as any;
+        }
+        json = gated.body as Drive115V2QuotaResponse;
       }
       // 兜底保护：即便仍未得到 json，也给出失败信息
       if (!json) {
@@ -529,7 +609,7 @@ class Drive115V2Service {
               chrome.runtime.sendMessage(
                 {
                   type: 'drive115.refresh_token_v2',
-                  payload: { refreshToken: rt },
+                  payload: { refreshToken: rt, gateBucket: 'auth-refresh' },
                 },
                 (resp) => {
                   const err = chrome.runtime?.lastError;
@@ -545,6 +625,12 @@ class Drive115V2Service {
               const msg = bgResp.message || '后台刷新失败';
               await addLogV2({ timestamp: Date.now(), level: 'warn', message: `后台刷新失败：${msg}` });
 
+              // 代理被闸门拒绝：直接返回，不产生回退请求（失败结果已带可识别的闸门字段）
+              if (isDrive115GateBlockedResponse(bgResp)) {
+                emitDrive115TokenRefreshEvent({ phase: 'error', source: eventSource, message: msg });
+                return drive115ProxyGateFailureResult(bgResp) as any;
+              }
+
               // 更新 refresh_token 状态
               await this.updateRefreshTokenStatus(bgResp.raw);
               emitDrive115TokenRefreshEvent({ phase: 'error', source: eventSource, message: msg });
@@ -559,24 +645,36 @@ class Drive115V2Service {
       }
 
       // 若后台未返回，则回退前端直接请求
+      let directClassificationOk = true;
       if (!json) {
         const url = `${this.refreshURL}/open/refreshToken`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'Accept': 'application/json'
+        const gated = await gatedDrive115Fetch({
+          url,
+          init: {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'Accept': 'application/json'
+            },
+            body: new URLSearchParams({ refresh_token: rt }).toString(),
           },
-          body: new URLSearchParams({ refresh_token: rt }).toString(),
+          bucket: 'auth-refresh',
+          client: 'v2.refreshToken',
         });
+        if (gated.blocked) {
+          emitDrive115TokenRefreshEvent({ phase: 'error', source: eventSource, message: gated.block.message });
+          return drive115GateFailureResult(gated.block);
+        }
+        if ('networkError' in gated) throw gated.networkError;
 
-        if (!res.ok) {
-          const msg = `刷新 access_token 网络错误: ${res.status} ${res.statusText}`;
+        if (!gated.ok) {
+          const msg = `刷新 access_token 网络错误: ${gated.status} ${gated.statusText}`;
           await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
           emitDrive115TokenRefreshEvent({ phase: 'error', source: eventSource, message: msg });
           return { success: false, message: msg };
         }
-        json = await res.json().catch(() => ({} as any));
+        directClassificationOk = gated.classification.ok;
+        json = gated.body;
       }
 
       // 兼容多种返回：{state, code, message, data:{access_token, refresh_token, expires_in}}
@@ -586,7 +684,7 @@ class Drive115V2Service {
       const newRt: string | undefined = data?.refresh_token || json?.refresh_token || rt;
       const expiresIn: number | undefined = Number(data?.expires_in ?? json?.expires_in);
 
-      if (!ok || !at) {
+      if (!directClassificationOk || !ok || !at) {
         const msg = describe115Error(json) || json?.message || json?.error || '刷新失败';
         await addLogV2({ timestamp: Date.now(), level: 'error', message: `刷新 access_token 失败：${msg}` });
 
@@ -956,23 +1054,37 @@ class Drive115V2Service {
 
       const base = await this.getBaseURL();
       const url = `${base}/open/user/info`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json'
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          // 带上凭据通常不需要（token足够），保持默认
         },
-        // 带上凭据通常不需要（token足够），保持默认
+        bucket: 'account-meta',
+        client: 'v2.fetchUserInfo',
       });
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
 
-      if (!res.ok) {
-        const msg = `获取用户信息网络错误: ${res.status} ${res.statusText}`;
+      if (!gated.ok) {
+        const msg = `获取用户信息网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
-        await this.updateAccessTokenStatus('unknown', { message: msg, code: res.status });
+        await this.updateAccessTokenStatus('unknown', { message: msg, code: gated.status });
         return { success: false, message: msg };
       }
 
-      const json: Drive115V2UserInfoResponse = await res.json().catch(() => ({} as any));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.error || failedJson?.message || `接口返回失败 errNo=${failedJson?.errNo ?? ''}`;
+        await addLogV2({ timestamp: Date.now(), level: 'warn', message: `获取用户信息失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson };
+      }
+
+      const json: Drive115V2UserInfoResponse = gated.body;
 
       // 常见包裹：{ state, data } 或直接平铺
       const ok = typeof json.state === 'boolean' ? json.state : true; // 若无 state 字段，按成功处理再做兜底校验
@@ -1044,21 +1156,35 @@ class Drive115V2Service {
       if (params.suffix) qs.set('suffix', String(params.suffix));
 
       await addLogV2({ timestamp: Date.now(), level: 'debug', message: `开始搜索（v2）：q="${String(params.search_value ?? '').slice(0, 50)}"` });
-      const res = await fetch(`${url}?${qs.toString()}`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json'
-        }
+      const gated = await gatedDrive115Fetch({
+        url: `${url}?${qs.toString()}`,
+        init: {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          }
+        },
+        bucket: 'file-ops',
+        client: 'v2.searchFiles',
       });
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
 
-      if (!res.ok) {
-        const msg = `搜索网络错误: ${res.status} ${res.statusText}`;
+      if (!gated.ok) {
+        const msg = `搜索网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
         return { success: false, message: msg } as any;
       }
 
-      const json: Drive115V2SearchResponse = await res.json().catch(() => ({} as any));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.message || '搜索失败';
+        await addLogV2({ timestamp: Date.now(), level: 'warn', message: `搜索失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson } as any;
+      }
+
+      const json: Drive115V2SearchResponse = gated.body;
       const ok = typeof json.state === 'boolean' ? json.state : true;
       if (!ok) {
         const msg = describe115Error(json) || json.message || '搜索失败';
@@ -1100,6 +1226,8 @@ class Drive115V2Service {
     signal?: AbortSignal;
     /** Background callers can skip the runtime proxy so AbortSignal can cancel the fetch directly. */
     skipBackgroundProxy?: boolean;
+    /** 可选：请求闸门桶覆盖；媒体扫描传 'media-scan'，常规浏览默认 'file-ops' */
+    gateBucket?: Drive115GateBucketId | string;
   }): Promise<
     { success: boolean; message?: string; raw?: Drive115V2FileListResponse; statusCode?: number } &
     { count?: number; data?: Drive115V2FileListItem[]; path?: Drive115V2PathItem[]; limit?: number; offset?: number; cid?: string | number }
@@ -1107,6 +1235,7 @@ class Drive115V2Service {
     try {
       const token = (params.accessToken || '').trim();
       if (!token) return { success: false, message: '缺少 access_token' } as any;
+      const gateBucket: Drive115GateBucketId = isDrive115GateBucketId(params.gateBucket) ? params.gateBucket : 'file-ops';
 
       const base = await this.getBaseURL();
       const url = `${base}/open/ufile/files`;
@@ -1134,6 +1263,7 @@ class Drive115V2Service {
                     accessToken: token,
                     baseUrl: base,
                     query: Object.fromEntries(qs.entries()),
+                    gateBucket,
                   },
                 },
                 (resp) => resolve(resp)
@@ -1141,6 +1271,7 @@ class Drive115V2Service {
             } catch { resolve(undefined); }
           });
           if (bgResp && typeof bgResp.success === 'boolean') {
+            if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
             if (!bgResp.success) {
               const msg = bgResp.message || '后台文件列表请求失败';
               await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
@@ -1152,22 +1283,37 @@ class Drive115V2Service {
       } catch {}
 
       if (!json) {
-        const res = await fetch(`${url}?${qs.toString()}`, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Accept': 'application/json'
+        const gated = await gatedDrive115Fetch({
+          url: `${url}?${qs.toString()}`,
+          init: {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Accept': 'application/json'
+            },
+            signal: params.signal,
           },
-          signal: params.signal,
+          bucket: gateBucket,
+          client: 'v2.listFiles',
+          skipBackgroundProxy: params.skipBackgroundProxy === true,
         });
+        if (gated.blocked) return drive115GateFailureResult(gated.block);
+        if ('networkError' in gated) throw gated.networkError;
 
-        if (!res.ok) {
-          const msg = `文件列表网络错误: ${res.status} ${res.statusText}`;
+        if (!gated.ok) {
+          const msg = `文件列表网络错误: ${gated.status} ${gated.statusText}`;
           await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
-          return { success: false, message: msg, statusCode: res.status } as any;
+          return { success: false, message: msg, statusCode: gated.status } as any;
         }
 
-        json = await res.json().catch(() => ({} as Drive115V2FileListResponse));
+        if (!gated.classification.ok) {
+          const failedJson: any = gated.body;
+          const msg = describe115Error(failedJson) || failedJson?.message || '获取文件列表失败';
+          await addLogV2({ timestamp: Date.now(), level: 'warn', message: `获取文件列表失败：${msg}` });
+          return { success: false, message: msg, raw: failedJson } as any;
+        }
+
+        json = gated.body as Drive115V2FileListResponse;
       }
 
       const fileList = json || ({} as Drive115V2FileListResponse);
@@ -1214,16 +1360,29 @@ class Drive115V2Service {
       await addLogV2({ timestamp: Date.now(), level: 'debug', message: `开始获取云下载任务列表（v2），页码：${page}` });
 
       // 仅Dashboard调用此接口；后台未注册列表代理，直接读取以免产生空消息端口。
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' },
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'GET',
+          headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' },
+        },
+        bucket: 'download-playback',
+        client: 'v2.getTaskList',
       });
-      if (!res.ok) {
-        const msg = `获取任务列表网络错误: ${res.status} ${res.statusText}`;
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
+      if (!gated.ok) {
+        const msg = `获取任务列表网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
         return { success: false, message: msg };
       }
-      const json: Drive115V2TaskListResponse = await res.json().catch(() => ({}));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.message || failedJson?.error || '获取任务列表失败';
+        await addLogV2({ timestamp: Date.now(), level: 'error', message: `获取任务列表失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson };
+      }
+      const json: Drive115V2TaskListResponse = gated.body;
 
       const ok = typeof json?.state === 'boolean' ? json.state : true;
       if (!ok) {
@@ -1277,6 +1436,7 @@ class Drive115V2Service {
                     info_hash: hash,
                     del_source_file: params.del_source_file || 0,
                     baseUrl: base,
+                    gateBucket: 'download-playback',
                   },
                 },
                 (resp) => resolve(resp)
@@ -1284,6 +1444,7 @@ class Drive115V2Service {
             } catch { resolve(undefined); }
           });
           if (bgResp && typeof bgResp.success === 'boolean') {
+            if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
             return {
               success: !!bgResp.success,
               message: bgResp.message,
@@ -1298,22 +1459,36 @@ class Drive115V2Service {
       fd.set('info_hash', hash);
       fd.set('del_source_file', String(params.del_source_file || 0));
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json'
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          body: fd,
         },
-        body: fd,
+        bucket: 'download-playback',
+        client: 'v2.deleteTask',
       });
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
 
-      if (!res.ok) {
-        const msg = `删除任务网络错误: ${res.status} ${res.statusText}`;
+      if (!gated.ok) {
+        const msg = `删除任务网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
         return { success: false, message: msg };
       }
 
-      const json: any = await res.json().catch(() => ({} as any));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.message || failedJson?.error || '删除任务失败';
+        await addLogV2({ timestamp: Date.now(), level: 'error', message: `删除任务失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson };
+      }
+
+      const json: any = gated.body;
       const ok = typeof json.state === 'boolean' ? json.state : true;
       if (!ok) {
         const msg = describe115Error(json) || json.message || json.error || '删除任务失败';
@@ -1361,6 +1536,7 @@ class Drive115V2Service {
                     accessToken: token,
                     flag,
                     baseUrl: base,
+                    gateBucket: 'download-playback',
                   },
                 },
                 (resp) => resolve(resp)
@@ -1368,6 +1544,7 @@ class Drive115V2Service {
             } catch { resolve(undefined); }
           });
           if (bgResp && typeof bgResp.success === 'boolean') {
+            if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
             return {
               success: !!bgResp.success,
               message: bgResp.message,
@@ -1381,22 +1558,36 @@ class Drive115V2Service {
       const fd = new FormData();
       fd.set('flag', String(flag));
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json'
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          body: fd,
         },
-        body: fd,
+        bucket: 'download-playback',
+        client: 'v2.clearTasks',
       });
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
 
-      if (!res.ok) {
-        const msg = `清空任务网络错误: ${res.status} ${res.statusText}`;
+      if (!gated.ok) {
+        const msg = `清空任务网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
         return { success: false, message: msg };
       }
 
-      const json: any = await res.json().catch(() => ({} as any));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.message || failedJson?.error || '清空任务失败';
+        await addLogV2({ timestamp: Date.now(), level: 'error', message: `清空任务失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson };
+      }
+
+      const json: any = gated.body;
       const ok = typeof json.state === 'boolean' ? json.state : true;
       if (!ok) {
         const msg = describe115Error(json) || json.message || json.error || '清空任务失败';
@@ -1424,6 +1615,7 @@ class Drive115V2Service {
     try {
       const token = (params.accessToken || '').trim();
       if (!token) return { success: false, message: '缺少 access_token' };
+      if (!String(params.urls || '').trim()) return { success: false, message: '缺少 urls' };
 
       const base = await this.getBaseURL();
       const url = `${base}/open/offline/add_task_urls`;
@@ -1452,6 +1644,7 @@ class Drive115V2Service {
                     baseUrl: base,
                     taskId,
                     correlationId,
+                    gateBucket: 'download-playback',
                   },
                 },
                 (resp) => {
@@ -1466,6 +1659,7 @@ class Drive115V2Service {
             }
           });
           if (bgResp && typeof bgResp.success === 'boolean') {
+            if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
             // 与原函数返回结构对齐
             return {
               success: !!bgResp.success,
@@ -1490,23 +1684,37 @@ class Drive115V2Service {
       const count = String(params.urls || '').split('\n').filter(s => s.trim()).length;
       await addLogV2({ timestamp: Date.now(), level: 'info', message: `开始添加离线任务（v2）：${count} 项，目录=${params.wp_path_id ?? '未指定（根）'}` });
       const fetchStartedAt = Date.now();
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          // 不手动设置 Content-Type，交由浏览器注入含 boundary 的 multipart/form-data
-          'Accept': 'application/json'
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            // 不手动设置 Content-Type，交由浏览器注入含 boundary 的 multipart/form-data
+            'Accept': 'application/json'
+          },
+          body: fd,
         },
-        body: fd,
+        bucket: 'download-playback',
+        client: 'v2.addTaskUrls',
       });
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
 
-      if (!res.ok) {
-        const msg = `添加离线任务网络错误: ${res.status} ${res.statusText}`;
+      if (!gated.ok) {
+        const msg = `添加离线任务网络错误: ${gated.status} ${gated.statusText}`;
         await addLogV2({ timestamp: Date.now(), level: 'warn', message: msg });
         return { success: false, message: msg };
       }
 
-      const json: any = await res.json().catch(() => ({} as any));
+      if (!gated.classification.ok) {
+        const failedJson: any = gated.body;
+        const msg = describe115Error(failedJson) || failedJson?.message || failedJson?.error || '添加任务失败';
+        await addLogV2({ timestamp: Date.now(), level: 'error', message: `添加离线任务失败：${msg}` });
+        return { success: false, message: msg, raw: failedJson };
+      }
+
+      const json: any = gated.body;
       const ok = typeof json.state === 'boolean' ? json.state : true;
       if (!ok) {
         const msg = describe115Error(json) || json.message || json.error || '添加任务失败';
@@ -1548,7 +1756,7 @@ class Drive115V2Service {
             chrome.runtime.sendMessage(
               {
                 type: 'drive115.delete_files_v2',
-                payload: { accessToken: token, fileIds: ids, baseUrl: base },
+                payload: { accessToken: token, fileIds: ids, baseUrl: base, gateBucket: 'file-ops' },
               },
               (resp) => {
                 const err = chrome.runtime?.lastError;
@@ -1560,6 +1768,7 @@ class Drive115V2Service {
           }
         });
         if (bgResp && typeof bgResp.success === 'boolean') {
+          if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
           return {
             success: !!bgResp.success,
             message: bgResp.message,
@@ -1571,6 +1780,7 @@ class Drive115V2Service {
     } catch { /* fall through */ }
 
     let lastMsg = '删除失败';
+    let attemptedBeforeBlock = false;
     for (const url of endpoints) {
       try {
         const fd = new FormData();
@@ -1581,21 +1791,37 @@ class Drive115V2Service {
         await addLogV2({ timestamp: Date.now(), level: 'debug', message: `尝试删除文件：${url}` });
         // 经 nativeFetch 绑定 self 调用，规避 Service Worker 裸调 fetch 的
         // "Illegal invocation"（详见 nativeFetch 注释）
-        const res = await nativeFetch(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
+        const gated = await gatedDrive115Fetch({
+          url,
+          init: {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/json',
+            },
+            body: fd,
           },
-          body: fd,
+          bucket: 'file-ops',
+          client: 'v2.deleteFiles',
         });
-        const json: any = await res.json().catch(() => ({} as any));
-        const ok = typeof json.state === 'boolean' ? json.state : res.ok;
-        if (ok && res.ok) {
+        if (gated.blocked) {
+          // 闸门拒绝/账号冷却：不再尝试后续端点
+          await addLogV2({ timestamp: Date.now(), level: 'warn', message: `删除文件被请求闸门拒绝：${gated.block.reason}` });
+          // 前一个端点的网络/业务失败已经触发了桶退避：返回原始失败，避免用「接口受限」覆盖真实原因
+          if (attemptedBeforeBlock) return { success: false, message: lastMsg };
+          return drive115GateFailureResult(gated.block);
+        }
+        attemptedBeforeBlock = true;
+        if ('networkError' in gated) {
+          throw gated.networkError;
+        }
+        const json: any = gated.body;
+        const ok = gated.classification.ok && gated.ok;
+        if (ok) {
           await addLogV2({ timestamp: Date.now(), level: 'info', message: `删除文件成功：${ids.join(',')}` });
           return { success: true, raw: json, endpoint: url };
         }
-        lastMsg = describe115Error(json) || json.message || json.error || `删除失败 (${res.status})`;
+        lastMsg = describe115Error(json) || json.message || json.error || `删除失败 (${gated.status})`;
       } catch (e: any) {
         // 优先底层错误翻译（Illegal invocation / 网络异常），115 业务码兜底
         lastMsg = friendlyRequestError(e) || describe115Error(e) || e?.message || '删除请求异常';
@@ -1635,7 +1861,7 @@ class Drive115V2Service {
             chrome.runtime.sendMessage(
               {
                 type: 'drive115.video_play_v2',
-                payload: { accessToken: token, pickCode, baseUrl: base },
+                payload: { accessToken: token, pickCode, baseUrl: base, gateBucket: 'download-playback' },
               },
               (resp) => {
                 const err = chrome.runtime?.lastError;
@@ -1647,6 +1873,7 @@ class Drive115V2Service {
           }
         });
         if (bgResp && typeof bgResp.success === 'boolean') {
+          if (isDrive115GateBlockedResponse(bgResp)) return drive115ProxyGateFailureResult(bgResp);
           return {
             success: !!bgResp.success,
             message: bgResp.message,
@@ -1687,16 +1914,36 @@ class Drive115V2Service {
 
     let lastMsg = '获取播放地址失败';
     let firstBizMsg = '';
+    let attemptedBeforeBlock = false;
     for (const endpoint of endpoints) {
       try {
-        const res = await fetch(endpoint.url, {
-          ...endpoint.init(),
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
+        const gated = await gatedDrive115Fetch({
+          url: endpoint.url,
+          init: {
+            ...endpoint.init(),
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/json',
+            },
           },
+          bucket: 'download-playback',
+          client: 'v2.getVideoPlayInfo',
         });
-        const json: any = await res.json().catch(() => ({} as any));
+        if (gated.blocked) {
+          // 闸门拒绝/770004 冷却：不再尝试后续端点
+          await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，gate-blocked，reason=${gated.block.reason}` });
+          // 前一个端点的网络/业务失败已经触发了桶退避：保留原始失败信息
+          if (attemptedBeforeBlock) return { success: false, message: firstBizMsg || lastMsg };
+          return drive115GateFailureResult(gated.block);
+        }
+        attemptedBeforeBlock = true;
+        if ('networkError' in gated) {
+          const netErr: any = gated.networkError;
+          lastMsg = describe115Error(netErr) || netErr?.message || '取流请求异常';
+          await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=network-error，bizMsg=-` });
+          continue;
+        }
+        const json: any = gated.body;
         // bizMsg=真实业务错误：json 解析成功且 state===false 时取 message/error 非空值（首个非空优先，
         // 最相关=端点 1 的 pick_code/文件业务错误）；终末失败 message 优先用 firstBizMsg，
         // 全端点无 bizMsg 才回退末轮 lastMsg
@@ -1704,10 +1951,10 @@ class Drive115V2Service {
           ? String(json.message || json.error || '').trim()
           : '';
         if (bizMsg && !firstBizMsg) firstBizMsg = bizMsg;
-        const ok = typeof json.state === 'boolean' ? json.state : res.ok;
-        if (!ok || !res.ok) {
-          lastMsg = describe115Error(json) || json.message || json.error || `取流失败 (${res.status})`;
-          await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=${res.status}，bizMsg=${bizMsg ? bizMsg.slice(0, 200) : '-'}` });
+        const ok = gated.classification.ok && gated.ok;
+        if (!ok) {
+          lastMsg = describe115Error(json) || json.message || json.error || `取流失败 (${gated.status})`;
+          await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=${gated.status}，bizMsg=${bizMsg ? bizMsg.slice(0, 200) : '-'}` });
           continue;
         }
         const streamUrl = extractStreamUrlFromPlayResponse(json);
@@ -1727,7 +1974,7 @@ class Drive115V2Service {
           return { success: true, streamUrl, streamType, raw: json, endpoint: endpoint.url, debugSafeUrl };
         }
         lastMsg = '响应中无可用播放地址';
-        await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=${res.status}，bizMsg=-（响应中无可用播放地址）` });
+        await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=${gated.status}，bizMsg=-（响应中无可用播放地址）` });
       } catch (e: any) {
         lastMsg = describe115Error(e) || e?.message || '取流请求异常';
         await addLogV2({ timestamp: Date.now(), level: 'debug', message: `取流结果：${endpoint.url.split('?')[0]}，status=network-error，bizMsg=-` });
@@ -1754,20 +2001,27 @@ class Drive115V2Service {
     const body = new FormData();
     body.set('pick_code', pickCode);
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
+      const gated = await gatedDrive115Fetch({
+        url,
+        init: {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+          body,
         },
-        body,
+        bucket: 'download-playback',
+        client: 'v2.getFileDownloadUrl',
       });
-      const json: any = await res.json().catch(() => ({} as any));
-      const ok = typeof json.state === 'boolean' ? json.state : res.ok;
-      if (!ok || !res.ok) {
+      if (gated.blocked) return drive115GateFailureResult(gated.block);
+      if ('networkError' in gated) throw gated.networkError;
+      const json: any = gated.body;
+      const ok = gated.classification.ok && gated.ok;
+      if (!ok) {
         return {
           success: false,
-          message: describe115Error(json) || json.message || json.error || `获取下载地址失败 (${res.status})`,
+          message: describe115Error(json) || json.message || json.error || `获取下载地址失败 (${gated.status})`,
           raw: json,
         };
       }

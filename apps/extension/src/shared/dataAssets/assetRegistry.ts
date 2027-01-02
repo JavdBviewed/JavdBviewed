@@ -393,6 +393,22 @@ export const DATA_ASSET_REGISTRY: readonly DataAssetPolicy[] = [
     '115 片库索引进行中进度只服务当前设备 Dashboard 实时展示。',
   ),
   chromeStorage(
+    'storage.drive115AccountGate',
+    STORAGE_KEYS.DRIVE115_ACCOUNT_GATE,
+    'local-only',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '115 账号级请求闸门状态（冷却/桶额度）只在本机持久化，Cloud 另有权威账本并通过闸门接口合并。',
+  ),
+  chromeStorage(
+    'storage.drive115AccountGateCloudOutbox',
+    STORAGE_KEYS.DRIVE115_ACCOUNT_GATE_CLOUD_OUTBOX,
+    'local-only',
+    { backup: false, restore: false, restoreMode: 'skip' },
+    { full: false, incremental: false },
+    '115 请求闸门向 Cloud 补报的待发送队列只在本机保留，Cloud 账本由闸门接口维护。',
+  ),
+  chromeStorage(
     'storage.drive115LibraryIndexCheckpoint',
     STORAGE_KEYS.DRIVE115_LIBRARY_INDEX_CHECKPOINT,
     'runtime',

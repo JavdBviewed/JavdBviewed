@@ -54,6 +54,19 @@ export type {
   IndexReportSource,
   LocalIndexReport,
 } from './types';
+export type {
+  Drive115GateApi,
+  Drive115GateBucketStatus,
+  Drive115GateMergeBucketState,
+  Drive115GateMergeRequest,
+  Drive115GateMergeState,
+  Drive115GateReportAck,
+  Drive115GateReportRequest,
+  Drive115GateReserveRequest,
+  Drive115GateReserveResult,
+  Drive115GateStatusReadback,
+  GateRequestOptions,
+} from './drive115Gate';
 
 /** @deprecated Prefer createApiClient + createSyncEngine. */
 export function createSyncClientStub(opts?: { protocolVersion?: ProtocolVersion }) {

@@ -99,6 +99,10 @@ export const STORAGE_KEYS = {
     DRIVE115_LIBRARY_INDEX_HISTORY: 'drive115_library_index_history',
     // 115 片库 24 小时目录清单缓存（发现态复用，减少重复列目录请求）
     DRIVE115_LIBRARY_INDEX_DIR_MANIFEST: 'drive115_library_index_dir_manifest',
+    // 115 账号级请求闸门状态（冷却/桶额度；按 accountKey 存 accounts map，由后台单例串行写入）
+    DRIVE115_ACCOUNT_GATE: 'drive115_account_gate',
+    // 115 请求闸门向 Cloud 补报的待发送队列（仅本机保留，成功后清除）
+    DRIVE115_ACCOUNT_GATE_CLOUD_OUTBOX: 'drive115_gate_cloud_outbox_v1',
 
     // 媒体库：真实已看 → 115 待清理清单
     MEDIA_115_CLEANUP_LIST: 'media_115_cleanup_list',

@@ -1,9 +1,12 @@
 /** @description 任务页直接请求列表，不发送没有后台接收器的消息；业务错误保持失败。 */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../utils/storage', () => ({ getSettings: async () => ({ drive115: {} }) }));
 vi.mock('./logs', () => ({ addLogV2: vi.fn() }));
+import { createDrive115AllowAllGateClientForTests, setDrive115V2GateClientForTests } from './backgroundProxy';
 import { getDrive115V2Service } from './index';
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+// 本文件只验证单次请求与业务结果保持：注入放行型假闸门，避免两次用例落在同一桶间隔内被拒
+beforeEach(() => { setDrive115V2GateClientForTests(createDrive115AllowAllGateClientForTests()); });
+afterEach(() => { setDrive115V2GateClientForTests(null); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('115 task list request', () => {
   it.each([true, false])('uses one HTTP request and preserves business result: %s', async success => {
     const sendMessage = vi.fn((_message, callback) => callback(undefined));

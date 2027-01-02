@@ -78,6 +78,7 @@ import { handleCrosslinePromptMessage } from './crosslinePromptMessageHandler';
 import { handleScoutDomains, handleScoutInject } from './scoutDomainRegister';
 import { describeLogError, recordLogCenter } from '../../platform/logging/logCenter';
 import { toLogEntries } from './dbLogMessageHandlers';
+import { handleDrive115GateMessage } from './drive115GateMessageHandler';
 
 export { registerEmbyDynamicScripts };
 
@@ -106,6 +107,13 @@ export function registerMiscRouter(): void {
   try {
     chrome.runtime.onMessage.addListener((message: any, sender, sendResponse): boolean | void => {
       if (!message || typeof message !== 'object') return false;
+      // 115 账号级请求闸门：reserve/report/status/merge（参数校验与账号解析在 handler 内，后台单例串行处理）
+      if (typeof message.type === 'string' && message.type.startsWith('DRIVE115_GATE_')) {
+        void handleDrive115GateMessage(message, sender)
+          .then(sendResponse)
+          .catch(() => sendResponse({ success: false, error: '处理 115 请求闸门消息失败' }));
+        return true;
+      }
       if (typeof message.type === 'string' && message.type.startsWith('JAVDB_CROSSLINE_PAGE:')) {
         void handleCrosslinePromptMessage(message, sender).then(sendResponse);
         return true;
