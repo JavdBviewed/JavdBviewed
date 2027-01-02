@@ -100,6 +100,43 @@ describe('review link shortcuts', () => {
     expect(anchors[2]?.getAttribute('href')).toBe(HTTP);
   });
 
+  it('injects buttons inside JavBus unlock panel entries (p.jdb-review-content)', () => {
+    document.body.innerHTML = `
+      <section id="jdb-review-unlock-panel">
+        <div class="jdb-review-list">
+          <div class="jdb-review-item">
+            <span class="jdb-review-meta">★ 5 · test</span>
+            <p class="jdb-review-content">磁链 ${MAGNET} 分享</p>
+          </div>
+        </div>
+      </section>`;
+    const root = document.getElementById('jdb-review-unlock-panel');
+    if (!root) throw new Error('panel root missing');
+
+    enhanceReviewLinkShortcuts(root, BASE_OPTIONS);
+
+    expect(document.querySelector('.jdb-review-link-shortcut .jdb-review-link-115')).not.toBeNull();
+    expect(document.querySelector('.jdb-review-link-shortcut .jdb-review-link-openlist')).not.toBeNull();
+  });
+
+  it('appends buttons after pre-existing resource anchors (JavDB review-resource-link)', () => {
+    const root = renderReviews(`
+      <dt class="review-item"><div class="content">
+        <p>分享 <a class="review-resource-link" href="${MAGNET}">${MAGNET}</a></p>
+      </div></dt>
+    `);
+
+    enhanceReviewLinkShortcuts(root, BASE_OPTIONS);
+
+    expect(document.querySelector('.jdb-review-link-shortcut .jdb-review-link-115')).not.toBeNull();
+    expect(document.querySelector('.jdb-review-link-shortcut .jdb-review-link-openlist')).not.toBeNull();
+
+    // 幂等：重复调用不重复追加
+    enhanceReviewLinkShortcuts(root, BASE_OPTIONS);
+    expect(document.querySelectorAll('.jdb-review-link-115')).toHaveLength(1);
+    expect(document.querySelectorAll('.jdb-review-link-openlist')).toHaveLength(1);
+  });
+
   it('pushes the original link text when 115 button is clicked', async () => {
     const root = renderReviews(`<dt class="review-item"><div class="content"><p>${MAGNET}</p></div></dt>`);
     enhanceReviewLinkShortcuts(root, BASE_OPTIONS);

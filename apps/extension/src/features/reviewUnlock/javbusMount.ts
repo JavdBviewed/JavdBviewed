@@ -10,6 +10,8 @@
  */
 import { reviewBreakerService } from './index';
 import type { ReviewData } from './index';
+import { enhanceReviewLinkShortcuts } from './linkShortcuts';
+import { getSettings } from '../../utils/storage';
 
 export interface ReviewUnlockJavbusOptions {
     /** 功能开关回调（主开关 ∧ 子开关），关闭时撤除已挂面板。 */
@@ -88,6 +90,18 @@ function renderReviewItem(review: ReviewData): HTMLElement {
     return item;
 }
 
+/** 面板评论渲染后注入快捷按钮：门控与详情页注入点同口径（增强主开关 ∧ 115 子开关；OpenList 需已配置）。 */
+async function applyLinkShortcuts(root: HTMLElement, videoId: string): Promise<void> {
+    const settings = await getSettings();
+    const ve = (settings as { videoEnhancement?: Record<string, unknown> }).videoEnhancement ?? {};
+    const openlist = (settings as { openlist?: { baseUrl?: string; token?: string } }).openlist ?? null;
+    enhanceReviewLinkShortcuts(root, {
+        videoId,
+        enable115: ve.enableReviewEnhancement === true && ve.enableReviewPush115 !== false,
+        enableOpenlist: ve.enableReviewEnhancement === true && Boolean(openlist?.baseUrl && openlist?.token),
+    });
+}
+
 /**
  * JavBus 评论解锁挂载控制器：update 在每次详情页就绪时调用（幂等），dispose 撤除面板。
  */
@@ -155,6 +169,8 @@ export function createReviewUnlockJavbusMount(options: ReviewUnlockJavbusOptions
                     wrap.className = 'jdb-review-list';
                     list.slice(0, 50).forEach(review => wrap.appendChild(renderReviewItem(review)));
                     body.appendChild(wrap);
+                    // 评论渲染后补磁链/ed2k/直链的快捷下载按钮（门控随评论区子开关与 OpenList 配置）。
+                    void applyLinkShortcuts(wrap, code);
                     const count = document.createElement('span');
                     count.className = 'jdb-review-note';
                     count.textContent = `已解锁 ${list.length} 条评论`;

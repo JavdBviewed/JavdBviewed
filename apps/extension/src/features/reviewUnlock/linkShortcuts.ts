@@ -73,7 +73,8 @@ export function enhanceReviewLinkShortcuts(
   if (!root) return;
   if (!options.enable115 && !options.enableOpenlist) return;
 
-  const containers = Array.from(root.querySelectorAll<HTMLElement>('.review-item .content'));
+  // JavDB 评论条目为 .review-item .content；JavBus 解锁面板条目为 .jdb-review-item > p.jdb-review-content，两种形态都扫。
+  const containers = Array.from(root.querySelectorAll<HTMLElement>('.review-item .content, .jdb-review-item .jdb-review-content'));
   for (const content of containers) {
     enhanceContentLinks(content, options);
   }
@@ -112,6 +113,15 @@ function enhanceContentLinks(content: HTMLElement, options: ReviewLinkShortcutsO
     for (const anchor of anchors) {
       appendShortcutButtons(anchor, options);
     }
+  }
+
+  // JavDB 等站点会把评论里的资源链接自带 <a> 包裹（如 a.review-resource-link），
+  // 文本节点 walker 会跳过这类锚点内部；这里补扫既有锚点，保证按钮同样追加在其后。
+  for (const anchor of Array.from(content.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+    const href = anchor.getAttribute('href') || '';
+    if (!href || !isDownloadLink(href)) continue;
+    if (anchor.closest('.jdb-review-link-shortcut')) continue;
+    appendShortcutButtons(anchor, options);
   }
 }
 

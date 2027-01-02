@@ -3058,11 +3058,14 @@ export class VideoDetailEnhancer {
   }
 
   private enhanceExistingReviewContent(): void {
-    const reviewRoot = document.querySelector('div[data-movie-tab-target="reviews"], #reviews');
+    // JavBus 详情页的评论面板是 #jdb-review-unlock-panel（无 #reviews 容器），
+    // 一并纳入根选择器，快捷按钮与番号识别在解锁面板内同样生效。
+    const reviewRoot = document.querySelector('div[data-movie-tab-target="reviews"], #reviews, #jdb-review-unlock-panel');
     if (!reviewRoot) return;
 
     if (this.options.enableReviewEnhancement && this.options.enableReviewMagnetLinkify) {
-      const paragraphs = Array.from(reviewRoot.querySelectorAll('.review-item .content p')) as HTMLElement[];
+      // JavDB 为 .review-item .content p；JavBus 解锁面板的内容层即 p.jdb-review-content，两种形态都链接化。
+      const paragraphs = Array.from(reviewRoot.querySelectorAll('.review-item .content p, .jdb-review-item .jdb-review-content')) as HTMLElement[];
       for (const paragraph of paragraphs) {
         if (paragraph.getAttribute('data-jhs-review-enhanced') === '1') continue;
         const text = (paragraph.textContent || '').trim();
